@@ -20,6 +20,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/urls"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -103,6 +104,10 @@ func parseDocument(id string, body []byte) (metadata *oauth2.ClientRegistrationM
 	}
 
 	if err = validatePostLogoutRedirectURIs(metadata); err != nil {
+		return nil, err
+	}
+
+	if err = validateFrontChannelLogoutURI(metadata); err != nil {
 		return nil, err
 	}
 
@@ -360,6 +365,50 @@ func validatePostLogoutRedirectURIs(metadata *oauth2.ClientRegistrationMetadata)
 	}
 
 	return nil
+}
+
+// validateFrontChannelLogoutURI requires the 'frontchannel_logout_uri' value to be an 'https' URL without a fragment
+// or an 'iss' or 'sid' query parameter, whose scheme, host, and port match one of the 'redirect_uris' values.
+//
+// See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#RPLogout
+func validateFrontChannelLogoutURI(metadata *oauth2.ClientRegistrationMetadata) (err error) {
+	if metadata.FrontChannelLogoutURI == "" {
+		return nil
+	}
+
+	uri, perr := url.Parse(metadata.FrontChannelLogoutURI)
+
+	if perr != nil || uri.Scheme != consts.SchemeHTTPS || uri.Hostname() == "" || strings.Contains(metadata.FrontChannelLogoutURI, "#") {
+		return errDocument("The Client ID Metadata Document member %q has the value %q which is not an 'https' URL without a fragment.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI)
+	}
+
+	query, qerr := url.ParseQuery(uri.RawQuery)
+	if qerr != nil {
+		return errDocument("The Client ID Metadata Document member %q has the value %q which has a query component that is not application/x-www-form-urlencoded.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI)
+	}
+
+	if query.Has(consts.FormParameterIssuer) || query.Has(consts.ClaimSessionID) {
+		return errDocument("The Client ID Metadata Document member %q has the value %q which includes the %q or %q query parameter.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI, consts.FormParameterIssuer, consts.ClaimSessionID)
+	}
+
+	for _, raw := range metadata.RedirectURIs {
+		if redirect, rerr := url.Parse(raw); rerr == nil && isSameOrigin(uri, redirect) {
+			return nil
+		}
+	}
+
+	return errDocument("The Client ID Metadata Document member %q has the value %q which does not have the same scheme, host, and port as one of the %q values.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI, consts.ClientMetadataRedirectURIs)
+}
+
+func isSameOrigin(a, b *url.URL) bool {
+	origin, ok := urls.Origin(a)
+	if !ok {
+		return false
+	}
+
+	other, ok := urls.Origin(b)
+
+	return ok && other == origin
 }
 
 func isPermittedPostLogoutRedirectURI(uri *url.URL) bool {

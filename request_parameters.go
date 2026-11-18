@@ -116,4 +116,6 @@ var singleValuedRequestParameters = append(append([]string{}, authorizeRedirectR
 	consts.FormParameterClientNotificationToken,
 	consts.FormParameterLogoutHint,
 	consts.FormParameterPostLogoutRedirectURI,
+	consts.FormParameterGrantManagementAction,
+	consts.FormParameterGrantID,
 )

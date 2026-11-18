@@ -8,9 +8,10 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// carrySessionBinding copies the proof-of-possession bindings recorded when a request was made onto the session that
-// replaces its session when the end user decides it. A restored binding wins over one the replacement already carries,
-// as it is the key the client committed to with 'dpop_jkt'.
+// carrySessionBinding copies the proof-of-possession bindings and the grant management fields recorded when a request
+// was made onto the session that replaces its session when the end user decides it. A restored binding wins over one
+// the replacement already carries, as it is the key the client committed to with 'dpop_jkt'. The grant management fields
+// describe one grant, so those of restored are carried together, including any which is empty.
 func carrySessionBinding(restored, session Session) {
 	if restored == nil || session == nil {
 		return
@@ -43,6 +44,34 @@ func carrySessionBinding(restored, session Session) {
 			}
 		}
 	}
+
+	carrySessionGrantManagement(restored, session)
+}
+
+// carrySessionGrantManagement makes the grant management fields of the session those of restored, so a session which
+// records a grant the request does not name is never acted on.
+func carrySessionGrantManagement(restored, session Session) {
+	to, ok := session.(GrantManagementSession)
+	if !ok {
+		return
+	}
+
+	from, ok := restored.(GrantManagementSession)
+	if !ok {
+		from = &DefaultSession{}
+	}
+
+	to.SetGrantID(from.GetGrantID())
+	to.SetGrantManagementAction(from.GetGrantManagementAction())
+	to.SetGrantPermissions(from.GetGrantPermissions().Clone())
+	to.SetGrantGeneration(from.GetGrantGeneration())
+	to.SetGrantApprovedAt(from.GetGrantApprovedAt())
+}
+
+func hasSessionGrantManagement(session Session) bool {
+	s, ok := session.(GrantManagementSession)
+
+	return ok && (s.GetGrantID() != "" || s.GetGrantManagementAction() != "" || s.GetGrantPermissions() != nil)
 }
 
 // hasSessionBinding reports which proof-of-possession bindings the session carries.
@@ -59,7 +88,8 @@ func hasSessionBinding(session Session) (dpop, mtls bool) {
 }
 
 // validateSessionBindingCarry requires the session which replaces restored to be able to carry each
-// proof-of-possession binding restored carries, so carrySessionBinding never drops one.
+// proof-of-possession binding and the grant management fields restored carries, so carrySessionBinding never drops
+// one.
 func validateSessionBindingCarry(restored, session Session) (err error) {
 	dpop, mtls := hasSessionBinding(restored)
 
@@ -69,6 +99,10 @@ func validateSessionBindingCarry(restored, session Session) (err error) {
 
 	if _, ok := session.(MTLSBoundSession); mtls && !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The request is certificate bound but the replacement session cannot carry a certificate binding."))
+	}
+
+	if _, ok := session.(GrantManagementSession); hasSessionGrantManagement(restored) && !ok {
+		return errorsx.WithStack(ErrServerError.WithDebug("The request is bound to a grant but the replacement session cannot carry the grant management fields."))
 	}
 
 	return nil

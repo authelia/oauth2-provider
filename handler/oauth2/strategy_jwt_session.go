@@ -40,6 +40,12 @@ type JWTSession struct {
 	RefreshTokenMode            oauth2.RefreshTokenMode `json:",omitempty"`
 	AccessTokenDigest           string                  `json:",omitempty"`
 	UserCodeBindingSubject      string                  `json:",omitempty"`
+
+	GrantID               string                       `json:"grant_id,omitempty"`
+	GrantManagementAction oauth2.GrantManagementAction `json:"grant_management_action,omitempty"`
+	GrantPermissions      *oauth2.GrantPermissions     `json:"grant_permissions,omitempty"`
+	GrantGeneration       uint64                       `json:"grant_generation,omitempty"`
+	GrantApprovedAt       time.Time                    `json:"grant_approved_at,omitzero"`
 }
 
 // EncryptedAccessTokenSession is a session recording the digest of the encrypted JWT profile access token issued with
@@ -218,6 +224,7 @@ func (j *JWTSession) Clone() oauth2.Session {
 	cloned.JWTHeader = j.JWTHeader.Clone()
 	cloned.ExpiresAt = maps.Clone(j.ExpiresAt)
 	cloned.PublicKeyJWK = slices.Clone(j.PublicKeyJWK)
+	cloned.GrantPermissions = j.GrantPermissions.Clone()
 
 	return &cloned
 }
@@ -270,8 +277,79 @@ func (j *JWTSession) GetRFC8628UserCodeBindingSubject() (subject string) {
 	return j.UserCodeBindingSubject
 }
 
+// SetGrantID implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) SetGrantID(id string) {
+	j.GrantID = id
+}
+
+// GetGrantID implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) GetGrantID() (id string) {
+	if j == nil {
+		return ""
+	}
+
+	return j.GrantID
+}
+
+// SetGrantManagementAction implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) SetGrantManagementAction(action oauth2.GrantManagementAction) {
+	j.GrantManagementAction = action
+}
+
+// GetGrantManagementAction implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) GetGrantManagementAction() (action oauth2.GrantManagementAction) {
+	if j == nil {
+		return ""
+	}
+
+	return j.GrantManagementAction
+}
+
+// SetGrantPermissions implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) SetGrantPermissions(permissions *oauth2.GrantPermissions) {
+	j.GrantPermissions = permissions
+}
+
+// GetGrantPermissions implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) GetGrantPermissions() (permissions *oauth2.GrantPermissions) {
+	if j == nil {
+		return nil
+	}
+
+	return j.GrantPermissions
+}
+
+// SetGrantGeneration implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) SetGrantGeneration(generation uint64) {
+	j.GrantGeneration = generation
+}
+
+// GetGrantGeneration implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) GetGrantGeneration() (generation uint64) {
+	if j == nil {
+		return 0
+	}
+
+	return j.GrantGeneration
+}
+
+// SetGrantApprovedAt implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) SetGrantApprovedAt(at time.Time) {
+	j.GrantApprovedAt = at
+}
+
+// GetGrantApprovedAt implements oauth2.GrantManagementSession for JWTSession.
+func (j *JWTSession) GetGrantApprovedAt() (at time.Time) {
+	if j == nil {
+		return time.Time{}
+	}
+
+	return j.GrantApprovedAt
+}
+
 var (
 	_ oauth2.DPoPBoundSession              = (*JWTSession)(nil)
 	_ oauth2.MTLSBoundSession              = (*JWTSession)(nil)
 	_ oauth2.RFC8628UserCodeBindingSession = (*JWTSession)(nil)
+	_ oauth2.GrantManagementSession        = (*JWTSession)(nil)
 )

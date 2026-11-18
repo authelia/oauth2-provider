@@ -76,7 +76,9 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 	// Binding handlers run only once a grant handler has accepted the request, so a binding handler needs neither a
 	// grant type claim nor a client authentication policy of its own: by this point the accepting grant handler has
 	// enforced whatever authentication it requires, or legitimately waived it.
-	for _, binding := range f.Config.GetTokenEndpointBindingHandlers(ctx) {
+	handlers := f.Config.GetTokenEndpointBindingHandlers(ctx)
+
+	for _, binding := range handlers {
 		if err = binding.BindAccessRequest(ctx, requester); err != nil {
 			return requester, err
 		}
@@ -107,7 +109,19 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 		}
 	}
 
-	return requester, nil
+	return requester, commitAccessRequest(ctx, handlers, requester)
+}
+
+func commitAccessRequest(ctx context.Context, handlers TokenEndpointBindingHandlers, requester AccessRequester) (err error) {
+	for _, binding := range handlers {
+		if commit, ok := binding.(TokenEndpointBindingCommitHandler); ok {
+			if err = commit.CommitAccessRequest(ctx, requester); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
 
 // issueInternalAccessResponse issues the token response for a stored grant without an HTTP token request. requester

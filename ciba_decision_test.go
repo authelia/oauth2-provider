@@ -5,6 +5,7 @@
 package oauth2_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"sync"
@@ -753,6 +754,127 @@ func TestDecisionRequestRequiresStorageAndHandlers(t *testing.T) {
 	})
 }
 
+func TestApproveRestoresTheGrantWhenADecisionHandlerFails(t *testing.T) {
+	for _, sc := range cibaDecisionTestStores {
+		t.Run(sc.name, func(t *testing.T) {
+			store := sc.new()
+			provider := newCIBADecisionTestProvider(store)
+
+			widening := &cibaWideningTestDecisionHandler{err: oauth2.ErrServerError}
+
+			config := provider.Config.(*oauth2.Config)
+			config.BackChannelAuthenticationDecisionHandlers = oauth2.BackChannelAuthenticationDecisionHandlers{widening, config.BackChannelAuthenticationDecisionHandlers[0]}
+
+			createCIBADecisionTestRequest(t, provider, newCIBADecisionTestRequest(newCIBADecisionTestSession("john")))
+
+			loaded, err := provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), cibaDecisionTestRequestID, openid.NewDefaultSession())
+			require.NoError(t, err)
+
+			loaded.GrantScope(consts.ScopeOpenID)
+			loaded.GrantAudience("https://api.example.com")
+			loaded.SetGrantedAuthorizationDetails(oauth2.AuthorizationDetails{{Type: "payment", Actions: []string{"read"}}})
+
+			pending := loaded.GetSession()
+
+			_, err = provider.ApproveBackChannelAuthentication(t.Context(), loaded, newCIBADecisionTestSession("john"))
+			require.ErrorIs(t, err, oauth2.ErrServerError)
+
+			assert.Same(t, pending, loaded.GetSession())
+			assert.Equal(t, oauth2.CIBAStatusPending, loaded.GetStatus())
+			assert.Equal(t, oauth2.Arguments{consts.ScopeOpenID}, loaded.GetGrantedScopes())
+			assert.Equal(t, oauth2.Arguments{"https://api.example.com"}, loaded.GetGrantedAudience())
+			assert.Empty(t, loaded.GetGrantedResource())
+			assert.Equal(t, oauth2.AuthorizationDetails{{Type: "payment", Actions: []string{"read"}}}, loaded.GetGrantedAuthorizationDetails())
+
+			widening.err = nil
+
+			_, err = provider.ApproveBackChannelAuthentication(t.Context(), loaded, newCIBADecisionTestSession("john"))
+			require.NoError(t, err)
+
+			stored, err := store.GetCIBASessionByRequestID(t.Context(), cibaDecisionTestRequestID, openid.NewDefaultSession())
+			require.NoError(t, err)
+
+			assert.Equal(t, oauth2.CIBAStatusApproved, stored.GetStatus())
+			assert.Equal(t, oauth2.Arguments{consts.ScopeOpenID, "unrequested"}, stored.GetGrantedScopes())
+		})
+	}
+}
+
+func TestApproveAMergedGrantWithAWrappedRequest(t *testing.T) {
+	testCases := []struct {
+		name string
+		wrap func(request oauth2.BackChannelAuthenticationRequester) oauth2.BackChannelAuthenticationRequester
+		err  string
+		runs int
+	}{
+		{
+			name: "ShouldRestoreARequestWhichCanBe",
+			wrap: func(request oauth2.BackChannelAuthenticationRequester) oauth2.BackChannelAuthenticationRequester {
+				return &cibaStructWrapperTestRequest{request.(*oauth2.BackChannelAuthenticationRequest)}
+			},
+			err:  "The decision could not be recorded.",
+			runs: 1,
+		},
+		{
+			name: "ShouldRefuseARequestWhichCanNotBe",
+			wrap: func(request oauth2.BackChannelAuthenticationRequester) oauth2.BackChannelAuthenticationRequester {
+				return &cibaInterfaceWrapperTestRequest{request}
+			},
+			err: "The request merges a grant but does not implement GrantedRestorer.",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := newCIBADecisionTestProvider(storage.NewMemoryStore())
+
+			widening := &cibaWideningTestDecisionHandler{err: oauth2.ErrServerError.WithDebug("The decision could not be recorded.")}
+
+			provider.Config.(*oauth2.Config).BackChannelAuthenticationDecisionHandlers = oauth2.BackChannelAuthenticationDecisionHandlers{widening}
+
+			session := newCIBADecisionTestSession("john")
+			session.SetGrantID("grant-1")
+			session.SetGrantManagementAction(oauth2.GrantManagementActionMerge)
+
+			request := tc.wrap(newCIBADecisionTestRequest(session))
+			request.GrantScope(consts.ScopeOpenID)
+
+			_, err := provider.ApproveBackChannelAuthentication(t.Context(), request, newCIBADecisionTestSession("john"))
+			require.ErrorIs(t, err, oauth2.ErrServerError)
+			assert.Equal(t, tc.err, oauth2.ErrorToRFC6749Error(err).DebugField)
+			assert.Equal(t, tc.runs, widening.calls)
+
+			assert.Equal(t, oauth2.Arguments{consts.ScopeOpenID}, request.GetGrantedScopes())
+			assert.Empty(t, request.GetGrantedAudience())
+			assert.Empty(t, request.GetGrantedResource())
+		})
+	}
+}
+
+type cibaStructWrapperTestRequest struct {
+	*oauth2.BackChannelAuthenticationRequest
+}
+
+type cibaInterfaceWrapperTestRequest struct {
+	oauth2.BackChannelAuthenticationRequester
+}
+
+type cibaWideningTestDecisionHandler struct {
+	err   error
+	calls int
+}
+
+func (h *cibaWideningTestDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, request oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
+	h.calls++
+
+	request.GrantScope("unrequested")
+	request.GrantAudience("https://unrequested.example.com")
+	request.GrantResource("https://unrequested.example.com")
+	request.SetGrantedAuthorizationDetails(append(request.GetGrantedAuthorizationDetails(), oauth2.AuthorizationDetail{Type: "unrequested"}))
+
+	return h.err
+}
+
 // cibaUnboundTestSession is an oauth2.Session which carries neither a DPoP nor a certificate binding.
 type cibaUnboundTestSession struct {
 	oauth2.Session
@@ -768,6 +890,13 @@ func TestApproveRejectsASessionWhichCannotCarryTheBinding(t *testing.T) {
 			session.SetDPoPJWKThumbprint("0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I")
 		}, err: true},
 		{name: "ShouldRejectACertificateBinding", bind: func(session *openid.DefaultSession) { session.SetClientCertificateSHA256Thumbprint("x5t") }, err: true},
+		{name: "ShouldRejectAGrantID", bind: func(session *openid.DefaultSession) { session.SetGrantID("grant-1") }, err: true},
+		{name: "ShouldRejectAGrantManagementAction", bind: func(session *openid.DefaultSession) {
+			session.SetGrantManagementAction(oauth2.GrantManagementActionCreate)
+		}, err: true},
+		{name: "ShouldRejectGrantPermissions", bind: func(session *openid.DefaultSession) {
+			session.SetGrantPermissions(&oauth2.GrantPermissions{})
+		}, err: true},
 		{name: "ShouldAllowNoBinding", bind: func(_ *openid.DefaultSession) {}},
 	}
 

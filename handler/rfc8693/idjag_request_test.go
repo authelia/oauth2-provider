@@ -226,6 +226,64 @@ func TestIDJAGRequestRefreshTokenSubject(t *testing.T) {
 	}
 }
 
+func TestIDJAGRequestRefreshTokenSubjectOfAMergedGrant(t *testing.T) {
+	const other = "https://other.example.com/"
+
+	testCases := []struct {
+		name  string
+		own   bool
+		scope string
+		err   error
+	}{
+		{name: "ShouldAcceptAScopeApprovedForTheResource", own: true, scope: idjagScope},
+		{name: "ShouldRefuseAScopeApprovedForAnotherResource", own: true, scope: idjagOtherScope, err: oauth2.ErrInvalidTarget},
+		{name: "ShouldNotLimitTheScopesOfAnotherAuthorizationServer", scope: idjagOtherScope},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, store, strategy := newExchangeFixture(t)
+			cfg.RFC8693TokenTypes[consts.TokenTypeRFC8693IDJAG] = &DefaultTokenType{Name: consts.TokenTypeRFC8693IDJAG}
+
+			if tc.own {
+				cfg.Issuer = idjagAudience
+			}
+
+			client := newIDJAGRegisteredClient()
+			client.Resource = append(client.Resource, other)
+
+			token := createIDJAGRefreshToken(t, strategy, store, client, []string{idjagScope, idjagOtherScope}, []string{idjagAudience}, []string{idjagResource, other})
+
+			stored, err := store.GetRefreshTokenSession(t.Context(), strategy.RefreshTokenSignature(t.Context(), token), nil)
+			require.NoError(t, err)
+
+			stored.GetSession().(oauth2.GrantManagementSession).SetGrantPermissions(&oauth2.GrantPermissions{Scopes: []oauth2.GrantScope{
+				{Scope: idjagScope, Resource: []string{idjagResource}},
+				{Scope: idjagOtherScope, Resource: []string{other}},
+			}})
+
+			request := newExchangeRequest(t, client, newSpecSession(idjagSubject), url.Values{
+				consts.FormParameterSubjectToken:       {token},
+				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693RefreshToken},
+				consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693IDJAG},
+			})
+			request.RequestedScope = oauth2.Arguments{tc.scope}
+			request.RequestedAudience = oauth2.Arguments{idjagAudience}
+			request.RequestedResource = oauth2.Arguments{idjagResource}
+
+			err = newRefreshTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), request)
+
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+		})
+	}
+}
+
 func TestIDJAGRequestRefreshTokenSubjectAuthorizationDetails(t *testing.T) {
 	initiate := oauth2.AuthorizationDetail{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{idjagActionInitiate}}
 	status := oauth2.AuthorizationDetail{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{idjagActionStatus}}

@@ -283,6 +283,10 @@ func (c *AccessTokenTypeHandler) issue(ctx context.Context, request oauth2.Acces
 	}
 
 	create := func(ctx context.Context) (err error) {
+		if err = propagateGrant(ctx, c.Config, c.Storage, request, request.GetSession()); err != nil {
+			return err
+		}
+
 		if err = c.CreateAccessTokenSession(ctx, signature, request.Sanitize([]string{})); err != nil {
 			return err
 		}
@@ -308,6 +312,10 @@ func (c *AccessTokenTypeHandler) issue(ctx context.Context, request oauth2.Acces
 			}
 
 			oauth2.RecordRefreshTokenMode(requester.GetSession(), oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, requester.GetGrantedScopes()))
+
+			if id, grants := subjectGrant(ctx, c.Config, c.Storage, subject.GetSession()); grants != nil {
+				recordGrant(requester.GetSession(), id, subject.GetSession())
+			}
 
 			// See: https://www.rfc-editor.org/rfc/rfc9396#section-6.1
 			requester.SetRequestedAuthorizationDetails(grant)

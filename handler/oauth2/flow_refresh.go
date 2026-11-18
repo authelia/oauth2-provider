@@ -147,6 +147,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 	client := request.GetClient()
 	strategy := oauth2.GetScopeStrategy(ctx, c.Config, client)
 
+	var granted oauth2.Arguments
+
 	for _, scope := range request.GetRequestedScopes() {
 		if !oscopes && !scopes.Has(scope) {
 			if client, ok := client.(oauth2.RefreshFlowScopeClient); ok && client.GetRefreshFlowIgnoreOriginalGrantedScopes(ctx) {
@@ -163,7 +165,7 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 		}
 
-		request.GrantScope(scope)
+		granted = append(granted, scope)
 	}
 
 	if err = oauth2.GetAudienceStrategy(ctx, c.Config, client)(client.GetAudience(), request.GetRequestedAudience()); err != nil {
@@ -188,6 +190,14 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	for _, resource := range request.GetRequestedResource() {
 		request.GrantResource(resource)
+	}
+
+	if granted, err = oauth2.RestrictScopesToTargets(ctx, c.Config, client, orequest.GetSession(), granted, request.GetGrantedAudience(), request.GetGrantedResource()); err != nil {
+		return err
+	}
+
+	for _, scope := range granted {
+		request.GrantScope(scope)
 	}
 
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6

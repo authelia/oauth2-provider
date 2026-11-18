@@ -213,6 +213,10 @@ func (c *RefreshTokenTypeHandler) validate(ctx context.Context, request oauth2.A
 		return nil, nil, err
 	}
 
+	if err = c.validateManagedGrant(ctx, request, or, role); err != nil {
+		return nil, nil, err
+	}
+
 	if err = c.validateIDTokenGrant(ctx, request, or, role); err != nil {
 		return nil, nil, err
 	}
@@ -241,6 +245,20 @@ func (c *RefreshTokenTypeHandler) validate(ctx context.Context, request oauth2.A
 	}
 
 	return or, claims, nil
+}
+
+func (c *RefreshTokenTypeHandler) validateManagedGrant(ctx context.Context, request oauth2.AccessRequester, or oauth2.Requester, role tokenRole) (err error) {
+	if err = validateRefreshTokenGrant(ctx, c.Config, c.Storage, or); err != nil {
+		return err
+	}
+
+	// The targets of an ID-JAG or JWT authorization grant may be those of another authorization server, and
+	// validateIDJAGGrant checks an ID-JAG for this one.
+	if role != tokenRoleSubject || IsIDJAGRequest(ctx, request, c.Config) || authorizationGrantType(ctx, request, c.Config) != nil {
+		return nil
+	}
+
+	return validateRefreshTokenTargetScope(ctx, c.Config, request, or, request.GetRequestedAudience(), request.GetRequestedResource())
 }
 
 func (c *RefreshTokenTypeHandler) validateIDTokenGrant(ctx context.Context, request oauth2.AccessRequester, or oauth2.Requester, role tokenRole) (err error) {
@@ -336,6 +354,10 @@ func (c *RefreshTokenTypeHandler) validateIDJAGGrant(ctx context.Context, reques
 	strategy := c.GetScopeStrategy(ctx, client)
 
 	if err = validateSubjectTokenScope(request, original.GetGrantedScopes()); err != nil {
+		return err
+	}
+
+	if err = validateRefreshTokenTargetScope(ctx, c.Config, request, original, audiences, request.GetRequestedResource()); err != nil {
 		return err
 	}
 
@@ -490,6 +512,10 @@ func (c *RefreshTokenTypeHandler) issue(ctx context.Context, request oauth2.Acce
 	create := func(ctx context.Context) (err error) {
 		if signature == "" {
 			return nil
+		}
+
+		if err = propagateGrant(ctx, c.Config, c.Storage, request, request.GetSession(), requester.GetSession()); err != nil {
+			return err
 		}
 
 		// This exchange issues a refresh token only, so there is no paired access token signature to record.

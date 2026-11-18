@@ -118,3 +118,11 @@ func restrictAudienceAndResource(ctx context.Context, config oauth2.AudienceReso
 
 	return oauth2.GetResourceStrategy(ctx, config, request.GetClient())(grant.GetGrantedResource(), request.GetRequestedResource())
 }
+
+// grantedScopes returns the scopes granted by the resource owner which the access token of the request may carry for
+// the audience and resources it requests.
+//
+// See: https://www.rfc-editor.org/rfc/rfc8707#section-2
+func grantedScopes(ctx context.Context, config oauth2.AudienceResourceStrategyProvider, request oauth2.AccessRequester, grant oauth2.Requester) (scopes oauth2.Arguments, err error) {
+	return oauth2.RestrictScopesToTargets(ctx, config, request.GetClient(), grant.GetSession(), grant.GetGrantedScopes(), request.GetRequestedAudience(), request.GetRequestedResource())
+}

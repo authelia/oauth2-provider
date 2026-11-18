@@ -75,6 +75,11 @@ type DefaultSession struct {
 	AccessTokenDigest                    string                         `json:"access_token_digest,omitempty"`
 	ApprovalID                           string                         `json:"approval_id,omitempty"`
 	UserCodeBindingSubject               string                         `json:"user_code_binding_subject,omitempty"`
+	GrantID                              string                         `json:"grant_id,omitempty"`
+	GrantManagementAction                oauth2.GrantManagementAction   `json:"grant_management_action,omitempty"`
+	GrantPermissions                     *oauth2.GrantPermissions       `json:"grant_permissions,omitempty"`
+	GrantGeneration                      uint64                         `json:"grant_generation,omitempty"`
+	GrantApprovedAt                      time.Time                      `json:"grant_approved_at,omitzero"`
 }
 
 // NewDefaultSession returns a DefaultSession with empty claims and headers, requested at the current time.
@@ -100,6 +105,7 @@ func (s *DefaultSession) Clone() oauth2.Session {
 	cloned.ExpiresAt = maps.Clone(s.ExpiresAt)
 	cloned.PublicKeyJWK = slices.Clone(s.PublicKeyJWK)
 	cloned.RequestedAuthenticationContextClaims = slices.Clone(s.RequestedAuthenticationContextClaims)
+	cloned.GrantPermissions = s.GrantPermissions.Clone()
 
 	return &cloned
 }
@@ -569,10 +575,81 @@ func (s *DefaultSession) GetApprovalID() (id string) {
 	return s.ApprovalID
 }
 
+// SetGrantID implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) SetGrantID(id string) {
+	s.GrantID = id
+}
+
+// GetGrantID implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) GetGrantID() (id string) {
+	if s == nil {
+		return ""
+	}
+
+	return s.GrantID
+}
+
+// SetGrantManagementAction implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) SetGrantManagementAction(action oauth2.GrantManagementAction) {
+	s.GrantManagementAction = action
+}
+
+// GetGrantManagementAction implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) GetGrantManagementAction() (action oauth2.GrantManagementAction) {
+	if s == nil {
+		return ""
+	}
+
+	return s.GrantManagementAction
+}
+
+// SetGrantPermissions implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) SetGrantPermissions(permissions *oauth2.GrantPermissions) {
+	s.GrantPermissions = permissions
+}
+
+// GetGrantPermissions implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) GetGrantPermissions() (permissions *oauth2.GrantPermissions) {
+	if s == nil {
+		return nil
+	}
+
+	return s.GrantPermissions
+}
+
+// SetGrantGeneration implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) SetGrantGeneration(generation uint64) {
+	s.GrantGeneration = generation
+}
+
+// GetGrantGeneration implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) GetGrantGeneration() (generation uint64) {
+	if s == nil {
+		return 0
+	}
+
+	return s.GrantGeneration
+}
+
+// SetGrantApprovedAt implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) SetGrantApprovedAt(at time.Time) {
+	s.GrantApprovedAt = at
+}
+
+// GetGrantApprovedAt implements oauth2.GrantManagementSession for DefaultSession.
+func (s *DefaultSession) GetGrantApprovedAt() (at time.Time) {
+	if s == nil {
+		return time.Time{}
+	}
+
+	return s.GrantApprovedAt
+}
+
 var (
 	_ oauth2.DPoPBoundSession              = (*DefaultSession)(nil)
 	_ oauth2.MTLSBoundSession              = (*DefaultSession)(nil)
 	_ oauth2.RFC8628UserCodeBindingSession = (*DefaultSession)(nil)
+	_ oauth2.GrantManagementSession        = (*DefaultSession)(nil)
 	_ hoauth2.EncryptedAccessTokenSession  = (*DefaultSession)(nil)
 	_ ApprovalSession                      = (*DefaultSession)(nil)
 )

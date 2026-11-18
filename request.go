@@ -221,6 +221,13 @@ func (a *Request) GrantScope(scope string) {
 	a.GrantedScope = append(a.GrantedScope, scope)
 }
 
+// RestoreGranted implements GrantedRestorer.
+func (a *Request) RestoreGranted(scopes, audience, resources Arguments, details AuthorizationDetails) {
+	a.GrantedScope, a.GrantedAudience, a.GrantedResource = scopes, audience, resources
+
+	a.SetGrantedAuthorizationDetails(details)
+}
+
 // SetSession sets the session associated with the request.
 func (a *Request) SetSession(session Session) {
 	a.Session = session

@@ -218,6 +218,7 @@ type MemoryStore struct {
 	SSFRelayMarkers           map[SSFRelayMarker]SSFRelayMark
 	ClientRegistrationCounts  map[string]int64
 	ClientIDMetadataDocuments map[string]StoreClientIDMetadataDocument
+	Grants                    map[string]oauth2.Grant
 
 	Clock func() time.Time
 
@@ -244,6 +245,7 @@ type MemoryStore struct {
 	ssfReceiverStreamsMutex       sync.RWMutex
 	ssfReceiverTokensMutex        sync.RWMutex
 	ssfRelayMarkersMutex          sync.Mutex
+	grantsMutex                   sync.RWMutex
 
 	clientIDMetadataDocumentsMutex sync.RWMutex
 
@@ -313,6 +315,7 @@ func NewMemoryStore() *MemoryStore {
 		SSFReceiverStreams:       make(map[SSFReceiverStreamKey]*ssfreceiver.StreamRecord),
 		SSFReceiverTokens:        make(map[SSFReceiverTokenMarker]time.Time),
 		SSFRelayMarkers:          make(map[SSFRelayMarker]SSFRelayMark),
+		Grants:                   make(map[string]oauth2.Grant),
 
 		ClientIDMetadataDocuments: make(map[string]StoreClientIDMetadataDocument),
 	}
@@ -1678,8 +1681,10 @@ func (s *MemoryStore) CreateCIBASession(_ context.Context, signature string, req
 		s.CIBARequestIDs = make(map[string]string)
 	}
 
+	id := request.GetID()
+
 	s.CIBASessions[signature] = cloneCIBARequest(request)
-	s.CIBARequestIDs[request.GetID()] = signature
+	s.CIBARequestIDs[id] = signature
 
 	return nil
 }
@@ -1763,6 +1768,8 @@ func (s *MemoryStore) DecideCIBASession(_ context.Context, signature string, req
 		return oauth2.ErrCIBADecided
 	}
 
+	id := request.GetID()
+
 	decided := cloneCIBARequest(request)
 
 	decided.SetLastPolled(stored.GetLastPolled())
@@ -1771,7 +1778,7 @@ func (s *MemoryStore) DecideCIBASession(_ context.Context, signature string, req
 	decided.SetSlowDownCount(stored.GetSlowDownCount())
 
 	s.CIBASessions[signature] = decided
-	s.CIBARequestIDs[request.GetID()] = signature
+	s.CIBARequestIDs[id] = signature
 
 	return nil
 }
@@ -2011,6 +2018,83 @@ func (s *MemoryStore) DeleteSSFStream(ctx context.Context, clientID, streamID st
 }
 
 var _ oauth2.SSFStreamStorage = (*MemoryStore)(nil)
+
+// CreateGrant implements oauth2.GrantManagementStorage.
+func (s *MemoryStore) CreateGrant(_ context.Context, grant *oauth2.Grant) (err error) {
+	if grant == nil || grant.ID == "" {
+		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The grant and its ID are required."))
+	}
+
+	s.grantsMutex.Lock()
+	defer s.grantsMutex.Unlock()
+
+	if s.Grants == nil {
+		s.Grants = make(map[string]oauth2.Grant)
+	}
+
+	if _, ok := s.Grants[grant.ID]; ok {
+		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The grant already exists."))
+	}
+
+	s.Grants[grant.ID] = *grant.Clone()
+
+	return nil
+}
+
+// GetGrant implements oauth2.GrantManagementStorage.
+func (s *MemoryStore) GetGrant(_ context.Context, id string) (grant *oauth2.Grant, err error) {
+	s.grantsMutex.RLock()
+	defer s.grantsMutex.RUnlock()
+
+	stored, ok := s.Grants[id]
+	if !ok {
+		return nil, errorsx.WithStack(oauth2.ErrNotFound)
+	}
+
+	return stored.Clone(), nil
+}
+
+// UpdateGrant implements oauth2.GrantManagementStorage.
+func (s *MemoryStore) UpdateGrant(_ context.Context, grant *oauth2.Grant) (err error) {
+	if grant == nil {
+		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The grant is required."))
+	}
+
+	s.grantsMutex.Lock()
+	defer s.grantsMutex.Unlock()
+
+	stored, ok := s.Grants[grant.ID]
+	if !ok {
+		return errorsx.WithStack(oauth2.ErrNotFound)
+	}
+
+	if stored.Version != grant.Version {
+		return errorsx.WithStack(oauth2.ErrSerializationFailure)
+	}
+
+	updated := *grant.Clone()
+	updated.Version++
+
+	s.Grants[grant.ID] = updated
+
+	return nil
+}
+
+// DeleteGrant implements oauth2.GrantManagementStorage.
+func (s *MemoryStore) DeleteGrant(_ context.Context, id string) (err error) {
+	s.grantsMutex.Lock()
+	defer s.grantsMutex.Unlock()
+
+	if _, ok := s.Grants[id]; !ok {
+		return errorsx.WithStack(oauth2.ErrNotFound)
+	}
+
+	delete(s.Grants, id)
+
+	return nil
+}
+
+var _ oauth2.GrantManagementStorage = (*MemoryStore)(nil)
 
 func validateSSFReceiverStream(record *ssfreceiver.StreamRecord) (err error) {
 	switch {

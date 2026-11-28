@@ -93,7 +93,7 @@ type TokenStorage interface {
 	IsSSFReceiverTokenKnown(ctx context.Context, issuer, streamID, jti string) (known bool, err error)
 
 	// MarkSSFReceiverTokenReceived marks the 'jti' as received until expiresAt, returning oauth2.ErrJTIKnown when
-	// it is already marked.
+	// it is already marked. It keeps the whole of expiresAt or returns an error, and never truncates or wraps it.
 	MarkSSFReceiverTokenReceived(ctx context.Context, issuer, streamID, jti string, expiresAt time.Time) (err error)
 }
 

@@ -103,6 +103,9 @@
 //   - An empty Config.ProcessedSubjectMembers means the seven Complex Subject members of SSF Section 3.3: user,
 //     device, session, application, tenant, org_unit and group.
 //   - A SET older than Config.MaxTokenAge is refused, so replay protection has no gap once its 'jti' is forgotten.
+//   - A SET issued ahead of the clock of the Receiver is accepted, as no specification refuses one. One issued more
+//     than Config.MaxTokenAhead ahead, a year by default, is refused with 'invalid_request', as its 'jti' would have to
+//     be remembered until it is older than Config.MaxTokenAge.
 //
 // # Streams
 //

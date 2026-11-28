@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/handler/rfc9449"
 	"authelia.com/provider/oauth2/internal"
 	"authelia.com/provider/oauth2/internal/consts"
 )
@@ -179,6 +180,31 @@ func TestMemoryStoreDPoP(t *testing.T) {
 	valid, err = s.IsDPoPNonceValid(ctx, "n-1")
 	require.NoError(t, err)
 	assert.True(t, valid)
+}
+
+func TestMemoryStoreGetDPoPNonceExpiry(t *testing.T) {
+	stores := map[string]interface {
+		rfc9449.DPoPNonceStorage
+		rfc9449.DPoPNonceExpiryStorage
+	}{
+		"MemoryStore":          NewMemoryStore(),
+		"HydratingMemoryStore": NewHydratingMemoryStore(),
+	}
+
+	for name, s := range stores {
+		t.Run(name, func(t *testing.T) {
+			exp := time.Now().Add(time.Minute)
+
+			_, err := s.GetDPoPNonceExpiry(t.Context(), "n-1")
+			assert.ErrorIs(t, err, oauth2.ErrNotFound)
+
+			require.NoError(t, s.CreateDPoPNonce(t.Context(), "n-1", exp))
+
+			actual, err := s.GetDPoPNonceExpiry(t.Context(), "n-1")
+			require.NoError(t, err)
+			assert.True(t, actual.Equal(exp))
+		})
+	}
 }
 
 func TestMemoryStoreRotateRefreshTokenReportsAnInactiveToken(t *testing.T) {

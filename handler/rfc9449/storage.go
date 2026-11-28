@@ -37,6 +37,14 @@ type DPoPNonceStorage interface {
 	IsDPoPNonceValid(ctx context.Context, nonce string) (valid bool, err error)
 }
 
+// DPoPNonceExpiryStorage is optionally implemented by a DPoPNonceStorage which can report when a nonce it persists
+// expires. Without it the expiry of a stored nonce is not known to oauth2.DPoPNonceExpiryStrategy.
+type DPoPNonceExpiryStorage interface {
+	// GetDPoPNonceExpiry returns the exp the nonce was persisted until by CreateDPoPNonce, or oauth2.ErrNotFound
+	// when the nonce does not exist.
+	GetDPoPNonceExpiry(ctx context.Context, nonce string) (exp time.Time, err error)
+}
+
 // Storage is the combined storage required by the DPoP handler and default strategy.
 type Storage interface {
 	DPoPReplayStorage

@@ -164,10 +164,15 @@ type cibaRequestOptions struct {
 type cibaFlow struct {
 	ts       *httptest.Server
 	provider oauth2.Provider
+	store    cibaFlowStore
 	key      *rsa.PrivateKey
 
 	mu      sync.Mutex
 	pending string
+}
+
+type cibaFlowStore interface {
+	GetCIBASessionByRequestID(ctx context.Context, requestID string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error)
 }
 
 func newCIBAFlow(t *testing.T, newStore func() (any, map[string]oauth2.Client), configure ...func(*oauth2.Config)) *cibaFlow {
@@ -226,6 +231,11 @@ func newCIBAFlow(t *testing.T, newStore func() (any, map[string]oauth2.Client), 
 	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}
 
 	flow := &cibaFlow{key: key}
+
+	var ok bool
+
+	flow.store, ok = store.(cibaFlowStore)
+	require.True(t, ok)
 
 	flow.provider = compose.Compose(
 		config,
@@ -307,6 +317,16 @@ func newCIBAFlow(t *testing.T, newStore func() (any, map[string]oauth2.Client), 
 	t.Cleanup(flow.ts.Close)
 
 	return flow
+}
+
+func (f *cibaFlow) polled() (polled bool) {
+	f.mu.Lock()
+	requestID := f.pending
+	f.mu.Unlock()
+
+	request, err := f.store.GetCIBASessionByRequestID(context.Background(), requestID, openid.NewDefaultSession())
+
+	return err == nil && request.GetPollID() != "" && !request.GetLastPolled().IsZero()
 }
 
 // authenticate makes a backchannel authentication request for the test subject and returns the 'auth_req_id'.

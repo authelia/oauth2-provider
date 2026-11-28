@@ -555,6 +555,7 @@ type (
 		exposeDebug     bool
 		challenge       string
 		allow           string
+		dpopNonce       bool
 
 		// Fields for globalization.
 		hintIDField string
@@ -818,6 +819,19 @@ func (e *RFC6749Error) WithDescription(description string) *RFC6749Error {
 func (e *RFC6749Error) WithCode(code int) *RFC6749Error {
 	err := *e
 	err.CodeField = code
+
+	return &err
+}
+
+// WithDPoPNonce returns a copy of the receiver which the token endpoint answers with a fresh nonce in the DPoP-Nonce
+// header when DPoP is enabled, as it does for the 'use_dpop_nonce' error. It is for an answer to a request whose DPoP
+// proof carries no nonce the client can continue with, which is not itself refused for that.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8.2
+func (e *RFC6749Error) WithDPoPNonce() *RFC6749Error {
+	err := *e
+	err.dpopNonce = true
 
 	return &err
 }

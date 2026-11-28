@@ -153,6 +153,19 @@ type DPoPStrategy interface {
 	ValidateDPoPNonce(ctx context.Context, nonce string) (err error)
 }
 
+// DPoPNonceExpiryStrategy is the half of the RFC 9449 strategy which reports when a server nonce expires, which an
+// endpoint holding a request open needs to answer it while the nonce of its proof is still valid. It is not part of
+// DPoPStrategy; *rfc9449.DefaultStrategy implements it, and it is asserted at the point of use.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-11.1
+type DPoPNonceExpiryStrategy interface {
+	// GetDPoPNonceExpiry returns the instant from which ValidateDPoPNonce no longer accepts the nonce. It returns the
+	// error ValidateDPoPNonce returns when the nonce is not valid, and the zero time without an error when the nonce
+	// is valid but the instant it expires is not known.
+	GetDPoPNonceExpiry(ctx context.Context, nonce string) (expiry time.Time, err error)
+}
+
 // DPoPResourceStrategy is the resource-server half of the RFC 9449 strategy, which an endpoint accepting an access
 // token as a credential needs. It is not part of DPoPStrategy; *rfc9449.DefaultStrategy implements it, and it is
 // asserted at the point of use.

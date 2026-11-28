@@ -81,8 +81,22 @@ func (c *TokenHandler) ValidateCodeAndSession(ctx context.Context, _ oauth2.Acce
 // the grant when the request is invalidated while it is held. A first poll is never 'slow_down'. Tokens
 // issued internally for an approved push request skip the push rejection and the polling checks.
 //
+// The DPoP proof of a poll is validated once the request is approved, so a poll carrying one is held only while the
+// proof and, when a server nonce is required, its nonce remain acceptable. An 'authorization_pending' or 'slow_down'
+// answer to a poll whose proof has no nonce, has one which is not valid, has one which expires before the long polling
+// timeout would otherwise end the hold, or has one which no longer remains valid by the time the poll is recorded or
+// the request is read, supplies a new nonce in the DPoP-Nonce header, which the client uses for its next request once
+// the interval has elapsed. An approval read once the proof or its nonce no longer remains acceptable is answered
+// 'authorization_pending' and redeemed by the next poll; every other outcome is answered as it is read. When the
+// oauth2.DPoPStrategy does not report the expiry as an oauth2.DPoPNonceExpiryStrategy, the nonce is validated on every
+// read of a held poll instead.
+//
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.3
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.11
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-4.3
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8.2
 func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.AccessRequester) (code string, signature string, r oauth2.Requester, err error) {
 	if code = request.GetRequestForm().Get(consts.FormParameterAuthReqID); code == "" {
 		return "", "", nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'auth_req_id' parameter is required."))
@@ -119,6 +133,8 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 		interval = c.Config.GetCIBAPollingInterval(ctx)
 	}
 
+	hold := c.longPollingTimeout(ctx, request.GetClient(), now)
+
 	// The client waits the interval between polling requests, measured from the instant the previous one was sent, not
 	// before the first, so a poll is only early when one was made before it. The interval grows by 5 seconds for this
 	// and every later request after each 'slow_down'.
@@ -127,7 +143,7 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.11
 	if last := stored.GetLastPolled(); !last.IsZero() && now.Before(last.Add(interval)) {
-		return code, signature, nil, c.slowDown(ctx, signature, stored, now, interval)
+		return code, signature, nil, c.slowDown(ctx, signature, stored, now, interval, hold.nonce)
 	}
 
 	// The poll is recorded before it is held open, so a poll overlapping it is answered 'slow_down' within the interval
@@ -143,15 +159,15 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 		return "", "", nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	if timeout := c.longPollingTimeout(ctx, request.GetClient(), now); timeout > 0 {
+	if hold.timeout > 0 {
 		var decided bool
 
-		if r, decided, err = c.longPoll(ctx, request, code, signature, base, poll, timeout); decided {
+		if r, decided, err = c.longPoll(ctx, request, code, signature, base, poll, &hold); decided {
 			return code, signature, r, err
 		}
 	}
 
-	return "", "", nil, errorsx.WithStack(oauth2.ErrAuthorizationPending.WithHint("The end-user has not yet been authenticated."))
+	return "", "", nil, errorsx.WithStack(withDPoPNonce(oauth2.ErrAuthorizationPending.WithHint("The end-user has not yet been authenticated."), hold.nonce))
 }
 
 // evaluate decides the outcome for a stored authentication request. It returns pending as true only for a request
@@ -204,7 +220,7 @@ func (c *TokenHandler) evaluate(ctx context.Context, request oauth2.AccessReques
 // answers 'invalid_request' once the configured slow down limit is exceeded.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.11
-func (c *TokenHandler) slowDown(ctx context.Context, signature string, stored oauth2.BackChannelAuthenticationRequester, now time.Time, interval time.Duration) (err error) {
+func (c *TokenHandler) slowDown(ctx context.Context, signature string, stored oauth2.BackChannelAuthenticationRequester, now time.Time, interval time.Duration, nonce bool) (err error) {
 	count := stored.GetSlowDownCount() + 1
 
 	stored.SetLastPolled(now)
@@ -224,54 +240,38 @@ func (c *TokenHandler) slowDown(ctx context.Context, signature string, stored oa
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	return errorsx.WithStack(oauth2.ErrSlowDown.WithHintf("The client polled within [%d] seconds of its previous request.", int(interval.Seconds())))
+	return errorsx.WithStack(withDPoPNonce(oauth2.ErrSlowDown.WithHintf("The client polled within [%d] seconds of its previous request.", int(interval.Seconds())), nonce))
 }
 
-// longPollingTimeout returns how long a pending poll is held open. The DPoP proof of the poll is validated once the
-// hold ends, so a poll carrying one is held only while the proof remains acceptable, measured from both the receipt of
-// the request and the proof's 'iat', and is not held when a server nonce is required but the proof carries no valid
-// one. The clock skew is the one the proof is accepted with for the client, as oauth2.GetDPoPClockSkew returns.
+// longPollingTimeout returns how a pending poll is held open and answered. The DPoP proof of the poll is validated
+// once the hold ends, so a poll carrying one is held only while the proof remains acceptable, measured from both the
+// receipt of the request and the proof's 'iat', and while the server nonce it is required to carry remains valid. The
+// clock skew is the one the proof is accepted with for the client, as oauth2.GetDPoPClockSkew returns.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1
 // See: https://www.rfc-editor.org/rfc/rfc9449#section-4.3
-func (c *TokenHandler) longPollingTimeout(ctx context.Context, client oauth2.Client, receivedAt time.Time) (timeout time.Duration) {
-	if timeout = c.Config.GetCIBALongPollingTimeout(ctx); timeout <= 0 {
-		return 0
-	}
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8
+func (c *TokenHandler) longPollingTimeout(ctx context.Context, client oauth2.Client, receivedAt time.Time) (hold pollHold) {
+	hold.timeout = c.Config.GetCIBALongPollingTimeout(ctx)
 
 	config, ok := c.Config.(oauth2.DPoPConfigProvider)
 	if !ok || !config.GetDPoPEnabled(ctx) {
-		return timeout
+		return hold
 	}
 
 	r := oauth2.RequestFromContext(ctx)
 	if r == nil {
-		return timeout
+		return hold
 	}
 
 	headers := r.Header.Values(consts.HeaderDPoP)
-
-	switch len(headers) {
-	case 0:
-		return timeout
-	case 1:
-	default:
-		return 0
+	if len(headers) == 0 {
+		return hold
 	}
 
 	claims, ok := unverifiedDPoPProofClaims(headers[0])
-	if !ok {
-		return 0
-	}
-
-	if config.GetDPoPNonceRequired(ctx) {
-		if claims.Nonce == "" {
-			return 0
-		}
-
-		if strategy := config.GetDPoPStrategy(ctx); strategy != nil && strategy.ValidateDPoPNonce(ctx, claims.Nonce) != nil {
-			return 0
-		}
+	if len(headers) != 1 || !ok {
+		return pollHold{}
 	}
 
 	now := time.Now()
@@ -285,12 +285,90 @@ func (c *TokenHandler) longPollingTimeout(ctx context.Context, client oauth2.Cli
 		}
 	}
 
-	// The margin leaves time for the binding handlers to validate the proof after the last read.
-	if remaining := expires.Sub(now) - longPollingInterval; remaining < timeout {
-		return max(remaining, 0)
+	if config.GetDPoPNonceRequired(ctx) {
+		expiry, revalidate, err := dpopNonceExpiry(ctx, config.GetDPoPStrategy(ctx), claims.Nonce)
+		if err != nil {
+			return pollHold{nonce: true}
+		}
+
+		hold.revalidate = revalidate
+
+		if !expiry.IsZero() && expiry.Before(expires) {
+			expires, hold.renew = expiry, true
+
+			if expiry.Sub(now)-longPollingInterval < hold.timeout {
+				hold.nonce = true
+			}
+		}
 	}
 
-	return timeout
+	// The margin leaves time for the binding handlers to validate the proof after the last read.
+	hold.deadline = expires.Add(-longPollingInterval)
+	hold.timeout = max(min(hold.timeout, hold.deadline.Sub(now)), 0)
+
+	return hold
+}
+
+type pollHold struct {
+	timeout    time.Duration
+	deadline   time.Time
+	nonce      bool
+	renew      bool
+	revalidate func(ctx context.Context) (err error)
+}
+
+func (h *pollHold) remaining() (timeout time.Duration) {
+	if h.deadline.IsZero() {
+		return h.timeout
+	}
+
+	return min(h.timeout, time.Until(h.deadline))
+}
+
+func (h *pollHold) suppress(pending bool, err error) (suppress bool) {
+	return (pending || err == nil) && h.expired()
+}
+
+func (h *pollHold) expired() (expired bool) {
+	if h.deadline.IsZero() || time.Now().Before(h.deadline) {
+		return false
+	}
+
+	if h.renew {
+		h.nonce = true
+	}
+
+	return true
+}
+
+func dpopNonceExpiry(ctx context.Context, strategy oauth2.DPoPStrategy, nonce string) (expiry time.Time, revalidate func(ctx context.Context) (err error), err error) {
+	if nonce == "" {
+		return time.Time{}, nil, errorsx.WithStack(oauth2.ErrUseDPoPNonce)
+	}
+
+	if strategy == nil {
+		return time.Time{}, nil, nil
+	}
+
+	if s, ok := strategy.(oauth2.DPoPNonceExpiryStrategy); ok {
+		if expiry, err = s.GetDPoPNonceExpiry(ctx, nonce); err != nil || !expiry.IsZero() {
+			return expiry, nil, err
+		}
+	} else if err = strategy.ValidateDPoPNonce(ctx, nonce); err != nil {
+		return time.Time{}, nil, err
+	}
+
+	return time.Time{}, func(ctx context.Context) (err error) {
+		return strategy.ValidateDPoPNonce(ctx, nonce)
+	}, nil
+}
+
+func withDPoPNonce(err *oauth2.RFC6749Error, nonce bool) *oauth2.RFC6749Error {
+	if nonce {
+		return err.WithDPoPNonce()
+	}
+
+	return err
 }
 
 // dpopProofClaims are the claims of a DPoP proof that bound how long a poll carrying it is held open.
@@ -319,11 +397,19 @@ func unverifiedDPoPProofClaims(proof string) (claims dpopProofClaims, ok bool) {
 	return claims, true
 }
 
-// longPoll reads the authentication request every 500 milliseconds until it is no longer pending, the timeout elapses
-// or the context is done. It returns decided as true with the outcome once the request is no longer pending.
+// longPoll reads the authentication request every 500 milliseconds until it is no longer pending, the timeout elapses,
+// the nonce of a proof whose expiry is not known is no longer valid or the context is done. It returns decided as true
+// with the outcome once the request is no longer pending.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1
-func (c *TokenHandler) longPoll(ctx context.Context, request oauth2.AccessRequester, code, signature string, base oauth2.Session, poll string, timeout time.Duration) (r oauth2.Requester, decided bool, err error) {
+func (c *TokenHandler) longPoll(ctx context.Context, request oauth2.AccessRequester, code, signature string, base oauth2.Session, poll string, hold *pollHold) (r oauth2.Requester, decided bool, err error) {
+	timeout := hold.remaining()
+	if timeout <= 0 {
+		hold.expired()
+
+		return nil, false, nil
+	}
+
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
@@ -335,6 +421,8 @@ func (c *TokenHandler) longPoll(ctx context.Context, request oauth2.AccessReques
 		case <-ctx.Done():
 			return nil, false, nil
 		case <-timer.C:
+			hold.expired()
+
 			return nil, false, nil
 		case <-ticker.C:
 		}
@@ -357,8 +445,20 @@ func (c *TokenHandler) longPoll(ctx context.Context, request oauth2.AccessReques
 
 		var pending bool
 
-		if r, pending, err = c.evaluate(ctx, request, code, stored, gerr); !pending {
+		r, pending, err = c.evaluate(ctx, request, code, stored, gerr)
+
+		if hold.suppress(pending, err) {
+			return nil, false, nil
+		}
+
+		if !pending {
 			return r, true, err
+		}
+
+		if hold.revalidate != nil && hold.revalidate(ctx) != nil {
+			hold.nonce = true
+
+			return nil, false, nil
 		}
 	}
 }

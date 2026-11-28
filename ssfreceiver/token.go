@@ -25,6 +25,10 @@ const (
 	// positive, and the oldest 'iat' accepted when Config.MaxTokenAge is zero and Config.TokenRetention is not
 	// positive.
 	DefaultTokenRetention = 30 * 24 * time.Hour
+
+	// DefaultMaxTokenAhead is the furthest ahead of the clock of the Receiver an 'iat' is accepted when
+	// Config.MaxTokenAhead is zero.
+	DefaultMaxTokenAhead = 365 * 24 * time.Hour
 )
 
 // The descriptions of a SetError are fixed, and never hold a value of the SET.
@@ -38,6 +42,7 @@ var (
 	errSetHeader           = &SetError{Code: SetErrorInvalidRequest, Description: "The SET does not have the 'secevent+jwt' type header, or is encrypted without the headers of a nested JWT."}
 	errSetClaims           = &SetError{Code: SetErrorInvalidRequest, Description: "The claims of the SET are not valid."}
 	errSetTooOld           = &SetError{Code: SetErrorInvalidRequest, Description: "The SET was issued too long ago."}
+	errSetTooFarAhead      = &SetError{Code: SetErrorInvalidRequest, Description: "The SET was issued too far ahead of the current time."}
 	errSetEvent            = &SetError{Code: SetErrorInvalidRequest, Description: "The event of the SET is not valid."}
 	errSetSigningAlgorithm = &SetError{Code: SetErrorInvalidKey, Description: "The signature algorithm of the SET is not allowed."}
 	errSetKeyAlgorithm     = &SetError{Code: SetErrorInvalidKey, Description: "The key management algorithm of the SET is not allowed."}
@@ -174,7 +179,7 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 	}
 
 	// RFC 8417 Section 2.2: the 'iat' is the time the SET was issued, and no specification has a Receiver refuse one
-	// which is ahead of its clock.
+	// for being ahead of its clock.
 	if claims.IssuedAt != nil && claims.IssuedAt.Unix() > now.Unix() {
 		faults &^= jwt.ValidationErrorIssuedAt
 	}
@@ -194,9 +199,16 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 		return reject(errSetClaims)
 	}
 
-	// A SET older than the time its 'jti' is remembered for could be replayed, so it is refused.
-	if age, ok := r.maxTokenAge(); ok && now.Sub(claims.GetIssuedAtSafe()) > age {
-		return reject(errSetTooOld)
+	// A SET older than the time its 'jti' is remembered for could be replayed, so it is refused. A SET is accepted
+	// until its 'iat' is that old, so one issued too far ahead to be remembered until then is refused too.
+	if age, ok := r.maxTokenAge(); ok {
+		if now.Sub(claims.GetIssuedAtSafe()) > age {
+			return reject(errSetTooOld)
+		}
+
+		if ahead, bounded := r.maxTokenAhead(); bounded && claims.GetIssuedAtSafe().After(now.Add(ahead)) {
+			return reject(errSetTooFarAhead)
+		}
 	}
 
 	event = &ReceivedEvent{
@@ -204,6 +216,7 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 		Claims:    claims,
 		Token:     signed,
 		Encrypted: encrypted,
+		validated: now,
 	}
 
 	// The secrets of the stream are not handed to the application.
@@ -293,8 +306,10 @@ func (r *Receiver) isTokenKnown(ctx context.Context, event *ReceivedEvent) (know
 }
 
 // markTokenReceived remembers the SET of the event until the later of Config.TokenRetention from now and the time its
-// 'iat' is older than Config.MaxTokenAge, so a SET is refused by age before it is forgotten. A SET another delivery
-// marked in the meantime is not an error.
+// 'iat' is older than Config.MaxTokenAge, so a SET is refused by age before it is forgotten. That time is never later
+// than Config.MaxTokenAhead and Config.MaxTokenAge from the later of the validation of the SET and now, which is the
+// latest one of a SET that is accepted, so a clock which steps back after the validation does not shorten it. A SET
+// another delivery marked in the meantime is not an error.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8417#section-2.2
 func (r *Receiver) markTokenReceived(ctx context.Context, event *ReceivedEvent) (err error) {
@@ -302,10 +317,24 @@ func (r *Receiver) markTokenReceived(ctx context.Context, event *ReceivedEvent) 
 		return err
 	}
 
-	expires := r.time().Add(r.tokenRetention())
+	now := r.time()
+
+	expires := now.Add(r.tokenRetention())
+
+	if validated := event.validated.Round(0); validated.After(now.Round(0)) {
+		now = validated
+	}
 
 	if age, ok := r.maxTokenAge(); ok {
-		if refused := event.Claims.GetIssuedAtSafe().Add(age); refused.After(expires) {
+		refused := event.Claims.GetIssuedAtSafe().Add(age)
+
+		if ahead, bounded := r.maxTokenAhead(); bounded {
+			if latest := now.Add(ahead).Add(age); refused.After(latest) {
+				refused = latest
+			}
+		}
+
+		if refused.After(expires) {
 			expires = refused
 		}
 	}
@@ -453,6 +482,17 @@ func (r *Receiver) maxTokenAge() (age time.Duration, ok bool) {
 		return r.tokenRetention(), true
 	default:
 		return r.Config.MaxTokenAge, true
+	}
+}
+
+func (r *Receiver) maxTokenAhead() (ahead time.Duration, ok bool) {
+	switch {
+	case r.Config.MaxTokenAhead < 0:
+		return 0, false
+	case r.Config.MaxTokenAhead == 0:
+		return DefaultMaxTokenAhead, true
+	default:
+		return r.Config.MaxTokenAhead, true
 	}
 }
 

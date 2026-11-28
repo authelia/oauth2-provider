@@ -95,8 +95,20 @@ type Config struct {
 	TokenRetention time.Duration
 
 	// MaxTokenAge is the oldest 'iat' accepted, so a SET is refused once its 'jti' may be forgotten. TokenRetention is
-	// used when zero. A negative value disables the check, which permits the replay of a SET that was forgotten.
+	// used when zero. A negative value disables the check, which permits the replay of a SET that was forgotten, and
+	// disables the MaxTokenAhead bound with it.
 	MaxTokenAge time.Duration
+
+	// MaxTokenAhead is the furthest ahead of the clock of the Receiver an 'iat' is accepted while the MaxTokenAge check
+	// is enabled, so the 'jti' of a SET is remembered for no longer than MaxTokenAhead and MaxTokenAge together, unless
+	// TokenRetention is longer.
+	// DefaultMaxTokenAhead is used when zero. It bounds how long a SET is protected from replay and is not a clock
+	// skew allowance: a SET issued ahead of the clock within it is accepted. A negative value disables the bound, and
+	// then a SET is remembered until its 'iat' is older than MaxTokenAge, however late, which a store may refuse.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc8417#section-2.2
+	// See: https://www.rfc-editor.org/rfc/rfc8935#section-2.4
+	MaxTokenAhead time.Duration
 
 	// MaxRequestBytes limits the body of a push delivery request.
 	MaxRequestBytes int64
@@ -312,4 +324,6 @@ type ReceivedEvent struct {
 
 	// Encrypted is true when the SET was received encrypted.
 	Encrypted bool
+
+	validated time.Time
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,6 +24,7 @@ func TestNewAuthorizeRequestErrorResponseMode(t *testing.T) {
 		name     string
 		client   Client
 		redirect string
+		types    []string
 		mode     string
 		scope    string
 		err      error
@@ -91,6 +93,68 @@ func TestNewAuthorizeRequestErrorResponseMode(t *testing.T) {
 			expected: ResponseModeQueryJWT,
 		},
 		{
+			name: "ShouldPreferTheQueryForAMissingResponseType",
+			client: &DefaultResponseModeClient{
+				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowIDToken}},
+				ResponseModes: []ResponseModeType{ResponseModeFragment, ResponseModeQuery},
+			},
+			redirect: "https://client.example.com/cb",
+			types:    []string{},
+			scope:    "foo",
+			err:      ErrInvalidRequest,
+			expected: ResponseModeQuery,
+		},
+		{
+			name: "ShouldPreferTheQueryForAnUnknownResponseType",
+			client: &DefaultResponseModeClient{
+				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowIDToken}},
+				ResponseModes: []ResponseModeType{ResponseModeFragment, ResponseModeQuery},
+			},
+			redirect: "https://client.example.com/cb",
+			types:    []string{"unknown"},
+			scope:    "foo",
+			err:      ErrUnsupportedResponseType,
+			expected: ResponseModeQuery,
+		},
+		{
+			name: "ShouldResolveARegisteredJWTResponseModeForAMissingResponseType",
+			client: &DefaultResponseModeClient{
+				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowIDToken}},
+				ResponseModes: []ResponseModeType{ResponseModeJWT},
+			},
+			redirect: "https://client.example.com/cb",
+			types:    []string{},
+			scope:    "foo",
+			err:      ErrInvalidRequest,
+			expected: ResponseModeQueryJWT,
+		},
+		{
+			name: "ShouldResolveARegisteredJWTResponseModeForAHybridResponseType",
+			client: &DefaultResponseModeClient{
+				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowIDToken}},
+				ResponseModes: []ResponseModeType{ResponseModeJWT},
+			},
+			redirect: "https://client.example.com/cb",
+			types:    []string{consts.ResponseTypeHybridFlowIDToken},
+			mode:     consts.ResponseModeFormPost,
+			scope:    "bar",
+			err:      ErrInvalidScope,
+			expected: ResponseModeFragmentJWT,
+		},
+		{
+			name: "ShouldPreferTheFragmentForAHybridResponseType",
+			client: &DefaultResponseModeClient{
+				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowIDToken}},
+				ResponseModes: []ResponseModeType{ResponseModeQuery, ResponseModeFragment},
+			},
+			redirect: "https://client.example.com/cb",
+			types:    []string{consts.ResponseTypeHybridFlowIDToken},
+			mode:     consts.ResponseModeFormPost,
+			scope:    "bar",
+			err:      ErrInvalidScope,
+			expected: ResponseModeFragment,
+		},
+		{
 			name: "ShouldKeepARegisteredResponseMode",
 			client: &DefaultResponseModeClient{
 				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow}},
@@ -117,6 +181,15 @@ func TestNewAuthorizeRequestErrorResponseMode(t *testing.T) {
 				consts.FormParameterRedirectURI:  {tc.redirect},
 				consts.FormParameterScope:        {tc.scope},
 				consts.FormParameterState:        {"strong-enough-state"},
+				consts.FormParameterNonce:        {"strong-enough-nonce"},
+			}
+
+			if tc.types != nil {
+				if len(tc.types) == 0 {
+					query.Del(consts.FormParameterResponseType)
+				} else {
+					query.Set(consts.FormParameterResponseType, strings.Join(tc.types, " "))
+				}
 			}
 
 			if tc.mode != "" {

@@ -262,12 +262,13 @@ func setAuthorizeErrorClientResponseMode(request *AuthorizeRequest) {
 		}
 	}
 
-	// JWT Secured Authorization Response Mode Section 2.3.4: 'jwt' is 'query.jwt' for the 'code' response type and
-	// 'fragment.jwt' otherwise, which the response types parsed from the form decide, as the request may not have them.
+	// JWT Secured Authorization Response Mode Section 2.3.4: 'jwt' is the default redirect encoding for the response
+	// type, 'query.jwt' where the default response mode is 'query' and 'fragment.jwt' otherwise, which the response
+	// types parsed from the form decide, as the request may not have them.
 	//
 	// See: https://openid.net/specs/oauth-v2-jarm-final.html#section-2.3.4
 	if request.ResponseMode == ResponseModeJWT {
-		if responseTypes.ExactOne(consts.ResponseTypeAuthorizationCodeFlow) {
+		if defaultResponseModeForResponseTypes(responseTypes) == ResponseModeQuery {
 			request.ResponseMode = ResponseModeQueryJWT
 		} else {
 			request.ResponseMode = ResponseModeFragmentJWT
@@ -930,16 +931,17 @@ func (f *Fosite) ParseResponseMode(ctx context.Context, _ *http.Request, request
 }
 
 // defaultResponseModeForResponseTypes returns the response mode for the response types when the 'response_mode'
-// parameter is omitted: 'query' for the 'code' and 'none' response types, and 'fragment' for any other, being the
-// implicit and hybrid flows.
+// parameter is omitted: 'fragment' when they include 'token' or 'id_token', being the implicit and hybrid flows, and
+// 'query' otherwise, which covers the 'code' and 'none' response types and a request whose response type is missing
+// or unknown, as no response type defines another default for it.
 //
 // See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#ResponseModes
 func defaultResponseModeForResponseTypes(responseTypes Arguments) ResponseModeType {
-	if responseTypes.ExactOne(consts.ResponseTypeAuthorizationCodeFlow) || responseTypes.ExactOne(consts.ResponseTypeNone) {
-		return ResponseModeQuery
+	if responseTypes.HasOneOf(consts.ResponseTypeImplicitFlowToken, consts.ResponseTypeImplicitFlowIDToken) {
+		return ResponseModeFragment
 	}
 
-	return ResponseModeFragment
+	return ResponseModeQuery
 }
 
 func (f *Fosite) validateResponseMode(_ context.Context, _ *http.Request, request *AuthorizeRequest) error {

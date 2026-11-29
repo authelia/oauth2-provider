@@ -5,6 +5,7 @@
 package oauth2_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -251,6 +252,77 @@ func TestWriteAccessErrorDoesNotEmitDPoPNonceForOtherErrors(t *testing.T) {
 	assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
 }
 
+// RFC 9449 Section 8 and Section 8.2.
+func TestWriteAccessErrorDPoPNonceForMarkedErrors(t *testing.T) {
+	testCases := []struct {
+		name     string
+		config   *Config
+		strategy bool
+		err      error
+		code     string
+		expected bool
+	}{
+		{name: "ShouldSupplyANonceForAMarkedAuthorizationPending", config: &Config{DPoPEnabled: true}, strategy: true, err: ErrAuthorizationPending.WithDPoPNonce(), code: "authorization_pending", expected: true},
+		{name: "ShouldSupplyANonceForAMarkedSlowDown", config: &Config{DPoPEnabled: true}, strategy: true, err: ErrSlowDown.WithDPoPNonce(), code: "slow_down", expected: true},
+		{name: "ShouldSupplyANonceForAMarkedErrorWhichIsWrapped", config: &Config{DPoPEnabled: true}, strategy: true, err: errorsx.WithStack(ErrAuthorizationPending.WithDPoPNonce().WithHint("Pending.")), code: "authorization_pending", expected: true},
+		{name: "ShouldNotSupplyANonceForAuthorizationPending", config: &Config{DPoPEnabled: true}, strategy: true, err: ErrAuthorizationPending, code: "authorization_pending"},
+		{name: "ShouldNotSupplyANonceForSlowDown", config: &Config{DPoPEnabled: true}, strategy: true, err: ErrSlowDown, code: "slow_down"},
+		{name: "ShouldNotSupplyANonceForInvalidGrant", config: &Config{DPoPEnabled: true}, strategy: true, err: ErrInvalidGrant, code: "invalid_grant"},
+		{name: "ShouldNotSupplyANonceForInvalidDPoPProof", config: &Config{DPoPEnabled: true}, strategy: true, err: ErrInvalidDPoPProof, code: "invalid_dpop_proof"},
+		{name: "ShouldNotSupplyANonceWhenDPoPIsDisabled", config: &Config{}, strategy: true, err: ErrAuthorizationPending.WithDPoPNonce(), code: "authorization_pending"},
+		{name: "ShouldNotSupplyANonceWithoutAStrategy", config: &Config{DPoPEnabled: true}, err: ErrAuthorizationPending.WithDPoPNonce(), code: "authorization_pending"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.strategy {
+				tc.config.DPoPStrategy = rfc9449.NewDefaultStrategy(tc.config, storage.NewMemoryStore())
+			}
+
+			provider := &Fosite{Config: tc.config}
+
+			rw := httptest.NewRecorder()
+
+			provider.WriteAccessError(t.Context(), rw, NewAccessRequest(&DefaultSession{}), tc.err)
+
+			var body map[string]any
+
+			require.NoError(t, json.Unmarshal(rw.Body.Bytes(), &body))
+
+			assert.Equal(t, http.StatusBadRequest, rw.Code)
+			assert.Equal(t, tc.code, body["error"])
+			assert.Equal(t, consts.CacheControlNoStore, rw.Header().Get(consts.HeaderCacheControl))
+
+			nonces := rw.Header().Values(consts.HeaderDPoPNonce)
+
+			if !tc.expected {
+				assert.Empty(t, nonces)
+
+				return
+			}
+
+			require.Len(t, nonces, 1)
+			assert.NoError(t, tc.config.DPoPStrategy.ValidateDPoPNonce(t.Context(), nonces[0]))
+		})
+	}
+}
+
+func TestWriteAccessErrorWritesAMarkedErrorWhenTheNonceCannotBeIssued(t *testing.T) {
+	provider := &Fosite{Config: &Config{DPoPEnabled: true, DPoPStrategy: &failingNonceDPoPStrategy{}}}
+
+	rw := httptest.NewRecorder()
+
+	provider.WriteAccessError(t.Context(), rw, NewAccessRequest(&DefaultSession{}), ErrAuthorizationPending.WithDPoPNonce())
+
+	var body map[string]any
+
+	require.NoError(t, json.Unmarshal(rw.Body.Bytes(), &body))
+
+	assert.Equal(t, http.StatusBadRequest, rw.Code)
+	assert.Equal(t, "authorization_pending", body["error"])
+	assert.Empty(t, rw.Header().Values(consts.HeaderDPoPNonce))
+}
+
 func TestWriteAccessErrorDoesNotEmitDPoPNonceWithoutStrategy(t *testing.T) {
 	provider := &Fosite{Config: new(Config)}
 
@@ -260,4 +332,12 @@ func TestWriteAccessErrorDoesNotEmitDPoPNonceWithoutStrategy(t *testing.T) {
 	provider.WriteAccessError(t.Context(), rw, requester, ErrUseDPoPNonce)
 
 	assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
+}
+
+type failingNonceDPoPStrategy struct {
+	DPoPStrategy
+}
+
+func (s *failingNonceDPoPStrategy) NewDPoPNonce(context.Context) (string, error) {
+	return "", ErrServerError
 }

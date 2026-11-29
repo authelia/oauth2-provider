@@ -1843,6 +1843,20 @@ func (s *MemoryStore) IsDPoPNonceValid(_ context.Context, nonce string) (bool, e
 	return exp.After(time.Now()), nil
 }
 
+// GetDPoPNonceExpiry implements rfc9449.DPoPNonceExpiryStorage. It returns the time the DPoP nonce is stored until, or
+// oauth2.ErrNotFound when it is not known.
+func (s *MemoryStore) GetDPoPNonceExpiry(_ context.Context, nonce string) (time.Time, error) {
+	s.dpopNoncesMutex.RLock()
+	defer s.dpopNoncesMutex.RUnlock()
+
+	exp, ok := s.DPoPNonces[nonce]
+	if !ok {
+		return time.Time{}, oauth2.ErrNotFound
+	}
+
+	return exp, nil
+}
+
 // ReserveClientRegistration implements oauth2.ClientRegistrationCounterStorage.
 func (s *MemoryStore) ReserveClientRegistration(_ context.Context, key string, max int64) (err error) {
 	s.clientRegistrationCountsMutex.Lock()

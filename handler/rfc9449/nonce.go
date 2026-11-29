@@ -50,9 +50,15 @@ func (s *DefaultStrategy) newStatelessNonce(ctx context.Context, now time.Time) 
 }
 
 func (s *DefaultStrategy) validateStatelessNonce(ctx context.Context, nonce string, now time.Time) (err error) {
+	_, err = s.statelessNonceExpiry(ctx, nonce, now)
+
+	return err
+}
+
+func (s *DefaultStrategy) statelessNonceExpiry(ctx context.Context, nonce string, now time.Time) (expiry time.Time, err error) {
 	raw, err := base64.RawURLEncoding.DecodeString(nonce)
 	if err != nil || len(raw) != statelessNonceLength || raw[0] != statelessNonceVersion {
-		return errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
+		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
 	}
 
 	var (
@@ -61,27 +67,29 @@ func (s *DefaultStrategy) validateStatelessNonce(ctx context.Context, nonce stri
 	)
 
 	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return time.Time{}, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
 	if rotated, err = s.Config.GetRotatedGlobalSecrets(ctx); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return time.Time{}, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
 	payload, tag := raw[:1+statelessNonceTimeLength], raw[1+statelessNonceTimeLength:]
 
 	if !statelessNonceAuthentic(payload, tag, append([][]byte{secret}, rotated...)) {
-		return errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
+		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
 	}
 
 	issued := time.Unix(0, int64(binary.BigEndian.Uint64(payload[1:]))) //nolint:gosec // Authenticated above.
 
+	expiry = issued.Add(s.Config.GetDPoPNonceLifespan(ctx))
+
 	// The nonce was issued by this or a sibling server, so the skew allowed is between server clocks.
-	if issued.After(now.Add(s.Config.GetDPoPClockSkew(ctx))) || now.After(issued.Add(s.Config.GetDPoPNonceLifespan(ctx))) {
-		return errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
+	if issued.After(now.Add(s.Config.GetDPoPClockSkew(ctx))) || now.After(expiry) {
+		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
 	}
 
-	return nil
+	return expiry, nil
 }
 
 func statelessNonceAuthentic(payload, tag []byte, secrets [][]byte) bool {

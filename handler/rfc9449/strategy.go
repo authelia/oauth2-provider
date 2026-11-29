@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"time"
 
 	"authelia.com/provider/jose"
@@ -193,6 +194,36 @@ func (s *DefaultStrategy) ValidateDPoPNonce(ctx context.Context, nonce string) (
 	return nil
 }
 
+// GetDPoPNonceExpiry returns the instant from which ValidateDPoPNonce no longer accepts the nonce, or the error
+// ValidateDPoPNonce returns unless the nonce is valid. A stateless nonce expires the nonce lifespan after the time at
+// the server it carries, which is only read from a nonce authenticated by the global secret or a rotated global
+// secret. A stored nonce expires when the storage reports it does, and the zero time is returned for a valid nonce
+// when the storage does not implement DPoPNonceExpiryStorage.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-11.1
+func (s *DefaultStrategy) GetDPoPNonceExpiry(ctx context.Context, nonce string) (expiry time.Time, err error) {
+	if s.Config.GetDPoPNonceStateless(ctx) {
+		return s.statelessNonceExpiry(ctx, nonce, time.Now())
+	}
+
+	store, ok := s.Store.(DPoPNonceExpiryStorage)
+	if !ok {
+		return time.Time{}, s.ValidateDPoPNonce(ctx, nonce)
+	}
+
+	switch expiry, err = store.GetDPoPNonceExpiry(ctx, nonce); {
+	case errors.Is(err, oauth2.ErrNotFound):
+		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
+	case err != nil:
+		return time.Time{}, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	case !expiry.After(time.Now()):
+		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
+	}
+
+	return expiry, nil
+}
+
 func (s *DefaultStrategy) allowedAlgorithms(ctx context.Context, client oauth2.Client) []jose.SignatureAlgorithm {
 	raw := oauth2.FilterFAPI2SecurityProfileSigningAlgValues(ctx, s.Config, client, s.Config.GetDPoPAllowedJWSAlgorithms(ctx))
 	algs := make([]jose.SignatureAlgorithm, 0, len(raw))
@@ -205,5 +236,6 @@ func (s *DefaultStrategy) allowedAlgorithms(ctx context.Context, client oauth2.C
 }
 
 var (
-	_ oauth2.DPoPStrategy = (*DefaultStrategy)(nil)
+	_ oauth2.DPoPStrategy            = (*DefaultStrategy)(nil)
+	_ oauth2.DPoPNonceExpiryStrategy = (*DefaultStrategy)(nil)
 )

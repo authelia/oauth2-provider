@@ -5,6 +5,7 @@
 package jwt_test
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -306,7 +307,11 @@ func TestJWTClaims_WithScopeField(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			withField := tc.original.WithScopeField(tc.field)
+			// WithScopeField sets the field on its receiver, so it is applied to a copy of the shared fixture.
+			claims := *tc.original
+			claims.Extra = maps.Clone(tc.original.Extra)
+
+			withField := claims.WithScopeField(tc.field)
 			expected := tc.original.ToMap()
 			tc.mutate(expected)
 

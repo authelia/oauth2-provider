@@ -5,6 +5,8 @@
 package integration_test
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -25,22 +27,16 @@ import (
 
 func TestOIDCImplicitFlowPublicClientPKCE(t *testing.T) {
 	testCases := []struct {
-		name      string
-		have      string
-		state     string
-		nonce     string
-		setup     func(t *testing.T)
-		challenge string
-		verifier  string
+		name  string
+		have  string
+		state string
+		setup func(t *testing.T)
 	}{
 		{
-			name:      "should pass id token (id_token code) with PKCE applied.",
-			have:      consts.ResponseTypeHybridFlowIDToken,
-			state:     testState,
-			nonce:     "1111111111111111",
-			setup:     nil,
-			challenge: "J11vOtKUitab04a_N0Ogm0dQBytTgl0fgHzYk4xUryo",
-			verifier:  "e7343b9bee0847e3b589ccb60d124ff81adcba6067b84f79b092f86249111fdc",
+			name:  "should pass id token (id_token code) with PKCE applied.",
+			have:  consts.ResponseTypeHybridFlowIDToken,
+			state: testState,
+			setup: nil,
 		},
 	}
 
@@ -74,14 +70,22 @@ func TestOIDCImplicitFlowPublicClientPKCE(t *testing.T) {
 				tc.setup(t)
 			}
 
+			// The store refuses a nonce or a PKCE code challenge a client used before, so each run uses new ones.
+			//
+			// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
+			nonce := newTestNonce()
+			verifier := newTestNonce() + newTestNonce()
+			sum := sha256.Sum256([]byte(verifier))
+			challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
 			var callbackURL *url.URL
 
 			authURL := oauthClient.AuthCodeURL(
 				tc.state,
 				xoauth2.SetAuthURLParam(consts.FormParameterResponseType, tc.have),
-				xoauth2.SetAuthURLParam(consts.FormParameterNonce, tc.nonce),
+				xoauth2.SetAuthURLParam(consts.FormParameterNonce, nonce),
 				xoauth2.SetAuthURLParam(consts.FormParameterCodeChallengeMethod, consts.PKCEChallengeMethodSHA256),
-				xoauth2.SetAuthURLParam(consts.FormParameterCodeChallenge, tc.challenge),
+				xoauth2.SetAuthURLParam(consts.FormParameterCodeChallenge, challenge),
 			)
 
 			client := &http.Client{
@@ -108,7 +112,7 @@ func TestOIDCImplicitFlowPublicClientPKCE(t *testing.T) {
 				consts.FormParameterGrantType:         {consts.GrantTypeAuthorizationCode},
 				consts.FormParameterClientID:          {testClientIDPublic},
 				consts.FormParameterRedirectURI:       {ts.URL + "/callback"},
-				consts.FormParameterCodeVerifier:      {tc.verifier},
+				consts.FormParameterCodeVerifier:      {verifier},
 			})
 
 			require.NoError(t, err)

@@ -62,6 +62,9 @@ func TestRefreshTokenFlow(t *testing.T) {
 	store.Clients["refresh-client"] = refreshCheckClient
 	store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
 
+	// elapsed is the time from the start of the code exchange to the end of the refresh of the current test case.
+	var elapsed time.Duration
+
 	testCases := []struct {
 		name          string
 		setup         func(t *testing.T)
@@ -223,9 +226,16 @@ func TestRefreshTokenFlow(t *testing.T) {
 				assert.Equal(t, original.RefreshToken, refreshed.RefreshToken)
 				assert.NotEqual(t, original.AccessToken, refreshed.AccessToken)
 
-				// Draft refresh token expiration Section 6.1 on the exchange and the refresh response.
+				// Draft refresh token expiration Section 6.1 on the exchange and the refresh response. The kept refresh
+				// token's timeout counts down from the one given on the exchange, by at least the two seconds the test
+				// waits and by no more than the time which passed.
 				assert.InDelta(t, 60, original.Extra(consts.AccessResponseRefreshTokenTimeout), 5)
-				assert.InDelta(t, 60, refreshed.Extra(consts.AccessResponseRefreshTokenTimeout), 5)
+
+				timeout, ok := original.Extra(consts.AccessResponseRefreshTokenTimeout).(float64)
+				require.True(t, ok)
+
+				assert.LessOrEqual(t, refreshed.Extra(consts.AccessResponseRefreshTokenTimeout), timeout-1)
+				assert.GreaterOrEqual(t, refreshed.Extra(consts.AccessResponseRefreshTokenTimeout), timeout-elapsed.Seconds()-1)
 				assert.Nil(t, refreshed.Extra(consts.AccessResponseAuthorizationExpiresIn))
 
 				refreshed.Expiry = refreshed.Expiry.Add(-time.Hour * 24)
@@ -263,6 +273,8 @@ func TestRefreshTokenFlow(t *testing.T) {
 				return
 			}
 
+			exchanged := time.Now()
+
 			token, err := oauthClient.Exchange(t.Context(), resp.Request.URL.Query().Get("code"))
 			require.NoError(t, err)
 			require.NotEmpty(t, token.AccessToken)
@@ -281,6 +293,9 @@ func TestRefreshTokenFlow(t *testing.T) {
 			time.Sleep(time.Second * 2)
 
 			refreshed, err := tokenSource.Token()
+
+			elapsed = time.Since(exchanged)
+
 			if tc.pass {
 				require.NoError(t, err)
 

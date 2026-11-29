@@ -319,6 +319,19 @@ func newCIBAFlow(t *testing.T, newStore func() (any, map[string]oauth2.Client), 
 	return flow
 }
 
+func (f *cibaFlow) pollID() (id string) {
+	f.mu.Lock()
+	requestID := f.pending
+	f.mu.Unlock()
+
+	request, err := f.store.GetCIBASessionByRequestID(context.Background(), requestID, openid.NewDefaultSession())
+	if err != nil {
+		return ""
+	}
+
+	return request.GetPollID()
+}
+
 func (f *cibaFlow) polled() (polled bool) {
 	f.mu.Lock()
 	requestID := f.pending

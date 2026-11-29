@@ -37,28 +37,52 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 
 				key := newDPoPProofKey(t)
 				id := flow.authenticate(t, cibaClientID, nil)
+				issued := time.Now()
 				nonce := newCIBANonce(t, config)
 
-				go func() {
-					time.Sleep(6 * time.Second)
-					flow.approve(t)
-				}()
+				sent := time.Now()
 
-				status, body, fresh, took := flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: nonce}))
+				status, body, fresh, _ := flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: nonce}))
+				answered := time.Now()
+
+				// The hold ends 500 milliseconds before the nonce expires, which is measured from when it was issued.
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, "authorization_pending", body["error"])
 				assert.NotEmpty(t, fresh)
 				assert.NotEqual(t, nonce, fresh)
-				assert.Greater(t, took, 2*time.Second)
-				assert.Less(t, took, 4*time.Second)
+				assert.True(t, answered.After(issued.Add(config.DPoPNonceLifespan-time.Second)), "the poll was not held until shortly before the nonce expired")
+				assert.True(t, answered.Before(issued.Add(config.DPoPNonceLifespan+time.Second)), "the poll was held past the expiry of the nonce")
 
-				// CIBA Core Section 7.3: the client waits out the interval before it polls again.
-				time.Sleep(5*time.Second - took + 100*time.Millisecond)
+				// CIBA Core Section 7.3: the client waits out the interval, measured from when the poll was sent.
+				time.Sleep(time.Until(sent.Add(5*time.Second + 100*time.Millisecond)))
 
-				status, body, _, took = flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: fresh}))
+				approved := make(chan time.Time, 1)
+
+				// The request is approved once the next poll is held, so the tokens can only come from that held poll.
+				go func(previous string) {
+					for flow.pollID() == previous {
+						time.Sleep(10 * time.Millisecond)
+					}
+
+					at := time.Now()
+
+					flow.approve(t)
+
+					approved <- at
+				}(flow.pollID())
+
+				status, body, _, _ = flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: fresh}))
+				answered = time.Now()
+
 				require.Equal(t, http.StatusOK, status, "token error: %+v", body)
 				assert.Equal(t, oauth2.DPoPAccessToken, body["token_type"])
-				assert.Greater(t, took, 500*time.Millisecond)
+
+				select {
+				case at := <-approved:
+					assert.True(t, answered.After(at), "the poll was answered before the request was approved")
+				case <-time.After(5 * time.Second):
+					require.FailNow(t, "the request was not approved")
+				}
 			})
 
 			t.Run("ShouldSlowDownAPollOverlappingAHoldBoundedByTheNonce", func(t *testing.T) {
@@ -134,16 +158,33 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 				id := flow.authenticate(t, cibaClientID, nil)
 				nonce := newCIBANonce(t, config)
 
+				approved := make(chan time.Time, 1)
+
+				// The request is approved once the poll is held, so the tokens can only come from the held poll.
 				go func() {
-					time.Sleep(time.Second)
+					for !flow.polled() {
+						time.Sleep(10 * time.Millisecond)
+					}
+
+					at := time.Now()
+
 					flow.approve(t)
+
+					approved <- at
 				}()
 
-				status, body, _, took := flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: nonce}))
+				status, body, _, _ := flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: nonce}))
+				answered := time.Now()
+
 				require.Equal(t, http.StatusOK, status, "token error: %+v", body)
 				assert.Equal(t, oauth2.DPoPAccessToken, body["token_type"])
-				assert.Greater(t, took, 500*time.Millisecond)
-				assert.Less(t, took, 3*time.Second)
+
+				select {
+				case at := <-approved:
+					assert.True(t, answered.After(at), "the poll was answered before the request was approved")
+				case <-time.After(5 * time.Second):
+					require.FailNow(t, "the request was not approved")
+				}
 			})
 
 			t.Run("ShouldNotHoldAPollWithoutAValidNonceAndSupplyOne", func(t *testing.T) {
@@ -220,24 +261,46 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 
 				key := newDPoPProofKey(t)
 				id := flow.authenticate(t, cibaClientID, nil)
+				issued := time.Now()
 				nonce := newCIBANonce(t, config)
 
-				status, body, fresh, took := flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: nonce}))
+				status, body, fresh, _ := flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: nonce}))
+				answered := time.Now()
+
+				// The nonce is refused once it expires, which is measured from when it was issued.
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, "authorization_pending", body["error"])
 				assert.NotEmpty(t, fresh)
-				assert.Greater(t, took, 2*time.Second)
-				assert.Less(t, took, 5*time.Second)
+				assert.True(t, answered.After(issued.Add(config.DPoPNonceLifespan-time.Second)), "the poll was not held until the nonce was refused")
+				assert.True(t, answered.Before(issued.Add(config.DPoPNonceLifespan+2*time.Second)), "the poll was held long after the nonce expired")
 
-				go func() {
-					time.Sleep(time.Second)
+				approved := make(chan time.Time, 1)
+
+				// The request is approved once the next poll is held, so the tokens can only come from that held poll.
+				go func(previous string) {
+					for flow.pollID() == previous {
+						time.Sleep(10 * time.Millisecond)
+					}
+
+					at := time.Now()
+
 					flow.approve(t)
-				}()
 
-				status, body, _, took = flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: fresh}))
+					approved <- at
+				}(flow.pollID())
+
+				status, body, _, _ = flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: fresh}))
+				answered = time.Now()
+
 				require.Equal(t, http.StatusOK, status, "token error: %+v", body)
 				assert.Equal(t, oauth2.DPoPAccessToken, body["token_type"])
-				assert.Greater(t, took, 500*time.Millisecond)
+
+				select {
+				case at := <-approved:
+					assert.True(t, answered.After(at), "the poll was answered before the request was approved")
+				case <-time.After(5 * time.Second):
+					require.FailNow(t, "the request was not approved")
+				}
 			})
 
 			t.Run("ShouldAnswerUseDPoPNonceForAnApprovedRequestAndLeaveItRedeemable", func(t *testing.T) {

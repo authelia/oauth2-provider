@@ -49,10 +49,10 @@ func (d *UserAuthorizeHandler) PopulateRFC8628UserAuthorizeEndpointResponse(ctx 
 	}
 
 	switch {
-	case errors.Is(err, oauth2.ErrDeviceAuthorizeDecided), errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrDeviceAuthorizeDecided), oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("Cannot process the request, the user_code is either invalid or expired.").WithWrap(err).WithDebugError(err))
 	case err != nil:
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	return nil
@@ -108,16 +108,16 @@ func (d *UserAuthorizeHandler) HandleRFC8628UserAuthorizeEndpointRequest(ctx con
 	}
 
 	if signature, err = d.Strategy.RFC8628UserCodeSignature(ctx, code); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	switch storedReq, err = d.Storage.GetDeviceCodeSessionByUserCode(ctx, signature, request.GetSession()); {
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errUserCode(oauth2.ErrUserCodeUnknown)
-	case errors.Is(err, oauth2.ErrInvalidatedDeviceCode):
+	case oauth2.IsOutermostError(err, oauth2.ErrInvalidatedDeviceCode):
 		return errUserCode(oauth2.ErrUserCodeDecided)
 	case err != nil:
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	// The parameters of the authorization request are those the client sent in the device authorization request.
@@ -200,14 +200,14 @@ func (d *UserAuthorizeHandler) isUserCodeSubjectBindingEnforced(ctx context.Cont
 func (d *UserAuthorizeHandler) claim(ctx context.Context, storage ClaimStorage, request oauth2.DeviceAuthorizeRequester, subject string) (err error) {
 	switch err = storage.ClaimDeviceCodeSession(ctx, request.GetDeviceCodeSignature(), subject); {
 	case err == nil:
-	case errors.Is(err, oauth2.ErrUserCodeClaimed):
+	case oauth2.IsOutermostError(err, oauth2.ErrUserCodeClaimed):
 		return errUserCode(oauth2.ErrUserCodeClaimed)
-	case errors.Is(err, oauth2.ErrDeviceAuthorizeDecided):
+	case oauth2.IsOutermostError(err, oauth2.ErrDeviceAuthorizeDecided):
 		return errUserCode(oauth2.ErrUserCodeDecided)
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errUserCode(oauth2.ErrUserCodeUnknown)
 	default:
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	request.SetStatus(oauth2.DeviceAuthorizeStatusClaimed)

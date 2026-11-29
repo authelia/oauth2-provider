@@ -54,7 +54,7 @@ func (f *Fosite) NewRFC8628UserAuthorizeRequest(ctx context.Context, r *http.Req
 	ctx = context.WithValue(ctx, RequestContextKey, r)
 
 	for _, h := range f.Config.GetRFC8628UserAuthorizeEndpointHandlers(ctx) {
-		if err = h.HandleRFC8628UserAuthorizeEndpointRequest(ctx, request); err != nil && !errors.Is(err, ErrUnknownRequest) {
+		if err = h.HandleRFC8628UserAuthorizeEndpointRequest(ctx, request); err != nil && !IsOutermostError(err, ErrUnknownRequest) {
 			return nil, err
 		}
 	}

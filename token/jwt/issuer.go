@@ -240,7 +240,11 @@ func keyAlgValues(jwks *jose.JSONWebKeySet, use string) (algs []string) {
 // Issuer provides the JSON Web Keys and algorithms used to issue tokens. The kid, alg, and use values of a lookup
 // select a key as follows: the use value ('sig' or 'enc') and the alg value must match the key exactly, and the kid
 // value must match the key when it is not empty, while an empty kid value matches any key. A lookup which finds no
-// key returns a *JWKLookupError.
+// key MUST return a *JWKLookupError, as must a lookup which finds more keys than it permits. Any other error from
+// GetIssuerStrictJWK, or from IssuerVerificationJWKProvider.GetIssuerVerificationJWK, is treated as a failure of the
+// server to provide the key and not as a rejection of the token being verified or decrypted, as only a token which
+// fails validation is answered as an invalid token (RFC 9068 Section 4). The DefaultStrategy returns such an error
+// wrapped in an *IssuerKeyError.
 //
 // The keys returned by GetIssuerJWK and GetIssuerStrictJWK are the issuing keys, which sign the tokens the server
 // issues. Every algorithm returned by GetIssuerSigningAlgValues must resolve via GetIssuerJWK with an empty kid value
@@ -295,6 +299,7 @@ type IssuerVerificationJWKProvider interface {
 	// GetIssuerVerificationJWK returns the key from the issuing keys and the verification only keys which matches the
 	// kid, alg, and use values, with the semantics of Issuer.GetIssuerStrictJWK: it returns an error when more than
 	// one key matches. A token which has no 'kid' header value can therefore only be verified while a single key has
-	// its algorithm.
+	// its algorithm. A lookup which finds no key MUST return a *JWKLookupError, and any other error is treated as a
+	// failure of the server, as it is for Issuer.GetIssuerStrictJWK.
 	GetIssuerVerificationJWK(ctx context.Context, kid, alg, use string) (jwk *jose.JSONWebKey, err error)
 }

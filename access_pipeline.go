@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/pkg/errors"
-
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/reflection"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -30,10 +28,14 @@ func IsInternalIssuance(ctx context.Context) bool {
 	return internal
 }
 
+func isClientAuthenticationErrorReturned(clientErr error, identified bool, skippable func() bool) bool {
+	return clientErr != nil && (identified || isServerFailure(clientErr) || !skippable())
+}
+
 // handleAccessRequest runs the grant handlers, binding handlers and sender-constraint check on a parsed requester.
 // r is nil for an internally issued request; handlers then see no RequestContextKey and binding handlers bind from the
 // session. It returns a nil requester when no grant handler accepted the request.
-func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, requester *AccessRequest, clientErr error, presented bool) (ar AccessRequester, err error) {
+func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, requester *AccessRequest, clientErr error, identified bool) (ar AccessRequester, err error) {
 	var found = false
 
 	for _, loader := range f.Config.GetTokenEndpointHandlers(ctx) {
@@ -41,13 +43,19 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 			continue
 		}
 
-		if clientErr != nil && (presented || !loader.CanSkipClientAuth(ctx, requester)) {
+		// A failure of the server to authenticate the client is never discarded, and a rejection is only discarded for
+		// a grant which permits an unauthenticated client when the request identifies no client at all.
+		//
+		// See: https://www.rfc-editor.org/rfc/rfc7523#section-3.1
+		// See: https://www.rfc-editor.org/rfc/rfc7521#section-4.1
+		// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+		if isClientAuthenticationErrorReturned(clientErr, identified, func() bool { return loader.CanSkipClientAuth(ctx, requester) }) {
 			return requester, clientErr
 		}
 
 		if err = loader.HandleTokenEndpointRequest(ctx, requester); err == nil {
 			found = true
-		} else if errors.Is(err, ErrUnknownRequest) {
+		} else if IsOutermostError(err, ErrUnknownRequest) {
 			// This is a duplicate because it should already have been handled by
 			// `loader.CanHandleTokenEndpointRequest` but let's keep it for sanity.
 			continue

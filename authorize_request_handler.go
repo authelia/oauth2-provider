@@ -102,6 +102,14 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, isPAR
 	var client Client
 
 	if client, err = GetClient(ctx, f.Config, f.Store, request.GetRequestForm().Get(consts.FormParameterClientID)); err != nil {
+		// A failure to look the client up says nothing about the client, so it is answered as server_error or
+		// temporarily_unavailable.
+		//
+		// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return request, errorsx.WithStack(failure)
+		}
+
 		return request, errorsx.WithStack(ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist.").WithWrap(err).WithDebugError(err))
 	}
 
@@ -431,6 +439,15 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 
 	token, err := strategy.Decode(ctx, assertion, jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterFAPI2SecurityProfileSigningAlgValues(ctx, f.Config, client, f.Config.GetRequestObjectSigningAlgValues(ctx)))...), jwt.WithKeyAlgorithm(jwt.ToKeyAlgorithms(f.Config.GetRequestObjectEncryptionAlgValues(ctx))...), jwt.WithContentEncryption(jwt.ToContentEncryptions(f.Config.GetRequestObjectEncryptionEncValues(ctx))...), jwt.WithJARClient(client))
 	if err != nil {
+		// A transient failure to fetch the 'jwks_uri' of the client says nothing about the Request Object, so it is
+		// answered as temporarily_unavailable and not as invalid_request_object.
+		//
+		// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1
+		// See: https://www.rfc-editor.org/rfc/rfc9101#section-6.2
+		if failure, ok := decodeKeySourceFailure(err); ok {
+			return errorsx.WithStack(failure)
+		}
+
 		return errorsx.WithStack(fmtRequestObjectDecodeError(token, client, issuer, openid, err))
 	}
 
@@ -1007,6 +1024,13 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 
 	var par AuthorizeRequester
 	if par, err = storage.GetPARSession(ctx, requestURI); err != nil {
+		// A failure to look the request up says nothing about the 'request_uri'.
+		//
+		// See: https://www.rfc-editor.org/rfc/rfc9126#section-4
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return false, errorsx.WithStack(failure)
+		}
+
 		return false, errorsx.WithStack(ErrInvalidRequestURI.WithHint("The 'request_uri' provided is invalid, expired, or otherwise incorrect.").WithWrap(err).WithDebugError(err))
 	} else if par == nil {
 		return false, errorsx.WithStack(ErrServerError.WithHint("OAuth 2.0 request could not be processed due to an authorization server configuration issue.").WithDebug("The Pushed Authorization Request is nil."))
@@ -1020,6 +1044,10 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 
 	if !config.GetDisablePushedAuthorizationRequestClientRefetch(ctx) {
 		if client, err = GetClient(ctx, f.Config, f.Store, clientID); err != nil {
+			if failure, ok := IntrospectionServerFailure(err); ok {
+				return false, errorsx.WithStack(failure)
+			}
+
 			return false, errorsx.WithStack(ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist.").WithWrap(err).WithDebugError(err))
 		} else if client == nil {
 			return false, errorsx.WithStack(ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist."))
@@ -1078,9 +1106,13 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 		request.SetClaims(claims)
 	}
 
-	if err = storage.DeletePARSession(ctx, requestURI); errors.Is(err, ErrNotFound) {
+	if err = storage.DeletePARSession(ctx, requestURI); IsOutermostError(err, ErrNotFound) {
 		return false, errorsx.WithStack(ErrInvalidRequestURI.WithHint("The 'request_uri' provided is invalid, expired, or otherwise incorrect.").WithWrap(err).WithDebug("The Pushed Authorization Request session has already been redeemed."))
 	} else if err != nil {
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return false, errorsx.WithStack(failure)
+		}
+
 		return false, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 

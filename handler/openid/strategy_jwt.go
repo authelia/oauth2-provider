@@ -319,6 +319,9 @@ func (h DefaultStrategy) SigningAlgValues(ctx context.Context) (algs []string) {
 //
 // lifespan is ignored if requester.GetSession().IDTokenClaims().ExpirationTime is not zero.
 //
+// A failure to retrieve the JSON Web Key Set of a client the ID Token is encrypted to is returned with its own error
+// name and status, and a hint which names neither the location nor the reason; see oauth2.ClientKeySetEncodeError.
+//
 // TODO: Refactor time permitting.
 //
 //nolint:gocyclo
@@ -471,7 +474,7 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 
 	token, _, err = h.Encode(ctx, mapClaims, append(oauth2.FAPI2SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient()), jwt.WithHeaders(session.IDTokenHeaders()), jwt.WithClient(jwtClient))...)
 
-	return token, err
+	return token, oauth2.ClientKeySetEncodeError(err)
 }
 
 // GenerateBackChannelLogoutToken generates a signed Logout Token for the client with the given subject, session ID,

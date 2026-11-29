@@ -41,7 +41,9 @@ type ClientManager interface {
 	ClientGetter
 
 	// ClientAssertionJWTValid returns an error if the JTI is known for the client or the DB check failed and nil if
-	// the JTI is not known. A JTI is only unique among the JWTs produced by one issuer per RFC 7519 Section 4.1.7, and
+	// the JTI is not known. A known JTI MUST be reported as ErrJTIKnown, as the outermost RFC6749Error of the error,
+	// and any other error which IntrospectionServerFailure reports as a failure is answered as a failure of the server
+	// and not as a replay. A JTI is only unique among the JWTs produced by one issuer per RFC 7519 Section 4.1.7, and
 	// the issuer of a client assertion is the client per RFC 7521 Section 5.2, so the JTI must be scoped to the client.
 	ClientAssertionJWTValid(ctx context.Context, clientID, jti string) (err error)
 

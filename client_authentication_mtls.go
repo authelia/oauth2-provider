@@ -725,6 +725,14 @@ func matchSelfSignedCertificate(ctx context.Context, client AuthenticationMethod
 
 func resolveSelfSignedCertificateJWKS(ctx context.Context, client AuthenticationMethodClient, fetcher jwt.JWKSFetcherStrategy, uri string, refresh bool) (jwks *jose.JSONWebKeySet, err error) {
 	if jwks, err = fetcher.Resolve(ctx, uri, refresh); err != nil {
+		// A transient failure to fetch the 'jwks_uri' of the client says nothing about the client certificate.
+		//
+		// See: https://www.rfc-editor.org/rfc/rfc8705#section-2.2.2
+		// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+		if isTransientFetchFailure(err) {
+			return nil, errorsx.WithStack(errKeySourceFailure(err, hintClientKeySet))
+		}
+
 		return nil, errorsx.WithStack(ErrInvalidClient.
 			WithHint(hintClientCredentialsInvalid).
 			WithWrap(err).

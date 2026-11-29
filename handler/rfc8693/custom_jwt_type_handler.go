@@ -6,7 +6,6 @@ package rfc8693
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"math"
 	"slices"
@@ -340,10 +339,11 @@ func (c *CustomJWTTypeHandler) validateCustomJWTOwner(ctx context.Context, reque
 
 	var owner oauth2.Client
 
-	switch owner, err = oauth2.GetClient(ctx, c.Config, c.Storage, id); {
-	case errors.Is(err, oauth2.ErrTemporarilyUnavailable):
-		return err
-	case err != nil:
+	if owner, err = oauth2.GetClient(ctx, c.Config, c.Storage, id); err != nil {
+		if failure, ok := oauth2.IntrospectionServerFailure(err); ok {
+			return errorsx.WithStack(failure)
+		}
+
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The OAuth 2.0 client %s the token was issued to could not be resolved.", id).WithWrap(err).WithDebugError(err))
 	}
 
@@ -489,7 +489,7 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 	var token string
 
 	if token, _, err = c.Encode(ctx, mapped, append(oauth2.FAPI2SecurityProfileEncodeOptions(ctx, c.Config, request.GetClient()), jwt.WithHeaders(headers), jwt.WithIDTokenClient(request.GetClient()))...); err != nil {
-		return err
+		return oauth2.ClientKeySetEncodeError(err)
 	}
 
 	if err = consumeTokenJTIs(ctx, c.Config, c.Storage, request); err != nil {

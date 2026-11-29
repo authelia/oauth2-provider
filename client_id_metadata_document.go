@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"errors"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -206,7 +205,7 @@ func GetClient(ctx context.Context, config any, store ClientGetter, id string) (
 		return client, nil
 	}
 
-	if !errors.Is(err, ErrNotFound) {
+	if !IsOutermostError(err, ErrNotFound) {
 		return nil, err
 	}
 

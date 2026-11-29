@@ -7,7 +7,6 @@ package oauth2
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"math"
 	"net/url"
 	"slices"
@@ -110,6 +109,14 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 
 	token, err := f.Config.GetJWTStrategy(ctx).Decode(ctx, assertion, jwt.WithSigAlgorithm(jose.SignatureAlgorithm(alg)), jwt.WithClient(&cibaRequestJWTClient{BaseClient: keys, alg: alg}))
 	if err != nil {
+		// A transient failure to fetch the 'jwks_uri' of the client says nothing about the signed authentication
+		// request.
+		//
+		// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.13
+		if failure, ok := decodeKeySourceFailure(err); ok {
+			return nil, nil, errorsx.WithStack(failure)
+		}
+
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The signed authentication request could not be verified.").WithWrap(err).WithDebugError(err))
 	}
 
@@ -165,15 +172,27 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 
 	jti = cibaSignedRequestJTIPrefix + jti
 
+	// A failure of the store to check or record the 'jti' says nothing about the signed authentication request, so it
+	// is not answered as a replay.
+	//
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.13
 	if err = f.Store.ClientAssertionJWTValid(ctx, client.GetID(), jti); err != nil {
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return nil, nil, errorsx.WithStack(failure)
+		}
+
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'jti' claim of the signed authentication request must only be used once.").WithWrap(err).WithDebugError(err))
 	}
 
 	exp, _ := claims.GetExpirationTime()
 
-	if err = f.Store.SetClientAssertionJWT(ctx, client.GetID(), jti, time.Unix(exp.Unix(), 0)); errors.Is(err, ErrJTIKnown) {
+	if err = f.Store.SetClientAssertionJWT(ctx, client.GetID(), jti, time.Unix(exp.Unix(), 0)); IsOutermostError(err, ErrJTIKnown) {
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'jti' claim of the signed authentication request must only be used once.").WithWrap(err).WithDebugError(err))
 	} else if err != nil {
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return nil, nil, errorsx.WithStack(failure)
+		}
+
 		return nil, nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 

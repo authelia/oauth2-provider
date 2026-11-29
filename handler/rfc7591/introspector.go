@@ -6,7 +6,6 @@ package rfc7591
 
 import (
 	"context"
-	"errors"
 	"maps"
 
 	"authelia.com/provider/oauth2"
@@ -44,7 +43,7 @@ func (v *ClientRegistrationTokenIntrospector) IntrospectToken(ctx context.Contex
 	var original oauth2.Requester
 
 	if original, err = v.Store.GetClientRegistrationTokenSession(ctx, signature, request.GetSession()); err != nil {
-		if errors.Is(err, oauth2.ErrNotFound) {
+		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 			return "", errorsx.WithStack(oauth2.ErrUnknownRequest)
 		}
 

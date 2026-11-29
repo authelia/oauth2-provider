@@ -390,7 +390,15 @@ func decryptFault(cause error) (serr *SetError, err error) {
 		return errSetNotDecrypted, nil
 	}
 
-	var lookup *jwt.JWKLookupError
+	var (
+		source *jwt.IssuerKeyError
+		lookup *jwt.JWKLookupError
+	)
+
+	// The key provider of the Receiver failed, which is not a fault of the SET.
+	if errors.As(fault.Inner, &source) {
+		return nil, fmt.Errorf("ssfreceiver: the decryption key of the receiver could not be resolved: %w", fault.Inner)
+	}
 
 	// The Receiver has no key for the 'kid' and 'alg'.
 	if errors.As(fault.Inner, &lookup) {

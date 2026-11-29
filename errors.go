@@ -158,6 +158,15 @@ var (
 		DescriptionField: "The authorization server is currently unable to handle the request due to a temporary overloading or maintenance of the server.",
 		CodeField:        http.StatusServiceUnavailable,
 	}
+	// ErrUnsupportedTokenType is returned when the authorization server does not support the revocation of the presented
+	// token type (the 'unsupported_token_type' error).
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc7009#section-2.2.1
+	ErrUnsupportedTokenType = &RFC6749Error{
+		ErrorField:       errUnsupportedTokenTypeName,
+		DescriptionField: "The authorization server does not support the revocation of the presented token type.",
+		CodeField:        http.StatusBadRequest,
+	}
 	// ErrUnsupportedGrantType is returned when the authorization grant type is not supported by the authorization server (the 'unsupported_grant_type' error).
 	ErrUnsupportedGrantType = &RFC6749Error{
 		ErrorField:       errUnsupportedGrantTypeName,
@@ -478,6 +487,7 @@ const (
 	errNotFoundName                    = "not_found"
 	errConflictName                    = "conflict"
 	errTooManyRequestsName             = "too_many_requests"
+	errUnsupportedTokenTypeName        = "unsupported_token_type"
 	errInvalidStateName                = "invalid_state"
 	errMisconfigurationName            = "misconfiguration"
 	errInsufficientEntropyName         = "insufficient_entropy"
@@ -594,6 +604,48 @@ func AsRFC6749Error(err error) (rfc *RFC6749Error, ok bool) {
 	default:
 		return nil, false
 	}
+}
+
+// IsOutermostError reports whether the outermost error in the chain of err is the sentinel. For a sentinel which is an
+// RFC6749Error the outermost RFC6749Error in the chain, as AsRFC6749Error finds it, must have the error name and
+// status code of the sentinel, so an error which wraps the sentinel in an RFC6749Error of another name or status, such
+// as a failure of the server reported while looking a record up, does not match. Sentinels which share both the error
+// name and the status code, such as ErrTokenExpired and ErrInvalidToken, can not be told apart. For any other
+// sentinel, such as ErrSerializationFailure, the chain must hold the sentinel and the first RFC6749Error found in
+// the chain, if there is one, must not have a 5xx or the 429 status.
+func IsOutermostError(err error, sentinel error) bool {
+	if err == nil || sentinel == nil {
+		return false
+	}
+
+	rfc, ok := AsRFC6749Error(err)
+
+	if expected, isRFC := AsRFC6749Error(sentinel); isRFC {
+		return ok && rfc.ErrorField == expected.ErrorField && rfc.CodeField == expected.CodeField
+	}
+
+	if !errors.Is(err, sentinel) {
+		return false
+	}
+
+	return !ok || (rfc.CodeField < http.StatusInternalServerError && rfc.CodeField != http.StatusTooManyRequests)
+}
+
+// ServerFailureError returns the error to answer a failure which is not a rejection of the request with: the failure
+// IntrospectionServerFailure reports, so that an RFC6749Error with a 5xx or the 429 status is answered as it is, and
+// otherwise ErrServerError wrapping the error. It adds no stack.
+func ServerFailureError(err error) error {
+	if failure, ok := IntrospectionServerFailure(err); ok {
+		return failure
+	}
+
+	return ErrServerError.WithWrap(err).WithDebugError(err)
+}
+
+func isServerFailure(err error) bool {
+	_, ok := IntrospectionServerFailure(err)
+
+	return ok
 }
 
 // ErrorToRFC6749Error returns the first RFC6749Error in the chain of err, as AsRFC6749Error does, otherwise it returns

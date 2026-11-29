@@ -7,8 +7,6 @@ package oauth2
 import (
 	"context"
 
-	"github.com/pkg/errors"
-
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -61,7 +59,7 @@ func (r *TokenRevocationHandler) RevokeToken(ctx context.Context, token string, 
 			break
 		}
 
-		if tt == oauth2.RefreshToken && request != nil && errors.Is(err, oauth2.ErrInactiveToken) {
+		if tt == oauth2.RefreshToken && request != nil && oauth2.IsOutermostError(err, oauth2.ErrInactiveToken) {
 			inactive = request
 		}
 
@@ -178,7 +176,7 @@ func (r *TokenRevocationHandler) handleErrors(errs []error) (err error) {
 	}
 
 	for _, e := range errs {
-		if !errors.Is(e, oauth2.ErrNotFound) && !errors.Is(e, oauth2.ErrInactiveToken) {
+		if !oauth2.IsOutermostError(e, oauth2.ErrNotFound) && !oauth2.IsOutermostError(e, oauth2.ErrInactiveToken) {
 			return errorsx.WithStack(oauth2.ErrTemporarilyUnavailable)
 		}
 	}

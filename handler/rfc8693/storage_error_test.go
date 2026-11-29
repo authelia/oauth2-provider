@@ -30,7 +30,9 @@ func TestExchangeTokenLookupError(t *testing.T) {
 	}{
 		{name: "ShouldAnswerServerErrorForAStorageFailure", err: errors.New("connection refused"), expected: oauth2.ErrServerError},
 		{name: "ShouldAnswerServerErrorForASerializationFailure", err: oauth2.ErrSerializationFailure, expected: oauth2.ErrServerError},
-		{name: "ShouldAnswerServerErrorForAServerSideRFCError", err: oauth2.ErrTemporarilyUnavailable, expected: oauth2.ErrServerError},
+		{name: "ShouldPassThroughAServerSideRFCError", err: oauth2.ErrTemporarilyUnavailable, expected: oauth2.ErrTemporarilyUnavailable},
+		{name: "ShouldPassThroughARateLimit", err: oauth2.ErrTooManyRequests, expected: oauth2.ErrTooManyRequests},
+		{name: "ShouldPassThroughAFailureWrappingAnUnknownToken", err: oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrNotFound), expected: oauth2.ErrTemporarilyUnavailable},
 		{name: "ShouldAnswerInvalidRequestForAnUnknownToken", err: oauth2.ErrNotFound, expected: oauth2.ErrInvalidRequest},
 		{name: "ShouldAnswerInvalidRequestForAWrappedUnknownToken", err: errorsx.WithStack(oauth2.ErrNotFound), expected: oauth2.ErrInvalidRequest},
 		{name: "ShouldAnswerInvalidRequestForARejection", err: oauth2.ErrTokenSignatureMismatch, expected: oauth2.ErrInvalidRequest},
@@ -93,7 +95,7 @@ func TestExchangeTokenLookupError(t *testing.T) {
 
 						assert.ErrorIs(t, err, tc.expected)
 
-						if errors.Is(tc.expected, oauth2.ErrServerError) {
+						if !errors.Is(tc.expected, oauth2.ErrInvalidRequest) {
 							assert.NotErrorIs(t, err, oauth2.ErrInvalidRequest)
 						}
 					})
@@ -210,7 +212,9 @@ func TestCustomJWTSubjectLookupError(t *testing.T) {
 	}{
 		{name: "ShouldAnswerServerErrorForAStorageFailure", err: errors.New("connection refused"), expected: oauth2.ErrServerError},
 		{name: "ShouldAnswerServerErrorForASerializationFailure", err: oauth2.ErrSerializationFailure, expected: oauth2.ErrServerError},
-		{name: "ShouldAnswerServerErrorForAServerSideRFCError", err: oauth2.ErrTemporarilyUnavailable, expected: oauth2.ErrServerError},
+		{name: "ShouldPassThroughAServerSideRFCError", err: oauth2.ErrTemporarilyUnavailable, expected: oauth2.ErrTemporarilyUnavailable},
+		{name: "ShouldPassThroughARateLimit", err: oauth2.ErrTooManyRequests, expected: oauth2.ErrTooManyRequests},
+		{name: "ShouldPassThroughAFailureWrappingAnUnknownToken", err: oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrNotFound), expected: oauth2.ErrTemporarilyUnavailable},
 		{name: "ShouldAnswerInvalidRequestForAnUnknownSubject", err: oauth2.ErrNotFound, expected: oauth2.ErrInvalidRequest, hint: "The 'subject_token' does not identify a subject."},
 		{name: "ShouldKeepARejection", err: oauth2.ErrInvalidRequest.WithHint("No subject found."), expected: oauth2.ErrInvalidRequest, hint: "No subject found."},
 		{name: "ShouldAnswerInvalidRequestForACustomUnknownSubject", err: customNotFoundError{}, expected: oauth2.ErrInvalidRequest, hint: "The 'subject_token' does not identify a subject."},
@@ -218,7 +222,7 @@ func TestCustomJWTSubjectLookupError(t *testing.T) {
 		{name: "ShouldKeepARejectionAsAValue", err: *oauth2.ErrInvalidRequest.WithHint("No subject found."), expected: oauth2.ErrInvalidRequest, hint: "No subject found."},
 		{name: "ShouldKeepAWrappedRejectionAsAValue", err: errorsx.WithStack(*oauth2.ErrAccessDenied), expected: oauth2.ErrAccessDenied},
 		{name: "ShouldAnswerInvalidRequestForAnUnknownSubjectAsAValue", err: *oauth2.ErrNotFound, expected: oauth2.ErrInvalidRequest, hint: "The 'subject_token' does not identify a subject."},
-		{name: "ShouldAnswerServerErrorForAServerSideRFCErrorAsAValue", err: *oauth2.ErrTemporarilyUnavailable, expected: oauth2.ErrServerError},
+		{name: "ShouldPassThroughAServerSideRFCErrorAsAValue", err: *oauth2.ErrTemporarilyUnavailable, expected: oauth2.ErrTemporarilyUnavailable},
 		{name: "ShouldKeepAnOuterValueWrappingAnUnknownSubject", err: *oauth2.ErrAccessDenied.WithWrap(oauth2.ErrNotFound), expected: oauth2.ErrAccessDenied},
 		{name: "ShouldKeepAnOuterPointerWrappingAValue", err: oauth2.ErrAccessDenied.WithWrap(*oauth2.ErrNotFound), expected: oauth2.ErrAccessDenied},
 		{name: "ShouldUseTheFirstRFCErrorOfAJoinedError", err: errors.Join(errors.New("first"), *oauth2.ErrAccessDenied, oauth2.ErrNotFound), expected: oauth2.ErrAccessDenied},
@@ -227,7 +231,9 @@ func TestCustomJWTSubjectLookupError(t *testing.T) {
 		{name: "ShouldKeepAnOuterErrorOverACustomAsMethod", err: oauth2.ErrAccessDenied.WithWrap(customRFCError{err: oauth2.ErrNotFound}), expected: oauth2.ErrAccessDenied},
 		{name: "ShouldAnswerServerErrorForACustomAsMethodWithoutAMatch", err: customRFCError{}, expected: oauth2.ErrServerError},
 		{name: "ShouldNotReportAnUnknownRequest", err: oauth2.ErrUnknownRequest, expected: oauth2.ErrServerError},
-		{name: "ShouldNotReportAWrappedUnknownRequest", err: oauth2.ErrAccessDenied.WithWrap(oauth2.ErrUnknownRequest), expected: oauth2.ErrServerError},
+		{name: "ShouldKeepARefusalWrappingAnUnknownRequest", err: oauth2.ErrAccessDenied.WithWrap(oauth2.ErrUnknownRequest), expected: oauth2.ErrAccessDenied},
+		{name: "ShouldPassThroughAFailureWrappingAnUnknownRequest", err: oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrUnknownRequest), expected: oauth2.ErrTemporarilyUnavailable},
+		{name: "ShouldNotReportAnUnknownRequestWrappingAnotherError", err: oauth2.ErrUnknownRequest.WithWrap(oauth2.ErrAccessDenied), expected: oauth2.ErrServerError},
 		{name: "ShouldNotReportAnUnknownRequestAsAValue", err: *oauth2.ErrUnknownRequest, expected: oauth2.ErrServerError},
 		{name: "ShouldAnswerServerErrorForADecodeError", err: base64.CorruptInputError(1), expected: oauth2.ErrServerError},
 		{name: "ShouldKeepAServerErrorWrappingAnUnknownSubject", err: oauth2.ErrServerError.WithWrap(oauth2.ErrNotFound), expected: oauth2.ErrServerError},
@@ -249,7 +255,7 @@ func TestCustomJWTSubjectLookupError(t *testing.T) {
 
 			require.ErrorIs(t, err, tc.expected)
 			assert.Equal(t, tc.expected.(*oauth2.RFC6749Error).ErrorField, oauth2.ErrorToRFC6749Error(err).ErrorField)
-			assert.NotErrorIs(t, err, oauth2.ErrUnknownRequest)
+			assert.False(t, oauth2.IsOutermostError(err, oauth2.ErrUnknownRequest))
 			assert.Nil(t, request.GetSession().(*DefaultSession).GetSubjectToken())
 
 			if tc.hint != "" {

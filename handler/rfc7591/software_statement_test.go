@@ -336,10 +336,10 @@ func TestApplySoftwareStatement(t *testing.T) {
 			},
 		},
 		{
-			name:      "ShouldReportAnUnreachableKeySetAsAServerError",
+			name:      "ShouldReportAnUnreachableKeySetAsTemporarilyUnavailable",
 			statement: func(t *testing.T) string { return fixture.sign(t, nil) },
 			issuers:   []oauth2.RFC7591TrustedIssuer{{Issuer: testStatementIssuer, JSONWebKeysURI: "http://127.0.0.1:1/jwks.json"}},
-			err:       oauth2.ErrServerError,
+			err:       oauth2.ErrTemporarilyUnavailable,
 			reason:    "The keys of the software statement issuer could not be retrieved.",
 		},
 		{

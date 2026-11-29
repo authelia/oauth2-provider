@@ -96,11 +96,15 @@ func NewDefaultEndpointAuthStrategy(config EndpointAuthStrategyConfig, store Sto
 //   - oauth2.ErrInvalidToken (401) for everything else, per RFC 6750 Section 3.1, so an unknown, expired, or
 //     wrongly audienced token cannot be told apart. Storage and token validation errors are never surfaced in the
 //     client-facing hint.
+//   - The failure itself, such as oauth2.ErrServerError (500) or oauth2.ErrTemporarilyUnavailable (503), when the token
+//     store or the keys of a trusted issuer fail, as oauth2.IntrospectionServerFailure classifies it, since such a
+//     failure says nothing about the token.
 //
 // The client configuration branch reports oauth2.ErrRequestUnauthorized (401) for every failure to resolve or authorize
 // the token itself, and the same codes as above for a malformed Authorization header: oauth2.ErrInvalidRequest (400)
-// when more than one is present, and oauth2.ErrInvalidToken (401) when none is present or the scheme is not Bearer. See
-// RFC 7592 Section 2.
+// when more than one is present, and oauth2.ErrInvalidToken (401) when none is present or the scheme is not Bearer. A
+// failure of the token store is reported as the failure itself, as for the client registration branch. See RFC 7592
+// Section 2.
 func (s *DefaultEndpointAuthStrategy) AuthenticateClientRegistrationRequest(ctx context.Context, r *http.Request, id string) (requester oauth2.Requester, err error) {
 	var tokenString string
 
@@ -155,11 +159,11 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistration(ctx context
 	// A concrete session is passed, never nil: the store hydrates it and ValidateAccessToken reads the expiry back off
 	// it.
 	if requester, err = s.Store.GetAccessTokenSession(ctx, signature, &accessTokenSession{}); err != nil {
-		return nil, errInvalidAccessToken(err)
+		return nil, tokenLookupError(err, errInvalidAccessToken)
 	}
 
 	if err = s.AccessTokenStrategy.ValidateAccessToken(ctx, requester, tokenString); err != nil {
-		return nil, errInvalidAccessToken(err)
+		return nil, tokenLookupError(err, errInvalidAccessToken)
 	}
 
 	// A client resolved from a Client ID Metadata Document is not registered and never registers clients.
@@ -225,8 +229,8 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 	)
 
 	if issuer, opts, err = s.clientRegistrationJWTIssuer(ctx, tokenString); err != nil {
-		if errors.Is(err, oauth2.ErrServerError) {
-			return nil, err
+		if failure, ok := isKeySourceFailure(err); ok {
+			return nil, errKeySourceFailure(failure, "The keys of the access token issuer could not be retrieved.")
 		}
 
 		return nil, errInvalidAccessToken(err)
@@ -235,8 +239,12 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 	var token *jwt.Token
 
 	if token, err = strategy.Decode(ctx, tokenString, opts...); err != nil {
-		if isKeySourceFailure(err) {
-			return nil, errorsx.WithStack(oauth2.ErrServerError.WithHint("The keys of the access token issuer could not be retrieved.").WithWrap(err).WithDebugError(err))
+		if failure, ok := oauth2.IssuerKeySourceFailure(err); ok {
+			return nil, errorsx.WithStack(failure)
+		}
+
+		if failure, ok := isKeySourceFailure(err); ok {
+			return nil, errKeySourceFailure(failure, "The keys of the access token issuer could not be retrieved.")
 		}
 
 		return nil, errInvalidAccessToken(err)
@@ -267,7 +275,7 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 
 	if issuer == s.Config.GetIssuer(ctx) && (!s.Config.GetRFC7591ClientRegistrationStatelessAccessTokens(ctx) || policyClaimLimitsRegistrations(claim)) {
 		if key, err = s.storedCounterKey(ctx, tokenString); err != nil {
-			return nil, errInvalidAccessToken(err)
+			return nil, tokenLookupError(err, errInvalidAccessToken)
 		}
 
 		resolved = true
@@ -377,7 +385,7 @@ func (s *DefaultEndpointAuthStrategy) clientRegistrationJWTIssuer(ctx context.Co
 		var location string
 
 		if location, err = s.discovery.resolve(ctx, s.Config, trusted); err != nil {
-			return "", nil, errorsx.WithStack(oauth2.ErrServerError.WithHint("The keys of the access token issuer could not be retrieved.").WithWrap(err).WithDebugError(err))
+			return "", nil, &keySourceError{err: err}
 		}
 
 		return trusted.Issuer, []jwt.StrategyOpt{
@@ -411,7 +419,7 @@ func jwksKeyFunc(config oauth2.JWKSFetcherStrategyProvider, location string) jwt
 		var jwks *jose.JSONWebKeySet
 
 		if jwks, err = fetcher.Resolve(ctx, location, false); err != nil {
-			return nil, err
+			return nil, &keySourceError{err: err}
 		}
 
 		if key, err = jwt.SearchJWKS(jwks, kid, alg, jwt.JSONWebTokenUseSignature, true); err == nil {
@@ -424,7 +432,7 @@ func jwksKeyFunc(config oauth2.JWKSFetcherStrategyProvider, location string) jwt
 		}
 
 		if jwks, err = fetcher.Resolve(ctx, location, true); err != nil {
-			return nil, err
+			return nil, &keySourceError{err: err}
 		}
 
 		return jwt.SearchJWKS(jwks, kid, alg, jwt.JSONWebTokenUseSignature, true)
@@ -474,6 +482,58 @@ func errInvalidAccessToken(err error) error {
 	return errorsx.WithStack(oauth2.ErrInvalidToken.WithHint("The provided Access Token is not valid.").WithWrap(err).WithDebugError(err))
 }
 
+func errInvalidClientRegistrationToken(err error) error {
+	return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithHint("The provided Client Registration Token is not valid.").WithWrap(err).WithDebugError(err))
+}
+
+func tokenLookupError(err error, rejection func(err error) error) error {
+	if hoauth2.IsTokenRejection(err) {
+		return rejection(err)
+	}
+
+	return errorsx.WithStack(oauth2.ServerFailureError(err))
+}
+
+type keySourceError struct {
+	err error
+}
+
+func (e *keySourceError) Error() string {
+	return e.err.Error()
+}
+
+func (e *keySourceError) Unwrap() error {
+	return e.err
+}
+
+func isKeySourceFailure(err error) (failure error, ok bool) {
+	source, ok := errors.AsType[*keySourceError](err)
+
+	if !ok {
+		var verr *jwt.ValidationError
+
+		if verr, ok = errors.AsType[*jwt.ValidationError](err); !ok || verr.Inner == nil {
+			return nil, false
+		}
+
+		if source, ok = errors.AsType[*keySourceError](verr.Inner); !ok {
+			return nil, false
+		}
+	}
+
+	if failure, ok = oauth2.IntrospectionServerFailure(source.err); ok {
+		return failure, true
+	}
+
+	return oauth2.ErrServerError.WithWrap(source.err).WithDebugError(source.err), true
+}
+
+func errKeySourceFailure(failure error, hint string) error {
+	rfc := oauth2.ErrorToRFC6749Error(failure)
+
+	return errorsx.WithStack((&oauth2.RFC6749Error{ErrorField: rfc.ErrorField, DescriptionField: rfc.DescriptionField, CodeField: rfc.CodeField}).WithHint(hint).WithWrap(failure).WithDebugError(failure))
+}
+
 // authenticateClientConfiguration authenticates a client configuration request (RFC 7592) for the client named by id.
 // The credential is a client management token, resolved from the client registration token namespace.
 //
@@ -500,11 +560,11 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientConfiguration(ctx contex
 	}
 
 	if requester, err = s.Store.GetClientRegistrationTokenSession(ctx, signature, &oauth2.DefaultSession{}); err != nil {
-		return nil, errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithHint("The provided Client Registration Token is not valid.").WithWrap(err).WithDebugError(err))
+		return nil, tokenLookupError(err, errInvalidClientRegistrationToken)
 	}
 
 	if err = s.Strategy.ValidateClientRegistrationToken(ctx, requester, tokenString); err != nil {
-		return nil, errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithHint("The provided Client Registration Token is not valid.").WithWrap(err).WithDebugError(err))
+		return nil, tokenLookupError(err, errInvalidClientRegistrationToken)
 	}
 
 	audience := oauth2.RequestURL(r)

@@ -484,7 +484,7 @@ func (h *IssueHandler) subject(ctx context.Context, request oauth2.AccessRequest
 	subject, err = h.Storage.GetIDJAGSubject(ctx, request, relationship)
 
 	switch {
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return "", errorsx.WithStack(oauth2.ErrAccessDenied.WithDebugf("The subject is not authorized for the audience '%s'.", relationship.Issuer))
 	case err != nil:
 		if _, ok := errors.AsType[*oauth2.RFC6749Error](err); ok {
@@ -509,7 +509,7 @@ func (h *IssueHandler) relationship(ctx context.Context, request oauth2.AccessRe
 	relationship, err = h.Storage.GetIDJAGRelationship(ctx, request, audiences[0])
 
 	switch {
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return nil, errorsx.WithStack(oauth2.ErrInvalidTarget.WithHintf("The audience '%s' is not permitted.", audiences[0]))
 	case err != nil:
 		if _, ok := errors.AsType[*oauth2.RFC6749Error](err); ok {

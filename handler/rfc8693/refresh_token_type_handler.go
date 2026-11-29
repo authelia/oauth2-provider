@@ -199,7 +199,7 @@ func (c *RefreshTokenTypeHandler) validate(ctx context.Context, request oauth2.A
 		if err = c.ValidateRefreshToken(ctx, or, token); err != nil {
 			return nil, nil, errExchangeTokenValidation(err)
 		}
-	case errors.Is(err, oauth2.ErrInactiveToken):
+	case oauth2.IsOutermostError(err, oauth2.ErrInactiveToken):
 		return nil, nil, c.handleRefreshTokenReuse(ctx, request, or, token, signature, role, err)
 	default:
 		return nil, nil, errExchangeTokenLookup(err)
@@ -386,7 +386,7 @@ func (c *RefreshTokenTypeHandler) ownAudience(ctx context.Context, request oauth
 	relationship, err := store.GetIDJAGRelationship(ctx, request, requested[0])
 
 	switch {
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return nil, nil
 	case err != nil:
 		var rfc *oauth2.RFC6749Error

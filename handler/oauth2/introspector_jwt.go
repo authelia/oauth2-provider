@@ -7,7 +7,6 @@ package oauth2
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"authelia.com/provider/oauth2"
@@ -28,10 +27,12 @@ type StatelessJWTStrategy interface {
 // introspector, as for a token it does not handle, when the authorization server is held to the profile, and when
 // Clients is set and the client the token was issued to is a FAPI2SecurityProfileClient held to it, or cannot be
 // resolved for a reason other than not being registered. A storage-backed introspector such as CoreValidator must then
-// be registered after it. A token that is not encrypted, when the client it was issued to registered for encrypted
-// access tokens, is rejected as RFC 9068 Section 4 asks, as is a token without an 'exp' claim and, when Config is an
-// oauth2.IssuerProvider returning an issuer, one whose 'iss' claim is not exactly that issuer. When Clients is set and resolves the client the token was
-// issued to, the returned request carries its current registration rather than a client with only the 'client_id'
+// be registered after it. A failure of the server to resolve the client is carried by the deferral with
+// oauth2.NewDeferredIntrospectionFailure, and is reported when no other introspector accepts or rejects the token. A
+// token that is not encrypted, when the client it was issued to registered for encrypted access tokens, is rejected as
+// RFC 9068 Section 4 asks, as is a token without an 'exp' claim and, when Config is an oauth2.IssuerProvider returning
+// an issuer, one whose 'iss' claim is not exactly that issuer. When Clients is set and resolves the client the token
+// was issued to, the returned request carries its current registration rather than a client with only the 'client_id'
 // claim, so per-client policy such as the scope strategy applies. A token of a client Clients does not resolve, such as
 // one resolved from a Client ID Metadata Document, carries a client with only the 'client_id' claim.
 //
@@ -117,6 +118,10 @@ func (v *StatelessJWTValidator) decode(ctx context.Context, request oauth2.Acces
 
 	if jwt.IsEncryptedJWT(tokenString) {
 		if _, _, _, err = v.Decrypt(ctx, tokenString, jwt.WithClient(client)); err != nil {
+			if failure, ok := oauth2.IssuerKeySourceFailure(err); ok {
+				return nil, oauth2.NewDeferredIntrospectionFailure(failure)
+			}
+
 			return nil, errorsx.WithStack(oauth2.ErrUnknownRequest.WithWrap(err).WithDebugError(err))
 		}
 	}
@@ -158,11 +163,11 @@ func (v *StatelessJWTValidator) validateIssuerAndExpiry(ctx context.Context, tok
 }
 
 func (v *StatelessJWTValidator) validateRegistration(ctx context.Context, request oauth2.Requester, tokenString string) (err error) {
-	registered, deferred := v.registration(ctx, request.GetClient())
+	registered, deferral := v.registration(ctx, request.GetClient())
 
 	switch {
-	case deferred:
-		return oauth2.ErrUnknownRequest
+	case deferral != nil:
+		return deferral
 	case !jwt.IsEncryptedJWT(tokenString) && requiresEncryptedAccessToken(registered):
 		return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithDebug("The provided token is not encrypted, but the client it was issued to registered for encrypted Access Tokens."))
 	}
@@ -174,20 +179,28 @@ func (v *StatelessJWTValidator) validateRegistration(ctx context.Context, reques
 	return nil
 }
 
-func (v *StatelessJWTValidator) registration(ctx context.Context, client oauth2.Client) (registered oauth2.Client, deferred bool) {
+func (v *StatelessJWTValidator) registration(ctx context.Context, client oauth2.Client) (registered oauth2.Client, deferral error) {
 	if v.Clients == nil || client == nil || client.GetID() == "" {
-		return nil, false
+		return nil, nil
 	}
 
 	registered, err := v.Clients.GetClient(ctx, client.GetID())
 
 	switch {
-	case errors.Is(err, oauth2.ErrNotFound):
-		return nil, false
-	case err != nil:
-		return nil, true
+	case err == nil:
+		if oauth2.IsFAPI2SecurityProfileClient(registered) {
+			return registered, oauth2.ErrUnknownRequest
+		}
+
+		return registered, nil
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
+		return nil, nil
 	default:
-		return registered, oauth2.IsFAPI2SecurityProfileClient(registered)
+		if failure, ok := oauth2.IntrospectionServerFailure(err); ok {
+			return nil, oauth2.NewDeferredIntrospectionFailure(failure)
+		}
+
+		return nil, oauth2.ErrUnknownRequest
 	}
 }
 

@@ -401,6 +401,26 @@ func TestHandlerStorageResults(t *testing.T) {
 			err: oauth2.ErrServerError,
 		},
 		{
+			name: "ShouldPassThroughAnIssuerLookupFailureWrappingNotFound",
+			setup: func(f *jwtBearerFixture) string {
+				f.mockStore.EXPECT().GetRFC7523TrustedIssuer(f.ctx, testTrustedIssuer).Return(nil, oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrNotFound))
+
+				return f.createTestAssertion(f.createStandardClaim(), keyID)
+			},
+			err: oauth2.ErrTemporarilyUnavailable,
+			not: oauth2.ErrInvalidGrant,
+		},
+		{
+			name: "ShouldPassThroughAnUnavailableIssuerLookup",
+			setup: func(f *jwtBearerFixture) string {
+				f.mockStore.EXPECT().GetRFC7523TrustedIssuer(f.ctx, testTrustedIssuer).Return(nil, oauth2.ErrTemporarilyUnavailable)
+
+				return f.createTestAssertion(f.createStandardClaim(), keyID)
+			},
+			err: oauth2.ErrTemporarilyUnavailable,
+			not: oauth2.ErrServerError,
+		},
+		{
 			name: "ShouldAnswerServerErrorForANilTrustedIssuer",
 			setup: func(f *jwtBearerFixture) string {
 				f.mockStore.EXPECT().GetRFC7523TrustedIssuer(f.ctx, testTrustedIssuer).Return(nil, nil)
@@ -460,6 +480,28 @@ func TestHandlerStorageResults(t *testing.T) {
 				return f.createTestAssertion(f.createStandardClaim(), keyID)
 			},
 			err: oauth2.ErrAccessDenied,
+		},
+		{
+			name: "ShouldPassThroughASubjectFailureWrappingNotFound",
+			setup: func(f *jwtBearerFixture) string {
+				f.expectVerified(f.createTrustedIssuer())
+				f.mockStore.EXPECT().ResolveRFC7523Subject(f.ctx, gomock.Any(), gomock.Any(), keyID, gomock.Any()).Return("", oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrNotFound))
+
+				return f.createTestAssertion(f.createStandardClaim(), keyID)
+			},
+			err: oauth2.ErrTemporarilyUnavailable,
+			not: oauth2.ErrInvalidGrant,
+		},
+		{
+			name: "ShouldPassThroughAnUnavailableSubjectLookup",
+			setup: func(f *jwtBearerFixture) string {
+				f.expectVerified(f.createTrustedIssuer())
+				f.mockStore.EXPECT().ResolveRFC7523Subject(f.ctx, gomock.Any(), gomock.Any(), keyID, gomock.Any()).Return("", oauth2.ErrTooManyRequests)
+
+				return f.createTestAssertion(f.createStandardClaim(), keyID)
+			},
+			err: oauth2.ErrTooManyRequests,
+			not: oauth2.ErrServerError,
 		},
 		{
 			name: "ShouldAnswerServerErrorForAnotherRFC6749Error",

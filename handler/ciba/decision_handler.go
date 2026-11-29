@@ -6,7 +6,6 @@ package ciba
 
 import (
 	"context"
-	"errors"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -44,12 +43,12 @@ func (h *DecisionHandler) HandleBackChannelAuthenticationDecision(ctx context.Co
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, oauth2.ErrCIBADecided):
+	case oauth2.IsOutermostError(err, oauth2.ErrCIBADecided):
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The backchannel authentication request is already decided.").WithWrap(err).WithDebugError(err))
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errorsx.WithStack(err)
 	default:
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 }
 

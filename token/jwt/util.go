@@ -193,6 +193,25 @@ func (e *JWKLookupError) Error() string {
 	return fmt.Sprintf("Error occurred retrieving the JSON Web Key. %s", e.Description)
 }
 
+// IssuerKeyError is the error the DefaultStrategy wraps a failure of the Issuer to provide a verification or decryption
+// key in, so that it can be told apart from a failure to find or retrieve a key of a client. A lookup which finds no
+// key is a *JWKLookupError and is not wrapped, unless an error in its chain reports a 5xx or the 429 status with a
+// StatusCode method, in which case it is a failure of the key source. A DefaultStrategy which has no Issuer wraps
+// nothing, so a JWT which needs a key of the Issuer is answered as a rejection.
+type IssuerKeyError struct {
+	Err error
+}
+
+// Error returns the message of the wrapped error.
+func (e *IssuerKeyError) Error() string {
+	return e.Err.Error()
+}
+
+// Unwrap returns the wrapped error.
+func (e *IssuerKeyError) Unwrap() error {
+	return e.Err
+}
+
 // RSAMaximumKeySize is the largest accepted modulus for an RSA key supplied by a client. Neither the JOSE layer nor
 // crypto/rsa bounds the modulus, and the cost of verifying a signature grows with the square of its size.
 const RSAMaximumKeySize = 16384

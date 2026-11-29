@@ -242,7 +242,7 @@ func TestTrustedIssuerDiscoveryReportsBothLocations(t *testing.T) {
 	assert.Contains(t, err.Error(), "'"+server.URL+"/tenant/.well-known/openid-configuration' returned the status code 404")
 }
 
-func TestAuthenticateClientRegistrationJWTReportsAnUnreachableKeySetAsAServerError(t *testing.T) {
+func TestAuthenticateClientRegistrationJWTReportsAnUnreachableKeySetAsTemporarilyUnavailable(t *testing.T) {
 	auth, config, _, _ := newJWTAuthFixtures(t)
 
 	signer := newJWTAuthKeyedSigner(t, config, gen.MustRSAKey(), "unreachable-1")
@@ -257,7 +257,8 @@ func TestAuthenticateClientRegistrationJWTReportsAnUnreachableKeySetAsAServerErr
 
 	_, err := auth.AuthenticateClientRegistrationRequest(context.Background(), bindingRequest(oauth2.BearerAccessToken, token, "", nil), "")
 
-	require.ErrorIs(t, err, oauth2.ErrServerError)
+	require.True(t, oauth2.IsOutermostError(err, oauth2.ErrTemporarilyUnavailable), "%v", err)
+	assert.Equal(t, "The keys of the access token issuer could not be retrieved.", oauth2.ErrorToRFC6749Error(err).HintField)
 }
 
 func TestAuthenticateClientRegistrationJWTPrefersTheConfiguredKeySet(t *testing.T) {

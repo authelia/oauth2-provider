@@ -58,9 +58,23 @@ func TestNewDeviceAuthorizeRequest(t *testing.T) {
 					consts.FormParameterScope:    {"foo bar"},
 				},
 			},
-			err: "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. foo",
+			err: "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. Could not find the requested resource(s).",
 			mock: func(store *mock.MockStorage) {
-				store.EXPECT().GetClient(gomock.Any(), "1234").Return(nil, errors.New("foo"))
+				store.EXPECT().GetClient(gomock.Any(), "1234").Return(nil, ErrNotFound)
+			},
+		},
+		{
+			name: "ShouldFailWithServerErrorWhenClientStoreFails",
+			r: &http.Request{
+				Method: http.MethodPost,
+				PostForm: url.Values{
+					consts.FormParameterClientID: {"1234"},
+					consts.FormParameterScope:    {"foo bar"},
+				},
+			},
+			err: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. store failure",
+			mock: func(store *mock.MockStorage) {
+				store.EXPECT().GetClient(gomock.Any(), "1234").Return(nil, errors.New("store failure"))
 			},
 		},
 		{

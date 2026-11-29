@@ -64,12 +64,12 @@ func (f *Fosite) NewBackChannelAuthenticationDecisionRequest(ctx context.Context
 	request, err = storage.GetCIBASessionByRequestID(ctx, requestID, session)
 
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case IsOutermostError(err, ErrNotFound):
 		return nil, errorsx.WithStack(err)
-	case errors.Is(err, ErrInvalidatedCIBASession):
+	case IsOutermostError(err, ErrInvalidatedCIBASession):
 		return nil, errorsx.WithStack(errBackChannelAuthenticationDecided.WithWrap(err).WithDebugError(err))
 	case err != nil:
-		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
+		return nil, errorsx.WithStack(ServerFailureError(err))
 	case request == nil:
 		return nil, errorsx.WithStack(ErrNotFound)
 	}

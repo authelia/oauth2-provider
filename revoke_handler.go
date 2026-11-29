@@ -7,7 +7,6 @@ package oauth2
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -45,7 +44,7 @@ func (f *Fosite) NewRevocationRequest(ctx context.Context, r *http.Request) erro
 	for _, loader := range f.Config.GetRevocationHandlers(ctx) {
 		if err = loader.RevokeToken(ctx, token, tokenTypeHint, client); err == nil {
 			found = true
-		} else if errors.Is(err, ErrUnknownRequest) {
+		} else if IsOutermostError(err, ErrUnknownRequest) {
 			// do nothing.
 		} else if err != nil {
 			return err
@@ -59,35 +58,52 @@ func (f *Fosite) NewRevocationRequest(ctx context.Context, r *http.Request) erro
 	return nil
 }
 
-// WriteRevocationResponse writes a token revocation response. An error is answered with its RFC 6749 Section 5.2 error
-// response, temporarily_unavailable with the status 503, and any other error with server_error.
+// WriteRevocationResponse writes a token revocation response. The outermost RFC6749Error of the error decides the
+// answer. The RFC 6749 Section 5.2 errors, the RFC 7009 Section 2.2.1 unsupported_token_type error,
+// temporarily_unavailable with the status 503, and too_many_requests with the status 429 are answered as they are, the
+// last being for an error raised ahead of the revocation handlers, such as by client authentication. Any other
+// RFC6749Error is answered as invalid_request when its status is below 500 and as server_error otherwise, as is an
+// error which is not an RFC6749Error or has no error name of its own.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.2
+// See: https://www.rfc-editor.org/rfc/rfc7009#section-2.2
+// See: https://www.rfc-editor.org/rfc/rfc7009#section-2.2.1
+// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
 func (f *Fosite) WriteRevocationResponse(ctx context.Context, rw http.ResponseWriter, err error) {
 	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
 	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 
-	switch {
-	case err == nil:
+	if err == nil {
 		rw.WriteHeader(http.StatusOK)
-	case errors.Is(err, ErrInvalidRequest):
-		f.writeRevocationResponseError(ctx, rw, ErrInvalidRequest)
-	case errors.Is(err, ErrInvalidClient):
-		setClientAuthenticationChallenge(rw, ErrorToRFC6749Error(err))
+
+		return
+	}
+
+	rfc, ok := AsRFC6749Error(err)
+
+	switch {
+	case !ok, rfc.ErrorField == "", rfc.ErrorField == errUnknownErrorName:
+		f.writeRevocationResponseError(ctx, rw, ErrServerError)
+	case rfc.ErrorField == errInvalidClientName:
+		setClientAuthenticationChallenge(rw, rfc)
 		f.writeRevocationResponseError(ctx, rw, ErrInvalidClient)
-	case errors.Is(err, ErrInvalidGrant):
-		f.writeRevocationResponseError(ctx, rw, ErrInvalidGrant)
-	case errors.Is(err, ErrUnauthorizedClient):
-		f.writeRevocationResponseError(ctx, rw, ErrUnauthorizedClient)
-	case errors.Is(err, ErrUnsupportedGrantType):
-		f.writeRevocationResponseError(ctx, rw, ErrUnsupportedGrantType)
-	case errors.Is(err, ErrInvalidScope):
-		f.writeRevocationResponseError(ctx, rw, ErrInvalidScope)
-	case errors.Is(err, ErrTemporarilyUnavailable):
-		f.writeRevocationResponseError(ctx, rw, ErrTemporarilyUnavailable)
+	case revocationResponseErrors[rfc.ErrorField] != nil:
+		f.writeRevocationResponseError(ctx, rw, revocationResponseErrors[rfc.ErrorField])
+	case rfc.StatusCode() < http.StatusInternalServerError:
+		f.writeRevocationResponseError(ctx, rw, ErrInvalidRequest)
 	default:
 		f.writeRevocationResponseError(ctx, rw, ErrServerError)
 	}
+}
+
+var revocationResponseErrors = map[string]*RFC6749Error{
+	errInvalidRequestName:         ErrInvalidRequest,
+	errInvalidGrantName:           ErrInvalidGrant,
+	errUnauthorizedClientName:     ErrUnauthorizedClient,
+	errUnsupportedGrantTypeName:   ErrUnsupportedGrantType,
+	errInvalidScopeName:           ErrInvalidScope,
+	errUnsupportedTokenTypeName:   ErrUnsupportedTokenType,
+	errTemporarilyUnavailableName: ErrTemporarilyUnavailable,
+	errTooManyRequestsName:        ErrTooManyRequests,
 }
 
 //nolint:unparam

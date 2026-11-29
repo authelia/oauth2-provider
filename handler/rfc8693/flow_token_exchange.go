@@ -457,11 +457,11 @@ func markTokenJTIs(ctx context.Context, store CustomJWTStorage, jtis []oauth2.To
 	}
 
 	if err = store.SetTokenExchangeCustomJWTs(ctx, jtis); err != nil {
-		if errors.Is(err, oauth2.ErrJTIKnown) {
+		if oauth2.IsOutermostError(err, oauth2.ErrJTIKnown) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'jti' from the token must be used only once.").WithWrap(err))
 		}
 
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	return nil
@@ -619,21 +619,21 @@ func CapIssuedTokenExpiry(ctx context.Context, config oauth2.RFC8693SubjectToken
 }
 
 func errExchangeTokenLookup(err error) error {
-	if errors.Is(err, oauth2.ErrNotFound) || errors.Is(err, oauth2.ErrInactiveToken) || hoauth2.IsTokenRejection(err) {
+	if hoauth2.IsTokenRejection(err) {
 		return errors.WithStack(oauth2.ErrInvalidRequest.WithHint("Token is not valid or has expired.").WithDebugError(err))
 	}
 
-	return errors.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	return errors.WithStack(oauth2.ServerFailureError(err))
 }
 
 func errExchangeSubjectLookup(err error) error {
 	rfc, _ := oauth2.AsRFC6749Error(err)
 
 	switch {
-	case errors.Is(err, oauth2.ErrUnknownRequest):
+	case oauth2.IsOutermostError(err, oauth2.ErrUnknownRequest):
 		return errors.WithStack(oauth2.ErrServerError.WithDebugError(err))
 	case rfc != nil && rfc.CodeField >= http.StatusInternalServerError, rfc == nil && !errors.Is(err, oauth2.ErrNotFound):
-		return errors.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errors.WithStack(oauth2.ServerFailureError(err))
 	case rfc == nil, rfc.ErrorField == oauth2.ErrNotFound.ErrorField:
 		return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' does not identify a subject.", consts.FormParameterSubjectToken).WithWrap(err).WithDebugError(err))
 	default:
@@ -847,14 +847,14 @@ func beginSubjectRefreshTokenRotation(ctx context.Context, strategy hoauth2.Refr
 		request.SetID(original.GetID())
 
 		return signature, nil
-	case errors.Is(err, oauth2.ErrInactiveToken) && original != nil:
+	case oauth2.IsOutermostError(err, oauth2.ErrInactiveToken) && original != nil:
 		request.SetID(original.GetID())
 
 		return "", errSubjectRefreshTokenReplay(ctx, store, signature, request, err)
-	case errors.Is(err, oauth2.ErrNotFound), errors.Is(err, oauth2.ErrInactiveToken):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound), oauth2.IsOutermostError(err, oauth2.ErrInactiveToken):
 		return "", errors.WithStack(oauth2.ErrInvalidRequest.WithHint("Token is not valid or has expired.").WithDebugError(err))
 	default:
-		return "", errors.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return "", errors.WithStack(oauth2.ServerFailureError(err))
 	}
 }
 
@@ -862,7 +862,7 @@ func commitSubjectRefreshTokenRotation(ctx context.Context, store hoauth2.TokenR
 	parent := ctx
 
 	if ctx, err = storage.MaybeBeginTx(ctx, store); err != nil {
-		return errors.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errors.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if err = mark(ctx); err != nil {
@@ -889,29 +889,31 @@ func commitSubjectRefreshTokenRotation(ctx context.Context, store hoauth2.TokenR
 
 	// oauth2.ErrSerializationFailure does not show the refresh token was replayed, as a store may also return it for lock
 	// contention, so the refresh token is read again now the transaction has rolled back.
-	if errors.Is(err, oauth2.ErrSerializationFailure) {
-		if _, e := store.GetRefreshTokenSession(parent, signature, nil); errors.Is(e, oauth2.ErrInactiveToken) {
+	if oauth2.IsOutermostError(err, oauth2.ErrSerializationFailure) {
+		if _, e := store.GetRefreshTokenSession(parent, signature, nil); oauth2.IsOutermostError(e, oauth2.ErrInactiveToken) {
 			return errSubjectRefreshTokenReplay(parent, store, signature, request, e)
+		} else if failure, failed := oauth2.IntrospectionServerFailure(e); failed && !oauth2.IsOutermostError(e, oauth2.ErrSerializationFailure) {
+			return errors.WithStack(failure)
 		}
 	}
 
 	var rfc *oauth2.RFC6749Error
 
 	switch {
-	case errors.Is(err, oauth2.ErrInactiveToken):
+	case oauth2.IsOutermostError(err, oauth2.ErrInactiveToken):
 		return errSubjectRefreshTokenReplay(parent, store, signature, request, err)
-	case errors.Is(err, oauth2.ErrNotFound), errors.Is(err, oauth2.ErrSerializationFailure):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound), oauth2.IsOutermostError(err, oauth2.ErrSerializationFailure):
 		return errors.WithStack(oauth2.ErrInvalidRequest.WithHint("Failed to exchange the refresh token because of multiple concurrent requests using the same token which is not allowed.").WithDebugError(err))
 	case errors.As(err, &rfc):
 		return errors.WithStack(err)
 	default:
-		return errors.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errors.WithStack(oauth2.ServerFailureError(err))
 	}
 }
 
 func createInTransaction(ctx context.Context, store any, steps ...func(ctx context.Context) error) (err error) {
 	if ctx, err = storage.MaybeBeginTx(ctx, store); err != nil {
-		return errors.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errors.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	for _, step := range steps {
@@ -938,7 +940,7 @@ func createInTransaction(ctx context.Context, store any, steps ...func(ctx conte
 		return errors.WithStack(err)
 	}
 
-	return errors.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	return errors.WithStack(oauth2.ServerFailureError(err))
 }
 
 func errRollback(err, rollback error) error {
@@ -1002,8 +1004,8 @@ func exchangeOwner(ctx context.Context, config any, store oauth2.ClientGetter, o
 		return owner, nil
 	}
 
-	if errors.Is(err, oauth2.ErrTemporarilyUnavailable) {
-		return nil, err
+	if failure, ok := oauth2.IntrospectionServerFailure(err); ok {
+		return nil, errors.WithStack(failure)
 	}
 
 	return nil, errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The OAuth 2.0 client %s the token was issued to could not be resolved.", original.GetID()).WithWrap(err).WithDebugError(err))

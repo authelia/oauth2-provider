@@ -50,7 +50,9 @@ type DefaultSecurityEventTokenStrategy struct {
 	SigningAlg string
 }
 
-// GenerateSecurityEventToken implements SecurityEventTokenStrategy.
+// GenerateSecurityEventToken implements SecurityEventTokenStrategy. A failure to retrieve the JSON Web Key Set of a
+// client the token is encrypted to is returned with its own error name and status, and a hint which names neither the
+// location nor the reason; see ClientKeySetEncodeError.
 func (s *DefaultSecurityEventTokenStrategy) GenerateSecurityEventToken(ctx context.Context, client Client, claims *jwt.SecurityEventTokenClaims) (token string, err error) {
 	if s.Strategy == nil {
 		return "", errorsx.WithStack(ErrServerError.WithDebug("The Security Event Token strategy has no JWT strategy."))
@@ -89,7 +91,7 @@ func (s *DefaultSecurityEventTokenStrategy) GenerateSecurityEventToken(ctx conte
 	}
 
 	if token, _, err = s.Strategy.Encode(ctx, claims, opts...); err != nil {
-		return "", errorsx.WithStack(err)
+		return "", ClientKeySetEncodeError(err)
 	}
 
 	// RFC 8417 Section 5.1: a client that configures encryption is never given a token that is only signed.

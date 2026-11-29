@@ -92,6 +92,10 @@ func (f *Fosite) resolveRPInitiatedLogoutClient(ctx context.Context, request *RP
 	var client Client
 
 	if client, err = GetClient(ctx, f.Config, f.Store, clientID); err != nil {
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return errorsx.WithStack(failure)
+		}
+
 		return errorsx.WithStack(ErrInvalidClient.WithHint("The provided 'client_id' is unknown.").WithWrap(err).WithDebugError(err))
 	}
 
@@ -112,6 +116,10 @@ func (f *Fosite) unsafeRPInitiatedLogoutClientID(ctx context.Context, hint strin
 	// The client is not known yet; that is what this parse is for. An empty requester is supplied rather than nil so
 	// implementations can rely on the requester itself always being present.
 	if claims, err = strategy.ValidateIDToken(ctx, NewRequest(), hint, WithAllowUnverified()); err != nil {
+		if failure, ok := IssuerKeySourceFailure(err); ok {
+			return "", errorsx.WithStack(failure)
+		}
+
 		return "", errorsx.WithStack(ErrInvalidRequest.WithHint("The 'id_token_hint' could not be decoded.").WithWrap(err).WithDebugError(err))
 	}
 
@@ -168,6 +176,10 @@ func (f *Fosite) validateIDTokenHintForClient(ctx context.Context, client Client
 	opts := IDTokenValidationClientOpts(ctx, f.Config, client)
 
 	if claims, err = strategy.ValidateIDToken(ctx, &Request{Client: client}, hint, append([]IDTokenValidationOpt{WithAllowExpired(), WithIDTokenHint()}, opts...)...); err != nil {
+		if failure, ok := IssuerKeySourceFailure(err); ok {
+			return nil, errorsx.WithStack(failure)
+		}
+
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'id_token_hint' could not be validated.").WithWrap(err).WithDebugError(err))
 	}
 

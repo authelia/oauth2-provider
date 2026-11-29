@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 
 	"authelia.com/provider/jose"
@@ -133,6 +134,12 @@ func FilterKeyAlgorithms[T ~string](ctx context.Context, config any, algs []T) (
 }
 
 // JWKSFetcherStrategy fetches JSON Web Key Sets.
+//
+// An error whose outermost oauth2.RFC6749Error is oauth2.ErrTemporarilyUnavailable or has the 429 status reports a
+// transient failure to fetch the location, such as a network error, a timeout, a TLS failure, an unsupported scheme,
+// exhausted retries, or a 5xx or 429 response. A caller which authenticates a party by a key from the location answers
+// it as a failure of the server. Any other error, which includes oauth2.ErrServerError, reports a location which does
+// not provide a usable JSON Web Key Set, and is answered as a rejection of the credential.
 type JWKSFetcherStrategy interface {
 	// Resolve returns the JSON Web Key Set, or an error if something went wrong. The forceRefresh, if true, forces
 	// the strategy to fetch the key from the remote. If forceRefresh is false, the strategy may use a caching strategy
@@ -459,11 +466,11 @@ func pbes2CountBounds(ctx context.Context, config StrategyConfig) (minimum, maxi
 
 func decryptClientSecretJWK(ctx context.Context, client Client, kid, alg, enc string) (key *jose.JSONWebKey, err error) {
 	if client == nil {
-		return nil, fmt.Errorf("failed to link client to the request")
+		return nil, &JWKLookupError{Description: "failed to link client to the request"}
 	}
 
 	if IsEncryptedJWTPasswordBasedAlg(jose.KeyAlgorithm(alg)) && client.GetEncryptionAlg() != alg {
-		return nil, fmt.Errorf("jwe header 'alg' value '%s' is a password based algorithm the client has not registered", alg)
+		return nil, &JWKLookupError{Description: fmt.Sprintf("jwe header 'alg' value '%s' is a password based algorithm the client has not registered", alg)}
 	}
 
 	return NewClientSecretJWKFromClient(ctx, client, kid, alg, enc, JSONWebTokenUseEncryption)
@@ -528,10 +535,33 @@ func (j *DefaultStrategy) issuerVerificationJWK(ctx context.Context, kid, alg, u
 	}
 
 	if provider, ok := j.Issuer.(IssuerVerificationJWKProvider); ok {
-		return provider.GetIssuerVerificationJWK(ctx, kid, alg, use)
+		jwk, err = provider.GetIssuerVerificationJWK(ctx, kid, alg, use)
+	} else {
+		jwk, err = j.Issuer.GetIssuerStrictJWK(ctx, kid, alg, use)
 	}
 
-	return j.Issuer.GetIssuerStrictJWK(ctx, kid, alg, use)
+	if err != nil && !isJWKLookupRejection(err) {
+		return nil, &IssuerKeyError{Err: err}
+	}
+
+	return jwk, err
+}
+
+func isJWKLookupRejection(err error) bool {
+	if _, ok := errors.AsType[*JWKLookupError](err); !ok {
+		return false
+	}
+
+	if status, ok := errors.AsType[interface {
+		error
+		StatusCode() int
+	}](err); ok {
+		if code := status.StatusCode(); code >= http.StatusInternalServerError || code == http.StatusTooManyRequests {
+			return false
+		}
+	}
+
+	return true
 }
 
 //nolint:gocyclo

@@ -111,7 +111,7 @@ func TestAuthorizeOptionalState(t *testing.T) {
 				consts.FormParameterRedirectURI:  {ts.URL + "/callback"},
 				consts.FormParameterResponseType: {tc.responseType},
 				consts.FormParameterScope:        {tc.scope},
-				consts.FormParameterNonce:        {"nonce-" + tc.name},
+				consts.FormParameterNonce:        {newTestNonce()},
 			}
 
 			if tc.state != "" {

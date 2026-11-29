@@ -7,8 +7,6 @@ package openid
 import (
 	"context"
 
-	"github.com/pkg/errors"
-
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -31,10 +29,15 @@ func (c *OpenIDConnectExplicitHandler) PopulateTokenEndpointResponse(ctx context
 	code := request.GetRequestForm().Get(consts.FormParameterAuthorizationCode)
 
 	authorize, err := c.OpenIDConnectRequestStorage.GetOpenIDConnectSession(ctx, code, request)
-	if errors.Is(err, ErrNoSessionFound) {
+	if oauth2.IsOutermostError(err, ErrNoSessionFound) {
+		// See: https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse
+		if request.GetGrantedScopes().Has(consts.ScopeOpenID) {
+			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebug("The 'openid' scope was granted but no OpenID Connect session exists for the authorization code, so no ID Token can be issued."))
+		}
+
 		return errorsx.WithStack(oauth2.ErrUnknownRequest.WithWrap(err).WithDebugError(err))
 	} else if err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if !authorize.GetGrantedScopes().Has(consts.ScopeOpenID) {

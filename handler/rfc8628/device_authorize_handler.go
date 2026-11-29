@@ -6,7 +6,6 @@ package rfc8628
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"time"
 
@@ -41,7 +40,7 @@ func (d *DeviceAuthorizeHandler) HandleRFC8628DeviceAuthorizeEndpointRequest(ctx
 	var deviceCode, deviceCodeSignature, userCode string
 
 	if deviceCode, deviceCodeSignature, err = d.Strategy.GenerateRFC8628DeviceCode(ctx); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	request.SetStatus(oauth2.DeviceAuthorizeStatusNew)
@@ -106,17 +105,17 @@ func (d *DeviceAuthorizeHandler) createWithUniqueUserCode(ctx context.Context, d
 
 	for range userCodeGenerationAttempts {
 		if code, signature, err = d.Strategy.GenerateRFC8628UserCode(ctx); err != nil {
-			return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return "", errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 
 		_, err = d.Storage.GetDeviceCodeSessionByUserCode(ctx, signature, request.GetSession().Clone())
 
 		switch {
-		case errors.Is(err, oauth2.ErrNotFound):
-		case err == nil, errors.Is(err, oauth2.ErrInvalidatedDeviceCode):
+		case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
+		case err == nil, oauth2.IsOutermostError(err, oauth2.ErrInvalidatedDeviceCode):
 			continue
 		default:
-			return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return "", errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 
 		request.SetUserCodeSignature(signature)
@@ -124,10 +123,10 @@ func (d *DeviceAuthorizeHandler) createWithUniqueUserCode(ctx context.Context, d
 		switch err = d.Storage.CreateDeviceCodeSession(ctx, deviceCodeSignature, request); {
 		case err == nil:
 			return code, nil
-		case errors.Is(err, oauth2.ErrDuplicateUserCode):
+		case oauth2.IsOutermostError(err, oauth2.ErrDuplicateUserCode):
 			continue
 		default:
-			return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return "", errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 	}
 

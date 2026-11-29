@@ -122,6 +122,10 @@ func Verify(ctx context.Context, name string, token *josejwt.JSONWebToken, keys 
 			var jwks *jose.JSONWebKeySet
 
 			if jwks, err = strategy.Resolve(ctx, keys.JSONWebKeysURI, ignoreCache); err != nil {
+				if failure, transient := oauth2.TransientKeySetFetchError(err, "The JSON Web Key Set of the issuer could not be retrieved."); transient {
+					return claims, nil, "", errorsx.WithStack(failure)
+				}
+
 				return claims, nil, "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 			}
 
@@ -176,7 +180,7 @@ func CheckUnused(ctx context.Context, name string, used func(ctx context.Context
 	var ok bool
 
 	if ok, err = used(ctx); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	} else if ok {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s was already redeemed.", name))
 	}
@@ -184,17 +188,18 @@ func CheckUnused(ctx context.Context, name string, used func(ctx context.Context
 	return nil
 }
 
-// Consume marks a grant as redeemed with the mark callback, which MUST be atomic and return an error matching
-// oauth2.ErrJTIKnown for a grant already marked.
+// Consume marks a grant as redeemed with the mark callback, which MUST be atomic and return oauth2.ErrJTIKnown, as
+// its outermost oauth2.RFC6749Error, for a grant already marked. Any other error is answered as a failure of the
+// server.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc7523#section-3
 func Consume(ctx context.Context, name string, mark func(ctx context.Context) error) (err error) {
 	if err = mark(ctx); err != nil {
-		if errors.Is(err, oauth2.ErrJTIKnown) {
+		if oauth2.IsOutermostError(err, oauth2.ErrJTIKnown) {
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s was already redeemed.", name))
 		}
 
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	return nil

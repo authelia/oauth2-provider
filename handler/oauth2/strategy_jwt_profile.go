@@ -274,6 +274,9 @@ func (s *JWTProfileCoreStrategy) validateEncryptedAccessToken(ctx context.Contex
 // which is also recorded as granted. The 'sub' claim defaults to the session subject, then for a grant with no resource
 // owner the client identifier.
 //
+// A failure to retrieve the JSON Web Key Set of a client the token is encrypted to is returned with its own error name
+// and status, and a hint which names neither the location nor the reason; see oauth2.ClientKeySetEncodeError.
+//
 // See: https://www.rfc-editor.org/rfc/rfc9068#section-2.2
 // See: https://www.rfc-editor.org/rfc/rfc9068#section-3
 func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oauth2.TokenType, request oauth2.Requester, client oauth2.JWTProfileClient) (tokenString string, signature string, err error) {
@@ -359,7 +362,7 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 	oauth2.ApplyConfirmation(ctx, s.Config, mapClaims, request.GetSession())
 
 	if tokenString, signature, err = s.Encode(ctx, mapClaims, append(oauth2.FAPI2SecurityProfileEncodeOptions(ctx, s.Config, request.GetClient()), jwt.WithHeaders(header), jwt.WithJWTProfileAccessTokenClient(client))...); err != nil {
-		return "", "", err
+		return "", "", oauth2.ClientKeySetEncodeError(err)
 	}
 
 	if jwt.IsEncryptedJWT(tokenString) {
@@ -472,6 +475,14 @@ func fmtValidateJWTError(token *jwt.Token, client jwt.Client, inner error) (err 
 		case errJWTValidation.Has(jwt.ValidationErrorMalformed):
 			return oauth2.ErrInvalidTokenFormat.WithDebugf("Token %sis malformed. %s.", clientText, strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
 		case errJWTValidation.Has(jwt.ValidationErrorUnverifiable):
+			// A failure of the issuer to provide the key says nothing about the token, so it is not a validation
+			// failure answered as an invalid token.
+			//
+			// See: https://www.rfc-editor.org/rfc/rfc9068#section-4
+			if failure, ok := oauth2.IssuerKeySourceFailure(inner); ok {
+				return failure
+			}
+
 			return oauth2.ErrTokenSignatureMismatch.WithDebugf("Token %sis not able to be verified. %s.", clientText, strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
 		case errJWTValidation.Has(jwt.ValidationErrorSignatureInvalid):
 			return oauth2.ErrTokenSignatureMismatch.WithDebugf("Token %shas an invalid signature.", clientText)

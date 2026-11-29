@@ -34,9 +34,9 @@ func TestDefaultStrategyDecryptPasswordBasedAlgorithmRegistration(t *testing.T) 
 		err    string
 	}{
 		{"ShouldDecryptWhenRegistered", string(jose.PBES2_HS256_A128KW), ""},
-		{"ShouldRejectWhenNotRegistered", "", "jwe header 'alg' value 'PBES2-HS256+A128KW' is a password based algorithm the client has not registered"},
-		{"ShouldRejectWhenAnotherAlgorithmIsRegistered", string(jose.A256KW), "jwe header 'alg' value 'PBES2-HS256+A128KW' is a password based algorithm the client has not registered"},
-		{"ShouldRejectWhenAnotherPasswordBasedAlgorithmIsRegistered", string(jose.PBES2_HS512_A256KW), "jwe header 'alg' value 'PBES2-HS256+A128KW' is a password based algorithm the client has not registered"},
+		{"ShouldRejectWhenNotRegistered", "", "Error occurred retrieving the JSON Web Key. jwe header 'alg' value 'PBES2-HS256+A128KW' is a password based algorithm the client has not registered"},
+		{"ShouldRejectWhenAnotherAlgorithmIsRegistered", string(jose.A256KW), "Error occurred retrieving the JSON Web Key. jwe header 'alg' value 'PBES2-HS256+A128KW' is a password based algorithm the client has not registered"},
+		{"ShouldRejectWhenAnotherPasswordBasedAlgorithmIsRegistered", string(jose.PBES2_HS512_A256KW), "Error occurred retrieving the JSON Web Key. jwe header 'alg' value 'PBES2-HS256+A128KW' is a password based algorithm the client has not registered"},
 	}
 
 	for _, tc := range testCases {

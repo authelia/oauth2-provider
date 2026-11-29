@@ -110,9 +110,9 @@ func TestNewAuthorizeRequest(t *testing.T) {
 			name:   "ShouldFailEmptyRequest",
 			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
 			r:      &http.Request{Method: http.MethodGet},
-			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The requested OAuth 2.0 Client does not exist. foo",
+			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The requested OAuth 2.0 Client does not exist. Could not find the requested resource(s).",
 			mock: func(store *mock.MockStorage) {
-				store.EXPECT().GetClient(gomock.Any(), gomock.Any()).Return(nil, errors.New("foo"))
+				store.EXPECT().GetClient(gomock.Any(), gomock.Any()).Return(nil, ErrNotFound)
 			},
 		},
 		{
@@ -133,18 +133,36 @@ func TestNewAuthorizeRequest(t *testing.T) {
 			name:   "ShouldFailInvalidRedirectURI",
 			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
 			query:  url.Values{consts.FormParameterClientID: []string{"invalid"}},
-			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The requested OAuth 2.0 Client does not exist. foo",
+			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The requested OAuth 2.0 Client does not exist. Could not find the requested resource(s).",
 			mock: func(store *mock.MockStorage) {
-				store.EXPECT().GetClient(gomock.Any(), gomock.Any()).Return(nil, errors.New("foo"))
+				store.EXPECT().GetClient(gomock.Any(), gomock.Any()).Return(nil, ErrNotFound)
 			},
 		},
 		{
 			name:   "ShouldFailInvalidClient",
 			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
 			query:  url.Values{consts.FormParameterClientID: []string{"https://foo.bar/cb"}},
-			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The requested OAuth 2.0 Client does not exist. foo",
+			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The requested OAuth 2.0 Client does not exist. Could not find the requested resource(s).",
 			mock: func(store *mock.MockStorage) {
-				store.EXPECT().GetClient(gomock.Any(), gomock.Any()).Return(nil, errors.New("foo"))
+				store.EXPECT().GetClient(gomock.Any(), gomock.Any()).Return(nil, ErrNotFound)
+			},
+		},
+		{
+			name:   "ShouldFailWithServerErrorWhenClientStoreFails",
+			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
+			query:  url.Values{consts.FormParameterClientID: []string{"https://foo.bar/cb"}},
+			err:    "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. store failure",
+			mock: func(store *mock.MockStorage) {
+				store.EXPECT().GetClient(gomock.Any(), gomock.Any()).Return(nil, errors.New("store failure"))
+			},
+		},
+		{
+			name:   "ShouldFailWithTemporarilyUnavailableWhenClientStoreIsUnavailable",
+			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
+			query:  url.Values{consts.FormParameterClientID: []string{"https://foo.bar/cb"}},
+			err:    "The authorization server is currently unable to handle the request due to a temporary overloading or maintenance of the server. store unavailable",
+			mock: func(store *mock.MockStorage) {
+				store.EXPECT().GetClient(gomock.Any(), gomock.Any()).Return(nil, ErrTemporarilyUnavailable.WithDebug("store unavailable"))
 			},
 		},
 		{
@@ -662,10 +680,36 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				consts.FormParameterRequestURI: {"urn:ietf:params:oauth:request_uri:not-found"},
 				consts.FormParameterClientID:   {"1234"},
 			},
-			err:  "The request_uri in the authorization request returns an error or contains invalid data. The 'request_uri' provided is invalid, expired, or otherwise incorrect. The Pushed Authorization Request session could not be found.",
+			err:  "The request_uri in the authorization request returns an error or contains invalid data. The 'request_uri' provided is invalid, expired, or otherwise incorrect. Could not find the requested resource(s). The Pushed Authorization Request session could not be found.",
 			mock: func(store *mock.MockStorage) {},
 			par: func(store *mock.MockPARStorage) {
-				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:not-found").Return(nil, errors.New("The Pushed Authorization Request session could not be found."))
+				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:not-found").Return(nil, ErrNotFound.WithDebug("The Pushed Authorization Request session could not be found."))
+			},
+		},
+		{
+			name:   "ShouldFailWithServerErrorWhenPARStoreFails",
+			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
+			query: url.Values{
+				consts.FormParameterRequestURI: {"urn:ietf:params:oauth:request_uri:not-found"},
+				consts.FormParameterClientID:   {"1234"},
+			},
+			err:  "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. store failure",
+			mock: func(store *mock.MockStorage) {},
+			par: func(store *mock.MockPARStorage) {
+				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:not-found").Return(nil, errors.New("store failure"))
+			},
+		},
+		{
+			name:   "ShouldFailWithTemporarilyUnavailableWhenPARStoreFailureWrapsNotFound",
+			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
+			query: url.Values{
+				consts.FormParameterRequestURI: {"urn:ietf:params:oauth:request_uri:not-found"},
+				consts.FormParameterClientID:   {"1234"},
+			},
+			err:  "The authorization server is currently unable to handle the request due to a temporary overloading or maintenance of the server. store unavailable",
+			mock: func(store *mock.MockStorage) {},
+			par: func(store *mock.MockPARStorage) {
+				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:not-found").Return(nil, ErrTemporarilyUnavailable.WithWrap(ErrNotFound).WithDebug("store unavailable"))
 			},
 		},
 		{
@@ -713,6 +757,23 @@ func TestNewAuthorizeRequest(t *testing.T) {
 			par: func(store *mock.MockPARStorage) {
 				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:redeemed").Return(newPARSession(parClient, parSessionValid), nil)
 				store.EXPECT().DeletePARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:redeemed").Return(ErrNotFound)
+			},
+		},
+		{
+			name:   "ShouldFailWithTemporarilyUnavailableWhenPARDeleteFailureWrapsNotFound",
+			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
+			query: url.Values{
+				consts.FormParameterRequestURI: {"urn:ietf:params:oauth:request_uri:redeemed"},
+				consts.FormParameterClientID:   {"1234"},
+				consts.FormParameterState:      {"strong-enough-state"},
+			},
+			err: "The authorization server is currently unable to handle the request due to a temporary overloading or maintenance of the server. store unavailable",
+			mock: func(store *mock.MockStorage) {
+				store.EXPECT().GetClient(gomock.Any(), "1234").Return(parClient, nil)
+			},
+			par: func(store *mock.MockPARStorage) {
+				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:redeemed").Return(newPARSession(parClient, parSessionValid), nil)
+				store.EXPECT().DeletePARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:redeemed").Return(ErrTemporarilyUnavailable.WithWrap(ErrNotFound).WithDebug("store unavailable"))
 			},
 		},
 		{
@@ -782,6 +843,38 @@ func TestNewAuthorizeRequest(t *testing.T) {
 			err: "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The requested OAuth 2.0 Client does not exist. Could not find the requested resource(s).",
 			mock: func(store *mock.MockStorage) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(nil, ErrNotFound)
+			},
+			par: func(store *mock.MockPARStorage) {
+				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:valid").Return(newPARSession(parClient, parSessionValid), nil)
+			},
+		},
+		{
+			name:   "ShouldFailWithServerErrorWhenPARClientStoreFails",
+			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
+			query: url.Values{
+				consts.FormParameterRequestURI: {"urn:ietf:params:oauth:request_uri:valid"},
+				consts.FormParameterClientID:   {"1234"},
+				consts.FormParameterState:      {"strong-enough-state"},
+			},
+			err: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. store failure",
+			mock: func(store *mock.MockStorage) {
+				store.EXPECT().GetClient(gomock.Any(), "1234").Return(nil, errors.New("store failure"))
+			},
+			par: func(store *mock.MockPARStorage) {
+				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:valid").Return(newPARSession(parClient, parSessionValid), nil)
+			},
+		},
+		{
+			name:   "ShouldFailWithTemporarilyUnavailableWhenPARClientStoreFailureWrapsNotFound",
+			config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy},
+			query: url.Values{
+				consts.FormParameterRequestURI: {"urn:ietf:params:oauth:request_uri:valid"},
+				consts.FormParameterClientID:   {"1234"},
+				consts.FormParameterState:      {"strong-enough-state"},
+			},
+			err: "The authorization server is currently unable to handle the request due to a temporary overloading or maintenance of the server. store unavailable",
+			mock: func(store *mock.MockStorage) {
+				store.EXPECT().GetClient(gomock.Any(), "1234").Return(nil, ErrTemporarilyUnavailable.WithWrap(ErrNotFound).WithDebug("store unavailable"))
 			},
 			par: func(store *mock.MockPARStorage) {
 				store.EXPECT().GetPARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:valid").Return(newPARSession(parClient, parSessionValid), nil)

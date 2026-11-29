@@ -8,8 +8,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/pkg/errors"
-
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -31,7 +29,7 @@ func (f *Fosite) NewAccessResponse(ctx context.Context, request AccessRequester)
 	for _, tk = range f.Config.GetTokenEndpointHandlers(ctx) {
 		if err = tk.PopulateTokenEndpointResponse(ctx, request, response); err == nil {
 			// do nothing.
-		} else if errors.Is(err, ErrUnknownRequest) {
+		} else if IsOutermostError(err, ErrUnknownRequest) {
 			// do nothing.
 		} else if err != nil {
 			return nil, err

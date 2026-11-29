@@ -81,9 +81,23 @@ func TestNewRevocationRequest(t *testing.T) {
 				consts.FormParameterToken: {"foo"},
 			},
 			mock: func(store *mock.MockStorage, handler *mock.MockRevocationHandler, client *DefaultClient) {
-				store.EXPECT().GetClient(gomock.Any(), gomock.Eq("foo")).Return(nil, errors.New(""))
+				store.EXPECT().GetClient(gomock.Any(), gomock.Eq("foo")).Return(nil, ErrNotFound)
 			},
-			err: "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect.",
+			err: "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. Could not find the requested resource(s).",
+		},
+		{
+			name: "ShouldFailWithServerErrorWhenClientStoreFails",
+			header: http.Header{
+				consts.HeaderAuthorization: {basicAuth("foo", "bar")},
+			},
+			method: http.MethodPost,
+			form: url.Values{
+				consts.FormParameterToken: {"foo"},
+			},
+			mock: func(store *mock.MockStorage, handler *mock.MockRevocationHandler, client *DefaultClient) {
+				store.EXPECT().GetClient(gomock.Any(), gomock.Eq("foo")).Return(nil, errors.New("store failure"))
+			},
+			err: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. store failure",
 		},
 		{
 			name: "ShouldFailWhenClientSecretInvalid",

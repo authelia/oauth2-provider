@@ -164,6 +164,41 @@ func (s testUnverifiedStrategy) Decode(ctx context.Context, tokenString string, 
 	return s.Strategy.Decode(ctx, tokenString, append(opts, jwt.WithAllowUnverified())...)
 }
 
+func TestDecryptFaultReportsAnIssuerKeySourceFailure(t *testing.T) {
+	lookup := &jwt.JWKLookupError{Description: "no such key"}
+
+	unverifiable := func(inner error) error {
+		return &jwt.ValidationError{Errors: jwt.ValidationErrorUnverifiable, Inner: inner}
+	}
+
+	testCases := []struct {
+		name     string
+		have     error
+		expected *SetError
+	}{
+		{"ShouldRejectTheSETWhenTheKeyIsNotFound", unverifiable(lookup), errSetDecryptionKey},
+		{"ShouldFailWhenTheKeySourceFails", unverifiable(&jwt.IssuerKeyError{Err: errors.New("key store unreachable")}), nil},
+		{"ShouldFailWhenTheKeySourceFailureWrapsALookup", unverifiable(&jwt.IssuerKeyError{Err: errors.Join(errors.New("unavailable"), lookup)}), nil},
+		{"ShouldFailWhenTheStrategyHasNoIssuer", unverifiable(errors.New("no issuer")), nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			serr, err := decryptFault(tc.have)
+
+			if tc.expected != nil {
+				require.NoError(t, err)
+				assert.Same(t, tc.expected, serr)
+
+				return
+			}
+
+			assert.Nil(t, serr)
+			assert.ErrorContains(t, err, "the decryption key of the receiver could not be resolved")
+		})
+	}
+}
+
 func TestReceiverValidate(t *testing.T) {
 	t.Run("ShouldAcceptSignedSET", func(t *testing.T) {
 		x := newTestTransmitter(t)

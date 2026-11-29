@@ -6,7 +6,6 @@ package rfc7591
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -34,19 +33,24 @@ type ClientConfigurationHandler struct {
 // HandleRFC7592ClientConfigurationEndpointRequest implements oauth2.RFC7592ClientConfigurationEndpointHandler. It
 // returns oauth2.ErrRequestUnauthorized and deletes the presented registration access token's session when the client
 // does not exist, per RFC 7592 Sections 2.1 to 2.3, and oauth2.ErrInvalidRequest for a method other than GET, PUT, or
-// DELETE.
+// DELETE. A failure of the store to look the client up is reported as the failure, as
+// oauth2.IntrospectionServerFailure classifies it, and the session is kept.
 func (h *ClientConfigurationHandler) HandleRFC7592ClientConfigurationEndpointRequest(ctx context.Context, requester oauth2.ClientConfigurationRequester, responder oauth2.ClientConfigurationResponder) (err error) {
 	id := requester.GetClientID()
 
 	var client oauth2.Client
 
 	if client, err = h.Store.GetClient(ctx, id); err != nil {
-		if errors.Is(err, oauth2.ErrNotFound) {
+		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 			if signature := requester.GetSignature(); signature != "" {
 				_ = h.Store.DeleteClientRegistrationTokenSession(ctx, signature)
 			}
 
 			return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithHint("The client does not exist.").WithWrap(err).WithDebugError(err))
+		}
+
+		if failure, ok := oauth2.IntrospectionServerFailure(err); ok {
+			return errorsx.WithStack(failure)
 		}
 
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))

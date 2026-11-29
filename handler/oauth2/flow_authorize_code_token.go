@@ -8,8 +8,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/pkg/errors"
-
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
@@ -116,7 +114,7 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	authorizeRequest, err := c.CoreStorage.GetAuthorizeCodeSession(ctx, signature, request.GetSession())
 
 	switch {
-	case errors.Is(err, oauth2.ErrInvalidatedAuthorizeCode):
+	case oauth2.IsOutermostError(err, oauth2.ErrInvalidatedAuthorizeCode):
 		if authorizeRequest == nil {
 			return oauth2.ErrServerError.
 				WithHint("Misconfigured code lead to an error that prohibited the OAuth 2.0 Framework from processing this request.").
@@ -124,7 +122,10 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		}
 
 		if verr := c.AuthorizeCodeStrategy.ValidateAuthorizeCode(ctx, authorizeRequest, code); !IsIntactToken(verr) {
-			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(verr).WithDebugError(verr))
+			// A replayed code which is not intact, or which could not be validated, does not revoke the grant.
+			//
+			// See: https://datatracker.ietf.org/doc/html/rfc9700#section-4.2.4
+			return errorsx.WithStack(errCodeValidation(verr, oauth2.ErrInvalidGrant))
 		}
 
 		// A replayed code with invalid parameters, including a 'code_verifier' that does not match the 'code_challenge'
@@ -136,16 +137,16 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		}
 
 		return revokeCodeGrant(ctx, c.TokenRevocationStorage, authorizeRequest.GetID())
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugf("The authorization code session for the given authorization code was not found."))
 	case err != nil:
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	// The authorization server MUST verify that the authorization code is valid
 	// This needs to happen after store retrieval for the session to be hydrated properly.
 	if err = c.AuthorizeCodeStrategy.ValidateAuthorizeCode(ctx, request, code); err != nil {
-		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(errCodeValidation(err, oauth2.ErrInvalidGrant))
 	}
 
 	// Override scopes.
@@ -269,7 +270,7 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2
 	if ar, err = c.CoreStorage.GetAuthorizeCodeSession(ctx, signature, request.GetSession().Clone()); err != nil {
 		switch {
-		case errors.Is(err, oauth2.ErrInvalidatedAuthorizeCode):
+		case oauth2.IsOutermostError(err, oauth2.ErrInvalidatedAuthorizeCode):
 			if ar == nil {
 				return errorsx.WithStack(oauth2.ErrServerError.
 					WithHint("Misconfigured code lead to an error that prohibited the OAuth 2.0 Framework from processing this request.").
@@ -277,13 +278,13 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 			}
 
 			return revokeCodeGrant(ctx, c.TokenRevocationStorage, ar.GetID())
-		case errors.Is(err, oauth2.ErrNotFound):
+		case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugf("The authorization code session for the given authorization code was not found."))
 		default:
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 	} else if err = c.AuthorizeCodeStrategy.ValidateAuthorizeCode(ctx, request, code); err != nil {
-		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(errCodeValidation(err, oauth2.ErrInvalidGrant))
 	}
 
 	for _, scope := range ar.GetGrantedScopes() {
@@ -306,43 +307,49 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 	var access, accessSignature string
 
 	if access, accessSignature, err = c.AccessTokenStrategy.GenerateAccessToken(ctx, request); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	var refresh, refreshSignature string
 
 	if canIssueRefreshToken(ctx, c.Config, ar, request.GetClient()) {
 		if refresh, refreshSignature, err = c.RefreshTokenStrategy.GenerateRefreshToken(ctx, request); err != nil {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 	}
 
-	var replayed bool
+	var replayed, contended bool
 
 	parent := ctx
 
+	storeFailure := func(e error) error {
+		contended = oauth2.IsOutermostError(e, oauth2.ErrSerializationFailure)
+
+		return errorsx.WithStack(oauth2.ServerFailureError(e))
+	}
+
 	if ctx, err = storage.MaybeBeginTx(ctx, c.CoreStorage); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	defer func() {
 		if err != nil {
 			if rollBackTxnErr := storage.MaybeRollbackTx(ctx, c.CoreStorage); rollBackTxnErr != nil {
 				err = errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("error: %s; rollback error: %s", err, rollBackTxnErr))
-			} else if replayed || (errors.Is(err, oauth2.ErrSerializationFailure) && c.isCodeInvalidated(parent, signature, request)) {
+			} else if replayed || (contended && c.isCodeInvalidated(parent, signature, request)) {
 				err = revokeCodeGrant(parent, c.TokenRevocationStorage, ar.GetID())
 			}
 		}
 	}()
 
-	if err = c.CoreStorage.InvalidateAuthorizeCodeSession(ctx, signature); errors.Is(err, oauth2.ErrInvalidatedAuthorizeCode) {
+	if err = c.CoreStorage.InvalidateAuthorizeCodeSession(ctx, signature); oauth2.IsOutermostError(err, oauth2.ErrInvalidatedAuthorizeCode) {
 		replayed = true
 
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithDebug("The authorization code has already been exchanged.").WithWrap(err))
 	} else if err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return storeFailure(err)
 	} else if err = c.CoreStorage.CreateAccessTokenSession(ctx, accessSignature, request.Sanitize([]string{})); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return storeFailure(err)
 	} else if refreshSignature != "" {
 		// The refresh token keeps the audience, resources and authorization details granted at the authorize endpoint,
 		// not the narrowed access token grant: narrowing the access token does not shrink the resource owner's
@@ -353,7 +360,7 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 		rtrequester := refreshTokenRequester(request, ar)
 
 		if err = c.CoreStorage.CreateRefreshTokenSession(ctx, refreshSignature, accessSignature, rtrequester); err != nil {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return storeFailure(err)
 		}
 	}
 
@@ -370,7 +377,7 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 	}
 
 	if err = storage.MaybeCommitTx(ctx, c.CoreStorage); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return storeFailure(err)
 	}
 
 	return nil
@@ -379,7 +386,7 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 func (c *AuthorizeExplicitGrantHandler) isCodeInvalidated(ctx context.Context, signature string, request oauth2.AccessRequester) bool {
 	_, err := c.CoreStorage.GetAuthorizeCodeSession(ctx, signature, request.GetSession().Clone())
 
-	return errors.Is(err, oauth2.ErrInvalidatedAuthorizeCode)
+	return oauth2.IsOutermostError(err, oauth2.ErrInvalidatedAuthorizeCode)
 }
 
 // CanHandleAuthorizationDetails implements oauth2.AuthorizationDetailsTokenEndpointHandler. The RFC 9396

@@ -5,6 +5,7 @@
 package rfc7591
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -93,13 +94,15 @@ func (d *jwksURIDiscovery) resolve(ctx context.Context, config oauth2.HTTPClient
 	case <-entry.done:
 		return entry.uri, entry.err
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", oauth2.ErrTemporarilyUnavailable.WithWrap(ctx.Err()).WithDebugf("The discovery metadata of the issuer '%s' was not retrieved before the request ended: %s.", trusted.Issuer, ctx.Err())
 	}
 }
 
 // discoverJWKSURI returns the 'jwks_uri' of the issuer from the first discovery location, the RFC 8414 form then the
 // OpenID Connect Discovery 1.0 form, whose document names the issuer and a 'jwks_uri'. A location which fails, answers
-// with another status or names another issuer does not stop the next one being tried.
+// with another status or names another issuer does not stop the next one being tried. The error is
+// oauth2.ErrTemporarilyUnavailable when any location failed transiently: an error of the transport, which includes a
+// timeout, or a response with a 5xx or the 429 status.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8414#section-5
 // See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation
@@ -145,10 +148,18 @@ func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, is
 	req.Header.Set(consts.HeaderAccept, consts.MediaTypeApplicationJSON)
 
 	if response, err = oauth2.HTTPClientWithoutRedirects(config.GetHTTPClient(ctx)).Do(req); err != nil {
-		return "", fmt.Errorf("unable to fetch the discovery metadata of the issuer '%s' from '%s': %w", issuer, location, err)
+		if errors.Is(err, oauth2.ErrSpecialUseAddress) {
+			return "", fmt.Errorf("unable to fetch the discovery metadata of the issuer '%s' from '%s': %w", issuer, location, err)
+		}
+
+		return "", oauth2.ErrTemporarilyUnavailable.WithWrap(err).WithDebugf("Unable to fetch the discovery metadata of the issuer '%s' from '%s': %s.", issuer, location, err)
 	}
 
 	defer response.Body.Close()
+
+	if response.StatusCode >= http.StatusInternalServerError || response.StatusCode == http.StatusTooManyRequests {
+		return "", oauth2.ErrTemporarilyUnavailable.WithDebugf("The discovery metadata of the issuer '%s' at '%s' returned the status code %d.", issuer, location, response.StatusCode)
+	}
 
 	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("the discovery metadata of the issuer '%s' at '%s' returned the status code %d", issuer, location, response.StatusCode)
@@ -159,7 +170,13 @@ func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, is
 		JSONWebKeysURI string `json:"jwks_uri"`
 	}
 
-	if err = json.NewDecoder(io.LimitReader(response.Body, oauth2.MaxFetchedBodyBytes)).Decode(&metadata); err != nil {
+	var body []byte
+
+	if body, err = io.ReadAll(io.LimitReader(response.Body, oauth2.MaxFetchedBodyBytes)); err != nil {
+		return "", oauth2.ErrTemporarilyUnavailable.WithWrap(err).WithDebugf("Unable to read the discovery metadata of the issuer '%s' from '%s': %s.", issuer, location, err)
+	}
+
+	if err = json.NewDecoder(bytes.NewReader(body)).Decode(&metadata); err != nil {
 		return "", fmt.Errorf("unable to decode the discovery metadata of the issuer '%s' at '%s': %w", issuer, location, err)
 	}
 

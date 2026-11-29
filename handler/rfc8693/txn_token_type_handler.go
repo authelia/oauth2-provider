@@ -755,6 +755,19 @@ func grantedRequestedScopes(request oauth2.AccessRequester) (scopes []string) {
 	return scopes
 }
 
+func errSelfSignedVerification(err error) error {
+	// A transient failure to fetch the 'jwks_uri' of the client says nothing about the subject token.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2
+	if verr, ok := errors.AsType[*jwt.ValidationError](err); ok && verr.Inner != nil {
+		if failure, transient := oauth2.TransientKeySetFetchError(verr.Inner, "The JSON Web Key Set of the client could not be retrieved."); transient {
+			return errorsx.WithStack(failure)
+		}
+	}
+
+	return errInvalidSelfSigned("The self-signed subject token could not be verified.", err)
+}
+
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11#section-11.2.1
 func (c *TxnTokenTypeHandler) validateSelfSigned(ctx context.Context, client oauth2.Client, tokenType *SelfSignedTokenType, value string) (claims jwt.MapClaims, err error) {
 	if tokenType.Identifier == "" {
@@ -775,7 +788,7 @@ func (c *TxnTokenTypeHandler) validateSelfSigned(ctx context.Context, client oau
 	var token *jwt.Token
 
 	if token, err = jwt.ParseCustomWithClaims(value, jwt.MapClaims{}, keyfunc, c.txnTokenAlgorithms(ctx, client)...); err != nil && (!resolved || !jwt.IsTimingValidationError(err)) {
-		return nil, errInvalidSelfSigned("The self-signed subject token could not be verified.", err)
+		return nil, errSelfSignedVerification(err)
 	}
 
 	claims = token.Claims.ToMapClaims()

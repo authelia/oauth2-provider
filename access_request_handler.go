@@ -70,7 +70,7 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 		requester.SetClientAuthenticationMethod(method)
 	}
 
-	presented := hasClientCredentials(r, r.PostForm)
+	identified := hasClientCredentials(r, r.PostForm) || len(r.PostForm.Get(consts.FormParameterClientID)) != 0
 
 	if clientErr == nil {
 		var details AuthorizationDetails
@@ -82,7 +82,7 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 		requester.SetRequestedAuthorizationDetails(details)
 	}
 
-	return f.handleAccessRequest(ctx, r, requester, clientErr, presented)
+	return f.handleAccessRequest(ctx, r, requester, clientErr, identified)
 }
 
 func hasClientCredentials(r *http.Request, form url.Values) bool {

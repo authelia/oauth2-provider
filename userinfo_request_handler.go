@@ -126,19 +126,8 @@ func (f *Fosite) userinfoClient(ctx context.Context, requester AccessRequester) 
 	return client, nil
 }
 
-// requestServerFailure reports whether err is a failure of the server rather than a rejection of the request, so it is
-// not answered as an invalid credential. An error that is not an RFC6749Error is reported as ErrServerError.
 func requestServerFailure(err error) (failure error, ok bool) {
-	rfc := ErrorToRFC6749Error(err)
-
-	switch {
-	case rfc.ErrorField == errUnknownErrorName:
-		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err)), true
-	case rfc.StatusCode() >= http.StatusInternalServerError:
-		return err, true
-	default:
-		return nil, false
-	}
+	return IntrospectionServerFailure(err)
 }
 
 // validateUserinfoResource rejects an Access Token whose granted RFC 8707 resource indicators do not include the

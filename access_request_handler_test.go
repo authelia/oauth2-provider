@@ -81,9 +81,27 @@ func TestNewAccessRequest(t *testing.T) {
 				consts.FormParameterGrantType: {"foo"},
 			},
 			expectErr:    ErrInvalidClient,
-			expectStrErr: "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect.",
+			expectStrErr: "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. Could not find the requested resource(s).",
 			mock: func(ctx gomock.Matcher, handler *mock.MockTokenEndpointHandler, store *mock.MockStorage, client *DefaultClient) {
-				store.EXPECT().GetClient(gomock.Any(), gomock.Eq("foo")).Return(nil, errors.New(""))
+				store.EXPECT().GetClient(gomock.Any(), gomock.Eq("foo")).Return(nil, ErrNotFound)
+			},
+			handlers: func(handler *mock.MockTokenEndpointHandler) TokenEndpointHandlers {
+				return TokenEndpointHandlers{handler}
+			},
+		},
+		{
+			name: "ShouldReturnServerErrorWhenClientStoreFails",
+			header: http.Header{
+				consts.HeaderAuthorization: {basicAuth("foo", "bar")},
+			},
+			method: http.MethodPost,
+			form: url.Values{
+				consts.FormParameterGrantType: {"foo"},
+			},
+			expectErr:    ErrServerError,
+			expectStrErr: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. store failure",
+			mock: func(ctx gomock.Matcher, handler *mock.MockTokenEndpointHandler, store *mock.MockStorage, client *DefaultClient) {
+				store.EXPECT().GetClient(gomock.Any(), gomock.Eq("foo")).Return(nil, errors.New("store failure"))
 			},
 			handlers: func(handler *mock.MockTokenEndpointHandler) TokenEndpointHandlers {
 				return TokenEndpointHandlers{handler}
@@ -295,10 +313,24 @@ func TestNewAccessRequestWithoutClientAuth(t *testing.T) {
 				consts.FormParameterGrantType: {"foo"},
 			},
 			mock: func(store *mock.MockStorage, handler *mock.MockTokenEndpointHandler) {
-				store.EXPECT().GetClient(gomock.Any(), "foo").Return(nil, errors.New("no client")).Times(1)
+				store.EXPECT().GetClient(gomock.Any(), "foo").Return(nil, ErrNotFound).Times(1)
 			},
 			method: http.MethodPost,
-			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. no client",
+			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. Could not find the requested resource(s).",
+		},
+		{
+			name: "ShouldFailHandlerSkipsClientAuthWithPresentedCredentialsWhenClientStoreFails",
+			header: http.Header{
+				consts.HeaderAuthorization: {basicAuth("foo", "bar")},
+			},
+			form: url.Values{
+				consts.FormParameterGrantType: {"foo"},
+			},
+			mock: func(store *mock.MockStorage, handler *mock.MockTokenEndpointHandler) {
+				store.EXPECT().GetClient(gomock.Any(), "foo").Return(nil, errors.New("store failure")).Times(1)
+			},
+			method: http.MethodPost,
+			err:    "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. store failure",
 		},
 		{
 			name: "ShouldFailHandlerSkipsClientAuthWithPresentedFormCredentials",
@@ -314,13 +346,60 @@ func TestNewAccessRequestWithoutClientAuth(t *testing.T) {
 			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). crypto/bcrypt: hashedPassword is not the hash of the given password",
 		},
 		{
-			name: "ShouldPassHandlerSkipsClientAuthWithOnlyAClientIdentifier",
+			name: "ShouldFailHandlerSkipsClientAuthWithOnlyAClientIdentifierOfAConfidentialClient",
 			form: url.Values{
 				consts.FormParameterGrantType: {"foo"},
 				consts.FormParameterClientID:  {"another"},
 			},
 			mock: func(store *mock.MockStorage, handler *mock.MockTokenEndpointHandler) {
 				store.EXPECT().GetClient(gomock.Any(), "another").Return(anotherClient, nil).Times(1)
+			},
+			method: http.MethodPost,
+			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. The 'token_endpoint_auth_method' method 'none' was determined to be used, but the registered client with id 'another' is configured with a confidential client type but only client registrations with a public client type can use this 'token_endpoint_auth_method'.",
+		},
+		{
+			name: "ShouldFailHandlerSkipsClientAuthWithOnlyAnUnknownClientIdentifier",
+			form: url.Values{
+				consts.FormParameterGrantType: {"foo"},
+				consts.FormParameterClientID:  {"another"},
+			},
+			mock: func(store *mock.MockStorage, handler *mock.MockTokenEndpointHandler) {
+				store.EXPECT().GetClient(gomock.Any(), "another").Return(nil, ErrNotFound).Times(1)
+			},
+			method: http.MethodPost,
+			err:    "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. Could not find the requested resource(s).",
+		},
+		{
+			name: "ShouldFailHandlerSkipsClientAuthWithOnlyAClientIdentifierWhenTheClientStoreIsUnavailable",
+			form: url.Values{
+				consts.FormParameterGrantType: {"foo"},
+				consts.FormParameterClientID:  {"another"},
+			},
+			mock: func(store *mock.MockStorage, handler *mock.MockTokenEndpointHandler) {
+				store.EXPECT().GetClient(gomock.Any(), "another").Return(nil, ErrTemporarilyUnavailable.WithDebug("store unavailable")).Times(1)
+			},
+			method: http.MethodPost,
+			err:    "The authorization server is currently unable to handle the request due to a temporary overloading or maintenance of the server. store unavailable",
+		},
+		{
+			name: "ShouldFailHandlerSkipsClientAuthWithOnlyAClientIdentifierWhenTheClientStoreFails",
+			form: url.Values{
+				consts.FormParameterGrantType: {"foo"},
+				consts.FormParameterClientID:  {"another"},
+			},
+			mock: func(store *mock.MockStorage, handler *mock.MockTokenEndpointHandler) {
+				store.EXPECT().GetClient(gomock.Any(), "another").Return(nil, errors.New("store failure")).Times(1)
+			},
+			method: http.MethodPost,
+			err:    "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. store failure",
+		},
+		{
+			name: "ShouldPassHandlerSkipsClientAuthWithAnEmptyClientIdentifier",
+			form: url.Values{
+				consts.FormParameterGrantType: {"foo"},
+				consts.FormParameterClientID:  {""},
+			},
+			mock: func(store *mock.MockStorage, handler *mock.MockTokenEndpointHandler) {
 				handler.EXPECT().HandleTokenEndpointRequest(gomock.Any(), gomock.Any()).Return(nil)
 			},
 			method: http.MethodPost,

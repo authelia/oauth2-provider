@@ -5,6 +5,7 @@
 package oauth2
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,16 @@ const (
 
 // DefaultJWKSFetcherStrategy is a default implementation of the jwt.JWKSFetcherStrategy and jwt.JWKSRefreshStrategy
 // interfaces.
+//
+// A transient failure to fetch a location is returned as ErrTemporarilyUnavailable: an error of the transport, which
+// includes a timeout, a refused connection, a TLS failure, an unsupported scheme and exhausted retries, and a response
+// with a 5xx or the 429 status. Any other failure is returned as ErrServerError: a request which could not be created,
+// a refusal of the special-use address guard, a response with any other unsuccessful status, and a body which is not a
+// JSON Web Key Set. A caller which authenticates a party by a key from the location answers the first as a failure of
+// the server, without the location or the reason in its answer, and the second as a rejection of the credential, so the
+// two answers tell a party which registers a location whether the location was reachable, and a location which can
+// never be fetched, such as one with a TLS failure or an unsupported scheme, is answered as temporarily unavailable.
+// Failures are not cached.
 type DefaultJWKSFetcherStrategy struct {
 	client           *retryablehttp.Client
 	cache            *ristretto.Cache[string, *jose.JSONWebKeySet]
@@ -154,7 +165,7 @@ func (s *DefaultJWKSFetcherStrategy) resolve(ctx context.Context, location strin
 
 			return fetch.set, fetch.err == nil, fetch.err
 		case <-ctx.Done():
-			return nil, false, errorsx.WithStack(ErrServerError.WithHintf("Unable to fetch JSON Web Keys from location '%s'. Check for typos or other network issues.", location).WithWrap(ctx.Err()).WithDebugError(ctx.Err()))
+			return nil, false, errorsx.WithStack(ErrTemporarilyUnavailable.WithHintf("Unable to fetch JSON Web Keys from location '%s'. Check for typos or other network issues.", location).WithWrap(ctx.Err()).WithDebugError(ctx.Err()))
 		}
 	}
 }
@@ -256,7 +267,13 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 
 	response, err := HTTPClientWithoutRedirects(hc).Do(req.WithContext(fetch))
 	if err != nil {
-		return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to fetch JSON Web Keys from location '%s'. Check for typos or other network issues.", location).WithWrap(err).WithDebugError(err))
+		rfc := ErrTemporarilyUnavailable
+
+		if errors.Is(err, ErrSpecialUseAddress) {
+			rfc = ErrServerError
+		}
+
+		return nil, errorsx.WithStack(rfc.WithHintf("Unable to fetch JSON Web Keys from location '%s'. Check for typos or other network issues.", location).WithWrap(err).WithDebugError(err))
 	}
 	defer response.Body.Close()
 
@@ -264,18 +281,130 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 	// so returning the origin's status verbatim would let a registrant use this server to probe a network it
 	// cannot reach and read the result.
 	if response.StatusCode < 200 || response.StatusCode >= 400 {
-		return nil, errorsx.WithStack(ErrServerError.
+		rfc := ErrServerError
+
+		if response.StatusCode >= http.StatusInternalServerError || response.StatusCode == http.StatusTooManyRequests {
+			rfc = ErrTemporarilyUnavailable
+		}
+
+		return nil, errorsx.WithStack(rfc.
 			WithHintf("Expected a successful status code from location '%s'.", location).
 			WithDebugf("The request to location '%s' returned the status code %d.", location, response.StatusCode))
 	}
 
+	var body []byte
+
+	if body, err = io.ReadAll(io.LimitReader(response.Body, MaxFetchedBodyBytes)); err != nil {
+		return nil, errorsx.WithStack(ErrTemporarilyUnavailable.WithHint("Unable to read the JSON Web Keys response.").WithWrap(err).WithDebugf("The response of location '%s' could not be read: %s.", location, err))
+	}
+
 	var set jose.JSONWebKeySet
 
-	if err = json.NewDecoder(io.LimitReader(response.Body, MaxFetchedBodyBytes)).Decode(&set); err != nil {
+	if err = json.NewDecoder(bytes.NewReader(body)).Decode(&set); err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to decode JSON Web Keys from location '%s'. Please check for typos and if the URL returns valid JSON.", location).WithWrap(err).WithDebugError(err))
 	}
 
 	return &set, nil
+}
+
+func isTransientFetchFailure(err error) bool {
+	rfc, ok := AsRFC6749Error(err)
+
+	return ok && (rfc.CodeField == http.StatusTooManyRequests || (rfc.ErrorField == ErrTemporarilyUnavailable.ErrorField && rfc.CodeField == ErrTemporarilyUnavailable.CodeField))
+}
+
+func keySourceFailure(err error) (failure error, ok bool) {
+	verr, isValidation := errors.AsType[*jwt.ValidationError](err)
+	if !isValidation || verr.Inner == nil || !verr.Has(jwt.ValidationErrorUnverifiable) {
+		return nil, false
+	}
+
+	if _, isIssuer := errors.AsType[*jwt.IssuerKeyError](verr.Inner); isIssuer {
+		return nil, false
+	}
+
+	if _, isLookup := errors.AsType[*jwt.JWKLookupError](verr.Inner); isLookup && !isServerFailureStatus(verr.Inner) {
+		return nil, false
+	}
+
+	if !isTransientFetchFailure(verr.Inner) {
+		return nil, false
+	}
+
+	return errKeySourceFailure(verr.Inner, hintClientKeySet), true
+}
+
+func isServerFailureStatus(err error) bool {
+	rfc, ok := AsRFC6749Error(err)
+
+	return ok && (rfc.CodeField >= http.StatusInternalServerError || rfc.CodeField == http.StatusTooManyRequests)
+}
+
+func decodeKeySourceFailure(err error) (failure error, ok bool) {
+	if failure, ok = keySourceFailure(err); ok {
+		return failure, true
+	}
+
+	return IssuerKeySourceFailure(err)
+}
+
+// ClientKeySetEncodeError returns the error to answer a failure to encode a JWT for a client with. A failure which
+// holds an RFC6749Error comes from retrieving the JSON Web Key Set of the client the JWT is encrypted to, and is
+// answered with its own error name and status, and a hint which names neither the location nor the reason, as both
+// are known only to the party which registered the location, keeping the failure as the cause and in the debug
+// information. Any other failure is returned as it is, which is answered as a server error.
+func ClientKeySetEncodeError(err error) error {
+	if _, ok := AsRFC6749Error(err); ok {
+		return errorsx.WithStack(errKeySourceFailure(err, hintClientKeySet))
+	}
+
+	return err
+}
+
+// TransientKeySetFetchError reports whether an error of a jwt.JWKSFetcherStrategy is a transient failure to fetch the
+// location, and returns the error to answer it with: its own error name and status, and the given hint in place of
+// its own hint, which names the location. The error is kept as the cause and in the debug information. Like
+// ServerFailureError it adds no stack.
+func TransientKeySetFetchError(err error, hint string) (failure error, ok bool) {
+	if !isTransientFetchFailure(err) {
+		return nil, false
+	}
+
+	return errKeySourceFailure(err, hint), true
+}
+
+const hintClientKeySet = "The JSON Web Key Set of the client could not be retrieved."
+
+func errKeySourceFailure(failure error, hint string) error {
+	rfc := ErrorToRFC6749Error(failure)
+
+	return (&RFC6749Error{ErrorField: rfc.ErrorField, DescriptionField: rfc.DescriptionField, CodeField: rfc.CodeField}).WithHint(hint).WithWrap(failure).WithDebugError(failure)
+}
+
+// IssuerKeySourceFailure reports whether an error decoding a JWT is a failure of the jwt.Issuer to provide a key of
+// this authorization server rather than a rejection of the JWT: a *jwt.ValidationError which has
+// jwt.ValidationErrorUnverifiable and wraps a *jwt.IssuerKeyError whose error IntrospectionServerFailure reports as a
+// failure. A failure to find or retrieve a key of a client is not wrapped in a *jwt.IssuerKeyError and is never
+// reported. The failure has the error name and status of that classification, and a hint which does not repeat the
+// hint of the key source, which is kept as the cause and in the debug information.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9068#section-4
+func IssuerKeySourceFailure(err error) (failure error, ok bool) {
+	verr, isValidation := errors.AsType[*jwt.ValidationError](err)
+	if !isValidation || verr.Inner == nil || !verr.Has(jwt.ValidationErrorUnverifiable) {
+		return nil, false
+	}
+
+	source, isIssuer := errors.AsType[*jwt.IssuerKeyError](verr.Inner)
+	if !isIssuer {
+		return nil, false
+	}
+
+	if failure, ok = IntrospectionServerFailure(source.Err); !ok {
+		return nil, false
+	}
+
+	return errKeySourceFailure(failure, "The keys of the authorization server could not be retrieved."), true
 }
 
 // SpecialUseAddressGuardJWKSFetcherStrategy returns the strategy to fetch a 'jwks_uri' supplied by a client or another

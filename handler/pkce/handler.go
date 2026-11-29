@@ -10,8 +10,6 @@ import (
 	"encoding/base64"
 	"time"
 
-	"github.com/pkg/errors"
-
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -61,10 +59,16 @@ func (c *Handler) HandleAuthorizeEndpointRequest(ctx context.Context, request oa
 	// The authorization server makes a reasonable effort at detecting and preventing the use of a constant PKCE challenge.
 	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 	if err = c.Storage.SetPKCEChallengeUsed(ctx, client.GetID(), challenge, c.getChallengeExpiresAt(ctx, request)); err != nil {
-		if errors.Is(err, oauth2.ErrPKCEChallengeReused) {
+		if oauth2.IsOutermostError(err, oauth2.ErrPKCEChallengeReused) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.
 				WithHint("The PKCE code challenge was already used by this client, a new code challenge must be generated for every authorization request.").
 				WithDebugf("The client with id '%s' used a 'code_challenge' value which it used in an earlier authorization request.", client.GetID()))
+		}
+
+		if _, ok := oauth2.AsRFC6749Error(err); ok {
+			if failure, failed := oauth2.IntrospectionServerFailure(err); failed {
+				return errorsx.WithStack(failure)
+			}
 		}
 
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("Error occurred attempting to record the PKCE code challenge: %s.", err.Error()))
@@ -205,12 +209,18 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 	var requesterPKCE oauth2.Requester
 
 	if requesterPKCE, err = c.Storage.GetPKCERequestSession(ctx, signature, sessionCopy(request)); err != nil {
-		if errors.Is(err, oauth2.ErrNotFound) {
+		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 			if nv == 0 {
 				return c.validateNoPKCE(ctx, consts.FormParameterCodeVerifier, request.GetClient())
 			}
 
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("Unable to find initial PKCE data tied to this request.").WithWrap(err).WithDebugError(err))
+		}
+
+		if _, ok := oauth2.AsRFC6749Error(err); ok {
+			if failure, failed := oauth2.IntrospectionServerFailure(err); failed {
+				return errorsx.WithStack(failure)
+			}
 		}
 
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("Error occurred attempting to get the PKCE request session: %s.", oauth2.ErrorToDebugRFC6749Error(err)))

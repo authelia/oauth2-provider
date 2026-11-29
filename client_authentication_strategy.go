@@ -432,18 +432,50 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionJWTBearer(c
 			return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client assertion was not able to be parsed."))
 		}
 
-		if err = s.Store.ClientAssertionJWTValid(ctx, client.GetID(), claims.JTI); err != nil {
-			return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("Claim 'jti' from 'client_assertion' MUST only be used once.").WithWrap(err))
-		}
-
-		if err = s.Store.SetClientAssertionJWT(ctx, client.GetID(), claims.JTI, time.Unix(claims.ExpiresAt.Unix(), 0)); errors.Is(err, ErrJTIKnown) {
-			return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("Claim 'jti' from 'client_assertion' MUST only be used once.").WithWrap(err))
-		} else if err != nil {
-			return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
+		if err = s.recordClientAssertion(ctx, client, claims); err != nil {
+			return "", err
 		}
 
 		return method, nil
 	}
+}
+
+func (s *DefaultClientAuthenticationStrategy) recordClientAssertion(ctx context.Context, client Client, claims *jwt.JWTClaims) (err error) {
+	// A failure of the store to check or record the 'jti' says nothing about the client assertion, so it is not
+	// answered as a replay.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc7523#section-3
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+	if err = s.Store.ClientAssertionJWTValid(ctx, client.GetID(), claims.JTI); err != nil {
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return errorsx.WithStack(failure)
+		}
+
+		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("Claim 'jti' from 'client_assertion' MUST only be used once.").WithWrap(err))
+	}
+
+	if err = s.Store.SetClientAssertionJWT(ctx, client.GetID(), claims.JTI, time.Unix(claims.ExpiresAt.Unix(), 0)); IsOutermostError(err, ErrJTIKnown) {
+		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("Claim 'jti' from 'client_assertion' MUST only be used once.").WithWrap(err))
+	} else if err != nil {
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return errorsx.WithStack(failure)
+		}
+
+		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	return nil
+}
+
+func errClientAssertionDecode(token *jwt.Token, client AuthenticationMethodClient, strategy EndpointClientAuthStrategy, audience []string, err error) error {
+	// A transient failure to fetch the 'jwks_uri' of the client says nothing about the client assertion.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+	if failure, ok := decodeKeySourceFailure(err); ok {
+		return errorsx.WithStack(failure)
+	}
+
+	return errorsx.WithStack(fmtClientAssertionDecodeError(token, client, strategy, audience, err))
 }
 
 func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssertionJWTBearer(ctx context.Context, client AuthenticationMethodClient, assertion *ClientAssertion, strategy EndpointClientAuthStrategy) (method, kid, alg string, token *jwt.Token, err error) {
@@ -484,7 +516,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	}
 
 	if token, err = s.Config.GetJWTStrategy(ctx).Decode(ctx, assertion.Assertion, append(clientAssertionJWEOptions(ctx, s.Config), jwt.WithClient(&EndpointClientAuthJWTClient{client: client, strategy: strategy}), jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterFAPI2SecurityProfileSigningAlgValues(ctx, s.Config, client, s.clientAssertionSigningAlgValues(ctx, strategy)))...))...); err != nil {
-		return "", "", "", nil, errorsx.WithStack(fmtClientAssertionDecodeError(token, client, strategy, audience, err))
+		return "", "", "", nil, errClientAssertionDecode(token, client, strategy, audience, err)
 	}
 
 	optsClaims := []jwt.ClaimValidationOption{
@@ -495,7 +527,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	}
 
 	if err = token.Claims.Valid(optsClaims...); err != nil {
-		return "", "", "", nil, errorsx.WithStack(fmtClientAssertionDecodeError(token, client, strategy, audience, err))
+		return "", "", "", nil, errClientAssertionDecode(token, client, strategy, audience, err)
 	}
 
 	if err = s.validateSoleAudience(ctx, client, token, audience, enforceIssuerAudience); err != nil {
@@ -540,7 +572,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	}
 
 	if err = token.Valid(optsHeader...); err != nil {
-		return "", "", "", nil, errorsx.WithStack(fmtClientAssertionDecodeError(token, client, strategy, audience, err))
+		return "", "", "", nil, errClientAssertionDecode(token, client, strategy, audience, err)
 	}
 
 	if raw, ok := token.Header[consts.JSONWebTokenHeaderKeyIdentifier]; ok {
@@ -629,6 +661,10 @@ func (s *DefaultClientAuthenticationStrategy) getClientCredentialsSecretPost(for
 func resolveJWTErrorToRFCError(err error) (rfc error) {
 	if e, ok := errors.AsType[*RFC6749Error](err); ok {
 		return errorsx.WithStack(e)
+	}
+
+	if failure, ok := decodeKeySourceFailure(err); ok {
+		return errorsx.WithStack(failure)
 	}
 
 	var e *RFC6749Error
@@ -753,13 +789,9 @@ func fmtHeaderValue(header map[string]any, key string) string {
 	}
 }
 
-// errClientLookup returns err unchanged when it is ErrTemporarilyUnavailable, such as when a Client ID Metadata
-// Document could not be retrieved transiently, and fallback otherwise.
-//
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1
 func errClientLookup(err error, fallback *RFC6749Error) error {
-	if errors.Is(err, ErrTemporarilyUnavailable) {
-		return err
+	if failure, ok := IntrospectionServerFailure(err); ok {
+		return errorsx.WithStack(failure)
 	}
 
 	return errorsx.WithStack(fallback)

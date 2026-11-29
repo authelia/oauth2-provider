@@ -6,7 +6,6 @@ package rfc8628
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"authelia.com/provider/oauth2"
@@ -61,13 +60,18 @@ func (c *DeviceCodeTokenHandler) ValidateCodeAndSession(ctx context.Context, _ o
 func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.AccessRequester) (code string, signature string, r oauth2.Requester, err error) {
 	code = request.GetRequestForm().Get(consts.FormParameterDeviceCode)
 
+	// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.5
 	if signature, err = c.Strategy.RFC8628DeviceCodeSignature(ctx, code); err != nil {
-		return "", "", nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		if hoauth2.IsTokenRejection(err) {
+			return "", "", nil, errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugError(err))
+		}
+
+		return "", "", nil, errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	var deviceAuthReq oauth2.DeviceAuthorizeRequester
 
-	if deviceAuthReq, err = c.Storage.GetDeviceCodeSession(ctx, signature, request.GetSession()); errors.Is(err, oauth2.ErrInvalidatedDeviceCode) {
+	if deviceAuthReq, err = c.Storage.GetDeviceCodeSession(ctx, signature, request.GetSession()); oauth2.IsOutermostError(err, oauth2.ErrInvalidatedDeviceCode) {
 		return code, signature, deviceAuthReq, err
 	} else if err != nil {
 		return "", "", nil, err
@@ -80,7 +84,7 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 
 	// RFC 8628 Section 3.5: once the device code has expired the device is told so with 'expired_token', whatever the
 	// user has or has not decided.
-	if verr := c.Strategy.ValidateRFC8628DeviceCode(ctx, deviceAuthReq, code); errors.Is(verr, oauth2.ErrDeviceExpiredToken) {
+	if verr := c.Strategy.ValidateRFC8628DeviceCode(ctx, deviceAuthReq, code); oauth2.IsOutermostError(verr, oauth2.ErrDeviceExpiredToken) {
 		return "", "", nil, verr
 	}
 
@@ -133,7 +137,7 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 
 	if status := userAuthReq.GetStatus(); status == oauth2.DeviceAuthorizeStatusNew || status == oauth2.DeviceAuthorizeStatusClaimed {
 		if err = c.UpdateLastChecked(ctx, request, deviceAuthReq); err != nil {
-			return "", "", nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return "", "", nil, errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 
 		return "", "", nil, errorsx.WithStack(oauth2.ErrAuthorizationPending.WithHintf("The user has not authorized the request."))
@@ -160,8 +164,8 @@ func (c *DeviceCodeTokenHandler) slowDown(ctx context.Context, request oauth2.Ac
 	}
 
 	if limit := c.slowDownLimit(ctx); limit > 0 && count > limit {
-		if err = c.Storage.InvalidateDeviceCodeSession(ctx, deviceAuthReq.GetDeviceCodeSignature()); err != nil && !errors.Is(err, oauth2.ErrInvalidatedDeviceCode) {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		if err = c.Storage.InvalidateDeviceCodeSession(ctx, deviceAuthReq.GetDeviceCodeSignature()); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrInvalidatedDeviceCode) {
+			return errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The device exceeded the limit of [%d] 'slow_down' responses and the device code is no longer valid.", limit))
@@ -173,7 +177,7 @@ func (c *DeviceCodeTokenHandler) slowDown(ctx context.Context, request oauth2.Ac
 	}
 
 	if err = c.UpdateLastChecked(ctx, request, deviceAuthReq); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	return errorsx.WithStack(oauth2.ErrSlowDown.WithHintf("The device made an attempt within [%d] seconds. This request will not be processed.", (int)(interval.Seconds())))

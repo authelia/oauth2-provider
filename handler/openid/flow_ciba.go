@@ -6,7 +6,6 @@ package openid
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"authelia.com/provider/oauth2"
@@ -165,14 +164,14 @@ func (c *OpenIDConnectCIBAHandler) PopulateTokenEndpointResponse(ctx context.Con
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	if ar, err = c.OpenIDConnectRequestStorage.GetOpenIDConnectSession(ctx, signature, request); errors.Is(err, ErrNoSessionFound) {
+	if ar, err = c.OpenIDConnectRequestStorage.GetOpenIDConnectSession(ctx, signature, request); oauth2.IsOutermostError(err, ErrNoSessionFound) {
 		if request.GetGrantedScopes().Has(consts.ScopeOpenID) {
 			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebug("OpenID Connect session missing for an approved CIBA request that granted openid"))
 		}
 
 		return errorsx.WithStack(oauth2.ErrUnknownRequest.WithWrap(err).WithDebugError(err))
 	} else if err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if !ar.GetGrantedScopes().Has(consts.ScopeOpenID) {

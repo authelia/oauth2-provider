@@ -66,26 +66,42 @@ func setAuthorizationDetailsResponse(response oauth2.AccessResponder, request oa
 }
 
 // IsIntactToken reports whether a token validation error leaves the token intact: it validated, or it failed only
-// because it expired. A replayed token must be intact before the grant it belongs to is revoked.
+// because it expired. A replayed token must be intact before the grant it belongs to is revoked. The outermost
+// oauth2.RFC6749Error decides, so a failure of the server which wraps an expiry does not leave the token intact.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9700#section-4.14.2
 func IsIntactToken(err error) bool {
-	return err == nil || errors.Is(err, oauth2.ErrTokenExpired) || errors.Is(err, oauth2.ErrDeviceExpiredToken)
+	return err == nil || oauth2.IsOutermostError(err, oauth2.ErrTokenExpired) || oauth2.IsOutermostError(err, oauth2.ErrDeviceExpiredToken)
 }
 
 // IsTokenRejection reports whether a token validation error rejects the token presented by the client, as opposed to
-// a server error that must be answered as one, which is any error with a 5xx status such as oauth2.ErrServerError,
-// oauth2.ErrTemporarilyUnavailable or oauth2.ErrMisconfiguration.
+// a failure of the server or a rate limit that must be answered as one, which is any error with a 5xx status such as
+// oauth2.ErrServerError, oauth2.ErrTemporarilyUnavailable or oauth2.ErrMisconfiguration, or with the status 429 such
+// as oauth2.ErrTooManyRequests. The outermost oauth2.RFC6749Error decides.
 func IsTokenRejection(err error) bool {
+	if rfc, ok := oauth2.AsRFC6749Error(err); ok {
+		return rfc.CodeField < http.StatusInternalServerError && rfc.CodeField != http.StatusTooManyRequests
+	}
+
 	if _, ok := errors.AsType[base64.CorruptInputError](err); ok {
 		return true
 	}
 
-	if rfc, ok := errors.AsType[*oauth2.RFC6749Error](err); ok {
-		return rfc.CodeField < http.StatusInternalServerError
+	return false
+}
+
+func errCodeValidation(err error, rejection *oauth2.RFC6749Error) error {
+	if !IsTokenRejection(err) {
+		return oauth2.ServerFailureError(err)
 	}
 
-	return false
+	return rejection.WithWrap(err).WithDebugError(err)
+}
+
+func isServerFailure(err error) bool {
+	_, ok := oauth2.IntrospectionServerFailure(err)
+
+	return ok
 }
 
 func restrictAudienceAndResource(ctx context.Context, config oauth2.AudienceResourceStrategyProvider, request oauth2.AccessRequester, grant oauth2.Requester) (err error) {

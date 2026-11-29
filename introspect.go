@@ -6,10 +6,9 @@ package oauth2
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
-
-	"github.com/pkg/errors"
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -92,14 +91,25 @@ func AccessTokenFromRequest(r *http.Request, opts ...AccessTokenFromRequestOptio
 	return r.PostForm.Get(consts.FormParameterAccessToken)
 }
 
+// NewDeferredIntrospectionFailure returns an error for a TokenIntrospector to return when a failure of the server kept
+// it from deciding whether to resolve the token. The error is ErrUnknownRequest to every check, so the token is left
+// to the next TokenIntrospector, and it carries failure, which Fosite.IntrospectToken returns only when no
+// TokenIntrospector accepts the token and none rejects it.
+func NewDeferredIntrospectionFailure(failure error) error {
+	return &deferredIntrospectionFailure{failure: failure}
+}
+
 // IntrospectToken validates the provided opaque or structured token against each configured TokenIntrospector. It
 // returns the detected token use (access, refresh, etc.), the populated AccessRequester for downstream callers, or
 // ErrRequestUnauthorized if no introspector recognizes the token. The tokenUse argument is treated as a hint that
-// introspectors may use to short-circuit when the token type is known in advance.
+// introspectors may use to short-circuit when the token type is known in advance. When no introspector recognizes the
+// token and one of them deferred with NewDeferredIntrospectionFailure, the first such failure is returned in place of
+// ErrRequestUnauthorized, as it says nothing about the token.
 func (f *Fosite) IntrospectToken(ctx context.Context, token string, tokenUse TokenUse, session Session, scopes ...string) (TokenUse, AccessRequester, error) {
 	var (
 		found                  = false
 		foundTokenUse TokenUse = ""
+		failure       error
 	)
 
 	ar := NewAccessRequest(session)
@@ -110,16 +120,34 @@ func (f *Fosite) IntrospectToken(ctx context.Context, token string, tokenUse Tok
 		case err == nil:
 			found = true
 			foundTokenUse = tu
-		case errors.Is(err, ErrUnknownRequest):
-			break
+		case IsOutermostError(err, ErrUnknownRequest):
+			if deferred, ok := errors.AsType[*deferredIntrospectionFailure](err); ok && failure == nil {
+				failure = deferred.failure
+			}
 		default:
 			return "", nil, errorsx.WithStack(ErrorToRFC6749Error(err))
 		}
 	}
 
 	if !found {
+		if failure != nil {
+			return "", nil, errorsx.WithStack(ErrorToRFC6749Error(failure))
+		}
+
 		return "", nil, errorsx.WithStack(ErrRequestUnauthorized.WithHint("Unable to find a suitable validation strategy for the token, thus it is invalid."))
 	}
 
 	return foundTokenUse, ar, nil
+}
+
+type deferredIntrospectionFailure struct {
+	failure error
+}
+
+func (e *deferredIntrospectionFailure) Error() string {
+	return ErrUnknownRequest.Error()
+}
+
+func (e *deferredIntrospectionFailure) Unwrap() error {
+	return ErrUnknownRequest
 }

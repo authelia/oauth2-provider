@@ -7,9 +7,9 @@ package rfc7523
 import (
 	"context"
 	"crypto/subtle"
-	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -280,13 +280,13 @@ func (c *Handler) trust(ctx context.Context, token *jwt.JSONWebToken, issuer str
 	}
 
 	if trusted, err = c.Storage.GetRFC7523TrustedIssuer(ctx, issuer); err != nil {
-		if errors.Is(err, oauth2.ErrNotFound) {
+		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 			verifyDecoy(token)
 
 			return nil, errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hintAssertionUnverified).WithWrap(err).WithDebugError(err))
 		}
 
-		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return nil, errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if trusted == nil {
@@ -384,18 +384,32 @@ func (c *Handler) resolve(ctx context.Context, request oauth2.AccessRequester, t
 		return subject, nil
 	case err == nil:
 		return "", errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hintSubjectUnresolved))
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return "", errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hintSubjectUnresolved).WithWrap(err).WithDebugError(err))
-	case errors.Is(err, oauth2.ErrAccessDenied):
+	case oauth2.IsOutermostError(err, oauth2.ErrAccessDenied):
 		return "", err
 	default:
+		if _, ok := oauth2.AsRFC6749Error(err); ok {
+			if failure, failed := oauth2.IntrospectionServerFailure(err); failed {
+				return "", errorsx.WithStack(failure)
+			}
+		}
+
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithDebugError(err))
 	}
 }
 
 func unverifiedError(err error) error {
-	if errors.Is(err, oauth2.ErrInvalidGrant) {
+	if oauth2.IsOutermostError(err, oauth2.ErrInvalidGrant) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hintAssertionUnverified).WithWrap(err).WithDebugError(err))
+	}
+
+	// The answer to a transient failure does not say what failed, as the hint of an assertion which is not verified
+	// does not say whether its issuer is trusted.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc7523#section-3.1
+	if rfc, ok := oauth2.AsRFC6749Error(err); ok && (rfc.CodeField == http.StatusServiceUnavailable || rfc.CodeField == http.StatusTooManyRequests) {
+		return errorsx.WithStack((&oauth2.RFC6749Error{ErrorField: rfc.ErrorField, DescriptionField: rfc.DescriptionField, CodeField: rfc.CodeField}).WithHint(hintTryAgainLater).WithWrap(err).WithDebugError(err))
 	}
 
 	return err

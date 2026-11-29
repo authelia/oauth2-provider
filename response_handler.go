@@ -130,7 +130,7 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeResponse(ctx context.Co
 	switch rm {
 	case ResponseModeFormPost, ResponseModeFormPostJWT:
 		if form, err = h.EncodeResponseForm(ctx, rm, request, parameters); err != nil {
-			h.handleWriteAuthorizeErrorFieldResponse(ctx, rw, request, ErrServerError.WithWrap(err).WithDebugError(err))
+			h.handleWriteAuthorizeErrorFieldResponse(ctx, rw, request, ErrorToRFC6749Error(ServerFailureError(err)))
 
 			return
 		}
@@ -147,7 +147,7 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeResponse(ctx context.Co
 		}
 
 		if form, err = h.EncodeResponseForm(ctx, rm, request, parameters); err != nil {
-			h.handleWriteAuthorizeErrorFieldResponse(ctx, rw, request, ErrServerError.WithWrap(err).WithDebugError(err))
+			h.handleWriteAuthorizeErrorFieldResponse(ctx, rw, request, ErrorToRFC6749Error(ServerFailureError(err)))
 
 			return
 		}
@@ -163,7 +163,7 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeResponse(ctx context.Co
 		location = h.guardRedirectFragment(ctx, redirectURI.String())
 	case ResponseModeFragment, ResponseModeFragmentJWT:
 		if form, err = h.EncodeResponseForm(ctx, rm, request, parameters); err != nil {
-			h.handleWriteAuthorizeErrorFieldResponse(ctx, rw, request, ErrServerError.WithWrap(err).WithDebugError(err))
+			h.handleWriteAuthorizeErrorFieldResponse(ctx, rw, request, ErrorToRFC6749Error(ServerFailureError(err)))
 
 			return
 		}
@@ -183,7 +183,9 @@ func (h *DefaultResponseModeHandler) guardRedirectFragment(ctx context.Context, 
 	return location
 }
 
-// EncodeResponseForm encodes the response form if necessary.
+// EncodeResponseForm encodes the response form if necessary. A failure to retrieve the JSON Web Key Set of a client a
+// JWT-Secured Authorization Response is encrypted to is returned with its own error name and status, and a hint which
+// names neither the location nor the reason; see ClientKeySetEncodeError.
 func (h *DefaultResponseModeHandler) EncodeResponseForm(ctx context.Context, rm ResponseModeType, request AuthorizeRequester, parameters url.Values) (form url.Values, err error) {
 	switch rm {
 	case ResponseModeFormPostJWT, ResponseModeQueryJWT, ResponseModeFragmentJWT:
@@ -194,7 +196,11 @@ func (h *DefaultResponseModeHandler) EncodeResponseForm(ctx context.Context, rm 
 			return nil, errorsx.WithStack(ErrServerError.WithDebug("The client is not capable of handling the JWT-Secured Authorization Response Mode."))
 		}
 
-		return jarm.EncodeParameters(jarm.Generate(ctx, h.Config, jclient, request.GetSession(), parameters, FAPI2SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient())...))
+		if form, err = jarm.EncodeParameters(jarm.Generate(ctx, h.Config, jclient, request.GetSession(), parameters, FAPI2SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient())...)); err != nil {
+			return nil, ClientKeySetEncodeError(err)
+		}
+
+		return form, nil
 	default:
 		return parameters, nil
 	}

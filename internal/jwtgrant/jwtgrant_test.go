@@ -344,6 +344,85 @@ func TestReplay(t *testing.T) {
 	})
 }
 
+func TestConsumeOutermostDecides(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     error
+		expected *oauth2.RFC6749Error
+	}{
+		{"ShouldRejectAKnownJTI", oauth2.ErrJTIKnown, oauth2.ErrInvalidGrant},
+		{"ShouldRejectAJoinedKnownJTI", errors.Join(errors.New("insert"), oauth2.ErrJTIKnown), oauth2.ErrInvalidGrant},
+		{"ShouldPassThroughAFailureWrappingAKnownJTI", oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrJTIKnown), oauth2.ErrTemporarilyUnavailable},
+		{"ShouldPassThroughARateLimit", oauth2.ErrTooManyRequests, oauth2.ErrTooManyRequests},
+		{"ShouldReportAnErrorWhichIsNotAnRFC6749Error", errors.New("boom"), oauth2.ErrServerError},
+		{"ShouldReportAnotherRejectionAsAServerError", oauth2.ErrInvalidRequest, oauth2.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := jwtgrant.Consume(t.Context(), testName, func(_ context.Context) error { return tc.have })
+
+			assert.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
+		})
+	}
+}
+
+func TestCheckUnusedClassifiesFailures(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     error
+		expected *oauth2.RFC6749Error
+	}{
+		{"ShouldPassThroughTemporarilyUnavailable", oauth2.ErrTemporarilyUnavailable, oauth2.ErrTemporarilyUnavailable},
+		{"ShouldPassThroughARateLimit", oauth2.ErrTooManyRequests, oauth2.ErrTooManyRequests},
+		{"ShouldPassThroughAFailureWrappingAKnownJTI", oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrJTIKnown), oauth2.ErrTemporarilyUnavailable},
+		{"ShouldReportAnErrorWhichIsNotAnRFC6749Error", errors.New("boom"), oauth2.ErrServerError},
+		{"ShouldReportARejectionAsAServerError", oauth2.ErrJTIKnown, oauth2.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := jwtgrant.CheckUnused(t.Context(), testName, func(_ context.Context) (bool, error) { return false, tc.have })
+
+			assert.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
+		})
+	}
+}
+
+func TestVerifyKeySetFetchFailures(t *testing.T) {
+	signer := gen.MustRSAKey()
+
+	location := "http://127.0.0.1:8443/secret/internal/path"
+
+	testCases := []struct {
+		name     string
+		have     error
+		expected *oauth2.RFC6749Error
+		hint     string
+	}{
+		{"ShouldReportATransientFailureAsTemporarilyUnavailable", oauth2.ErrTemporarilyUnavailable.WithHintf("Unable to fetch JSON Web Keys from location '%s'.", location), oauth2.ErrTemporarilyUnavailable, "The JSON Web Key Set of the issuer could not be retrieved."},
+		{"ShouldReportARateLimitedFetch", oauth2.ErrTooManyRequests.WithHintf("Unable to fetch JSON Web Keys from location '%s'.", location), oauth2.ErrTooManyRequests, "The JSON Web Key Set of the issuer could not be retrieved."},
+		{"ShouldReportAnUnusableLocationAsAServerError", oauth2.ErrServerError.WithHintf("Expected a successful status code from location '%s'.", location), oauth2.ErrServerError, ""},
+		{"ShouldReportAnErrorWhichIsNotAnRFC6749ErrorAsAServerError", errors.New("no fetcher"), oauth2.ErrServerError, ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fetcher := &stubFetcher{err: tc.have}
+
+			_, _, _, err := jwtgrant.Verify(t.Context(), testName, parse(t, sign(t, signer, "a")), jwtgrant.Keys{Issuer: testIssuer, JSONWebKeysURI: location}, fetcher.strategy)
+
+			require.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
+
+			rfc := oauth2.ErrorToRFC6749Error(err)
+
+			assert.Equal(t, tc.hint, rfc.HintField)
+			assert.NotContains(t, rfc.GetDescription(), "127.0.0.1")
+			assert.NotContains(t, rfc.GetDescription(), "/secret/internal/path")
+		})
+	}
+}
+
 const (
 	testName   = "JWT Authorization Grant"
 	testIssuer = "https://issuer.example.com"

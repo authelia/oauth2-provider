@@ -99,6 +99,13 @@ func TestGetClient(t *testing.T) {
 			err:    failure,
 		},
 		{
+			name:   "ShouldNotResolveWhenAStoreFailureWrapsNotFound",
+			store:  stubClientGetter{err: ErrTemporarilyUnavailable.WithWrap(ErrNotFound)},
+			config: &Config{Issuer: testIssuer, ClientIDMetadataDocumentResolver: &stubResolver{client: resolved}},
+			id:     url,
+			err:    ErrTemporarilyUnavailable,
+		},
+		{
 			name:     "ShouldReturnResolverError",
 			store:    stubClientGetter{},
 			config:   &Config{Issuer: testIssuer, ClientIDMetadataDocumentResolver: &stubResolver{err: ErrInvalidClient}},
@@ -153,7 +160,12 @@ func TestGetClient(t *testing.T) {
 			client, err := GetClient(t.Context(), tc.config, tc.store, tc.id)
 
 			if tc.err != nil {
-				require.ErrorIs(t, err, tc.err)
+				if rfc, ok := tc.err.(*RFC6749Error); ok { //nolint:errorlint
+					require.True(t, IsOutermostError(err, rfc), "%v", err)
+				} else {
+					require.ErrorIs(t, err, tc.err)
+				}
+
 				assert.Nil(t, client)
 			} else {
 				require.NoError(t, err)
@@ -406,16 +418,29 @@ func TestAuthenticateClientReportsATransientDocumentFailure(t *testing.T) {
 }
 
 func TestErrClientLookup(t *testing.T) {
-	fallback := ErrInvalidClient.WithHint("fallback")
+	testCases := []struct {
+		name     string
+		have     error
+		expected *RFC6749Error
+		hint     string
+	}{
+		{"ShouldReturnFallbackWhenNotFound", ErrNotFound, ErrInvalidClient, "fallback"},
+		{"ShouldReturnFallbackWhenRejected", ErrInvalidClient.WithHint("terminal"), ErrInvalidClient, "fallback"},
+		{"ShouldReturnTemporarilyUnavailable", ErrTemporarilyUnavailable.WithWrap(errors.New("timeout")), ErrTemporarilyUnavailable, ""},
+		{"ShouldReturnTooManyRequests", ErrTooManyRequests, ErrTooManyRequests, ""},
+		{"ShouldReturnServerError", ErrServerError.WithDebug("record store"), ErrServerError, ""},
+		{"ShouldReturnServerErrorWhenNotRFC6749Error", errors.New("connection reset"), ErrServerError, ""},
+		{"ShouldReturnTemporarilyUnavailableWhenWrappingNotFound", ErrTemporarilyUnavailable.WithWrap(ErrNotFound), ErrTemporarilyUnavailable, ""},
+	}
 
-	transient := ErrTemporarilyUnavailable.WithWrap(errors.New("timeout"))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := errClientLookup(tc.have, ErrInvalidClient.WithHint("fallback"))
 
-	assert.Equal(t, transient, errClientLookup(transient, fallback))
-
-	err := errClientLookup(ErrNotFound, fallback)
-
-	require.ErrorIs(t, err, ErrInvalidClient)
-	assert.Equal(t, "fallback", ErrorToRFC6749Error(err).HintField)
+			assert.True(t, IsOutermostError(err, tc.expected), "%v", err)
+			assert.Equal(t, tc.hint, ErrorToRFC6749Error(err).HintField)
+		})
+	}
 }
 
 const testIssuer = "https://as.example.com"

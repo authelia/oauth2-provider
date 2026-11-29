@@ -126,7 +126,7 @@ func (h *RedeemHandler) HandleTokenEndpointRequest(ctx context.Context, request 
 	subject, err := h.Storage.ResolveIDJAGSubject(ctx, client, raw)
 
 	switch {
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithDebug("The subject of the Identity Assertion JWT Authorization Grant could not be resolved."))
 	case err != nil:
 		if _, ok := errors.AsType[*oauth2.RFC6749Error](err); ok {
@@ -305,10 +305,10 @@ func (h *RedeemHandler) trust(ctx context.Context, issuer string) (trusted *oaut
 	trusted, err = h.Storage.GetIDJAGTrustedIssuer(ctx, issuer)
 
 	switch {
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return nil, errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The issuer '%s' is not trusted.", issuer))
 	case err != nil:
-		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return nil, errorsx.WithStack(oauth2.ServerFailureError(err))
 	case trusted == nil:
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The trusted issuer '%s' is nil.", issuer))
 	}

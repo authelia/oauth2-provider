@@ -172,7 +172,7 @@ func (f *Fosite) failBackChannelAuthenticationPush(ctx context.Context, request 
 func (f *Fosite) failBackChannelAuthenticationPushCommit(ctx context.Context, request BackChannelAuthenticationRequester, restored Session, commitErr error) (result *BackChannelAuthenticationDecisionResult, err error) {
 	result, err = f.failBackChannelAuthenticationPush(ctx, request, restored, commitErr)
 
-	if err == nil || errors.Is(commitErr, ErrSerializationFailure) || !errors.Is(err, ErrCIBADecided) {
+	if err == nil || IsOutermostError(commitErr, ErrSerializationFailure) || !IsOutermostError(err, ErrCIBADecided) {
 		return result, err
 	}
 
@@ -198,7 +198,7 @@ func (f *Fosite) storedBackChannelAuthenticationStatus(ctx context.Context, requ
 	}
 
 	stored, err := storage.GetCIBASessionByRequestID(ctx, request.GetID(), restored.Clone())
-	if (err != nil && !errors.Is(err, ErrInvalidatedCIBASession)) || reflection.IsNil(stored) {
+	if (err != nil && !IsOutermostError(err, ErrInvalidatedCIBASession)) || reflection.IsNil(stored) {
 		return CIBAStatusApproved
 	}
 

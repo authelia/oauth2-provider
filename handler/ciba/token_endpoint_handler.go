@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -103,6 +102,10 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 	}
 
 	if signature, err = c.Strategy.CIBAAuthRequestIDSignature(ctx, code); err != nil {
+		if !hoauth2.IsTokenRejection(err) {
+			return "", "", nil, errorsx.WithStack(oauth2.ServerFailureError(err))
+		}
+
 		return "", "", nil, errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The 'auth_req_id' is invalid.").WithWrap(err).WithDebugError(err))
 	}
 
@@ -156,7 +159,7 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 	stored.SetSlowDownCount(0)
 
 	if err = c.Storage.UpdateCIBASession(ctx, signature, stored); err != nil {
-		return "", "", nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return "", "", nil, errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if hold.timeout > 0 {
@@ -174,12 +177,12 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 // which is valid for this client and still awaits the end user's decision.
 func (c *TokenHandler) evaluate(ctx context.Context, request oauth2.AccessRequester, code string, stored oauth2.BackChannelAuthenticationRequester, getErr error) (r oauth2.Requester, pending bool, err error) {
 	switch {
-	case errors.Is(getErr, oauth2.ErrInvalidatedCIBASession):
+	case oauth2.IsOutermostError(getErr, oauth2.ErrInvalidatedCIBASession):
 		return stored, false, getErr
-	case errors.Is(getErr, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(getErr, oauth2.ErrNotFound):
 		return nil, false, errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The 'auth_req_id' is unknown.").WithWrap(getErr).WithDebugError(getErr))
 	case getErr != nil:
-		return nil, false, errorsx.WithStack(oauth2.ErrServerError.WithWrap(getErr).WithDebugError(getErr))
+		return nil, false, errorsx.WithStack(oauth2.ServerFailureError(getErr))
 	}
 
 	if stored.GetClient().GetID() != request.GetClient().GetID() {
@@ -194,7 +197,7 @@ func (c *TokenHandler) evaluate(ctx context.Context, request oauth2.AccessReques
 		return nil, false, errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The authentication request uses the 'push' token delivery mode and cannot be redeemed at the token endpoint."))
 	}
 
-	if verr := c.Strategy.ValidateCIBAAuthRequestID(ctx, stored, code); errors.Is(verr, oauth2.ErrDeviceExpiredToken) {
+	if verr := c.Strategy.ValidateCIBAAuthRequestID(ctx, stored, code); oauth2.IsOutermostError(verr, oauth2.ErrDeviceExpiredToken) {
 		return nil, false, verr
 	}
 
@@ -229,15 +232,15 @@ func (c *TokenHandler) slowDown(ctx context.Context, signature string, stored oa
 	stored.SetSlowDownCount(count)
 
 	if limit := c.Config.GetCIBASlowDownLimit(ctx); limit > 0 && count > limit {
-		if err = c.Storage.InvalidateCIBASession(ctx, signature); err != nil && !errors.Is(err, oauth2.ErrInvalidatedCIBASession) {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		if err = c.Storage.InvalidateCIBASession(ctx, signature); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrInvalidatedCIBASession) {
+			return errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The client exceeded the limit of [%d] 'slow_down' responses and the authentication request is no longer valid.", limit))
 	}
 
 	if err = c.Storage.UpdateCIBASession(ctx, signature, stored); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	return errorsx.WithStack(withDPoPNonce(oauth2.ErrSlowDown.WithHintf("The client polled within [%d] seconds of its previous request.", int(interval.Seconds())), nonce))
@@ -435,7 +438,7 @@ func (c *TokenHandler) longPoll(ctx context.Context, request oauth2.AccessReques
 
 		stored, gerr := c.Storage.GetCIBASession(ctx, signature, session)
 
-		if errors.Is(gerr, oauth2.ErrInvalidatedCIBASession) {
+		if oauth2.IsOutermostError(gerr, oauth2.ErrInvalidatedCIBASession) {
 			return nil, true, errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The 'auth_req_id' is no longer valid.").WithDebug("The authentication request was invalidated while this request was held open."))
 		}
 

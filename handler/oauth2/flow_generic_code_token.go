@@ -99,7 +99,10 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 		}
 
 		if verr := c.ValidateCodeAndSession(ctx, request, deviceRequester, code); !IsIntactToken(verr) {
-			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(verr).WithDebugError(verr))
+			// A replayed code which is not intact, or which could not be validated, does not revoke the grant.
+			//
+			// See: https://datatracker.ietf.org/doc/html/rfc9700#section-4.2.4
+			return errorsx.WithStack(errCodeValidation(verr, oauth2.ErrInvalidGrant))
 		}
 
 		// A replayed code with invalid parameters does not revoke the grant.
@@ -112,10 +115,10 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 		return revokeCodeGrant(ctx, c.TokenRevocationStorage, deviceRequester.GetID())
 	case isPassThroughCodeError(err):
 		return errorsx.WithStack(err)
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugError(err))
 	case err != nil:
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	// Update last checked if there is error validating / processing the request.
@@ -125,8 +128,14 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 		}
 	}()
 
+	// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.5
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.11
 	if err = c.ValidateCodeAndSession(ctx, request, deviceRequester, code); err != nil {
-		return errorsx.WithStack(err)
+		if isPassThroughCodeError(err) {
+			return errorsx.WithStack(err)
+		}
+
+		return errorsx.WithStack(errCodeValidation(err, oauth2.ErrInvalidGrant))
 	}
 
 	request.SetRequestedScopes(deviceRequester.GetRequestedScopes())
@@ -230,8 +239,8 @@ func (c *GenericCodeTokenEndpointHandler) overlappedOrRevoke(ctx context.Context
 
 // isInvalidatedCode reports whether err shows the code was already redeemed.
 func isInvalidatedCode(err error) bool {
-	return errors.Is(err, oauth2.ErrInvalidatedDeviceCode) || errors.Is(err, oauth2.ErrInvalidatedAuthorizeCode) ||
-		errors.Is(err, oauth2.ErrInvalidatedCIBASession)
+	return oauth2.IsOutermostError(err, oauth2.ErrInvalidatedDeviceCode) || oauth2.IsOutermostError(err, oauth2.ErrInvalidatedAuthorizeCode) ||
+		oauth2.IsOutermostError(err, oauth2.ErrInvalidatedCIBASession)
 }
 
 // isPassThroughCodeError reports whether err is an answer to the client which CodeTokenEndpointHandler.GetCodeAndSession
@@ -286,14 +295,21 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 			return c.overlappedOrRevoke(ctx, request, ar.GetID())
 		case isPassThroughCodeError(err):
 			return errorsx.WithStack(err)
-		case errors.Is(err, oauth2.ErrNotFound):
+		case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugError(err))
 		default:
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 	} else if err = c.ValidateCodeAndSession(ctx, request, ar, code); err != nil {
 		// This needs to happen after store retrieval for the session to be hydrated properly.
-		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithWrap(err).WithDebugError(err))
+		//
+		// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.5
+		// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+		if isPassThroughCodeError(err) {
+			return errorsx.WithStack(err)
+		}
+
+		return errorsx.WithStack(errCodeValidation(err, oauth2.ErrInvalidGrant))
 	}
 
 	for _, scope := range ar.GetGrantedScopes() {
@@ -316,23 +332,29 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 	)
 
 	if access, accessSignature, err = c.AccessTokenStrategy.GenerateAccessToken(ctx, request); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if canIssueRefreshToken(ctx, c.Config, ar, request.GetClient()) {
 		if refresh, refreshSignature, err = c.RefreshTokenStrategy.GenerateRefreshToken(ctx, request); err != nil {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 	}
 
 	var (
-		replayed, owned bool
+		replayed, contended, owned bool
 	)
 
 	parent := ctx
 
+	storeFailure := func(e error) error {
+		contended = oauth2.IsOutermostError(e, oauth2.ErrSerializationFailure)
+
+		return errorsx.WithStack(oauth2.ServerFailureError(e))
+	}
+
 	if ctx, owned, err = storage.JoinOrBeginTx(ctx, c.CoreStorage); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	// A joined transaction is finished by its owner, which rolls back on the returned error, so neither the rollback nor
@@ -341,7 +363,7 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 		if err != nil && owned {
 			if rollBackTxnErr := storage.MaybeRollbackTx(ctx, c.CoreStorage); rollBackTxnErr != nil {
 				err = errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("error: %s; rollback error: %s", err, rollBackTxnErr))
-			} else if replayed || (errors.Is(err, oauth2.ErrSerializationFailure) && c.isCodeInvalidated(parent, request)) {
+			} else if replayed || (contended && c.isCodeInvalidated(parent, request)) {
 				err = c.overlappedOrRevoke(parent, request, ar.GetID())
 			}
 		}
@@ -352,11 +374,11 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugError(err))
 	} else if err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return storeFailure(err)
 	}
 
 	if err = c.CoreStorage.CreateAccessTokenSession(ctx, accessSignature, request.Sanitize([]string{})); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return storeFailure(err)
 	} else if refreshSignature != "" {
 		// The refresh token keeps the audience, resources and authorization details granted by the resource owner, not
 		// the narrowed access token grant.
@@ -366,7 +388,7 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 		rtrequester := refreshTokenRequester(request, ar)
 
 		if err = c.CoreStorage.CreateRefreshTokenSession(ctx, refreshSignature, accessSignature, rtrequester); err != nil {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+			return storeFailure(err)
 		}
 	}
 
@@ -396,7 +418,7 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 	}
 
 	if err = storage.MaybeCommitTx(ctx, c.CoreStorage); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return storeFailure(err)
 	}
 
 	return nil

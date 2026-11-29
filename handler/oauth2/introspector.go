@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"authelia.com/provider/oauth2"
@@ -43,7 +42,7 @@ func (c *CoreValidator) IntrospectToken(ctx context.Context, token string, token
 
 	if c.Config.GetDisableRefreshTokenValidation(ctx) {
 		if err = c.introspectAccessToken(ctx, token, request, scopes); err != nil {
-			if errors.Is(err, oauth2.ErrUnknownRequest) {
+			if oauth2.IsOutermostError(err, oauth2.ErrUnknownRequest) {
 				return "", c.errUnresolvedToken(ctx, token)
 			}
 
@@ -64,7 +63,7 @@ func (c *CoreValidator) IntrospectToken(ctx context.Context, token string, token
 			err = preferDefiniteIntrospectionError(err, accessErr)
 		}
 
-		return "", err
+		return "", c.errUnrecognizedToken(ctx, token, err)
 	}
 
 	if err = c.introspectAccessToken(ctx, token, request, scopes); err == nil {
@@ -77,7 +76,7 @@ func (c *CoreValidator) IntrospectToken(ctx context.Context, token string, token
 		err = preferDefiniteIntrospectionError(err, refreshErr)
 	}
 
-	return "", err
+	return "", c.errUnrecognizedToken(ctx, token, err)
 }
 
 // preferDefiniteIntrospectionError chooses which of two introspection failures IntrospectToken should return when
@@ -106,7 +105,7 @@ func isIntrospectionServerFailure(err error) bool {
 }
 
 func isUnrecognizedIntrospectionError(err error) bool {
-	return errors.Is(err, oauth2.ErrUnknownRequest) || errors.Is(err, oauth2.ErrNotFound)
+	return oauth2.IsOutermostError(err, oauth2.ErrUnknownRequest) || oauth2.IsOutermostError(err, oauth2.ErrNotFound)
 }
 
 // IntrospectionStorageError classifies an error from looking up a token session other than oauth2.ErrNotFound. An
@@ -145,6 +144,14 @@ func matchScopes(ss oauth2.ScopeStrategy, granted, scopes []string) error {
 	return nil
 }
 
+func (c *CoreValidator) errUnrecognizedToken(ctx context.Context, token string, err error) error {
+	if isUnrecognizedIntrospectionError(err) {
+		return c.errUnresolvedToken(ctx, token)
+	}
+
+	return err
+}
+
 func (c *CoreValidator) errUnresolvedToken(ctx context.Context, token string) error {
 	if jwt.IsEncryptedJWT(token) || (jwt.IsSignedJWT(token) && len(c.AccessTokenSignature(ctx, token)) != 0) {
 		return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithDebugError(oauth2.ErrNotFound))
@@ -162,13 +169,13 @@ func (c *CoreValidator) introspectAccessToken(ctx context.Context, token string,
 	signature := c.AccessTokenSignature(ctx, token)
 
 	if len(signature) == 0 {
-		return c.errUnresolvedToken(ctx, token)
+		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
 	var original oauth2.Requester
 
 	if original, err = c.GetAccessTokenSession(ctx, signature, request.GetSession()); err != nil {
-		if errors.Is(err, oauth2.ErrNotFound) {
+		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 			return errorsx.WithStack(oauth2.ErrUnknownRequest)
 		}
 
@@ -197,13 +204,13 @@ func (c *CoreValidator) introspectRefreshToken(ctx context.Context, token string
 	signature := c.RefreshTokenSignature(ctx, token)
 
 	if len(signature) == 0 {
-		return c.errUnresolvedToken(ctx, token)
+		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
 	var original oauth2.Requester
 
 	if original, err = c.GetRefreshTokenSession(ctx, signature, request.GetSession()); err != nil {
-		if errors.Is(err, oauth2.ErrNotFound) {
+		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 			return errorsx.WithStack(oauth2.ErrUnknownRequest)
 		}
 

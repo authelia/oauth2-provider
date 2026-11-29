@@ -74,8 +74,8 @@ func applySoftwareStatement(ctx context.Context, config softwareStatementConfig,
 	var token *jwt.Token
 
 	if token, err = strategy.Decode(ctx, statement, jwt.WithSigAlgorithm(trustedIssuerSigningAlgs(ctx, config)...), jwt.WithKeyFunc(jwksKeyFunc(config, approved.JSONWebKeysURI))); err != nil {
-		if isKeySourceFailure(err) {
-			return errorsx.WithStack(oauth2.ErrServerError.WithHint("The keys of the software statement issuer could not be retrieved.").WithWrap(err).WithDebugError(err))
+		if failure, ok := isKeySourceFailure(err); ok {
+			return errKeySourceFailure(failure, "The keys of the software statement issuer could not be retrieved.")
 		}
 
 		return errInvalidSoftwareStatement(err)
@@ -268,12 +268,6 @@ func preserveEmptyMetadataArrays(metadata *oauth2.ClientRegistrationMetadata, va
 			values[name] = []any{}
 		}
 	}
-}
-
-func isKeySourceFailure(err error) bool {
-	verr, ok := errors.AsType[*jwt.ValidationError](err)
-
-	return ok && errors.Is(verr.Inner, oauth2.ErrServerError)
 }
 
 func errInvalidSoftwareStatement(err error) error {

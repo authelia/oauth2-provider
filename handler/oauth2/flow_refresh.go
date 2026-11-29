@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -58,12 +57,12 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 	case err == nil:
 		if err = c.RefreshTokenStrategy.ValidateRefreshToken(ctx, orequest, refresh); err != nil {
 			if !IsTokenRejection(err) {
-				return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+				return errorsx.WithStack(oauth2.ServerFailureError(err))
 			}
 
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugError(err))
 		}
-	case errors.Is(err, oauth2.ErrInactiveToken):
+	case oauth2.IsOutermostError(err, oauth2.ErrInactiveToken):
 		if orequest == nil {
 			return errorsx.WithStack(oauth2.ErrServerError.
 				WithHint("Misconfigured code lead to an error that prohibited the OAuth 2.0 Framework from processing this request.").
@@ -72,7 +71,7 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 		if verr := c.RefreshTokenStrategy.ValidateRefreshToken(ctx, orequest, refresh); !IsIntactToken(verr) {
 			if !IsTokenRejection(verr) {
-				return errorsx.WithStack(oauth2.ErrServerError.WithWrap(verr).WithDebugError(verr))
+				return errorsx.WithStack(oauth2.ServerFailureError(verr))
 			}
 
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(verr).WithDebugError(verr))
@@ -87,10 +86,10 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		}
 
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugError(err))
-	case errors.Is(err, oauth2.ErrNotFound):
+	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugf("The refresh token has not been found: %s", oauth2.ErrorToDebugRFC6749Error(err).Error()))
 	default:
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if !oauth2.IsRefreshTokenModeAllowed(request.GetClient(), oauth2.GetRefreshTokenModeForScopes(c.Config.GetRefreshTokenScopes(ctx), orequest.GetGrantedScopes())) {
@@ -273,7 +272,7 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 	)
 
 	if accessToken, accessSignature, err = c.AccessTokenStrategy.GenerateAccessToken(ctx, request); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if disabled {
@@ -281,7 +280,7 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 	}
 
 	if refreshToken, refreshSignature, err = c.RefreshTokenStrategy.GenerateRefreshToken(ctx, request); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	signature := c.RefreshTokenStrategy.RefreshTokenSignature(ctx, request.GetRequestForm().Get(consts.FormParameterRefreshToken))
@@ -291,7 +290,7 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 	parent := ctx
 
 	if ctx, err = storage.MaybeBeginTx(ctx, c.TokenRevocationStorage); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	defer func() {
@@ -301,15 +300,17 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 
 		// oauth2.ErrSerializationFailure does not show the refresh token was replayed, as a store may also return it for
 		// lock contention, so the refresh token is read again once the transaction has rolled back.
-		if replayed == nil && errors.Is(failure, oauth2.ErrSerializationFailure) && !errors.Is(err, oauth2.ErrServerError) {
-			if _, e := c.TokenRevocationStorage.GetRefreshTokenSession(parent, signature, nil); errors.Is(e, oauth2.ErrInactiveToken) {
+		if replayed == nil && oauth2.IsOutermostError(failure, oauth2.ErrSerializationFailure) && !isServerFailure(err) {
+			if _, e := c.TokenRevocationStorage.GetRefreshTokenSession(parent, signature, nil); oauth2.IsOutermostError(e, oauth2.ErrInactiveToken) {
 				replayed = e
+			} else if isServerFailure(e) && !oauth2.IsOutermostError(e, oauth2.ErrSerializationFailure) {
+				err = errorsx.WithStack(oauth2.ServerFailureError(e))
 			}
 		}
 
 		// RFC 9700 Section 4.14.2: a refresh token that another request already rotated is a replay, so the grant is
 		// revoked once this request's transaction has been rolled back.
-		if replayed != nil && !errors.Is(err, oauth2.ErrServerError) {
+		if replayed != nil && !isServerFailure(err) {
 			if e := c.handleRefreshTokenReuse(parent, signature, request); e != nil {
 				err = errorsx.WithStack(e)
 			} else {
@@ -319,7 +320,7 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 
 		// RFC 6749 Section 5.2: a revoked refresh token is an 'invalid_grant', and revoking a family deletes the presented
 		// refresh token.
-		if revoked != nil && !errors.Is(err, oauth2.ErrServerError) {
+		if revoked != nil && !isServerFailure(err) {
 			err = errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The refresh token has been revoked.").WithWrap(revoked).WithDebugError(revoked))
 		}
 	}()
@@ -334,11 +335,11 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6.1
 	var orequest oauth2.Requester
 
-	if orequest, err = c.TokenRevocationStorage.GetRefreshTokenSession(ctx, signature, nil); errors.Is(err, oauth2.ErrInactiveToken) {
+	if orequest, err = c.TokenRevocationStorage.GetRefreshTokenSession(ctx, signature, nil); oauth2.IsOutermostError(err, oauth2.ErrInactiveToken) {
 		replayed = err
 
 		return err
-	} else if errors.Is(err, oauth2.ErrNotFound) {
+	} else if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 		revoked = err
 
 		return err
@@ -349,11 +350,11 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 	srtrequester := refreshTokenRequester(request, orequest)
 	srtrequester.SetSession(request.GetSession().Clone())
 
-	if err = c.rotateRefreshToken(ctx, request, signature, deadline); errors.Is(err, oauth2.ErrInactiveToken) {
+	if err = c.rotateRefreshToken(ctx, request, signature, deadline); oauth2.IsOutermostError(err, oauth2.ErrInactiveToken) {
 		replayed = err
 
 		return err
-	} else if errors.Is(err, oauth2.ErrNotFound) {
+	} else if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 		revoked = err
 
 		return err
@@ -388,13 +389,13 @@ func (c *RefreshTokenGrantHandler) populateTokenEndpointResponseWithoutRotation(
 	var revoked error
 
 	if ctx, err = storage.MaybeBeginTx(ctx, c.TokenRevocationStorage); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	defer func() {
 		err = c.handleRefreshTokenEndpointStorageError(ctx, err)
 
-		if revoked != nil && !errors.Is(err, oauth2.ErrServerError) {
+		if revoked != nil && !isServerFailure(err) {
 			err = errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The refresh token has been revoked.").WithWrap(revoked).WithDebugError(revoked))
 		}
 	}()
@@ -403,7 +404,7 @@ func (c *RefreshTokenGrantHandler) populateTokenEndpointResponseWithoutRotation(
 
 	var orequest oauth2.Requester
 
-	if orequest, err = c.TokenRevocationStorage.GetRefreshTokenSession(ctx, signature, nil); errors.Is(err, oauth2.ErrInactiveToken) || errors.Is(err, oauth2.ErrNotFound) {
+	if orequest, err = c.TokenRevocationStorage.GetRefreshTokenSession(ctx, signature, nil); oauth2.IsOutermostError(err, oauth2.ErrInactiveToken) || oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 		revoked = err
 
 		return err
@@ -411,7 +412,7 @@ func (c *RefreshTokenGrantHandler) populateTokenEndpointResponseWithoutRotation(
 		return err
 	}
 
-	if err = c.TokenRevocationStorage.RevokeAccessToken(ctx, request.GetID()); err != nil && !errors.Is(err, oauth2.ErrNotFound) {
+	if err = c.TokenRevocationStorage.RevokeAccessToken(ctx, request.GetID()); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 		return err
 	}
 
@@ -509,11 +510,11 @@ func RevokeRefreshTokenFamily(ctx context.Context, store TokenRevocationStorage,
 
 	if err = store.RevokeRefreshToken(
 		ctx, request.GetID(),
-	); err != nil && !errors.Is(err, oauth2.ErrNotFound) {
+	); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 		return err
 	} else if err = store.RevokeAccessToken(
 		ctx, request.GetID(),
-	); err != nil && !errors.Is(err, oauth2.ErrNotFound) {
+	); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 		return err
 	}
 
@@ -535,19 +536,19 @@ func handleRefreshTokenStorageError(ctx context.Context, store TokenRevocationSt
 		}
 	}()
 
-	if errors.Is(storageErr, oauth2.ErrSerializationFailure) {
+	if oauth2.IsOutermostError(storageErr, oauth2.ErrSerializationFailure) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.
 			WithDebug(storageErr.Error()).
 			WithHint("Failed to refresh token because of multiple concurrent requests using the same token which is not allowed."))
 	}
 
-	if errors.Is(storageErr, oauth2.ErrNotFound) || errors.Is(storageErr, oauth2.ErrInactiveToken) {
+	if oauth2.IsOutermostError(storageErr, oauth2.ErrNotFound) || oauth2.IsOutermostError(storageErr, oauth2.ErrInactiveToken) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.
 			WithDebug(storageErr.Error()).
 			WithHint("Failed to refresh token because of multiple concurrent requests using the same token which is not allowed."))
 	}
 
-	return errorsx.WithStack(oauth2.ErrServerError.WithWrap(storageErr).WithDebugError(storageErr))
+	return errorsx.WithStack(oauth2.ServerFailureError(storageErr))
 }
 
 // CanHandleAuthorizationDetails implements oauth2.AuthorizationDetailsTokenEndpointHandler. The RFC 9396

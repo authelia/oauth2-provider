@@ -40,6 +40,11 @@ type StrategyConfig interface {
 type DefaultStrategy struct {
 	Config StrategyConfig
 	Store  Storage
+
+	// TimeFunc returns the time a DPoP proof's 'iat' window is checked against. When it is nil time.Now is used, so a
+	// strategy built by NewDefaultStrategy, or as a literal without it, reads the time exactly as it did before this
+	// field was added.
+	TimeFunc func() time.Time
 }
 
 // NewDefaultStrategy returns a DefaultStrategy using the given config and storage.
@@ -88,7 +93,7 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 	var (
 		skew     = oauth2.GetDPoPClockSkew(ctx, s.Config, client)
 		lifespan = s.Config.GetDPoPProofLifespan(ctx)
-		now      = time.Now()
+		now      = s.now()
 	)
 
 	if parsed.IssuedAt.After(now.Add(skew)) {
@@ -233,6 +238,15 @@ func (s *DefaultStrategy) allowedAlgorithms(ctx context.Context, client oauth2.C
 	}
 
 	return algs
+}
+
+// now returns the time a DPoP proof's 'iat' window is checked against: TimeFunc when it is set, otherwise time.Now.
+func (s *DefaultStrategy) now() time.Time {
+	if s.TimeFunc != nil {
+		return s.TimeFunc()
+	}
+
+	return time.Now()
 }
 
 var (

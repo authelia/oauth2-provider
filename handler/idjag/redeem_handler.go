@@ -22,6 +22,7 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc7523"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/jwtgrant"
+	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -144,22 +145,47 @@ func (h *RedeemHandler) HandleTokenEndpointRequest(ctx context.Context, request 
 }
 
 // PopulateTokenEndpointResponse issues the access token. The access token expires no later than the grant plus the configured allowance. No refresh token is
-// issued. A single-use grant is consumed here, after the binding phase, so a request that fails any check does not
-// consume it.
+// issued. A single-use grant is consumed here, after the binding phase and in the same transaction as the access token,
+// so a request that fails any check or whose access token is not issued does not consume it.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.4.4
+// See: https://datatracker.ietf.org/doc/html/draft-parecki-oauth-jwt-dpop-grant-02#section-5.1
 func (h *RedeemHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	if !h.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
+	if !h.Config.GetIDJAGSingleUse(ctx) {
+		_, err = h.IssueAccessToken(ctx, h.lifespan(ctx, request.GetClient()), request, response)
+
+		return err
+	}
+
+	if ctx, err = storage.MaybeBeginTx(ctx, h.Storage); err != nil {
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
+	}
+
+	defer func() {
+		if err != nil {
+			if rollback := storage.MaybeRollbackTx(ctx, h.Storage); rollback != nil {
+				err = errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("error: %s; rollback error: %s", err, rollback))
+			}
+		}
+	}()
+
 	if err = h.consume(ctx, request.GetClient(), request.GetRequestForm().Get(consts.FormParameterAssertion)); err != nil {
 		return err
 	}
 
-	_, err = h.IssueAccessToken(ctx, h.lifespan(ctx, request.GetClient()), request, response)
+	if _, err = h.IssueAccessToken(ctx, h.lifespan(ctx, request.GetClient()), request, response); err != nil {
+		return err
+	}
 
-	return err
+	if err = storage.MaybeCommitTx(ctx, h.Storage); err != nil {
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
+	}
+
+	return nil
 }
 
 // CanSkipClientAuth implements oauth2.TokenEndpointHandler. The client MUST authenticate, see RedeemHandler.
@@ -283,10 +309,6 @@ func (h *RedeemHandler) algorithms(ctx context.Context, client oauth2.Client) []
 }
 
 func (h *RedeemHandler) consume(ctx context.Context, client oauth2.Client, assertion string) (err error) {
-	if !h.Config.GetIDJAGSingleUse(ctx) {
-		return nil
-	}
-
 	claims, _, err := jwtgrant.UnverifiedClaims(grantName, h.algorithms(ctx, client), assertion)
 	if err != nil {
 		return err

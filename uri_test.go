@@ -18,74 +18,116 @@ import (
 func TestIsMatchingNativeAppLoopbackURI(t *testing.T) {
 	testCases := []struct {
 		name            string
-		uri, registered *url.URL
+		uri, registered string
 		expected        bool
 	}{
 		{
 			"ShouldHandleHTTPSRequested",
-			MustParseURI(t, "https://127.0.0.1"),
-			MustParseURI(t, "http://127.0.0.1"),
+			"https://127.0.0.1",
+			"http://127.0.0.1",
 			false,
 		},
 		{
 			"ShouldHandleHTTPSRegistered",
-			MustParseURI(t, "http://127.0.0.1"),
-			MustParseURI(t, "https://127.0.0.1"),
+			"http://127.0.0.1",
+			"https://127.0.0.1",
 			false,
 		},
 		{
 			"ShouldHandleNonLoopbackRequested",
-			MustParseURI(t, "http://google.com"),
-			MustParseURI(t, "http://127.0.0.1"),
+			"http://google.com",
+			"http://127.0.0.1",
 			false,
 		},
 		{
 			"ShouldHandleNonLoopbackRegistered",
-			MustParseURI(t, "http://127.0.0.1"),
-			MustParseURI(t, "http://google.com"),
+			"http://127.0.0.1",
+			"http://google.com",
 			false,
 		},
 		{
 			"ShouldHandleDifferentLoopbacks",
-			MustParseURI(t, "http://127.0.0.1"),
-			MustParseURI(t, "http://127.0.0.2"),
+			"http://127.0.0.1",
+			"http://127.0.0.2",
 			false,
 		},
 		{
 			"ShouldHandleDifferentPaths",
-			MustParseURI(t, "http://127.0.0.1/1234"),
-			MustParseURI(t, "http://127.0.0.1/abc"),
+			"http://127.0.0.1/1234",
+			"http://127.0.0.1/abc",
 			false,
 		},
 		{
 			"ShouldHandleDifferentPorts",
-			MustParseURI(t, "http://127.0.0.1:1234"),
-			MustParseURI(t, "http://127.0.0.1"),
+			"http://127.0.0.1:1234",
+			"http://127.0.0.1",
 			true,
 		},
 		{
 			"ShouldHandleLocalhostDifferentPorts",
-			MustParseURI(t, "http://localhost:1234/cb"),
-			MustParseURI(t, "http://localhost/cb"),
+			"http://localhost:1234/cb",
+			"http://localhost/cb",
 			true,
 		},
 		{
 			"ShouldHandleLocalhostSubdomain",
-			MustParseURI(t, "http://app.localhost:1234/cb"),
-			MustParseURI(t, "http://app.localhost/cb"),
+			"http://app.localhost:1234/cb",
+			"http://app.localhost/cb",
+			false,
+		},
+		{
+			"ShouldHandleIPv6DifferentPorts",
+			"http://[::1]:1234/cb",
+			"http://[::1]/cb",
+			true,
+		},
+		{
+			"ShouldHandleEmptyPort",
+			"http://127.0.0.1:/cb",
+			"http://127.0.0.1:8080/cb",
+			true,
+		},
+		{
+			"ShouldHandlePercentEncodedEquivalentPaths",
+			"http://127.0.0.1:1234/a b",
+			"http://127.0.0.1/a%20b",
+			false,
+		},
+		{
+			"ShouldHandleSchemeCase",
+			"HTTP://127.0.0.1:1234/cb",
+			"http://127.0.0.1/cb",
+			true,
+		},
+		{
+			"ShouldHandleAddedUserInfo",
+			"http://user@127.0.0.1:1234/cb",
+			"http://127.0.0.1/cb",
+			false,
+		},
+		{
+			"ShouldHandleDifferentPercentEncodingCase",
+			"http://127.0.0.1:1234/%2f",
+			"http://127.0.0.1/%2F",
+			false,
+		},
+		{
+			"ShouldHandleUnparsableRegistered",
+			"http://127.0.0.1:1234/cb",
+			"http://127.0.0.1:port/cb",
 			false,
 		},
 		{
 			"ShouldHandleDifferentFragments",
-			MustParseURI(t, "http://127.0.0.1:1234/cb#a"),
-			MustParseURI(t, "http://127.0.0.1/cb"),
+			"http://127.0.0.1:1234/cb#a",
+			"http://127.0.0.1/cb",
 			false,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, isMatchingLoopbackURI(tc.uri, tc.registered))
+			assert.Equal(t, tc.expected, isMatchingLoopbackURI(MustParseURI(t, tc.uri), tc.uri, tc.registered))
 		})
 	}
 }
@@ -189,11 +231,61 @@ func TestOriginURIComparisonStrategyCompare(t *testing.T) {
 		{name: "ShouldIgnoreThePortOfABareIPv6LoopbackOrigin", uri: "http://[::1]:1024", registered: "http://[::1]", expected: true},
 		{name: "ShouldCompareThePortOfABareOrigin", uri: "https://example.com:8443/cb", registered: "https://example.com"},
 		{name: "ShouldCompareAPathRegistrationExactly", uri: "http://127.0.0.1:1024/cb", registered: "http://127.0.0.1/cb"},
+		{name: "ShouldMatchAPathRegistrationExactly", uri: "https://example.com/cb", registered: "https://example.com/cb", expected: true},
+		{name: "ShouldCompareAPathRegistrationWithoutNormalization", uri: "https://example.com/a b", registered: "https://example.com/a%20b"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, OriginURIComparisonStrategy{}.Compare(&uriPair{uri: MustParseURI(t, tc.uri), registeredURI: MustParseURI(t, tc.registered)}))
+			assert.Equal(t, tc.expected, OriginURIComparisonStrategy{}.Compare(&uriPair{uri: MustParseURI(t, tc.uri), registeredURI: MustParseURI(t, tc.registered), raw: tc.uri, registeredRaw: tc.registered}))
+		})
+	}
+}
+
+func TestWithoutURIPort(t *testing.T) {
+	testCases := []struct {
+		name     string
+		raw      string
+		expected string
+	}{
+		{name: "ShouldRemoveThePort", raw: "http://127.0.0.1:8080/cb", expected: "http://127.0.0.1/cb"},
+		{name: "ShouldRemoveThePortWithoutAPath", raw: "http://127.0.0.1:8080", expected: "http://127.0.0.1"},
+		{name: "ShouldRemoveThePortBeforeAQuery", raw: "http://localhost:8080?a=b:1", expected: "http://localhost?a=b:1"},
+		{name: "ShouldRemoveAnEmptyPort", raw: "http://127.0.0.1:/cb", expected: "http://127.0.0.1/cb"},
+		{name: "ShouldRemoveTheIPv6Port", raw: "http://[::1]:8080/cb", expected: "http://[::1]/cb"},
+		{name: "ShouldKeepAnIPv6LiteralWithoutAPort", raw: "http://[::1]/cb", expected: "http://[::1]/cb"},
+		{name: "ShouldKeepAURIWithoutAPort", raw: "http://127.0.0.1/cb:8080", expected: "http://127.0.0.1/cb:8080"},
+		{name: "ShouldKeepANonNumericPort", raw: "http://127.0.0.1:port/cb", expected: "http://127.0.0.1:port/cb"},
+		{name: "ShouldKeepAURIWithoutAnAuthority", raw: "com.example.app:/cb", expected: "com.example.app:/cb"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, withoutURIPort(tc.raw))
+		})
+	}
+}
+
+func TestIsURIStringEqual(t *testing.T) {
+	testCases := []struct {
+		name     string
+		a, b     string
+		expected bool
+	}{
+		{name: "ShouldMatchIdenticalURIs", a: "https://example.com/cb", b: "https://example.com/cb", expected: true},
+		{name: "ShouldMatchDifferentSchemeCase", a: "HTTPS://example.com/cb", b: "https://example.com/cb", expected: true},
+		{name: "ShouldMatchDifferentCustomSchemeCase", a: "Com.Example.App:/cb", b: "com.example.app:/cb", expected: true},
+		{name: "ShouldNotMatchDifferentPathCase", a: "https://example.com/Cb", b: "https://example.com/cb"},
+		{name: "ShouldNotMatchDifferentHostCase", a: "https://Example.com/cb", b: "https://example.com/cb"},
+		{name: "ShouldNotMatchPercentEncodedEquivalentPaths", a: "https://example.com/a b", b: "https://example.com/a%20b"},
+		{name: "ShouldNotMatchDifferentPercentEncodingCase", a: "https://example.com/%2f", b: "https://example.com/%2F"},
+		{name: "ShouldNotMatchDifferentSchemes", a: "http://example.com/cb", b: "https://example.com/cb"},
+		{name: "ShouldCompareWithoutASchemeExactly", a: "/Cb:x", b: "/cb:x"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, isURIStringEqual(tc.a, tc.b))
 		})
 	}
 }

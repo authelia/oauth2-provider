@@ -91,6 +91,28 @@ func TestAuthorizeRequest(t *testing.T) {
 			isRedirValid: false,
 		},
 		{
+			name: "ShouldAcceptARedirectURIWhichSerializesDifferentlyFromTheRequestedForm",
+			ar: &AuthorizeRequest{
+				Request: Request{
+					Client: &DefaultClient{RedirectURIs: []string{"https://%61lice@foobar.com/cb"}},
+					Form:   url.Values{"redirect_uri": {"https://%61lice@foobar.com/cb"}},
+				},
+				RedirectURI: urlparse("https://%61lice@foobar.com/cb"),
+			},
+			isRedirValid: true,
+		},
+		{
+			name: "ShouldRejectARequestedFormWhichIsNotTheRedirectURI",
+			ar: &AuthorizeRequest{
+				Request: Request{
+					Client: &DefaultClient{RedirectURIs: []string{"https://foobar.com/cb"}},
+					Form:   url.Values{"redirect_uri": {"https://foobar.com/cb"}},
+				},
+				RedirectURI: urlparse("https://foobar.com/other"),
+			},
+			isRedirValid: false,
+		},
+		{
 			name: "ShouldAcceptAMatchingRedirectURI",
 			ar: &AuthorizeRequest{
 				Request: Request{

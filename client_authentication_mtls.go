@@ -20,6 +20,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/urls"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -600,7 +601,7 @@ func matchTLSClientAuthSubject(client TLSClientAuthClient, cert *x509.Certificat
 	if uri := client.GetTLSClientAuthSANURI(); uri != "" {
 		count, parameter = count+1, "tls_client_auth_san_uri"
 		match = func() bool {
-			return slices.ContainsFunc(cert.URIs, func(u *url.URL) bool { return u != nil && u.String() == uri })
+			return matchCertificateURI(cert, uri)
 		}
 	}
 
@@ -649,6 +650,17 @@ func matchTLSClientAuthSubject(client TLSClientAuthClient, cert *x509.Certificat
 // matchCertificateIPAddress reports whether cert carries an iPAddress subject alternative name entry equal to ip. The
 // comparison is performed on the parsed binary form as RFC 8705 Section 2.1.2 requires, so that the two notations for
 // an IPv6 address compare equal.
+func matchCertificateURI(cert *x509.Certificate, uri string) bool {
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		return false
+	}
+
+	expected := urls.Normalize(parsed)
+
+	return slices.ContainsFunc(cert.URIs, func(entry *url.URL) bool { return entry != nil && urls.Normalize(entry) == expected })
+}
+
 func matchCertificateIPAddress(cert *x509.Certificate, ip string) bool {
 	parsed := net.ParseIP(ip)
 	if parsed == nil {

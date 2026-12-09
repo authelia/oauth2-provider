@@ -518,6 +518,18 @@ func TestClientRedirectURIMatchingStrategies(t *testing.T) {
 			expected: "web+application://callback",
 		},
 		{
+			name:   "ShouldErrorOnPercentEncodedEquivalentPathRedirectURIOriginStrategy",
+			client: &originClient{DefaultClient: &oauth2.DefaultClient{RedirectURIs: []string{"https://example.com/caf%C3%A9"}}},
+			url:    "https://example.com/café",
+			error:  "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'redirect_uri' parameter does not match any of the OAuth 2.0 Client's pre-registered 'redirect_uris'. The 'redirect_uris' registered with OAuth 2.0 Client with id '' did not match 'redirect_uri' value 'https://example.com/café'.",
+		},
+		{
+			name:   "ShouldErrorOnEmptyFragmentRedirectURIOriginStrategy",
+			client: &originClient{DefaultClient: &oauth2.DefaultClient{RedirectURIs: []string{"https://example.com/cb"}}},
+			url:    "https://example.com/cb#",
+			error:  "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'redirect_uri' parameter does not match any of the OAuth 2.0 Client's pre-registered 'redirect_uris'. The 'redirect_uris' registered with OAuth 2.0 Client with id '' did not match 'redirect_uri' value 'https://example.com/cb#'.",
+		},
+		{
 			name:     "ShouldMatchExactQueryRedirectURIOriginStrategy",
 			client:   &originClient{DefaultClient: &oauth2.DefaultClient{RedirectURIs: []string{"https://google.com/?foo=bar%20foo+baz"}}},
 			url:      "https://google.com/?foo=bar%20foo+baz",
@@ -550,6 +562,7 @@ func TestMatchRedirectURIWithClientRedirectURIsNativeAppLoopback(t *testing.T) {
 		applicationType string
 		registered      string
 		requested       string
+		expected        string
 		match           bool
 	}{
 		{name: "ShouldMatchPublicIPv4LoopbackAnyPort", public: true, registered: "http://127.0.0.1/cb", requested: "http://127.0.0.1:51004/cb", match: true},
@@ -566,6 +579,11 @@ func TestMatchRedirectURIWithClientRedirectURIsNativeAppLoopback(t *testing.T) {
 		{name: "ShouldNotMatchPublicIPv6LoopbackDifferentPath", public: true, registered: "http://[::1]/cb", requested: "http://[::1]:51004/cb/"},
 		{name: "ShouldNotMatchPublicLocalhostDifferentPath", public: true, registered: "http://localhost/cb", requested: "http://localhost:51004/Cb"},
 		{name: "ShouldNotMatchPublicIPv4LoopbackEscapedPath", public: true, registered: "http://127.0.0.1/cb", requested: "http://127.0.0.1:51004/c%62"},
+		{name: "ShouldNotMatchPublicIPv4LoopbackPercentEncodedEquivalentPath", public: true, registered: "http://127.0.0.1/caf%C3%A9", requested: "http://127.0.0.1:51004/café"},
+		{name: "ShouldNotMatchPublicLocalhostPercentEncodedEquivalentPath", public: true, registered: "http://localhost/%7Bcb%7D", requested: "http://localhost:51004/{cb}"},
+		{name: "ShouldNotMatchPublicIPv4LoopbackEmptyFragment", public: true, registered: "http://127.0.0.1/cb", requested: "http://127.0.0.1:51004/cb#"},
+		{name: "ShouldMatchPublicIPv4LoopbackUppercaseScheme", public: true, registered: "http://127.0.0.1/cb", requested: "HTTP://127.0.0.1:51004/cb", expected: "http://127.0.0.1:51004/cb", match: true},
+		{name: "ShouldNotMatchPublicIPv4LoopbackEmptyQuery", public: true, registered: "http://127.0.0.1/cb", requested: "http://127.0.0.1:51004/cb?"},
 		{name: "ShouldNotMatchPublicLocalhostDifferentQuery", public: true, registered: "http://localhost/cb?a=b", requested: "http://localhost:51004/cb?a=c"},
 		{name: "ShouldNotMatchPublicLocalhostAddedQuery", public: true, registered: "http://localhost/cb", requested: "http://localhost:51004/cb?a=b"},
 		{name: "ShouldNotMatchPublicIPv4LoopbackAddedUserInfo", public: true, registered: "http://127.0.0.1/cb", requested: "http://user@127.0.0.1:51004/cb"},
@@ -596,7 +614,12 @@ func TestMatchRedirectURIWithClientRedirectURIsNativeAppLoopback(t *testing.T) {
 
 			if tc.match {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
-				assert.Equal(t, tc.requested, uri.String())
+
+				if tc.expected == "" {
+					tc.expected = tc.requested
+				}
+
+				assert.Equal(t, tc.expected, uri.String())
 			} else {
 				assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 			}

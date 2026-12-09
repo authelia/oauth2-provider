@@ -65,10 +65,11 @@ func (d *AuthorizeRequest) IsRedirectURIValid() bool {
 		return false
 	}
 
-	raw := d.GetRedirectURI().String()
 	if d.GetClient() == nil {
 		return false
 	}
+
+	raw := d.getRawRedirectURI()
 
 	redirectURI, err := MatchRedirectURIWithClientRedirectURIs(raw, d.GetClient())
 	if err != nil {
@@ -76,6 +77,22 @@ func (d *AuthorizeRequest) IsRedirectURIValid() bool {
 	}
 
 	return IsValidRedirectURI(redirectURI)
+}
+
+// getRawRedirectURI returns the 'redirect_uri' as the client sent it when it is the redirect URI of the request, as it is
+// compared using simple string comparison and the serialized redirect URI can differ from it.
+//
+// See: https://www.rfc-editor.org/rfc/rfc3986#section-6.2.1
+func (d *AuthorizeRequest) getRawRedirectURI() string {
+	serialized := d.RedirectURI.String()
+
+	if raw := d.GetRequestForm().Get(consts.FormParameterRedirectURI); raw != "" {
+		if parsed, err := url.Parse(raw); err == nil && parsed.String() == serialized {
+			return raw
+		}
+	}
+
+	return serialized
 }
 
 // GetResponseTypes returns the response_type values requested by the client.

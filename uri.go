@@ -275,7 +275,7 @@ func isMatchingRedirectURI(needle string, haystack []string, strategy URICompari
 		for _, raw := range haystack {
 			if raw == needle {
 				return needle, true
-			} else if loopback && isMatchingRawLoopbackURI(requested, raw) {
+			} else if loopback && isMatchingLoopbackURI(requested, needle, raw) {
 				return needle, true
 			}
 		}
@@ -285,9 +285,9 @@ func isMatchingRedirectURI(needle string, haystack []string, strategy URICompari
 				continue
 			}
 
-			if strategy.Compare(&uriPair{uri: requested, registeredURI: registered}) && (loopback || !isLoopbackPortMismatch(requested, registered)) {
+			if strategy.Compare(&uriPair{uri: requested, registeredURI: registered, raw: needle, registeredRaw: raw}) && (loopback || !isLoopbackPortMismatch(requested, registered)) {
 				return needle, true
-			} else if loopback && isMatchingLoopbackURI(requested, registered) {
+			} else if loopback && isMatchingLoopbackURI(requested, needle, raw) {
 				return needle, true
 			}
 		}
@@ -321,6 +321,8 @@ func GetClientRedirectURIComparisonStrategy(client Client) (strategy URIComparis
 type uriPair struct {
 	uri           *url.URL
 	registeredURI *url.URL
+	raw           string
+	registeredRaw string
 }
 
 // URIComparisonStrategy is used to compare URIs.
@@ -336,9 +338,12 @@ type URIComparisonStrategy interface {
 // simple string comparison.
 type BestPracticeURIComparisonStrategy struct{}
 
-// Compare returns true if the string forms of the requested and registered URIs are equal.
+// Compare returns true if the requested and registered URIs are equal using simple string comparison, except that the
+// scheme is compared case-insensitively.
+//
+// See: https://www.rfc-editor.org/rfc/rfc3986#section-6.2.1
 func (BestPracticeURIComparisonStrategy) Compare(pair *uriPair) bool {
-	return pair.uri.String() == pair.registeredURI.String()
+	return isURIStringEqual(pair.raw, pair.registeredRaw)
 }
 
 // UseSimpleStringComparison returns true as the registered URIs are matched as raw strings without being parsed.
@@ -358,10 +363,12 @@ type OriginURIComparisonStrategy struct{}
 
 // Compare returns true if the requested URI matches the registered URI. When the registered URI is an Origin URI only
 // the scheme and host are compared, and the port is ignored when both URIs are loopback addresses. Any other registered
-// URI must be equal in string form.
+// URI must be equal using simple string comparison, except that the scheme is compared case-insensitively.
+//
+// See: https://www.rfc-editor.org/rfc/rfc3986#section-6.2.1
 func (OriginURIComparisonStrategy) Compare(pair *uriPair) bool {
 	if !isBareOriginURI(pair.registeredURI) {
-		return pair.uri.String() == pair.registeredURI.String()
+		return isURIStringEqual(pair.raw, pair.registeredRaw)
 	}
 
 	if isLoopbackAddress(pair.uri) && isLoopbackAddress(pair.registeredURI) {
@@ -380,45 +387,81 @@ func isBareOriginURI(uri *url.URL) bool {
 	return uri.Scheme != "" && uri.Host != "" && uri.Path == "" && uri.RawQuery == "" && uri.RawFragment == "" && uri.Fragment == "" && uri.Opaque == "" && uri.User == nil
 }
 
-func isMatchingRawLoopbackURI(requested *url.URL, registeredURI string) bool {
-	if requested == nil {
-		return false
-	}
-
-	registered, err := url.Parse(registeredURI)
-	if err != nil {
-		return false
-	}
-
-	return isMatchingLoopbackURI(requested, registered)
-}
-
-func isMatchingLoopbackURI(requested, registered *url.URL) bool {
+func isMatchingLoopbackURI(requested *url.URL, raw, registeredRaw string) bool {
 	// Native app loopback redirect URIs use the 'http' scheme, a loopback IP literal or 'localhost', and any port. The
-	// port is the only component that may differ from the registered URI.
+	// port is the only component that may differ from the registered URI, and the rest is compared using simple string
+	// comparison except for the case of the scheme.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8252#section-7.3
 	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1
-	if requested.Scheme != consts.SchemeHTTP || registered.Scheme != consts.SchemeHTTP {
+	// See: https://www.rfc-editor.org/rfc/rfc3986#section-6.2.1
+	if requested == nil || requested.Scheme != consts.SchemeHTTP || !isNativeAppLoopbackHost(requested) {
 		return false
 	}
 
-	if !isNativeAppLoopbackHost(requested) {
+	registered, err := url.Parse(registeredRaw)
+	if err != nil || registered.Scheme != consts.SchemeHTTP || !isNativeAppLoopbackHost(registered) {
 		return false
 	}
 
-	if !isNativeAppLoopbackHost(registered) {
-		return false
+	return isURIStringEqual(withoutURIPort(raw), withoutURIPort(registeredRaw))
+}
+
+func isURIStringEqual(a, b string) bool {
+	schemeA, restA, okA := cutURIScheme(a)
+	schemeB, restB, okB := cutURIScheme(b)
+
+	if !okA || !okB {
+		return a == b
 	}
 
-	if registered.Hostname() != requested.Hostname() {
-		return false
+	return strings.EqualFold(schemeA, schemeB) && restA == restB
+}
+
+func cutURIScheme(raw string) (scheme, rest string, ok bool) {
+	scheme, rest, ok = strings.Cut(raw, ":")
+	if !ok || scheme == "" {
+		return "", raw, false
 	}
 
-	normalized := *requested
-	normalized.Host = registered.Host
+	for i, c := range scheme {
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z':
+		case i > 0 && ('0' <= c && c <= '9' || c == '+' || c == '-' || c == '.'):
+		default:
+			return "", raw, false
+		}
+	}
 
-	return normalized.String() == registered.String()
+	return scheme, rest, true
+}
+
+func withoutURIPort(raw string) string {
+	scheme, rest, found := strings.Cut(raw, "://")
+	if !found {
+		return raw
+	}
+
+	end := len(rest)
+
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		end = i
+	}
+
+	authority := rest[:end]
+
+	i := strings.LastIndexByte(authority, ':')
+	if i < 0 || i < strings.LastIndexByte(authority, ']') {
+		return raw
+	}
+
+	for _, c := range authority[i+1:] {
+		if c < '0' || c > '9' {
+			return raw
+		}
+	}
+
+	return scheme + "://" + authority[:i] + rest[end:]
 }
 
 func isLoopbackPortMismatch(requested, registered *url.URL) bool {

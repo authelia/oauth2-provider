@@ -1090,7 +1090,7 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 		var raw string
 
 		if request.RedirectURI != nil {
-			raw = request.RedirectURI.String()
+			raw = request.getRawRedirectURI()
 		}
 
 		if _, mismatch = MatchRedirectURIWithClientRedirectURIs(raw, client); mismatch != nil {

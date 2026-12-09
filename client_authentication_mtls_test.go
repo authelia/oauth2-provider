@@ -103,12 +103,15 @@ func TestMatchTLSClientAuthSubject(t *testing.T) {
 	uri, err := url.Parse("https://client.example.com/id")
 	require.NoError(t, err)
 
+	urn, err := url.Parse("urn:example:client")
+	require.NoError(t, err)
+
 	cert := gen.MustCertificate(gen.CertificateOptions{
 		Subject:        pkix.Name{CommonName: "test", Organization: []string{"Example"}},
 		DNSNames:       []string{"client.example.com"},
 		EmailAddresses: []string{"client@example.com"},
 		IPAddresses:    []net.IP{net.ParseIP("203.0.113.1"), net.ParseIP("2001:db8::1")},
-		URIs:           []*url.URL{uri},
+		URIs:           []*url.URL{uri, urn},
 	})
 
 	testCases := []struct {
@@ -131,6 +134,33 @@ func TestMatchTLSClientAuthSubject(t *testing.T) {
 		{
 			name:   "ShouldMatchSANURI",
 			client: &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSANURI: "https://client.example.com/id"},
+		},
+		{
+			name:   "ShouldMatchSANURINormalized",
+			client: &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSANURI: "HTTPS://Client.Example.com:443/%69d"},
+		},
+		{
+			name:   "ShouldMatchSANURIWithDotSegments",
+			client: &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSANURI: "https://client.example.com/a/../id"},
+		},
+		{
+			name:   "ShouldMatchSANURN",
+			client: &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSANURI: "URN:example:%63lient"},
+		},
+		{
+			name:   "ShouldNotMatchWrongSANURI",
+			client: &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSANURI: "https://client.example.com/ID"},
+			err:    "does not match the registered 'tls_client_auth_san_uri'",
+		},
+		{
+			name:   "ShouldNotMatchSANURIWithAnEncodedSlash",
+			client: &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSANURI: "https://client.example.com%2Fid"},
+			err:    "does not match the registered 'tls_client_auth_san_uri'",
+		},
+		{
+			name:   "ShouldNotMatchAnUnparsableSANURI",
+			client: &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSANURI: "https://client.example.com/%zz"},
+			err:    "does not match the registered 'tls_client_auth_san_uri'",
 		},
 		{
 			name:   "ShouldMatchSANIP",

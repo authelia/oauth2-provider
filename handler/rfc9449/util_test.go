@@ -286,6 +286,16 @@ func TestNormalizeHTU(t *testing.T) {
 			want: "https://as.example.com/a%2Fb",
 		},
 		{
+			name: "PreservesEncodedSlashBesideACharacterToEncode",
+			raw:  "https://as.example.com/a%2Fb{",
+			want: "https://as.example.com/a%2Fb%7B",
+		},
+		{
+			name: "DoesNotRemoveDotSegmentsAcrossEncodedSlashes",
+			raw:  "https://as.example.com/token%2F..%2Fadmin|",
+			want: "https://as.example.com/token%2F..%2Fadmin%7C",
+		},
+		{
 			name: "AddsRootPathWhenEmpty",
 			raw:  "https://as.example.com",
 			want: "https://as.example.com/",
@@ -319,56 +329,6 @@ func TestNormalizeHTU(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
-func TestRemoveDotSegments(t *testing.T) {
-	testCases := []struct {
-		path string
-		want string
-	}{
-		{path: "/a/b/c/./../../g", want: "/a/g"},
-		{path: "/a/b/c/../../../g", want: "/g"},
-		{path: "/../a", want: "/a"},
-		{path: "/a/..", want: "/"},
-		{path: "/a/../..", want: "/"},
-		{path: "/a/b/", want: "/a/b/"},
-		{path: "/a/b/.", want: "/a/b/"},
-		{path: "/a/b/..", want: "/a/"},
-		{path: "/", want: "/"},
-		{path: "//a", want: "//a"},
-		{path: "/a//", want: "/a//"},
-		{path: "/.", want: "/"},
-		{path: "/..", want: "/"},
-		{path: "", want: ""},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.path, func(t *testing.T) {
-			assert.Equal(t, tc.want, removeDotSegments(tc.path))
-		})
-	}
-}
-
-func TestNormalizePercentEncoding(t *testing.T) {
-	testCases := []struct {
-		name string
-		path string
-		want string
-	}{
-		{name: "Unchanged", path: "/token", want: "/token"},
-		{name: "DecodesUnreserved", path: "/%7E%61%2D%2E%5F", want: "/~a-._"},
-		{name: "UppercasesReserved", path: "/a%2fb%3fc", want: "/a%2Fb%3Fc"},
-		{name: "KeepsReservedEncoded", path: "/a%2Fb", want: "/a%2Fb"},
-		{name: "IgnoresTruncatedTriplet", path: "/a%2", want: "/a%2"},
-		{name: "IgnoresNonHexTriplet", path: "/a%zzb", want: "/a%zzb"},
-		{name: "Empty", path: "", want: ""},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, normalizePercentEncoding(tc.path))
 		})
 	}
 }

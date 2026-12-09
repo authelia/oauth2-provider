@@ -25,10 +25,11 @@ func TestRedeemHandlerConsumeTransaction(t *testing.T) {
 		mark       error
 		commit     error
 		expected   *oauth2.RFC6749Error
+		stored     int
 		committed  int
 		rolledBack int
 	}{
-		{name: "ShouldCommitOnSuccess", committed: 1},
+		{name: "ShouldCommitOnSuccess", stored: 1, committed: 1},
 		{name: "ShouldRollBackWhenTheAccessTokenIsNotStored", create: errors.New("connection reset"), rolledBack: 1},
 		{name: "ShouldRollBackAReplay", mark: oauth2.ErrJTIKnown, expected: oauth2.ErrInvalidGrant, rolledBack: 1},
 		{name: "ShouldReportACommitFailure", commit: errors.New("connection reset"), expected: oauth2.ErrServerError, committed: 1, rolledBack: 1},
@@ -55,6 +56,11 @@ func TestRedeemHandlerConsumeTransaction(t *testing.T) {
 			assert.Equal(t, 1, store.begun)
 			assert.Equal(t, tc.committed, store.committed)
 			assert.Equal(t, tc.rolledBack, store.rolledBack)
+			assert.Len(t, store.AccessTokens, tc.stored)
+
+			if tc.mark == nil {
+				assert.Len(t, store.IDJAGJTIs, tc.stored)
+			}
 		})
 	}
 }
@@ -122,6 +128,7 @@ func TestRedeemHandlerConsumeTransactionConcurrent(t *testing.T) {
 func TestRedeemHandlerConsumeTransactionNotSingleUse(t *testing.T) {
 	fixture, store := newTransactionalRedeemFixture(t)
 	fixture.config.IDJAGSingleUse = false
+	store.required = false
 
 	assertion := fixture.sign(t, fixture.claims(), "", "", "")
 
@@ -139,7 +146,7 @@ func newTransactionalRedeemFixture(t *testing.T) (*redeemFixture, *transactional
 	fixture := newRedeemFixture(t, false)
 	fixture.config.IDJAGSingleUse = true
 
-	store := &transactionalRedeemStorage{MemoryStore: fixture.store}
+	store := &transactionalRedeemStorage{MemoryStore: fixture.store, required: true}
 
 	fixture.handler.Storage = store
 	fixture.handler.AccessTokenStorage = store
@@ -160,8 +167,11 @@ func (f *redeemFixture) redeem(t *testing.T, assertion string) (err error) {
 }
 
 type transactionalRedeemTx struct {
-	marked []storage.JTIMarker
+	marked  []storage.JTIMarker
+	created []string
 }
+
+var errNoTransaction = errors.New("no transaction")
 
 type transactionalRedeemTxKey struct{}
 
@@ -169,6 +179,7 @@ type transactionalRedeemStorage struct {
 	*storage.MemoryStore
 
 	create, mark, commit error
+	required             bool
 
 	mu                           sync.Mutex
 	begun, committed, rolledBack int
@@ -202,6 +213,12 @@ func (s *transactionalRedeemStorage) Rollback(ctx context.Context) error {
 		for _, marker := range tx.marked {
 			delete(s.IDJAGJTIs, marker)
 		}
+
+		for _, signature := range tx.created {
+			if err := s.DeleteAccessTokenSession(ctx, signature); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil
@@ -212,6 +229,11 @@ func (s *transactionalRedeemStorage) MarkIDJAGUsed(ctx context.Context, issuer, 
 		return s.mark
 	}
 
+	tx, ok := ctx.Value(transactionalRedeemTxKey{}).(*transactionalRedeemTx)
+	if !ok && s.required {
+		return errNoTransaction
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -219,7 +241,7 @@ func (s *transactionalRedeemStorage) MarkIDJAGUsed(ctx context.Context, issuer, 
 		return err
 	}
 
-	if tx, ok := ctx.Value(transactionalRedeemTxKey{}).(*transactionalRedeemTx); ok {
+	if ok {
 		tx.marked = append(tx.marked, storage.JTIMarker{Issuer: issuer, JTI: jti})
 	}
 
@@ -238,5 +260,18 @@ func (s *transactionalRedeemStorage) CreateAccessTokenSession(ctx context.Contex
 		return s.create
 	}
 
-	return s.MemoryStore.CreateAccessTokenSession(ctx, signature, request)
+	tx, ok := ctx.Value(transactionalRedeemTxKey{}).(*transactionalRedeemTx)
+	if !ok && s.required {
+		return errNoTransaction
+	}
+
+	if err := s.MemoryStore.CreateAccessTokenSession(ctx, signature, request); err != nil {
+		return err
+	}
+
+	if ok {
+		tx.created = append(tx.created, signature)
+	}
+
+	return nil
 }

@@ -174,6 +174,7 @@ type Configurator interface {
 	EnforcePKCEProvider
 	AllowPublicClientsWithoutPKCEProvider
 	EnablePKCEPlainChallengeMethodProvider
+	PKCEMissingVerifierInvalidRequestProvider
 	GrantTypeJWTBearerCanSkipClientAuthProvider
 	GrantTypeJWTBearerIDOptionalProvider
 	GrantTypeJWTBearerIssuedDateOptionalProvider

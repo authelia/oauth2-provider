@@ -508,6 +508,18 @@ type AllowPublicClientsWithoutPKCEProvider interface {
 	GetAllowPublicClientsWithoutPKCE(ctx context.Context) (allow bool)
 }
 
+// PKCEMissingVerifierInvalidRequestProvider returns the provider for configuring the error returned for a token request
+// which omits the 'code_verifier' for an authorization code issued with a 'code_challenge'.
+type PKCEMissingVerifierInvalidRequestProvider interface {
+	// GetPKCEMissingVerifierInvalidRequest returns true if a token request which omits the 'code_verifier' for an
+	// authorization code issued with a 'code_challenge' fails as 'invalid_request', the missing required parameter
+	// OAuth 2.1 Section 3.2.4 describes. It defaults to false, failing as 'invalid_grant' as RFC 7636 Section 4.6 does.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-3.2.4
+	// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.6
+	GetPKCEMissingVerifierInvalidRequest(ctx context.Context) (enable bool)
+}
+
 // EnablePKCEPlainChallengeMethodProvider returns the provider for configuring the enable PKCE plain challenge method.
 type EnablePKCEPlainChallengeMethodProvider interface {
 	// GetEnablePKCEPlainChallengeMethod returns the enable PKCE plain challenge method.

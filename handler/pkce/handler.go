@@ -25,6 +25,7 @@ type Handler struct {
 		oauth2.EnforcePKCEProvider
 		oauth2.AllowPublicClientsWithoutPKCEProvider
 		oauth2.EnablePKCEPlainChallengeMethodProvider
+		oauth2.PKCEMissingVerifierInvalidRequestProvider
 		oauth2.AuthorizeCodeLifespanProvider
 	}
 }
@@ -248,7 +249,7 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 	// The code verifier must have enough entropy to make it impractical to guess.
 	// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.1
 
-	if err = validateVerifier(verifier, challenge); err != nil {
+	if err = validateVerifier(verifier, challenge, c.Config.GetPKCEMissingVerifierInvalidRequest(ctx)); err != nil {
 		return err
 	}
 
@@ -396,17 +397,24 @@ func sessionCopy(request oauth2.Requester) oauth2.Session {
 }
 
 // validateVerifier checks the 'code_verifier' is present if and only if the authorization request included a
-// 'code_challenge', failing as 'invalid_request' otherwise, and that it has the syntax RFC 7636 Section 4.1 defines.
+// 'code_challenge', and that it has the syntax RFC 7636 Section 4.1 defines. A 'code_verifier' without a
+// 'code_challenge' is 'invalid_request'. A missing 'code_verifier' is 'invalid_grant' as RFC 7636 Section 4.6 does, or
+// 'invalid_request' when missingInvalidRequest is true.
 //
 // See: https://www.rfc-editor.org/rfc/rfc7636#section-4.1
+// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.6
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-3.2.4
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-4.1.3
-func validateVerifier(verifier, challenge string) (err error) {
+func validateVerifier(verifier, challenge string, missingInvalidRequest bool) (err error) {
 	nv, nc := len(verifier), len(challenge)
 
 	switch {
 	case nv == 0 && nc != 0:
-		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The PKCE code verifier is missing, but the authorization request included a code challenge."))
+		if missingInvalidRequest {
+			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The PKCE code verifier is missing, but the authorization request included a code challenge."))
+		}
+
+		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The PKCE code verifier is missing, but the authorization request included a code challenge."))
 	case nv < 43:
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The PKCE code verifier must be at least 43 characters."))
 	case nv > 128:

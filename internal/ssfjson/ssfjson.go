@@ -140,7 +140,7 @@ func IsNumber(data json.RawMessage) (ok bool) {
 
 // RetryAfter parses a Retry-After delay in seconds or an HTTP date, bounded to MaxRetryAfter.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3
+// See: https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3
 func RetryAfter(value string, now time.Time) (d time.Duration) {
 	value = strings.TrimSpace(value)
 

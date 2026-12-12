@@ -356,7 +356,7 @@ type streamRequest struct {
 func streamDelivery(delivery oauth2.SSFDelivery) (stored oauth2.SSFDelivery, sent *streamDeliveryRequest, err error) {
 	switch delivery.Method {
 	case oauth2.SSFDeliveryMethodPush:
-		// RFC 8935 Section 2: the SET is delivered over TLS.
+		// RFC 8935 Section 2.1: the SET is delivered over TLS.
 		if _, err = transmitterLocation(delivery.EndpointURL, nil); err != nil {
 			return stored, nil, streamRequestError("the push endpoint url is required and must be an https url")
 		}

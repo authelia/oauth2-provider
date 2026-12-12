@@ -349,7 +349,7 @@ type AuthorizationDetailsTypeDisclosingHandler interface {
 // authorization context, such as a single payment, which the end user can match to an authentication request without
 // a 'binding_message'. Without it no detail of the type exempts a request from a required 'binding_message'.
 //
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 type AuthorizationDetailsTypeUniqueContextHandler interface {
 	AuthorizationDetailsTypeHandler
 

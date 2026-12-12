@@ -133,7 +133,7 @@ func validateAuthenticationRequirements(request Requester, session Session) (err
 		return nil
 	}
 
-	// See: https://www.rfc-editor.org/rfc/rfc9470#section-3 and https://www.rfc-editor.org/rfc/rfc9470#section-5
+	// See: https://www.rfc-editor.org/rfc/rfc9470#section-4 and https://www.rfc-editor.org/rfc/rfc9470#section-5
 	if login.AuthTime == nil || login.AuthTime.IsZero() || !IsAuthenticationWithinMaxAge(login.AuthTime.Time, request.GetRequestedAt().Truncate(jwt.TimePrecision), maxAge) {
 		return errorsx.WithStack(ErrUnmetAuthenticationRequirements.WithHint("The End-User authentication is older than the 'max_age' parameter or the 'default_max_age' of the client allows."))
 	}

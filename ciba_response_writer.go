@@ -40,7 +40,7 @@ func (f *Fosite) NewBackChannelAuthenticationResponse(ctx context.Context, reque
 	// A push client receives its tokens when the end-user approves, so a client that must have sender-constrained
 	// tokens has to present its key material here.
 	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-5
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.5
 	if request.GetDeliveryMode() == consts.CIBAModePush {
 		provider, _ := f.Config.(EnforceSenderConstrainedAccessTokensProvider)
 		crossDevice, _ := f.Config.(CrossDeviceSenderConstrainedAccessTokensProvider)

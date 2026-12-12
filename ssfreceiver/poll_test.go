@@ -71,7 +71,7 @@ func TestReceiverRequestPoll(t *testing.T) {
 
 		request := server.received()[0]
 
-		// RFC 8936 Section 2.2, Figure 2.
+		// RFC 8936 Section 2.2, Section 2.4.1 Figure 2.
 		assert.Equal(t, http.MethodPost, request.method)
 		assert.Equal(t, testPollPath, request.path)
 		assert.Empty(t, request.query)

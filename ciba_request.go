@@ -49,7 +49,7 @@ const (
 	// CIBAHintKindLoginHint is the 'login_hint' parameter. Under the FAPI-CIBA profile it should not convey an intent
 	// id or any other authorization metadata.
 	//
-	// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 	CIBAHintKindLoginHint CIBAHintKind = "login_hint"
 
 	// CIBAHintKindLoginHintToken is the 'login_hint_token' parameter. It SHOULD be signed by its issuer, and its
@@ -57,7 +57,7 @@ const (
 	// an intent id or any other authorization metadata.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.14
-	// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 	CIBAHintKindLoginHintToken CIBAHintKind = "login_hint_token" //nolint:gosec // This is a parameter name, not a credential.
 
 	// CIBAHintKindIDTokenHint is the 'id_token_hint' parameter.

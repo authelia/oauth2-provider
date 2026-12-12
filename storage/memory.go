@@ -1128,8 +1128,8 @@ func (s *MemoryStore) rotateRefreshToken(signature string, deadline time.Time) (
 	return rel.accessTokenSignature, nil
 }
 
-// RevokeAccessToken removes every access token issued for the request ID. RFC 7009 Section 2.1 requires revoking a
-// refresh token to invalidate all access tokens based on the same authorization grant, and one request ID may own
+// RevokeAccessToken removes every access token issued for the request ID. RFC 7009 Section 2.1 states revoking a
+// refresh token SHOULD invalidate all access tokens based on the same authorization grant, and one request ID may own
 // several of them.
 func (s *MemoryStore) RevokeAccessToken(_ context.Context, requestID string) error {
 	s.accessTokenRequestIDsMutex.Lock()

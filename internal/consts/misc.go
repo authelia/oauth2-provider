@@ -46,7 +46,7 @@ const (
 
 // CIBA token delivery modes.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-4
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
 const (
 	CIBAModePoll = "poll"
 	CIBAModePing = "ping"

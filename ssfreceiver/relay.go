@@ -160,6 +160,7 @@ type Relay struct {
 // without the claims, the 'iss' or the 'jti' of its SET.
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4
+// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.5
 func NewRelayEvent(received *ReceivedEvent) (event *RelayEvent, err error) {
 	if received == nil || received.Claims == nil || relayEventValue(received.Event) == nil {
 		return nil, fmt.Errorf("%w: the received event has no claims or no event", ErrRelayEventOrigin)
@@ -207,9 +208,11 @@ func NewRelayEvent(received *ReceivedEvent) (event *RelayEvent, err error) {
 // See: https://www.rfc-editor.org/rfc/rfc8417#section-2.2
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-4.1.9
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4
+// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.5
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-10.1
 func (r *Relay) Prepare(ctx context.Context, event *RelayEvent) (tokens []RelayToken, skipped []RelaySkip, err error) {
-	// SSF Section 8.1.4: a verification or stream updated event is of the stream it was received on.
+	// SSF Section 8.1.4.1, Section 8.1.5: a verification or stream updated event is of the stream it was received
+	// on.
 	if event != nil {
 		if e := relayEventValue(event.Event); e != nil && isStreamEvent(e.SecurityEventType()) {
 			return nil, nil, ErrRelayStreamEvent

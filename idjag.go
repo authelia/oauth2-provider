@@ -53,7 +53,7 @@ type IDJAGRelationship struct {
 // Authorization Grants. Authorization details in its grants are limited only by the redeeming client's authorization
 // details types and the configured type handlers.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.1
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.4.1
 type IDJAGTrustedIssuer struct {
 	// Issuer is the issuer identifier matched against the 'iss' claim.
 	Issuer string

@@ -63,7 +63,7 @@ type DefaultAuthorizationDetailsTypeHandler struct {
 	// such as a single transaction, which exempts a CIBA authentication request carrying one from a required
 	// 'binding_message'. Set it only when the Required fields make each detail unique.
 	//
-	// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 	UniqueAuthorizationContext bool
 }
 

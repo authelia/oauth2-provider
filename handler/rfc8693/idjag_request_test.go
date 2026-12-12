@@ -494,7 +494,7 @@ func TestIDJAGCustomJWTSubjectRejected(t *testing.T) {
 	}, jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: consts.JSONWebTokenTypeIDJAG}}))
 	require.NoError(t, err)
 
-	// Section 9.3: an ID-JAG is never an exchange input.
+	// Section 4.3.3: an ID-JAG is never an exchange input.
 	request := newExchangeRequest(t, store.Clients[idjagClientID], newSpecSession(idjagSubject), url.Values{
 		consts.FormParameterSubjectToken:       {token},
 		consts.FormParameterSubjectTokenType:   {idjagSubjectType},

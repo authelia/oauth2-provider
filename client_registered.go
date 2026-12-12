@@ -150,7 +150,7 @@ type DefaultRegisteredClient struct {
 	// Logout 1.0 client metadata.
 	//
 	// See: https://openid.net/specs/openid-connect-rpinitiated-1_0.html#ClientMetadata
-	// See: https://openid.net/specs/openid-connect-backchannel-1_0.html#ClientMetadata
+	// See: https://openid.net/specs/openid-connect-backchannel-1_0.html#BCRegistration
 	// See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#RPLogout
 
 	PostLogoutRedirectURIs            []string `json:"post_logout_redirect_uris"`
@@ -159,9 +159,10 @@ type DefaultRegisteredClient struct {
 	FrontChannelLogoutURI             string   `json:"frontchannel_logout_uri"`
 	FrontChannelLogoutSessionRequired bool     `json:"frontchannel_logout_session_required"`
 
-	// OpenID Connect CIBA Core 1.0 client metadata.
+	// OpenID Connect CIBA Core 1.0 and FAPI-CIBA client metadata.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.3
 
 	BackChannelTokenDeliveryMode               string   `json:"backchannel_token_delivery_mode"`
 	BackChannelClientNotificationEndpoint      string   `json:"backchannel_client_notification_endpoint"`
@@ -773,14 +774,14 @@ func (c *DefaultRegisteredClient) GetAuthorizationGrantProfilesSupported() (prof
 // list permits any client through GetTokenExchangePermitted, but no client when this client was resolved from a Client
 // ID Metadata Document.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 func (c *DefaultRegisteredClient) GetTokenExchangePermittedClientIDs() (ids []string) {
 	return c.TokenExchangePermittedClientIDs
 }
 
-// GetTokenExchangePermitted reports whether client may exchange a token issued to this one, per RFC 8693 Section 5's
-// recommendation that the exchange be restricted "to only those clients explicitly authorized to perform the exchange
-// operation".
+// GetTokenExchangePermitted reports whether client may exchange a token issued to this one, being one of the RFC 8693
+// Section 2.1 authorization checks "as to which entities are permitted to impersonate or receive delegations from other
+// entities".
 //
 // An empty list applies no restriction, as the token's audience must include the client either way. The requested token
 // type is not consulted, so a deployment needing a rule of that shape supplies its own client type.

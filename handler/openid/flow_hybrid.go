@@ -140,8 +140,8 @@ func (c *OpenIDConnectHybridHandler) HandleAuthorizeEndpointRequest(ctx context.
 	// the FAPI 2.0 profile this is replaced by PKCE and PAR.
 	//
 	// See Also:
-	//	- https://openid.net/specs/openid-financial-api-part-2-1_0.html#id-token-as-detached-signature-2
-	//  - https://openid.bitbucket.io/fapi/fapi-2_0-security-profile.html#section-5.6
+	//	- https://openid.net/specs/openid-financial-api-part-2-1_0.html#id-token-as-detached-signature-1
+	//  - https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.5
 	if request.GetResponseTypes().Matches(consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowIDToken) {
 		if state := request.GetState(); len(state) != 0 && claims != nil {
 			if hash, err = c.IDTokenHandleHelper.ComputeHash(ctx, request.GetClient(), request.GetState()); err != nil {

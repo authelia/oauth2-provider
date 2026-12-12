@@ -169,7 +169,7 @@ const (
 
 	// JSONWebTokenTypeLogoutToken represents the JWT type value for OpenID Connect Back-Channel Logout 1.0.
 	//
-	// See: https://openid.net/specs/openid-connect-backchannel-1_0.html#Security
+	// See: https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken
 	JSONWebTokenTypeLogoutToken = consts.JSONWebTokenTypeLogoutToken
 
 	// JSONWebTokenTypeJWTSecuredAuthorizationRequest represents the JWT type value for JWT Secured Authorization Requests.

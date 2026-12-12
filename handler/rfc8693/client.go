@@ -37,7 +37,7 @@ type Client interface {
 	// non-nil at the call site. This restricts, and does not replace, the rule that the token's audience includes the
 	// requesting client. A refresh token is only ever exchanged by its original client.
 	//
-	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
+	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 	GetTokenExchangePermitted(client oauth2.Client, requestedTokenType oauth2.RFC8693TokenType) (allowed bool)
 
 	// GetAllowActorTokenWithoutMayAct reports whether the client may perform delegation with an actor_token on
@@ -173,7 +173,7 @@ type AuthorizationGrantIssuanceClient interface {
 // and none when it does not implement this interface. The list of such a client is never taken from its document, so
 // it is empty unless the operator sets it, for example with cimd.Config.Filter.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 type TokenExchangePermittedClientsClient interface {
 	// GetTokenExchangePermittedClientIDs returns the identifiers of the clients permitted to exchange a token issued
 	// to this client.
@@ -183,7 +183,7 @@ type TokenExchangePermittedClientsClient interface {
 // ActorTokenPolicyClient is an optional Client subset that controls actor-token authorization for RFC 8693 delegation.
 // When the request supplies an actor_token but the subject_token carries no 'may_act' (§4.4) claim authorizing
 // delegation, the authorization server has no in-token signal that the actor is permitted to act on behalf of the
-// subject. By default such requests are rejected with invalid_grant; a client may opt into externally-gated
+// subject. By default such requests are rejected with invalid_request; a client may opt into externally-gated
 // authorization by implementing this interface and returning true from GetAllowActorTokenWithoutMayAct.
 //
 // See https://datatracker.ietf.org/doc/html/rfc8693#section-4.4.

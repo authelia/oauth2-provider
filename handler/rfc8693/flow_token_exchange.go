@@ -40,7 +40,7 @@ type TokenExchangeGrantHandler struct {
 	ResourceStrategy oauth2.ResourceStrategy
 }
 
-// HandleTokenEndpointRequest implements https://tools.ietf.org/html/rfc6749#section-4.3.2
+// HandleTokenEndpointRequest implements https://www.rfc-editor.org/rfc/rfc8693#section-2.1
 //
 //nolint:gocyclo
 func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
@@ -180,7 +180,7 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Exactly one '%s' is required when the '%s' is '%s'.", consts.FormParameterAudience, consts.FormParameterRequestedTokenType, consts.TokenTypeRFC8693IDJAG))
 		}
 
-		// Section 4.3 defines no processing for the 'actor_token' and the grant would not identify the actor.
+		// Section 4.3.3 defines no processing for the 'actor_token' and the grant would not identify the actor.
 		//
 		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.3
 		if actorToken != "" {
@@ -314,7 +314,7 @@ func resourceStrategy(ctx context.Context, config oauth2.RFC8693ConfigProvider, 
 	return oauth2.DefaultAudienceStrategy
 }
 
-// PopulateTokenEndpointResponse implements https://tools.ietf.org/html/rfc6749#section-4.3.3.
+// PopulateTokenEndpointResponse implements https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1.
 //
 // When the token exchange request includes an 'actor_token' (delegation), this handler is responsible for setting the
 // 'act' claim on the issued token's session per RFC 8693 Section 4.1. Pure impersonation (no actor_token) leaves the
@@ -733,7 +733,7 @@ func permitsExchange(owner, client oauth2.Client, requested oauth2.RFC8693TokenT
 	// A client resolved from a Client ID Metadata Document permits only the clients the operator lists for it, and no
 	// other client by default.
 	//
-	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
+	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 	if jwt.IsClientIDMetadataDocumentClient(owner) {
 		listed, ok := owner.(TokenExchangePermittedClientsClient)
 		if !ok || !slices.Contains(listed.GetTokenExchangePermittedClientIDs(), client.GetID()) {

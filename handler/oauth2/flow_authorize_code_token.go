@@ -75,7 +75,7 @@ func validateAuthorizeCodeBinding(authorizeRequest oauth2.Requester, request oau
 	// The 'redirect_uri' must be identical to the one included in the authorization request.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.3
-	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-10.2
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.2
 	redirectURI := authorizeRequest.GetRequestForm().Get(consts.FormParameterRedirectURI)
 
 	switch redirectURI {
@@ -124,14 +124,14 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		if verr := c.AuthorizeCodeStrategy.ValidateAuthorizeCode(ctx, authorizeRequest, code); !IsIntactToken(verr) {
 			// A replayed code which is not intact, or which could not be validated, does not revoke the grant.
 			//
-			// See: https://datatracker.ietf.org/doc/html/rfc9700#section-4.2.4
+			// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-7.5.3
 			return errorsx.WithStack(errCodeValidation(verr, oauth2.ErrInvalidGrant))
 		}
 
 		// A replayed code with invalid parameters, including a 'code_verifier' that does not match the 'code_challenge'
 		// the code was issued for, does not revoke the grant.
 		//
-		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-7.5.3
+		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-7.5.3
 		if err = validateReplayedAuthorizeCode(authorizeRequest, request, c.isPKCEVerified(ctx), c.isTokenRequestRedirectURIOptional(ctx, authorizeRequest, request)); err != nil {
 			return err
 		}

@@ -12,7 +12,7 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// DeviceAuthorizeHandler implements the RFC 9449 Section 10.1 'dpop_jkt' parameter at the RFC 8628 device
+// DeviceAuthorizeHandler implements the RFC 9449 Section 10 'dpop_jkt' parameter at the RFC 8628 device
 // authorization endpoint.
 //
 // It is a distinct handler from AuthorizeHandler because the two bind at different endpoints and the device
@@ -48,8 +48,8 @@ func (h *DeviceAuthorizeHandler) BindRFC8628DeviceAuthorizeRequest(ctx context.C
 
 	session.SetDPoPJWKThumbprint(jkt)
 
-	// Section 10.1: recorded separately from the binding itself, because the token endpoint overwrites the binding
-	// from the presented proof and OpenID Connect Key Binding 1.0 Section 2.3 needs to know what the authentication
+	// Section 10: recorded separately from the binding itself, because the token endpoint overwrites the binding
+	// from the presented proof and OpenID Connect Key Binding 1.0 Section 3.3 needs to know what the authentication
 	// request asked for.
 	session.SetRequestedDPoPJWKThumbprint(jkt)
 

@@ -24,7 +24,7 @@ const DPoPJWKThumbprintLength = 43
 // IsValidDPoPJWKThumbprint reports whether jkt is a well-formed 'dpop_jkt' value. Only the encoding can be checked, as
 // the thumbprint of a key the client has not yet presented cannot be recomputed.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9449#section-10.1
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-10
 func IsValidDPoPJWKThumbprint(jkt string) bool {
 	if len(jkt) != DPoPJWKThumbprintLength {
 		return false
@@ -186,7 +186,7 @@ type DPoPBoundSession interface {
 	// GetDPoPJWKThumbprint returns the bound JWK thumbprint, or an empty string when the session is not DPoP bound.
 	GetDPoPJWKThumbprint() (jkt string)
 
-	// SetRequestedDPoPJWKThumbprint records the RFC 9449 Section 10.1 'dpop_jkt' the authentication request carried.
+	// SetRequestedDPoPJWKThumbprint records the RFC 9449 Section 10 'dpop_jkt' the authentication request carried.
 	//
 	// Only the authorization and device authorization endpoints record it. The token endpoint must not, because
 	// OpenID Connect Key Binding 1.0 Section 2.3 distinguishes a grant whose authentication request asked to be

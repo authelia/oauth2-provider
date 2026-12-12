@@ -108,7 +108,7 @@ type SSFStream struct {
 // replaced, last given new 'events_requested' or last passed to Provider.ReconcileSSFStream, so an application
 // narrowing a policy must reconcile the streams of the client.
 //
-// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.2
+// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.2.1
 func (s *SSFStream) Accepts(eventType string) bool {
 	if s == nil || s.Status != SSFStreamStatusEnabled {
 		return false

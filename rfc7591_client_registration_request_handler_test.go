@@ -65,7 +65,7 @@ func TestFositeNewRFC7591ClientRegistrationRequest(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	// RFC 7591 Section 2: the request body is a JSON object.
+	// RFC 7591 Section 3.1: the request body is a JSON object.
 	t.Run("ShouldRejectNullBody", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`null`))
 		r.Header.Set("Content-Type", "application/json")

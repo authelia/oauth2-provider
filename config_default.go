@@ -2101,7 +2101,7 @@ func (c *Config) GetCIBAMaximumBindingMessageLength(_ context.Context) (length i
 
 // GetCIBARequireRequestContext returns true if the 'request_context' parameter is required.
 //
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func (c *Config) GetCIBARequireRequestContext(_ context.Context) (require bool) {
 	return c.CIBARequireRequestContext
 }
@@ -2110,7 +2110,7 @@ func (c *Config) GetCIBARequireRequestContext(_ context.Context) (require bool) 
 // authentication request. Defaults to GetRequestObjectMaximumLifetime, or 60 minutes when that is disabled, so the
 // 'jti' of a signed request is never retained indefinitely.
 //
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func (c *Config) GetCIBASignedRequestMaximumLifetime(ctx context.Context) (lifetime time.Duration) {
 	if c.CIBASignedRequestMaximumLifetime > 0 {
 		return c.CIBASignedRequestMaximumLifetime
@@ -2126,14 +2126,14 @@ func (c *Config) GetCIBASignedRequestMaximumLifetime(ctx context.Context) (lifet
 // GetCIBARequireSingleAudienceAssertion returns true if a client assertion at the backchannel authentication endpoint
 // must have the issuer as its sole 'aud' value.
 //
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func (c *Config) GetCIBARequireSingleAudienceAssertion(_ context.Context) (require bool) {
 	return c.CIBARequireSingleAudienceAssertion
 }
 
 // GetCIBALoginHintTokenTypes returns the 'login_hint_token' types the backchannel authentication endpoint accepts.
 //
-// See: https://openid.net/specs/fapi-ciba.html#section-4.3
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.3
 func (c *Config) GetCIBALoginHintTokenTypes(_ context.Context) (types []string) {
 	return c.CIBALoginHintTokenTypes
 }

@@ -95,7 +95,7 @@ func register[H any](list interface{ Append(H) }, handler any) {
 //
 // See: https://www.rfc-editor.org/rfc/rfc9700#section-2.4, https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2,
 // https://www.rfc-editor.org/rfc/rfc10017#section-7.2 and
-// https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-10.1
+// https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.1
 func ComposeAllEnabled(config *oauth2.Config, storage any, key any) oauth2.Provider {
 	keyGetter := func(context.Context) (any, error) {
 		return key, nil

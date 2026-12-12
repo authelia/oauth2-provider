@@ -71,8 +71,8 @@ const (
 //
 // The 'sub' claim is the subject identifier IssueStorage.GetIDJAGSubject returns for the Resource Authorization Server
 // (Section 5.2). Claims such as 'email', 'aud_sub', 'tenant', 'aud_tenant' and 'sub_id' are supplied through
-// IssueStorage.GetIDJAGClaims, which MUST supply 'tenant' when the issuer is multi-tenant (Section 6). A 'sub_id' claim using a transient SAML NameID Format is
-// refused (Section 3.2.2).
+// IssueStorage.GetIDJAGClaims, which MUST supply 'tenant' when the issuer is multi-tenant (Section 6.1). A 'sub_id'
+// claim using a transient SAML NameID Format is refused (Section 3.2.2).
 //
 // The IdP Authorization Server SHOULD record the audience, resource, scope and authenticated client of each Token
 // Exchange request (Section 9.2), which the token endpoint calling NewAccessRequest and NewAccessResponse can do for a
@@ -87,7 +87,7 @@ const (
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.3
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-5
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-6
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-6.1
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-9.2
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-9.3
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-9.11.1.1
@@ -267,7 +267,7 @@ func (h *IssueHandler) ValidatesAuthorizationDetailsTypes(ctx context.Context, r
 // CanHandleAuthorizationDetails implements oauth2.AuthorizationDetailsTokenEndpointHandler. It accepts the RFC 9396
 // 'authorization_details' parameter of a token exchange requesting an ID-JAG.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.1
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3
 func (h *IssueHandler) CanHandleAuthorizationDetails(ctx context.Context, request oauth2.AccessRequester) bool {
 	return rfc8693.IsIDJAGRequest(ctx, request, h.Config)
 }
@@ -562,7 +562,7 @@ var (
 
 // SigningAlgValuesSupported returns the JWS algorithms the handler can sign an ID-JAG with.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-7
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-7.1
 func (h *IssueHandler) SigningAlgValuesSupported(ctx context.Context) (algs []string) {
 	if h.Strategy == nil {
 		return nil

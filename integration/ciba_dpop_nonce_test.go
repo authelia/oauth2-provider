@@ -53,7 +53,7 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 				assert.True(t, answered.After(issued.Add(config.DPoPNonceLifespan-time.Second)), "the poll was not held until shortly before the nonce expired")
 				assert.True(t, answered.Before(issued.Add(config.DPoPNonceLifespan+time.Second)), "the poll was held past the expiry of the nonce")
 
-				// CIBA Core Section 7.3: the client waits out the interval, measured from when the poll was sent.
+				// CIBA Core Section 10.1: the client waits out the interval, measured from when the poll was sent.
 				time.Sleep(time.Until(sent.Add(5*time.Second + 100*time.Millisecond)))
 
 				approved := make(chan time.Time, 1)

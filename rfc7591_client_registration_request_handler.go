@@ -47,7 +47,7 @@ func (f *Fosite) NewRFC7591ClientRegistrationRequest(ctx context.Context, r *htt
 
 	decoder := json.NewDecoder(io.LimitReader(r.Body, maxClientRegistrationRequestBodyBytes))
 
-	// Decoded into a pointer, not a value: RFC 7591 Section 2 requires the body be a JSON object, and a literal 'null'
+	// Decoded into a pointer, not a value: RFC 7591 Section 3.1 requires the body be a JSON object, and a literal 'null'
 	// decoded into a value would leave a zero-valued struct behind and register a client from a body that carried no
 	// metadata at all. Into a pointer it leaves nil, which is distinguishable.
 	if err = decoder.Decode(&metadata); err != nil {

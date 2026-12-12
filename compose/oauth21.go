@@ -57,7 +57,7 @@ const (
 // It does not set Issuer or register or remove handlers, so ValidateOAuth21Profile must still be called once the
 // provider is composed.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18
 func ApplyOAuth21Profile(config *oauth2.Config) {
 	config.EnforcePKCE = true
 	config.AllowPublicClientsWithoutPKCE = false
@@ -105,7 +105,7 @@ func ApplyOAuth21Profile(config *oauth2.Config) {
 // token request parameter policies, and whether they are browser-based applications. Nor does it check a custom
 // RedirectSecureChecker.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18
 func ValidateOAuth21Profile(ctx context.Context, config oauth2.Configurator) (err error) {
 	v := &fapi2Violations{document: oauth21Document}
 
@@ -220,7 +220,7 @@ func (v *fapi2Violations) oauth21RefreshTokens(ctx context.Context, config oauth
 // the latest when the maximum lifespan the client or the configuration gives has passed since the grant, so that
 // maximum must be set and must not exceed the lifespan of the first refresh token issued by any grant of the client.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-9.3.2
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-9.3.2
 func ValidateOAuth21ProfileClient(ctx context.Context, config oauth2.Configurator, client oauth2.Client) (err error) {
 	v := &fapi2Violations{document: oauth21Document}
 

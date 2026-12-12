@@ -48,6 +48,7 @@ type TokenEndpointHandler struct {
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.11
 func (c *TokenHandler) ValidateGrantTypes(ctx context.Context, request oauth2.AccessRequester) (err error) {
 	if oauth2.IsInternalIssuance(ctx) {
 		return nil

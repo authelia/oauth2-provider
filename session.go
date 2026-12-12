@@ -67,7 +67,7 @@ type DefaultSession struct {
 	// bound to, if any.
 	PublicKeyJWK []byte `json:"public_key_jwk,omitempty"`
 
-	// RequestedJWKThumbprint is the RFC 9449 Section 10.1 'dpop_jkt' the authentication request carried, if any.
+	// RequestedJWKThumbprint is the RFC 9449 Section 10 'dpop_jkt' the authentication request carried, if any.
 	RequestedJWKThumbprint string `json:"requested_jwk_thumbprint,omitempty"`
 
 	// KeyBindingGranted records that the 'bound_key' scope was granted, so this grant's ID Tokens are key bound.

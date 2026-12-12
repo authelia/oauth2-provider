@@ -285,7 +285,7 @@ func TestSpec_2_1_ActorToken_GrantedScopesDoNotConstrainRequestedScopes(t *testi
 	require.NoError(t, newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req))
 }
 
-// §5.2 'invalid_scope': the subject token's granted scopes still bound the requested scopes.
+// RFC 6749 §5.2 'invalid_scope': the subject token's granted scopes still bound the requested scopes.
 func TestSpec_2_4_Errors_SubjectTokenMissingRequestedScopeReturnsInvalidScope(t *testing.T) {
 	cfg, store, strategy := newExchangeFixture(t)
 

@@ -210,7 +210,7 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 		}
 	}
 
-	// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 	if len(request.RequestContext) == 0 && f.Config.GetCIBARequireRequestContext(ctx) {
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'request_context' parameter is required."))
 	}
@@ -385,7 +385,7 @@ func (f *Fosite) validateCIBABindingMessage(ctx context.Context, request *BackCh
 // it identifies a unique authorization context.
 //
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.17
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func (f *Fosite) validateCIBABindingMessageRequired(ctx context.Context, request *BackChannelAuthenticationRequest) (err error) {
 	if request.BindingMessage != "" {
 		return nil
@@ -459,7 +459,7 @@ func validateCIBARequestedExpiry(request *BackChannelAuthenticationRequest) (err
 
 // validateCIBARequestContext requires a 'request_context' to be a JSON object and keeps it raw.
 //
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.3
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.3
 func validateCIBARequestContext(request *BackChannelAuthenticationRequest) (err error) {
 	raw := request.Form.Get(consts.FormParameterRequestContext)
 

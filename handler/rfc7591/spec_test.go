@@ -178,7 +178,7 @@ func TestSpec_RFC7592_2_1_ReadReturnsCurrentMetadata(t *testing.T) {
 	assert.Equal(t, ClientConfigurationURL(testEndpoint, id), values["registration_client_uri"])
 }
 
-// §3: an invalid or revoked registration access token is answered with an HTTP 401.
+// §2.1: an invalid or revoked registration access token is answered with an HTTP 401.
 func TestSpec_RFC7592_3_InvalidTokenReturns401(t *testing.T) {
 	ctx := context.Background()
 

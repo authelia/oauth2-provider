@@ -324,7 +324,7 @@ func TestUserAuthorizeHandlerConcurrentClaimsKeepTheFirst(t *testing.T) {
 	}
 }
 
-// RFC 10027 Section 6.1.3: a poll must not replace the decision of the End-User.
+// RFC 8628 Section 3.5: a poll must not replace the decision of the End-User.
 func TestDeviceCodeTokenHandlerPollKeepsAConcurrentDecision(t *testing.T) {
 	testCases := []struct {
 		name   string

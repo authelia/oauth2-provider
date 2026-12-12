@@ -66,7 +66,7 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	// An internally issued request presents no proof, so the key recorded on the session when the grant was
 	// requested is the binding.
 	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-5
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.5
 	if oauth2.IsInternalIssuance(ctx) {
 		if required && (session == nil || session.GetDPoPJWKThumbprint() == "") {
 			return errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The request requires a DPoP bound access token but no DPoP key was recorded for the grant."))

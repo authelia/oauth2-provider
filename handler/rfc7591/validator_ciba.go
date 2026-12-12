@@ -25,7 +25,7 @@ import (
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.7
-// See: https://openid.net/specs/fapi-ciba.html#section-5.11
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
 func validateCIBA(ctx context.Context, config LocalValidatorConfig, metadata *oauth2.ClientRegistrationMetadata, registration bool) (err error) {
 	mode := metadata.BackChannelTokenDeliveryMode
 	hasGrant := slices.Contains(metadata.GrantTypes, consts.GrantTypeOpenIDCIBA)

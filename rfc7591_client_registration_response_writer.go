@@ -78,7 +78,7 @@ func (f *Fosite) writeClientRegistrationResponse(ctx context.Context, rw http.Re
 // writeClientRegistrationError writes an error response shared by the RFC 7591 client registration endpoint and the
 // RFC 7592 client configuration endpoint. r and requester may be nil.
 //
-// When configuration is true an ErrInvalidRequest is written as 405 (RFC 7592 Section 3, unsupported method) and a
+// When configuration is true an ErrInvalidRequest is written as 405 (RFC 7592 Section 2, unsupported method) and a
 // 401 carries the Bearer challenge alone, as a registration access token can never be DPoP bound. Otherwise the
 // challenge is the one WriteBearerAuthorizationChallenge composes. Either carries the RFC 9728 Section 5.1
 // 'resource_metadata' parameter only when r is not nil. When r included no token the 401 carries the challenge alone,
@@ -100,7 +100,7 @@ func (f *Fosite) writeClientRegistrationError(ctx context.Context, rw http.Respo
 
 	switch {
 	case configuration:
-		// RFC 7592 Section 3: a missing or invalid registration access token is reported with a 401 status and a
+		// RFC 7592 Section 2: a missing or invalid registration access token is reported with a 401 status and a
 		// 'WWW-Authenticate' header, as for any other bearer token protected resource (RFC 6750 Section 3).
 		if rfc.CodeField == http.StatusUnauthorized {
 			rw.Header().Set(consts.HeaderWWWAuthenticate, f.clientConfigurationChallenge(ctx, r))

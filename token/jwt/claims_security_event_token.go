@@ -228,8 +228,8 @@ func securityEventIsNil(event SecurityEvent) bool {
 }
 
 // SecurityEventTokenClaims represent the claims of a Security Event Token (RFC 8417 §2.2). The 'sub' and 'exp' claims
-// are prohibited (SSF 1.0 §4). Events holds the event payload keyed by event type URI, which is also the decoded form
-// of a parsed token.
+// are prohibited (SSF 1.0 §4.1.2, §4.1.7). Events holds the event payload keyed by event type URI, which is also the
+// decoded form of a parsed token.
 type SecurityEventTokenClaims struct {
 	JTI               string             `json:"jti"`
 	Issuer            string             `json:"iss"`
@@ -274,11 +274,12 @@ func (c *SecurityEventTokenClaims) GetAudience() (aud ClaimStrings, err error) {
 }
 
 // Valid validates the 'iat' claim, and the 'iss' and 'aud' claims when the respective option is provided. It rejects
-// a token with a 'sub' or 'exp' claim (SSF 1.0 §4), without exactly one event (SSF 1.0 §4), with an event type that
-// is not a URI or an event payload that is not an object (RFC 8417 §2.2), without an 'iss', 'aud', 'jti' or 'iat'
-// claim, with an 'iss' or 'aud' value that is not a StringOrURI (RFC 7519 §2), or with an invalid 'sub_id' claim. The
-// payload of an event type this package defines is validated as that type. ValidateSecurityEventReceiver relaxes the
-// 'sub_id' format and the deprecated RISC sessions-revoked event type for a received SET.
+// a token with a 'sub' or 'exp' claim (SSF 1.0 §4.1.2, §4.1.7), without exactly one event (SSF 1.0 §4.2.1), with an
+// event type that is not a URI or an event payload that is not an object (RFC 8417 §2.2), without an 'iss', 'aud',
+// 'jti' or 'iat' claim, with an 'iss' or 'aud' value that is not a StringOrURI (RFC 7519 §2), or with an invalid
+// 'sub_id' claim. The payload of an event type this package defines is validated as that type.
+// ValidateSecurityEventReceiver relaxes the 'sub_id' format and the deprecated RISC sessions-revoked event type for a
+// received SET.
 //
 //nolint:gocyclo
 func (c SecurityEventTokenClaims) Valid(opts ...ClaimValidationOption) (err error) {

@@ -12,7 +12,7 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// AuthorizeHandler implements the RFC 9449 Section 10.1 'dpop_jkt' authorize-request parameter.
+// AuthorizeHandler implements the RFC 9449 Section 10 'dpop_jkt' authorize-request parameter.
 //
 // It is a distinct handler from Handler because the two bind at different endpoints. This one is dispatched by
 // oauth2.(*Fosite).NewAuthorizeResponse ahead of every oauth2.AuthorizeEndpointHandler, so the thumbprint is on the
@@ -56,7 +56,7 @@ func (h *AuthorizeHandler) BindAuthorizeRequest(ctx context.Context, request oau
 	}
 
 	// Section 10: recorded for every flow that issues a code, so Handler.BindAccessRequest rejects a redemption whose
-	// proof key does not match it. Section 10.1 keeps it separate from the binding below, because the token endpoint
+	// proof key does not match it. It is recorded separately from the binding below, because the token endpoint
 	// overwrites that from the presented proof and OpenID Connect Key Binding 1.0 Section 2.3 needs to know what the
 	// authentication request asked for.
 	session.SetRequestedDPoPJWKThumbprint(jkt)

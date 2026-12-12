@@ -596,7 +596,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 //
 // See: https://www.rfc-editor.org/rfc/rfc10070#section-4
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func (s *DefaultClientAuthenticationStrategy) enforceIssuerAudience(ctx context.Context, client Client, strategy EndpointClientAuthStrategy) bool {
 	if !s.Config.GetDisableClientAssertionIssuerAudience(ctx) || IsFAPI2SecurityProfile(ctx, s.Config) || IsFAPI2SecurityProfileClient(client) {
 		return true

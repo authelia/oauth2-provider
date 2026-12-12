@@ -58,7 +58,8 @@ var (
 	// FAPICIBASigningAlgValues are the JWS algorithms the FAPI-CIBA profile permits clients and authorization servers
 	// to use: PS256 and ES256.
 	//
-	// See: https://openid.net/specs/fapi-ciba.html#section-5.10
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
+	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
 	FAPICIBASigningAlgValues = []string{string(jose.PS256), string(jose.ES256)}
 )
 

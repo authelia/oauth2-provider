@@ -88,7 +88,7 @@ In an effort to assist users who wish to use this library we aim to maintain the
   - [x] [RFC9396: OAuth 2.0 Rich Authorization Requests](https://datatracker.ietf.org/doc/html/rfc9396) support
   - Claims:
     - [x] Standard Claims Parameter
-    - [ ] [OpenID Connect Advanced Syntax for Claims (ASC) 1.0](https://openid.net/specs/openid-connect-advanced-syntax-for-claims-1_0-ID1.html)
+    - [ ] [OpenID Connect Advanced Syntax for Claims (ASC) 1.0](https://openid.net/specs/openid-connect-advanced-syntax-for-claims-1_0-02.html)
   - [x] [RFC9101: OAuth 2.0 JWT-Secured Authorization Requests](https://datatracker.ietf.org/doc/html/rfc9101)
   - Sessions:
     - [x] [OpenID Connect Session Management 1.0](https://openid.net/specs/openid-connect-session-1_0.html)

@@ -137,7 +137,7 @@ func TestNewIntrospectionRequest(t *testing.T) {
 			err: errMissingToken,
 		},
 		{
-			// RFC 6749 Section 3.1: a parameter sent without a value is treated as omitted.
+			// RFC 6749 Section 3.2: a parameter sent without a value is treated as omitted.
 			name: "ShouldFailEmptyTokenWithBasicAuth",
 			setup: func(config *Config, validator *mock.MockTokenIntrospector, ctx gomock.Matcher) *http.Request {
 				config.TokenIntrospectionHandlers = TokenIntrospectionHandlers{validator}

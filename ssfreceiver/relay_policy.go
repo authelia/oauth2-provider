@@ -46,6 +46,7 @@ type RelayPolicy func(ctx context.Context, event *RelayEvent, reasonAdmin map[st
 // policy is not asked about a verification or stream updated event, and its event can not be one.
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4
+// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.5
 func (p RelayPolicy) decide(ctx context.Context, event *RelayEvent, reasonAdmin map[string]string) (out jwt.SecurityEvent, relay bool, err error) {
 	if p == nil || event == nil {
 		return nil, false, nil

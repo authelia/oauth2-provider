@@ -44,7 +44,7 @@ func (f *Fosite) WriteRFC7592ClientConfigurationResponse(ctx context.Context, rw
 // and the challenge alone, without a body (RFC 6750 Section 3.1). Without r the challenge omits the RFC 9728 Section
 // 5.1 'resource_metadata' parameter and the body is written.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc7592#section-3
+// See: https://datatracker.ietf.org/doc/html/rfc7592#section-2
 func (f *Fosite) WriteRFC7592ClientConfigurationError(ctx context.Context, rw http.ResponseWriter, r *http.Request, requester ClientConfigurationRequester, err error) {
 	f.writeClientRegistrationError(ctx, rw, r, requester, err, true)
 }

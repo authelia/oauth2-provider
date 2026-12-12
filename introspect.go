@@ -24,8 +24,8 @@ type TokenIntrospector interface {
 }
 
 // AuthorizationCredentialFromRequest returns the scheme and token of the Authorization header, with both empty when the
-// header is absent or has no separator. More than one header is 'invalid_request' (RFC 9449 Section 7.2), and one or more
-// spaces separate the scheme from the token (RFC 9110 Section 11.4). The caller decides which schemes it permits.
+// header is absent or has no separator. More than one header is 'invalid_request' (RFC 6750 Section 3.1), and one or
+// more spaces separate the scheme from the token (RFC 9110 Section 11.4). The caller decides which schemes it permits.
 func AuthorizationCredentialFromRequest(r *http.Request) (scheme, token string, err error) {
 	if len(r.Header.Values(consts.HeaderAuthorization)) > 1 {
 		return "", "", errorsx.WithStack(ErrInvalidRequest.WithHint("Multiple methods used to include access token."))
@@ -52,7 +52,7 @@ type accessTokenFromRequestOptions struct {
 // token in the URI query, so this should only be enabled for a resource server that cannot do otherwise.
 //
 // See: https://www.rfc-editor.org/rfc/rfc6750#section-2.3
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-5.1
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-5.1
 func WithAccessTokenURIQueryParameter(enabled bool) AccessTokenFromRequestOption {
 	return func(opts *accessTokenFromRequestOptions) {
 		opts.query = enabled
@@ -65,7 +65,7 @@ func WithAccessTokenURIQueryParameter(enabled bool) AccessTokenFromRequestOption
 // no token can be located.
 //
 // See: https://www.rfc-editor.org/rfc/rfc6750#section-2
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-5.1
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-5.1
 func AccessTokenFromRequest(r *http.Request, opts ...AccessTokenFromRequestOption) string {
 	auth := r.Header.Get(consts.HeaderAuthorization)
 	split := strings.SplitN(auth, " ", 2)

@@ -29,9 +29,9 @@ type UserAuthorizeHandler struct {
 }
 
 // PopulateRFC8628UserAuthorizeEndpointResponse implements the Device Authorization Grant Flow's resource owner / user
-// interactions Device Authorization Request as defined in RFC8638 Section 3.3 and 3.4.
+// interaction as defined in RFC 8628 Section 3.3.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.3 and https://datatracker.ietf.org/doc/html/rfc8628#section-3.4
+// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.3
 func (d *UserAuthorizeHandler) PopulateRFC8628UserAuthorizeEndpointResponse(ctx context.Context, request oauth2.DeviceAuthorizeRequester, response oauth2.DeviceUserAuthorizeResponder) (err error) {
 	status := request.GetStatus()
 
@@ -59,7 +59,7 @@ func (d *UserAuthorizeHandler) PopulateRFC8628UserAuthorizeEndpointResponse(ctx 
 }
 
 // HandleRFC8628UserAuthorizeEndpointRequest implements the Device Authorization Grant Flow's resource owner / user
-// interactions Device Authorization Response as defined in RFC8638 Section 3.5. A user code which is not accepted is
+// interaction as defined in RFC 8628 Section 3.3. A user code which is not accepted is
 // answered with 'invalid_grant' wrapping oauth2.ErrUserCodeUnknown, oauth2.ErrUserCodeExpired,
 // oauth2.ErrUserCodeDecided or oauth2.ErrUserCodeClaimed. Unless disabled, an undecided user code is bound to the
 // End-User the oauth2.RFC8628UserCodeBindingSession of the first request presenting it identifies, and refused when
@@ -67,7 +67,7 @@ func (d *UserAuthorizeHandler) PopulateRFC8628UserAuthorizeEndpointResponse(ctx 
 // agent contributes only the 'user_code' to the request: every other parameter it sent is removed from the form of the
 // request, which is then the form of the stored device authorization request and the 'user_code'.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.5
+// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.3
 // See: https://www.rfc-editor.org/rfc/rfc8628#section-5.1
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.3
 //

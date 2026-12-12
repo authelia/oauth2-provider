@@ -246,6 +246,11 @@ type Config struct {
 	// EnablePKCEPlainChallengeMethod sets whether or not to allow the plain challenge method (S256 should be used whenever possible, plain is really discouraged). Defaults to false.
 	EnablePKCEPlainChallengeMethod bool
 
+	// PKCEMissingVerifierInvalidRequest sets whether a token request which omits the 'code_verifier' for an
+	// authorization code issued with a 'code_challenge' fails as 'invalid_request' instead of 'invalid_grant'. Defaults
+	// to false.
+	PKCEMissingVerifierInvalidRequest bool
+
 	// AllowedPromptValues sets which OpenID Connect prompt values the server supports. Defaults to []string{"login", "none", "consent", "select_account"}.
 	AllowedPromptValues []string
 
@@ -1377,6 +1382,12 @@ func (c *Config) GetGrantTypeJWTBearerCanSkipClientAuth(ctx context.Context) boo
 // GetEnforcePKCE If set to true, public clients must use PKCE.
 func (c *Config) GetEnforcePKCE(ctx context.Context) bool {
 	return c.EnforcePKCE
+}
+
+// GetPKCEMissingVerifierInvalidRequest returns true if a token request which omits the 'code_verifier' for an
+// authorization code issued with a 'code_challenge' fails as 'invalid_request' instead of 'invalid_grant'.
+func (c *Config) GetPKCEMissingVerifierInvalidRequest(ctx context.Context) bool {
+	return c.PKCEMissingVerifierInvalidRequest
 }
 
 // GetEnablePKCEPlainChallengeMethod returns whether or not to allow the plain challenge method (S256 should be used whenever possible, plain is really discouraged).
@@ -2667,6 +2678,7 @@ var (
 	_ AllowPublicClientsWithoutPKCEProvider                    = (*Config)(nil)
 	_ AllowInsecureRedirectURIForPublicClientsProvider         = (*Config)(nil)
 	_ EnablePKCEPlainChallengeMethodProvider                   = (*Config)(nil)
+	_ PKCEMissingVerifierInvalidRequestProvider                = (*Config)(nil)
 	_ ClaimsParameterEnforcementProvider                       = (*Config)(nil)
 	_ FrontChannelLogoutProvider                               = (*Config)(nil)
 	_ SessionStateStrategyProvider                             = (*Config)(nil)

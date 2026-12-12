@@ -1607,7 +1607,7 @@ func TestPKCERequestSessionSurvivesAFailedTokenRequest(t *testing.T) {
 	require.ErrorIs(t, err, oauth2.ErrUseDPoPNonce)
 
 	_, err = post("")
-	require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
+	require.ErrorIs(t, err, oauth2.ErrInvalidGrant)
 
 	requester, err := post(verifier)
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -1680,36 +1680,49 @@ func TestHandlerTokenEndpointKeepsTheTokenRequestSession(t *testing.T) {
 
 // RFC 7636 Section 4.6.
 func TestHandlerTokenEndpointReportsAMissingVerifier(t *testing.T) {
-	config := &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}
-	strategy := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
-	client := &oauth2.DefaultClient{ID: "app", Public: true}
-	store := storage.NewMemoryStore()
-
-	code, signature, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
-	require.NoError(t, err)
-
-	require.NoError(t, store.CreatePKCERequestSession(t.Context(), signature, &oauth2.Request{
-		Client: client,
-		Form: url.Values{
-			consts.FormParameterCodeChallenge:       {testChallengeS256},
-			consts.FormParameterCodeChallengeMethod: {consts.PKCEChallengeMethodSHA256},
-		},
-		Session: &oauth2.DefaultSession{},
-	}))
-
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			Client:  client,
-			Session: &oauth2.DefaultSession{},
-			Form:    url.Values{consts.FormParameterAuthorizationCode: {code}},
-		},
+	testCases := []struct {
+		name           string
+		invalidRequest bool
+		expected       *oauth2.RFC6749Error
+	}{
+		{name: "ShouldReturnInvalidGrantByDefault", expected: oauth2.ErrInvalidGrant},
+		{name: "ShouldReturnInvalidRequestWhenEnabled", invalidRequest: true, expected: oauth2.ErrInvalidRequest},
 	}
 
-	err = (&Handler{AuthorizeCodeStrategy: strategy, Storage: store, Config: config}).HandleTokenEndpointRequest(t.Context(), request)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar"), PKCEMissingVerifierInvalidRequest: tc.invalidRequest}
+			strategy := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
+			client := &oauth2.DefaultClient{ID: "app", Public: true}
+			store := storage.NewMemoryStore()
 
-	require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "The PKCE code verifier is missing, but the authorization request included a code challenge.")
+			code, signature, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
+			require.NoError(t, err)
+
+			require.NoError(t, store.CreatePKCERequestSession(t.Context(), signature, &oauth2.Request{
+				Client: client,
+				Form: url.Values{
+					consts.FormParameterCodeChallenge:       {testChallengeS256},
+					consts.FormParameterCodeChallengeMethod: {consts.PKCEChallengeMethodSHA256},
+				},
+				Session: &oauth2.DefaultSession{},
+			}))
+
+			request := &oauth2.AccessRequest{
+				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Request: oauth2.Request{
+					Client:  client,
+					Session: &oauth2.DefaultSession{},
+					Form:    url.Values{consts.FormParameterAuthorizationCode: {code}},
+				},
+			}
+
+			err = (&Handler{AuthorizeCodeStrategy: strategy, Storage: store, Config: config}).HandleTokenEndpointRequest(t.Context(), request)
+
+			require.ErrorIs(t, err, tc.expected)
+			assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "The PKCE code verifier is missing, but the authorization request included a code challenge.")
+		})
+	}
 }
 
 func TestHandler_HandleAuthorizeEndpointRequestDetectsReusedChallenges(t *testing.T) {

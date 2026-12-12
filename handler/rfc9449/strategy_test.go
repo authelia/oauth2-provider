@@ -203,6 +203,32 @@ func TestStrategyValidateProofTimeFunc(t *testing.T) {
 	}
 }
 
+func TestStrategyValidateProofTimeFuncReplay(t *testing.T) {
+	// issued is far behind the real time, so a store judging the replay marker on the real clock sees it expired.
+	issued := time.Unix(1_700_000_000, 0)
+	clock := func() time.Time { return issued }
+
+	store := storage.NewMemoryStore()
+	store.Clock = clock
+
+	s := NewDefaultStrategy(&testStrategyConfig{algs: []string{"ES256"}, skew: 30 * time.Second, lifespan: 15 * time.Second, nonceExp: time.Minute}, store)
+	s.TimeFunc = clock
+
+	raw := signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, map[string]any{
+		jwt.ClaimJWTID: "timef-replay-1", jwt.ClaimHTTPMethod: http.MethodPost,
+		jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: issued.Unix(),
+	})
+
+	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	require.NoError(t, err)
+
+	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
+	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof has already been used.")
+}
+
 func TestStrategyValidateProofReplayMarkerCoversTheWholeWindow(t *testing.T) {
 	s := NewDefaultStrategy(&testStrategyConfig{
 		algs: []string{"ES256"}, skew: 30 * time.Second, lifespan: 15 * time.Second, nonceExp: time.Minute,

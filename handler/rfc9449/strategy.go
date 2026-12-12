@@ -43,7 +43,8 @@ type DefaultStrategy struct {
 
 	// TimeFunc returns the time a DPoP proof's 'iat' window is checked against. When it is nil time.Now is used, so a
 	// strategy built by NewDefaultStrategy, or as a literal without it, reads the time exactly as it did before this
-	// field was added.
+	// field was added. A Storage which judges a replay marker's expiry on its own clock, such as storage.MemoryStore
+	// through its Clock, must be given the same time.
 	TimeFunc func() time.Time
 }
 

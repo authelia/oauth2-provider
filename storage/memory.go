@@ -1807,11 +1807,13 @@ func (s *MemoryStore) CheckAndSetDPoPProofUsed(_ context.Context, jti, _, _, htm
 
 	marker := DPoPProofMarker{JTI: jti, Method: htm, URL: htu}
 
-	if existing, ok := s.DPoPProofJTIs[marker]; ok && existing.After(time.Now()) {
+	now := s.now()
+
+	if existing, ok := s.DPoPProofJTIs[marker]; ok && existing.After(now) {
 		return true, nil
 	}
 
-	pruneExpired(s.DPoPProofJTIs, &s.dpopProofJTIsPruneAt, time.Now())
+	pruneExpired(s.DPoPProofJTIs, &s.dpopProofJTIsPruneAt, now)
 
 	s.DPoPProofJTIs[marker] = exp
 

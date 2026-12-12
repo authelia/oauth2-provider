@@ -64,7 +64,7 @@ var (
 	testClientSecretFoo     = mustNewBCryptClientSecretPlain("foo")
 	testClientSecretBar     = mustNewBCryptClientSecretPlain("bar")
 	testClientSecret1234    = mustNewBCryptClientSecretPlain("1234")
-	testClientSecretComplex = mustNewBCryptClientSecretPlain("foo %66%6F%6F@$<§!✓")
+	testClientSecretComplex = mustNewBCryptClientSecretPlain("foo %66%6F%6F@$<~!^")
 )
 
 var logoutTestKey = gen.MustRSAKey()

@@ -208,7 +208,7 @@ func TestMatchTLSClientAuthSubject(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := matchTLSClientAuthSubject(tc.client, cert, true, "token")
+			err := matchTLSClientAuthSubject(tc.client, cert, verifiedChain, "token")
 
 			if tc.err == "" {
 				assert.NoError(t, err)
@@ -224,7 +224,7 @@ func TestMatchTLSClientAuthSubject(t *testing.T) {
 	t.Run("ShouldRejectANilCertificate", func(t *testing.T) {
 		client := &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSubjectDN: "CN=test,O=Example"}
 
-		err := matchTLSClientAuthSubject(client, nil, true, "token")
+		err := matchTLSClientAuthSubject(client, nil, verifiedChain, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "did not include a client certificate")
@@ -287,7 +287,7 @@ func TestMatchTLSClientAuthSubjectDNSequence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSubjectDN: tc.dn}
 
-			err := matchTLSClientAuthSubject(client, mustCertificateWithSubject(t, tc.subject), true, "token")
+			err := matchTLSClientAuthSubject(client, mustCertificateWithSubject(t, tc.subject), verifiedChain, "token")
 
 			if tc.expected {
 				assert.NoError(t, err)
@@ -325,7 +325,7 @@ func TestMatchTLSClientAuthSubjectDNDegenerate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &DefaultMTLSClient{DefaultJARClient: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test"}}, TLSClientAuthSubjectDN: tc.dn}
 
-			err := matchTLSClientAuthSubject(client, sanOnly, true, "token")
+			err := matchTLSClientAuthSubject(client, sanOnly, verifiedChain, "token")
 
 			require.Error(t, err)
 			assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.err)
@@ -560,14 +560,20 @@ func TestAuthenticateClientMTLS(t *testing.T) {
 }
 
 func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: "test"}, DNSNames: []string{"client.example.com"}})
+	ca, caKey := gen.MustCertificateAndKey(gen.CertificateOptions{Subject: pkix.Name{CommonName: "ca"}, IsCA: true, SerialNumber: 4})
+	cert := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: "test"}, DNSNames: []string{"client.example.com"}, Issuer: ca, IssuerKey: caKey})
+	selfSigned := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: "test"}, DNSNames: []string{"client.example.com"}, SerialNumber: 5})
+
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+
 	proxy := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: "proxy"}, DNSNames: []string{"proxy.example.com"}, SerialNumber: 3})
 
 	const header = "X-Forwarded-Tls-Client-Cert"
 
 	form := url.Values{consts.FormParameterClientID: []string{"test"}}
 
-	newStrategy := func() *DefaultClientAuthenticationStrategy {
+	newStrategy := func(roots *x509.CertPool) *DefaultClientAuthenticationStrategy {
 		store := newMTLSClientStore()
 		store.clients["test"] = &DefaultMTLSClient{
 			DefaultJARClient: &DefaultJARClient{
@@ -579,7 +585,7 @@ func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
 
 		return &DefaultClientAuthenticationStrategy{
 			Store:  store,
-			Config: &Config{MTLSEnabled: true, MTLSClientCertificateHeader: header},
+			Config: &Config{MTLSEnabled: true, MTLSClientCertificateHeader: header, MTLSClientCertificateRoots: roots},
 		}
 	}
 
@@ -598,15 +604,68 @@ func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
 	}
 
 	t.Run("ShouldAuthenticateTheForwardedClientRatherThanTheProxy", func(t *testing.T) {
-		client, method, err := newStrategy().AuthenticateClient(context.TODO(), newRequest(proxy, encodeTraefikV3(cert)), form, &TokenEndpointClientAuthStrategy{})
+		client, method, err := newStrategy(roots).AuthenticateClient(context.TODO(), newRequest(proxy, encodeTraefikV3(cert)), form, &TokenEndpointClientAuthStrategy{})
 
 		require.NoError(t, err)
 		require.NotNil(t, client)
 		assert.Equal(t, consts.ClientAuthMethodTLSClientAuth, method)
 	})
 
+	t.Run("ShouldRejectTheForwardedClientWithoutConfiguredRoots", func(t *testing.T) {
+		client, _, err := newStrategy(nil).AuthenticateClient(context.TODO(), newRequest(proxy, encodeTraefikV3(cert)), form, &TokenEndpointClientAuthStrategy{})
+
+		assert.Nil(t, client)
+		require.Error(t, err)
+		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "was not presented with a validated certificate chain: no trust anchors are configured to validate the client certificate chain against")
+	})
+
+	t.Run("ShouldReportAMalformedChainHeader", func(t *testing.T) {
+		strategy := newStrategy(roots)
+		strategy.Config.(*Config).MTLSClientCertificateChainHeader = "Client-Cert-Chain"
+
+		r := newRequest(proxy, encodeTraefikV3(cert))
+		r.Header.Set("Client-Cert-Chain", "!!!")
+
+		client, _, err := strategy.AuthenticateClient(context.TODO(), r, form, &TokenEndpointClientAuthStrategy{})
+
+		assert.Nil(t, client)
+		require.Error(t, err)
+		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "was not presented with a validated certificate chain: the client certificate chain header could not be decoded")
+	})
+
+	t.Run("ShouldNotValidateTheChainForAClientNotUsingTLSClientAuth", func(t *testing.T) {
+		strategy := newStrategy(roots)
+		strategy.Config.(*Config).MTLSClientCertificateChainHeader = "Client-Cert-Chain"
+		strategy.Store.(*mtlsClientStore).clients["secret"] = &DefaultMTLSClient{
+			DefaultJARClient: &DefaultJARClient{
+				DefaultClient:           &DefaultClient{ID: "secret", ClientSecret: NewPlainTextClientSecret("foo")},
+				TokenEndpointAuthMethod: consts.ClientAuthMethodClientSecretPost,
+			},
+		}
+
+		secretForm := url.Values{consts.FormParameterClientID: []string{"secret"}, consts.FormParameterClientSecret: []string{"foo"}}
+
+		r := newRequest(proxy, encodeTraefikV3(cert))
+		r.Header.Set("Client-Cert-Chain", "!!!")
+		r.PostForm, r.Form = secretForm, secretForm
+
+		client, method, err := strategy.AuthenticateClient(context.TODO(), r, secretForm, &TokenEndpointClientAuthStrategy{})
+
+		require.NoError(t, err)
+		require.NotNil(t, client)
+		assert.Equal(t, consts.ClientAuthMethodClientSecretPost, method)
+	})
+
+	t.Run("ShouldRejectASelfSignedForwardedCertificateWithAMatchingSubject", func(t *testing.T) {
+		client, _, err := newStrategy(roots).AuthenticateClient(context.TODO(), newRequest(proxy, encodeTraefikV3(selfSigned)), form, &TokenEndpointClientAuthStrategy{})
+
+		assert.Nil(t, client)
+		require.Error(t, err)
+		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "was not presented with a validated certificate chain")
+	})
+
 	t.Run("ShouldRejectWhenOnlyTheProxyCertificateIsPresent", func(t *testing.T) {
-		client, _, err := newStrategy().AuthenticateClient(context.TODO(), newRequest(proxy, ""), form, &TokenEndpointClientAuthStrategy{})
+		client, _, err := newStrategy(roots).AuthenticateClient(context.TODO(), newRequest(proxy, ""), form, &TokenEndpointClientAuthStrategy{})
 
 		assert.Nil(t, client)
 		require.Error(t, err)
@@ -825,4 +884,8 @@ func mustCertificateWithSubject(t *testing.T, subject pkix.RDNSequence) *x509.Ce
 	require.NoError(t, err)
 
 	return cert
+}
+
+func verifiedChain() error {
+	return nil
 }

@@ -5,6 +5,8 @@
 package oauth2
 
 import (
+	"context"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
@@ -12,16 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"authelia.com/provider/oauth2/x/errorsx"
-)
-
-const (
-	pemArmorBegin = "-----BEGIN"
-	pemArmorEnd   = "-----END"
-	pemArmorDelim = "-----"
 )
 
 // X509CertificateSHA256Thumbprint returns the RFC 8705 Section 3.1 'x5t#S256' confirmation value for cert, being the
@@ -37,32 +31,41 @@ func X509CertificateSHA256Thumbprint(cert *x509.Certificate) (x5t string) {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+const (
+	// maxPresentedIntermediates bounds the certificates a client or proxy can present for chain building.
+	maxPresentedIntermediates = 10
+
+	// maxPresentedRSAKeyBits bounds the RSA keys of presented certificates, matching the limit crypto/tls applies to
+	// handshake certificates, as Go's x509 package applies none and verification cost grows with the modulus.
+	maxPresentedRSAKeyBits = 8192
+)
+
 // ClientCertificateFromRequest returns the X.509 certificate the client authenticated with, or nil when it presented
 // none. It is the single point at which RFC 8705 obtains a certificate.
 //
 // When header is not empty the certificate comes only from that header, as forwarded by a TLS terminating reverse
 // proxy (see RFC 8705 Section 6.5), and r.TLS is ignored because its peer certificate belongs to the proxy. Otherwise
-// it comes only from r.TLS.
+// it comes only from r.TLS. A header present on more than one field line is an error.
 //
-// The header is spoofable by anyone able to reach the server without transiting the proxy: a deployment that
-// configures one MUST ensure the proxy overwrites it on every inbound request and that the server is unreachable
-// except through it. A header present on more than one field line is an error.
+// The header is trusted as authored by the proxy, and this package does not authenticate it. Establishing that trust
+// is the responsibility of the application: it MUST only accept the header from the trusted proxy, and it MUST remove
+// the header named by GetMTLSClientCertificateHeader, and the one named by GetMTLSClientCertificateChainHeader, from
+// every request that did not arrive through that proxy. The proxy in turn MUST overwrite or remove both headers on
+// every request it forwards, including those whose client presented no certificate: Traefik's 'passTLSClientCert' for
+// example sets its header only when a certificate was presented and otherwise forwards a client supplied one, and
+// Envoy must use 'SANITIZE_SET' rather than an appending 'forward_client_cert_details' mode at the edge.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9440#section-2.4
+// See: https://www.rfc-editor.org/rfc/rfc9440#section-3
 func ClientCertificateFromRequest(r *http.Request, header string) (cert *x509.Certificate, err error) {
 	if r == nil {
 		return nil, nil
 	}
 
 	if header != "" {
-		values := r.Header.Values(header)
+		cert, _, err = forwardedClientCertificate(r, header)
 
-		switch {
-		case len(values) > 1:
-			return nil, errors.New("the client certificate header was present more than once")
-		case len(values) == 0 || values[0] == "":
-			return nil, nil
-		default:
-			return ParseClientCertificateHeader(values[0])
-		}
+		return cert, err
 	}
 
 	if r.TLS != nil && len(r.TLS.PeerCertificates) != 0 {
@@ -72,118 +75,123 @@ func ClientCertificateFromRequest(r *http.Request, header string) (cert *x509.Ce
 	return nil, nil
 }
 
-// ClientCertificateChainVerified reports whether the chain of the certificate ClientCertificateFromRequest returns
-// was validated before the handler ran. RFC 8705 Section 2.1 requires a validated chain for the 'tls_client_auth'
-// method; Section 2.2's 'self_signed_tls_client_auth' matches a registered key directly and does not.
+// ClientCertificateChainVerified reports whether the certificate ClientCertificateFromRequest returns has a validated
+// chain. RFC 8705 Section 2.1 requires a validated chain for the 'tls_client_auth' method; Section 2.2's
+// 'self_signed_tls_client_auth' matches a registered key directly and does not.
 //
-// A forwarded certificate is reported verified when ClientCertificateFromRequest returns one, because the proxy that
-// performed the handshake is what validated it, which Section 6.5 places out of scope. On a direct connection Go
-// populates VerifiedChains only for a listener configured RequireAndVerifyClientCert or VerifyClientCertIfGiven;
-// RequestClientCert and RequireAnyClientCert leave it empty while still populating PeerCertificates.
+// A forwarded certificate is validated here against GetMTLSClientCertificateRoots, using as intermediates those from
+// GetMTLSClientCertificateIntermediates and any the proxy forwarded, either after the leaf in the certificate header or
+// in GetMTLSClientCertificateChainHeader. Forwarded intermediates are never trusted on their own, as several proxies
+// forward the chain the client sent rather than the one they validated. Without configured roots a forwarded
+// certificate is never reported verified. The trust requirements of ClientCertificateFromRequest apply to both
+// headers.
+//
+// On a direct connection a chain Go validated against the listener's ClientCAs is accepted. Otherwise, as with a
+// listener configured RequestClientCert or RequireAnyClientCert, the peer certificates are validated against the
+// configured roots in the same way.
+//
+// At most 10 presented intermediates and RSA keys of at most 8192 bits are accepted for chain building.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8705#section-2.1
-func ClientCertificateChainVerified(r *http.Request, header string) (verified bool) {
-	if r == nil {
+// See: https://www.rfc-editor.org/rfc/rfc9440#section-2.3
+func ClientCertificateChainVerified(ctx context.Context, config MTLSConfigProvider, r *http.Request) (verified bool) {
+	if r == nil || config == nil {
 		return false
 	}
 
-	if header != "" {
-		cert, err := ClientCertificateFromRequest(r, header)
+	cert, verify, err := clientCertificateFromRequest(ctx, config, r)
 
-		return err == nil && cert != nil
-	}
-
-	return r.TLS != nil && len(r.TLS.VerifiedChains) != 0
+	return err == nil && cert != nil && verify() == nil
 }
 
-// ParseClientCertificateHeader decodes a client certificate forwarded by a TLS terminating proxy.
-//
-// No encoding is prescribed for this header, and the proxies that emit one disagree: Traefik v2 and nginx
-// (ssl_client_escaped_cert) URL-escape a PEM document, Traefik v3 sends the bare base64 DER with the armor and line
-// breaks stripped, and HAProxy sends base64 DER. The parser therefore accepts all of them rather than requiring a
-// deployment to declare which one it has, since a mismatch would present as mutual TLS silently failing.
-//
-// When a chain is present only the leaf is returned, as that is the certificate whose private key the client proved
-// possession of. A chain arrives either comma separated or as concatenated PEM documents, and the leaf is first in
-// both.
-func ParseClientCertificateHeader(value string) (cert *x509.Certificate, err error) {
-	if value = strings.TrimSpace(value); value == "" {
-		return nil, errors.New("the client certificate header was empty")
-	}
+// clientCertificateFromRequest returns the certificate ClientCertificateFromRequest does, with a function that
+// validates its chain on demand, so the cost of validation is only paid by the methods that require it.
+func clientCertificateFromRequest(ctx context.Context, config MTLSConfigProvider, r *http.Request) (cert *x509.Certificate, verify func() error, err error) {
+	roots, intermediates := config.GetMTLSClientCertificateRoots(ctx), config.GetMTLSClientCertificateIntermediates(ctx)
 
-	// PathUnescape rather than QueryUnescape: the standard base64 alphabet contains '+', and QueryUnescape would
-	// rewrite an unescaped one to a space and corrupt the DER. Neither proxy encodes a space as '+' here. A value
-	// that does not decode is passed through unchanged, as it was most likely never escaped to begin with.
-	if strings.ContainsRune(value, '%') {
-		if unescaped, e := url.PathUnescape(value); e == nil {
-			value = unescaped
+	if header := config.GetMTLSClientCertificateHeader(ctx); header != "" {
+		var chain []*x509.Certificate
+
+		if cert, chain, err = forwardedClientCertificate(r, header); err != nil || cert == nil {
+			return nil, nil, err
 		}
+
+		chainHeader := config.GetMTLSClientCertificateChainHeader(ctx)
+
+		return cert, func() error {
+			if chainHeader != "" {
+				extra, e := ParseClientCertificateChainHeader(r.Header.Values(chainHeader))
+				if e != nil {
+					return e
+				}
+
+				chain = append(chain, extra...)
+			}
+
+			return verifyClientCertificateChain(cert, chain, roots, intermediates)
+		}, nil
 	}
 
-	if index := strings.IndexByte(value, ','); index >= 0 {
-		value = value[:index]
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return nil, nil, nil
 	}
 
-	value = stripPEMArmor(value)
+	peers := r.TLS.PeerCertificates
 
-	var der []byte
-
-	if der, err = decodeCertificateBase64(value); err != nil {
-		return nil, err
-	}
-
-	if cert, err = x509.ParseCertificate(der); err != nil {
-		return nil, fmt.Errorf("the client certificate header did not contain a valid X.509 certificate: %w", err)
-	}
-
-	return cert, nil
-}
-
-// stripPEMArmor returns the body of the first PEM document in value, or value unchanged when it carries no armor.
-// It is used in preference to [pem.Decode] because [pem.Decode] requires the line breaks that several proxies strip.
-func stripPEMArmor(value string) string {
-	begin := strings.Index(value, pemArmorBegin)
-	if begin < 0 {
-		return value
-	}
-
-	body := value[begin+len(pemArmorBegin):]
-
-	// Skip the remainder of the BEGIN armor, which carries the label and the closing delimiter.
-	if index := strings.Index(body, pemArmorDelim); index >= 0 {
-		body = body[index+len(pemArmorDelim):]
-	}
-
-	if index := strings.Index(body, pemArmorEnd); index >= 0 {
-		body = body[:index]
-	}
-
-	return body
-}
-
-func decodeCertificateBase64(value string) (der []byte, err error) {
-	compact := strings.Map(func(r rune) rune {
-		switch r {
-		case ' ', '\t', '\r', '\n', '=':
-			return -1
-		case '-':
-			return '+'
-		case '_':
-			return '/'
-		default:
-			return r
+	return peers[0], func() error {
+		if len(r.TLS.VerifiedChains) != 0 {
+			return nil
 		}
-	}, value)
 
-	if compact == "" {
-		return nil, errors.New("the client certificate header was empty")
+		return verifyClientCertificateChain(peers[0], peers[1:], roots, intermediates)
+	}, nil
+}
+
+func forwardedClientCertificate(r *http.Request, header string) (leaf *x509.Certificate, chain []*x509.Certificate, err error) {
+	values := r.Header.Values(header)
+
+	switch {
+	case len(values) > 1:
+		return nil, nil, errors.New("the client certificate header was present more than once")
+	case len(values) == 0 || values[0] == "":
+		return nil, nil, nil
 	}
 
-	if der, err = base64.RawStdEncoding.DecodeString(compact); err != nil {
-		return nil, fmt.Errorf("the client certificate header could not be decoded: %w", err)
+	return parseClientCertificateHeader(values[0])
+}
+
+func verifyClientCertificateChain(leaf *x509.Certificate, presented []*x509.Certificate, roots, intermediates *x509.CertPool) (err error) {
+	if roots == nil {
+		return errors.New("no trust anchors are configured to validate the client certificate chain against")
 	}
 
-	return der, nil
+	if len(presented) > maxPresentedIntermediates {
+		return fmt.Errorf("the client certificate was presented with %d intermediate certificates which exceeds the maximum of %d", len(presented), maxPresentedIntermediates)
+	}
+
+	pool := x509.NewCertPool()
+
+	if intermediates != nil {
+		pool = intermediates.Clone()
+	}
+
+	for _, cert := range presented {
+		if key, ok := cert.PublicKey.(*rsa.PublicKey); ok && key.N.BitLen() > maxPresentedRSAKeyBits {
+			return fmt.Errorf("the client certificate was presented with an intermediate certificate whose RSA key exceeds %d bits", maxPresentedRSAKeyBits)
+		}
+
+		pool.AddCert(cert)
+	}
+
+	if _, err = leaf.Verify(x509.VerifyOptions{
+		Roots:         roots,
+		Intermediates: pool,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}); err != nil {
+		return fmt.Errorf("the client certificate chain could not be validated: %w", err)
+	}
+
+	return nil
 }
 
 // ValidateClientCertificateBinding performs the RFC 8705 Section 3 resource server check for a certificate-bound

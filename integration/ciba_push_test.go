@@ -7,7 +7,6 @@ package integration_test
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -27,7 +26,6 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
@@ -189,7 +187,7 @@ func TestPushMTLSBinding(t *testing.T) {
 		t.Run(st.name, func(t *testing.T) {
 			flow, notifier := newCIBAPushFlow(t, st.new)
 
-			certificate := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: cibaPushMTLSClientID}})
+			certificate := newCIBAClientCertificate(cibaPushMTLSClientID, 103)
 
 			id := flow.authenticate(t, cibaPushMTLSClientID, cibaPushOptions(&cibaRequestOptions{certificate: certificate}))
 

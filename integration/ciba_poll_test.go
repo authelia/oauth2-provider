@@ -41,6 +41,8 @@ const (
 	cibaScope              = consts.ScopeOpenID + " " + consts.ScopeOffline
 )
 
+var cibaClientCA, cibaClientCAKey = gen.MustCertificateAndKey(gen.CertificateOptions{Subject: pkix.Name{CommonName: "ciba-client-ca"}, IsCA: true})
+
 func TestCIBAPollFlow(t *testing.T) {
 	stores := []struct {
 		name string
@@ -106,7 +108,7 @@ func TestCIBAPollFlow(t *testing.T) {
 			})
 
 			t.Run("ShouldBindTheTokensToTheTLSClientAuthCertificate", func(t *testing.T) {
-				certificate := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: cibaMTLSClientID}})
+				certificate := newCIBAClientCertificate(cibaMTLSClientID, 100)
 
 				opts := &cibaRequestOptions{certificate: certificate}
 
@@ -221,6 +223,7 @@ func newCIBAFlow(t *testing.T, newStore func() (any, map[string]oauth2.Client), 
 		DPoPEnabled:                 true,
 		MTLSEnabled:                 true,
 		MTLSClientCertificateHeader: cibaCertificateHdr,
+		MTLSClientCertificateRoots:  newCIBAClientCAPool(),
 	}
 
 	for _, fn := range configure {
@@ -474,4 +477,15 @@ func cibaDecodeClaims(t *testing.T, token string) (claims map[string]any) {
 	require.NoError(t, json.Unmarshal(raw, &claims))
 
 	return claims
+}
+
+func newCIBAClientCAPool() *x509.CertPool {
+	pool := x509.NewCertPool()
+	pool.AddCert(cibaClientCA)
+
+	return pool
+}
+
+func newCIBAClientCertificate(cn string, serial int64) *x509.Certificate {
+	return gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: cn}, SerialNumber: serial, Issuer: cibaClientCA, IssuerKey: cibaClientCAKey})
 }

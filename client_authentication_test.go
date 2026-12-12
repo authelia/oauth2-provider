@@ -80,7 +80,7 @@ func TestAuthenticateClient(t *testing.T) {
 		},
 	}
 
-	complexSecretRaw := "foo %66%6F%6F@$<§!✓"
+	complexSecretRaw := "foo %66%6F%6F@$<~!^"
 
 	testCases := []struct {
 		name          string
@@ -174,6 +174,16 @@ func TestAuthenticateClient(t *testing.T) {
 			form: url.Values{},
 			r:    &http.Request{Header: clientBasicAuthHeader("foo", "")},
 			err:  "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. The registered client with id 'foo' is configured to only support 'token_endpoint_auth_method' method 'client_secret_basic', but the method 'none' was determined to be used. Either the Authorization Server client registration will need to have the 'token_endpoint_auth_method' updated to 'none' or the Relying Party will need to be configured to use 'client_secret_basic'.",
+		},
+		{
+			name: "ShouldFailBecauseNonASCIIClientSecretPost",
+			client: func(ts *httptest.Server) Client {
+				return &DefaultJARClient{DefaultClient: &DefaultClient{ID: "foo", ClientSecret: testClientSecretBar}, TokenEndpointAuthMethod: "client_secret_post"}
+			},
+			form:      url.Values{consts.FormParameterClientID: {"foo"}, "client_secret": {"bär"}},
+			r:         new(http.Request),
+			err:       "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. The client secret in the HTTP request had an invalid character.",
+			expectErr: ErrInvalidClient,
 		},
 		{
 			name: "ShouldPassWithClientCredentialsContainingSpecialCharacters",
@@ -333,7 +343,7 @@ func TestAuthenticateClient(t *testing.T) {
 				return &DefaultJARClient{DefaultClient: &DefaultClient{ID: "foo", ClientSecret: testClientSecretComplex}, TokenEndpointAuthMethod: "client_secret_basic"}
 			},
 			form: url.Values{},
-			r:    &http.Request{Header: clientBasicAuthHeader("foo", "foo %66%6F%6F@$<§!✓")},
+			r:    &http.Request{Header: clientBasicAuthHeader("foo", "foo %66%6F%6F@$<~!^")},
 		},
 		{
 			name: "ShouldPassBecauseClientIsConfidentialAndIdAndRotatedSecretMatchInHeader",
@@ -448,6 +458,26 @@ func TestAuthenticateClient(t *testing.T) {
 			},
 			form:      url.Values{},
 			r:         &http.Request{Header: clientBasicAuthHeader("foo", "\x19bar")},
+			err:       "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. The client secret in the HTTP request had an invalid character.",
+			expectErr: ErrInvalidClient,
+		},
+		{
+			name: "ShouldFailBecauseNonASCIIClientID",
+			client: func(ts *httptest.Server) Client {
+				return &DefaultJARClient{DefaultClient: &DefaultClient{ID: "foo", ClientSecret: testClientSecretBar}, TokenEndpointAuthMethod: "client_secret_basic"}
+			},
+			form:      url.Values{},
+			r:         &http.Request{Header: clientBasicAuthHeader("föo", "bar")},
+			err:       "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. The client id in the HTTP request had an invalid character.",
+			expectErr: ErrInvalidClient,
+		},
+		{
+			name: "ShouldFailBecauseNonASCIIClientSecret",
+			client: func(ts *httptest.Server) Client {
+				return &DefaultJARClient{DefaultClient: &DefaultClient{ID: "foo", ClientSecret: testClientSecretBar}, TokenEndpointAuthMethod: "client_secret_basic"}
+			},
+			form:      url.Values{},
+			r:         &http.Request{Header: clientBasicAuthHeader("foo", "bär")},
 			err:       "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method). The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect. The client secret in the HTTP request had an invalid character.",
 			expectErr: ErrInvalidClient,
 		},

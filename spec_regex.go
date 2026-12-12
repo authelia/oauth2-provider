@@ -9,18 +9,21 @@ import (
 )
 
 var (
-	// RegexSpecificationVSCHAR matches strings which only contain the ASCII visible printable
-	// range %x20-7E per https://datatracker.ietf.org/doc/html/rfc6749#appendix-A i.e. VSCHAR. Presumably the Visible
-	// with Spaces characters.
-	RegexSpecificationVSCHAR = regexp.MustCompile(`^[\pL\pM\pN\pP\pS ]+$`)
+	// RegexSpecificationVSCHAR matches a non-empty string of VSCHAR, the ASCII characters %x20-7E, being the visible
+	// characters and the space.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A
+	RegexSpecificationVSCHAR = regexp.MustCompile(`^[\x20-\x7E]+$`)
 
-	// RegexSpecificationNQCHAR matches strings which only contain the ASCII visible printable
-	// ranges %x21 / %x23-5B / %x5D-7E per https://datatracker.ietf.org/doc/html/rfc6749#appendix-A i.e. NQCHAR.
-	// Presumably the Non-Quoted character range.
-	RegexSpecificationNQCHAR = regexp.MustCompile(`^[\pL\pM\pN\pS!#-@_\[\]{}]+$`)
+	// RegexSpecificationNQCHAR matches a non-empty string of NQCHAR, the ASCII characters %x21 / %x23-5B / %x5D-7E,
+	// being the visible characters other than the quotation mark and the backslash.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A
+	RegexSpecificationNQCHAR = regexp.MustCompile(`^[\x21\x23-\x5B\x5D-\x7E]+$`)
 
-	// RegexSpecificationNQSCHAR matches strings which only contain the ASCII visible printable
-	// ranges %x20-21 / %x23-5B / %x5D-7E per https://datatracker.ietf.org/doc/html/rfc6749#appendix-A i.e. NQSCHAR.
-	// Presumably the Non-Quoted with Spaces character range.
-	RegexSpecificationNQSCHAR = regexp.MustCompile(`^[\pL\pM\pN\pS!#-@_\[\]{}]+$`)
+	// RegexSpecificationNQSCHAR matches a non-empty string of NQSCHAR, the ASCII characters %x20-21 / %x23-5B /
+	// %x5D-7E, being the NQCHAR characters and the space.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A
+	RegexSpecificationNQSCHAR = regexp.MustCompile(`^[\x20\x21\x23-\x5B\x5D-\x7E]+$`)
 )

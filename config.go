@@ -221,6 +221,12 @@ type EndpointURLs struct {
 	// See: https://datatracker.ietf.org/doc/html/rfc7591#section-3
 	Registration string
 
+	// CheckSessionIFrame is the OpenID Connect Session Management 1.0 check_session_iframe URL. It must use the https
+	// scheme.
+	//
+	// See: https://openid.net/specs/openid-connect-session-1_0.html#OPMetadata
+	CheckSessionIFrame string
+
 	// MutualTLSAliases are the endpoint aliases advertised for mutual TLS clients.
 	MutualTLSAliases RFC8705MutualTLSEndpointAliases
 }
@@ -458,6 +464,23 @@ type FrontChannelLogoutProvider interface {
 	// GetFrontChannelLogoutEnabled returns true if the integrator renders the front-channel logout URIs of the
 	// participating clients when a session ends and includes the 'sid' claim in the ID Tokens it issues.
 	GetFrontChannelLogoutEnabled(ctx context.Context) (enabled bool)
+}
+
+// SessionStateStrategyProvider returns the provider for configuring the OpenID Connect Session Management 1.0 strategy
+// which the 'session_state' authorization response parameter is calculated with.
+//
+// See: https://openid.net/specs/openid-connect-session-1_0.html#CreatingUpdatingSessions
+type SessionStateStrategyProvider interface {
+	// GetSessionStateStrategy returns the strategy. A nil strategy omits the 'session_state' parameter.
+	GetSessionStateStrategy(ctx context.Context) (strategy SessionStateStrategy)
+}
+
+// CheckSessionIFrameHTMLTemplateProvider returns the provider for configuring the HTML template of the OpenID Connect
+// Session Management 1.0 check_session_iframe page.
+type CheckSessionIFrameHTMLTemplateProvider interface {
+	// GetCheckSessionIFrameHTMLTemplate returns the template, rendered with CheckSessionIFrameData. A nil template uses
+	// DefaultCheckSessionIFrameTemplate.
+	GetCheckSessionIFrameHTMLTemplate(ctx context.Context) (t *template.Template)
 }
 
 // RFC9470StepUpAuthenticationProvider returns the provider for configuring the advertisement of OAuth 2.0 Step Up

@@ -158,7 +158,7 @@ func TestAuthorizationGrantSubjectToken(t *testing.T) {
 
 		_, err := f.exchange(t, grantExchange{audience: []string{grantTarget}})
 
-		require.ErrorIs(t, err, oauth2.ErrInvalidGrant)
+		require.ErrorIs(t, err, oauth2.ErrInvalidClient)
 	})
 
 	t.Run("ShouldNotOutliveTheSubjectToken", func(t *testing.T) {

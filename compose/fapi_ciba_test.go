@@ -29,13 +29,11 @@ func TestApplyFAPICIBAProfile(t *testing.T) {
 		algs     []string
 		lifetime time.Duration
 		expModes []string
-		expAlgs  []string
 		expLife  time.Duration
 	}{
 		{
 			name:     "ShouldSetPollAndPingWhenUnset",
 			expModes: []string{consts.CIBAModePoll, consts.CIBAModePing},
-			expAlgs:  oauth2.FAPICIBASigningAlgValues,
 			expLife:  time.Hour,
 		},
 		{
@@ -43,14 +41,12 @@ func TestApplyFAPICIBAProfile(t *testing.T) {
 			modes:    []string{consts.CIBAModePush, consts.CIBAModePoll, consts.CIBAModePing},
 			algs:     []string{string(jose.RS256), string(jose.ES256), string(jose.PS256)},
 			expModes: []string{consts.CIBAModePoll, consts.CIBAModePing},
-			expAlgs:  []string{string(jose.ES256), string(jose.PS256)},
 			expLife:  time.Hour,
 		},
 		{
 			name:     "ShouldAddPoll",
 			modes:    []string{consts.CIBAModePing, consts.CIBAModePush},
 			expModes: []string{consts.CIBAModePing, consts.CIBAModePoll},
-			expAlgs:  oauth2.FAPICIBASigningAlgValues,
 			expLife:  time.Hour,
 		},
 		{
@@ -58,7 +54,6 @@ func TestApplyFAPICIBAProfile(t *testing.T) {
 			modes:    []string{consts.CIBAModePush},
 			algs:     []string{string(jose.RS256)},
 			expModes: []string{consts.CIBAModePoll, consts.CIBAModePing},
-			expAlgs:  oauth2.FAPICIBASigningAlgValues,
 			expLife:  time.Hour,
 		},
 		{
@@ -66,14 +61,12 @@ func TestApplyFAPICIBAProfile(t *testing.T) {
 			modes:    []string{consts.CIBAModePoll},
 			lifetime: 10 * time.Minute,
 			expModes: []string{consts.CIBAModePoll},
-			expAlgs:  oauth2.FAPICIBASigningAlgValues,
 			expLife:  10 * time.Minute,
 		},
 		{
 			name:     "ShouldReplaceALongerLifetime",
 			lifetime: 2 * time.Hour,
 			expModes: []string{consts.CIBAModePoll, consts.CIBAModePing},
-			expAlgs:  oauth2.FAPICIBASigningAlgValues,
 			expLife:  time.Hour,
 		},
 	}
@@ -89,7 +82,7 @@ func TestApplyFAPICIBAProfile(t *testing.T) {
 			ApplyFAPICIBAProfile(config)
 
 			assert.Equal(t, tc.expModes, config.CIBATokenDeliveryModes)
-			assert.Equal(t, tc.expAlgs, config.CIBARequestSigningAlgValues)
+			assert.Equal(t, tc.algs, config.CIBARequestSigningAlgValues)
 			assert.Equal(t, tc.expLife, config.CIBASignedRequestMaximumLifetime)
 			assert.False(t, config.CIBADisableBindingMessageRequirement)
 			assert.True(t, config.CIBARequireSingleAudienceAssertion)
@@ -101,7 +94,7 @@ func TestApplyFAPICIBAProfile(t *testing.T) {
 func TestApplyFAPICIBAProfileSigningAlgs(t *testing.T) {
 	const rs256, ps256, es256, eddsa = string(jose.RS256), string(jose.PS256), string(jose.ES256), string(jose.EdDSA)
 
-	t.Run("ShouldNarrowEveryConfiguredList", func(t *testing.T) {
+	t.Run("ShouldKeepEveryConfiguredList", func(t *testing.T) {
 		configured := []string{rs256, eddsa, es256, ps256}
 
 		config := &oauth2.Config{
@@ -118,7 +111,7 @@ func TestApplyFAPICIBAProfileSigningAlgs(t *testing.T) {
 
 		ApplyFAPICIBAProfile(config)
 
-		expected := []string{es256, ps256}
+		expected := configured
 
 		assert.Equal(t, expected, config.CIBARequestSigningAlgValues)
 		assert.Equal(t, expected, config.ClientAssertionSigningAlgValues)
@@ -131,27 +124,31 @@ func TestApplyFAPICIBAProfileSigningAlgs(t *testing.T) {
 		assert.Equal(t, expected, config.IntrospectionEndpointAuthSigningAlgValues)
 	})
 
-	t.Run("ShouldNarrowTheFAPI2Lists", func(t *testing.T) {
-		config := &oauth2.Config{}
+	t.Run("ShouldKeepTheFAPI2Lists", func(t *testing.T) {
+		fapi2, ciba := &oauth2.Config{}, &oauth2.Config{}
 
-		ApplyFAPI2SecurityProfile(config)
-		ApplyFAPICIBAProfile(config)
+		ApplyFAPI2SecurityProfile(fapi2)
+		ApplyFAPI2SecurityProfile(ciba)
+		ApplyFAPICIBAProfile(ciba)
 
 		ctx := context.Background()
 
-		for name, algs := range map[string][]string{
-			"CIBARequestSigningAlgValues":               config.GetCIBARequestSigningAlgValues(ctx),
-			"ClientAssertionSigningAlgValues":           config.GetClientAssertionSigningAlgValues(ctx),
-			"RequestObjectSigningAlgValues":             config.GetRequestObjectSigningAlgValues(ctx),
-			"DPoPAllowedJWSAlgorithms":                  config.GetDPoPAllowedJWSAlgorithms(ctx),
-			"RFC7523AssertionSigningAlgValues":          config.GetRFC7523AssertionSigningAlgValues(ctx),
-			"AuthorizationSignedResponseAlgValues":      config.GetAuthorizationSignedResponseAlgValues(ctx),
-			"IntrospectionSignedResponseAlgValues":      config.GetIntrospectionSignedResponseAlgValues(ctx),
-			"RevocationEndpointAuthSigningAlgValues":    oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointRevocation),
-			"IntrospectionEndpointAuthSigningAlgValues": oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointIntrospection),
-		} {
-			assert.Equal(t, oauth2.FAPICIBASigningAlgValues, algs, name)
+		lists := func(config *oauth2.Config) map[string][]string {
+			return map[string][]string{
+				"CIBARequestSigningAlgValues":               config.GetCIBARequestSigningAlgValues(ctx),
+				"ClientAssertionSigningAlgValues":           config.GetClientAssertionSigningAlgValues(ctx),
+				"RequestObjectSigningAlgValues":             config.GetRequestObjectSigningAlgValues(ctx),
+				"DPoPAllowedJWSAlgorithms":                  config.GetDPoPAllowedJWSAlgorithms(ctx),
+				"RFC7523AssertionSigningAlgValues":          config.GetRFC7523AssertionSigningAlgValues(ctx),
+				"AuthorizationSignedResponseAlgValues":      config.GetAuthorizationSignedResponseAlgValues(ctx),
+				"IntrospectionSignedResponseAlgValues":      config.GetIntrospectionSignedResponseAlgValues(ctx),
+				"RevocationEndpointAuthSigningAlgValues":    oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointRevocation),
+				"IntrospectionEndpointAuthSigningAlgValues": oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointIntrospection),
+			}
 		}
+
+		assert.Equal(t, lists(fapi2), lists(ciba))
+		assert.Contains(t, ciba.GetClientAssertionSigningAlgValues(ctx), string(jose.EdDSA))
 	})
 
 	t.Run("ShouldKeepUnsetEndpointLists", func(t *testing.T) {
@@ -266,44 +263,38 @@ func TestValidateFAPICIBAProfile(t *testing.T) {
 			modify: func(config *oauth2.Config) {
 				config.CIBARequestSigningAlgValues = []string{string(jose.PS256), string(jose.RS256)}
 			},
-			expected: []string{"FAPI-CIBA Profile Section 5.10: the signed authentication request algorithms 'PS256', 'RS256' include one not permitted"},
+			expected: []string{"FAPI 2.0 Security Profile Section 5.4.1: the CIBA signed authentication request algorithms 'PS256', 'RS256' include one not permitted"},
 		},
 		{
-			name:     "ShouldRejectEdDSAClientAssertions",
-			modify:   func(config *oauth2.Config) { config.ClientAssertionSigningAlgValues = []string{string(jose.EdDSA)} },
-			expected: []string{"FAPI-CIBA Profile Section 5.10: the client assertion algorithms 'EdDSA' include one not permitted"},
+			name:   "ShouldPermitEdDSAClientAssertions",
+			modify: func(config *oauth2.Config) { config.ClientAssertionSigningAlgValues = []string{string(jose.EdDSA)} },
 		},
 		{
-			name: "ShouldRejectEdDSARevocationClientAssertions",
+			name: "ShouldPermitEdDSARevocationClientAssertions",
 			modify: func(config *oauth2.Config) {
 				config.RevocationEndpointAuthSigningAlgValues = []string{string(jose.ES256), string(jose.EdDSA)}
 			},
-			expected: []string{"FAPI-CIBA Profile Section 5.10: the revocation endpoint client assertion algorithms 'ES256', 'EdDSA' include one not permitted"},
 		},
 		{
-			name:     "ShouldRejectEdDSARequestObjects",
-			modify:   func(config *oauth2.Config) { config.RequestObjectSigningAlgValues = []string{string(jose.EdDSA)} },
-			expected: []string{"FAPI-CIBA Profile Section 5.10: the request object algorithms 'EdDSA' include one not permitted"},
+			name:   "ShouldPermitEdDSARequestObjects",
+			modify: func(config *oauth2.Config) { config.RequestObjectSigningAlgValues = []string{string(jose.EdDSA)} },
 		},
 		{
-			name:     "ShouldRejectEdDSADPoPProofs",
-			modify:   func(config *oauth2.Config) { config.DPoPAllowedJWSAlgorithms = []string{string(jose.EdDSA)} },
-			expected: []string{"FAPI-CIBA Profile Section 5.10: the DPoP proof algorithms 'EdDSA' include one not permitted"},
+			name:   "ShouldPermitEdDSADPoPProofs",
+			modify: func(config *oauth2.Config) { config.DPoPAllowedJWSAlgorithms = []string{string(jose.EdDSA)} },
 		},
 		{
-			name:      "ShouldRejectEdDSAJWTBearerGrantAssertions",
+			name:      "ShouldPermitEdDSAJWTBearerGrantAssertions",
 			modify:    func(config *oauth2.Config) { config.RFC7523AssertionSigningAlgValues = []string{string(jose.EdDSA)} },
 			factories: append(CIBAFactories(), RFC7523AssertionGrantFactory),
-			expected:  []string{"FAPI-CIBA Profile Section 5.10: the JWT bearer grant assertion algorithms 'EdDSA' include one not permitted"},
 		},
 		{
-			name: "ShouldRejectEdDSAIntrospectionClientAssertions",
+			name: "ShouldPermitEdDSAIntrospectionClientAssertions",
 			modify: func(config *oauth2.Config) {
 				config.IntrospectionEndpointAuthMethods = []string{consts.ClientAuthMethodPrivateKeyJWT}
 				config.IntrospectionEndpointAuthSigningAlgValues = []string{string(jose.EdDSA)}
 			},
 			factories: append(CIBAFactories(), OAuth2TokenIntrospectionFactory),
-			expected:  []string{"FAPI-CIBA Profile Section 5.10: the introspection endpoint client assertion algorithms 'EdDSA' include one not permitted"},
 		},
 		{
 			name: "ShouldRejectHS256AuthorizationResponsesWithoutTheProfileFlag",
@@ -312,7 +303,7 @@ func TestValidateFAPICIBAProfile(t *testing.T) {
 				config.JWTSecuredAuthorizeResponseModeStrategy = newFAPICIBATestES256Strategy(config)
 				config.AuthorizationSignedResponseAlgValues = []string{string(jose.ES256), string(jose.HS256)}
 			},
-			expected: []string{"FAPI-CIBA Profile Section 5.10: the authorization response algorithms 'ES256', 'HS256' include one not permitted"},
+			expected: []string{"FAPI 2.0 Security Profile Section 5.4.1: the authorization response algorithms 'ES256', 'HS256' include one not permitted"},
 		},
 		{
 			name: "ShouldRejectHS256AuthorizationResponsesWithTheProfileFlag",
@@ -329,7 +320,7 @@ func TestValidateFAPICIBAProfile(t *testing.T) {
 				config.IntrospectionJWTResponseStrategy = newFAPICIBATestES256Strategy(config)
 				config.IntrospectionSignedResponseAlgValues = []string{string(jose.ES256), string(jose.HS256)}
 			},
-			expected: []string{"FAPI-CIBA Profile Section 5.10: the introspection response algorithms 'ES256', 'HS256' include one not permitted"},
+			expected: []string{"FAPI 2.0 Security Profile Section 5.4.1: the introspection response algorithms 'ES256', 'HS256' include one not permitted"},
 		},
 		{
 			name: "ShouldRejectHS256IntrospectionResponsesWithTheProfileFlag",
@@ -364,7 +355,7 @@ func TestValidateFAPICIBAProfile(t *testing.T) {
 				config.EnableRSA15KeyManagement = true
 				config.ClientAssertionEncryptionAlgValues = []string{string(jose.RSA_OAEP_256), string(jose.RSA1_5)}
 			},
-			expected: []string{"FAPI-CIBA Profile Section 5.11: the RSA1_5 algorithm must not be used, but the client assertion encryption algorithms are 'RSA-OAEP-256', 'RSA1_5'"},
+			expected: []string{"FAPI-CIBA Profile Section 5.6: the RSA1_5 algorithm must not be used, but the client assertion encryption algorithms are 'RSA-OAEP-256', 'RSA1_5'"},
 		},
 		{
 			name: "ShouldRejectRSA15RequestObjectDecryption",
@@ -372,7 +363,7 @@ func TestValidateFAPICIBAProfile(t *testing.T) {
 				config.EnableRSA15KeyManagement = true
 				config.RequestObjectEncryptionAlgValues = []string{string(jose.RSA1_5)}
 			},
-			expected: []string{"FAPI-CIBA Profile Section 5.11: the RSA1_5 algorithm must not be used, but the request object encryption algorithms are 'RSA1_5'"},
+			expected: []string{"FAPI-CIBA Profile Section 5.6: the RSA1_5 algorithm must not be used, but the request object encryption algorithms are 'RSA1_5'"},
 		},
 		{
 			name: "ShouldRejectRSA15ResponseEncryption",
@@ -380,7 +371,7 @@ func TestValidateFAPICIBAProfile(t *testing.T) {
 				config.EnableRSA15KeyManagement = true
 				config.ResponseEncryptionAlgValues = map[oauth2.ResponseEncryptionTarget][]string{oauth2.ResponseEncryptionTargetIDToken: {string(jose.RSA1_5)}}
 			},
-			expected: []string{"FAPI-CIBA Profile Section 5.11: the RSA1_5 algorithm must not be used, but the id_token response encryption algorithms are 'RSA1_5'"},
+			expected: []string{"FAPI-CIBA Profile Section 5.6: the RSA1_5 algorithm must not be used, but the id_token response encryption algorithms are 'RSA1_5'"},
 		},
 		{
 			name: "ShouldRejectRSA15ResponseEncryptionByDefault",
@@ -388,7 +379,7 @@ func TestValidateFAPICIBAProfile(t *testing.T) {
 				config.EnableRSA15KeyManagement = true
 				config.ResponseEncryptionAlgValues = nil
 			},
-			expected: []string{"FAPI-CIBA Profile Section 5.11: the RSA1_5 algorithm must not be used, but the userinfo response encryption algorithms are"},
+			expected: []string{"FAPI-CIBA Profile Section 5.6: the RSA1_5 algorithm must not be used, but the userinfo response encryption algorithms are"},
 		},
 		{
 			name:      "ShouldRequireTheACRConveyanceHandler",

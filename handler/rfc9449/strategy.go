@@ -82,7 +82,7 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHintf("The DPoP proof 'htu' claim '%s' does not match the request URI '%s'.", expected, actual))
 	}
 
-	// RFC 9449 4.3 step 7: the 'iat' claim must be within an acceptable timeframe. The proof is good from iat-skew
+	// RFC 9449 4.3 step 11: the 'iat' claim must be within an acceptable timeframe. The proof is good from iat-skew
 	// until iat+lifespan+skew: the lifespan is how long a proof is good for after it was minted, and the skew is how
 	// far apart this server's clock and the client's are allowed to be.
 	var (

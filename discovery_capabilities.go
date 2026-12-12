@@ -58,7 +58,7 @@ func SupportedCodeChallengeMethods(ctx context.Context, config Configurator) []s
 // too, so the 'code_verifier' is checked against it. Only then may a token request omit the 'redirect_uri' the
 // authorization request included, as the code challenge binds the authorization code to the client in its place.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-10.2
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.2
 func IsPKCEVerified(ctx context.Context, config Configurator) bool {
 	return len(capabilities(config.GetAuthorizeEndpointHandlers(ctx), func(h AuthorizeEndpointHandler) []string {
 		return h.CodeChallengeMethodsSupported(ctx)

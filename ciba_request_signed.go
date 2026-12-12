@@ -83,7 +83,7 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The OAuth 2.0 Client registered the 'backchannel_authentication_request_signing_alg' client metadata and must send a signed authentication request.").WithDebugf("The client with id '%s' registered the signing algorithm '%s' but did not include the 'request' parameter.", client.GetID(), alg))
 	}
 
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.2
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1.1
 	for key := range form {
 		if slices.Contains(cibaAuthenticationRequestParameters, key) {
 			return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("The '%s' parameter must not be included outside of the signed authentication request.", key))
@@ -144,7 +144,7 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The signed authentication request has invalid claims; the 'iss', 'aud', 'exp', 'iat' and 'nbf' claims are required.").WithWrap(err).WithDebugError(err))
 	}
 
-	// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 	if maximum := f.Config.GetCIBASignedRequestMaximumLifetime(ctx); maximum > 0 {
 		exp, _ := claims.GetExpirationTime()
 		nbf, _ := claims.GetNotBefore()

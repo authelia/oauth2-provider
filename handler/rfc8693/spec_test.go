@@ -70,7 +70,7 @@ func TestSpec_4_1_ActClaim_IncludesClientIDWhenPresent(t *testing.T) {
 	assert.Equal(t, "client-bob", act[consts.ClaimClientIdentifier])
 }
 
-// §4.1: "A nested act claim within an act claim MAY be used to express a chain of delegation".
+// §4.1: "A chain of delegation can be expressed by nesting one "act" claim within another.".
 func TestSpec_4_1_ActClaim_ChainsDelegationViaNestedAct(t *testing.T) {
 	cfg := newSpecConfig(t)
 	session := newSpecSession("alice")
@@ -324,7 +324,7 @@ func TestSpec_2_2_ResponseShape_CustomJWT(t *testing.T) {
 	assert.Equal(t, "urn:spec:jwt", resp.GetExtra(consts.FormParameterIssuedTokenType), "REQUIRED: issued_token_type")
 }
 
-// §5.2 'invalid_grant': self-exchange (client exchanges its own subject token) MUST fail.
+// §2.2.2 'invalid_request': self-exchange (client exchanges its own subject token) is unacceptable based on policy.
 func TestSpec_2_2_2_Errors_OwnAccessTokenExchangeReturnsInvalidRequest(t *testing.T) {
 	store := storage.NewExampleStore()
 	cfg := newSpecConfig(t)
@@ -471,7 +471,7 @@ func TestSpec_2_4_Errors_CustomJWTNoSubjectReturnsServerError(t *testing.T) {
 	assert.ErrorIs(t, err, oauth2.ErrServerError, "AS MUST NOT silently substitute requester id as the subject of the issued JWT")
 }
 
-// §5.2 'invalid_target' (RFC 8707): custom-JWT issuance with no audience source must fail.
+// §2.2.2 'invalid_target' (RFC 8707 §2): custom-JWT issuance with no audience source must fail.
 func TestSpec_2_4_Errors_CustomJWTUndeterminableAudienceReturnsInvalidTarget(t *testing.T) {
 	store := storage.NewExampleStore()
 	cfg := newSpecConfig(t)
@@ -521,8 +521,8 @@ func TestSpec_2_4_Errors_CustomJWTUndeterminableAudienceReturnsInvalidTarget(t *
 	assert.ErrorIs(t, err, oauth2.ErrInvalidTarget, "RFC 8707 §2: AS MUST NOT silently substitute requester id when audience is undeterminable")
 }
 
-// §5.2 'invalid_grant': public clients MUST NOT be permitted to use the token exchange grant (token exchange
-// requires client authentication per §4.4).
+// RFC 6749 §5.2 'invalid_grant': public clients are not permitted to use the token exchange grant, as §2.1 leaves
+// whether to allow unauthenticated clients to the authorization server.
 func TestSpec_2_4_Errors_PublicClientReturnsInvalidGrant(t *testing.T) {
 	cfg := newSpecConfig(t)
 	session := newSpecSession("alice")
@@ -539,7 +539,7 @@ func TestSpec_2_4_Errors_PublicClientReturnsInvalidGrant(t *testing.T) {
 	assert.ErrorIs(t, err, oauth2.ErrInvalidGrant)
 }
 
-// §2.1: a client without the token-exchange grant_type registered MUST be rejected with unauthorized_client.
+// RFC 6749 §5.2 'unauthorized_client': a client without the token-exchange grant_type registered is rejected.
 func TestSpec_2_1_Errors_ClientWithoutGrantReturnsUnauthorizedClient(t *testing.T) {
 	cfg := newSpecConfig(t)
 	session := newSpecSession("alice")

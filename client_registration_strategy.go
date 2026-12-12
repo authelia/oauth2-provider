@@ -66,7 +66,7 @@ type ClientRegistrationEndpointAuthStrategy interface {
 	// the requester before dereferencing it. That return is valid only when id is empty: an implementation must return
 	// an error for an unauthenticated request when id is non-empty.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc7591#section-3.1
+	// See: https://www.rfc-editor.org/rfc/rfc7591#section-3
 	// See: https://www.rfc-editor.org/rfc/rfc7592#section-2
 	AuthenticateClientRegistrationRequest(ctx context.Context, r *http.Request, id string) (requester Requester, err error)
 }

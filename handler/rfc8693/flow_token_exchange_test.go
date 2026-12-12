@@ -192,7 +192,8 @@ func TestHandleTokenEndpointRequest_ClientTokenTypeRestrictions(t *testing.T) {
 	})
 }
 
-// RFC 8693 §4.4: token exchange requires client authentication and the registered grant type.
+// RFC 8693 §2.1 leaves client authentication to the authorization server, which requires it and the registered grant
+// type.
 func TestHandleTokenEndpointRequest_ClientEligibility(t *testing.T) {
 	handler := newTokenExchangeHandler()
 

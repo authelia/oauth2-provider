@@ -41,7 +41,7 @@ func (f *Fosite) WriteAccessResponse(ctx context.Context, rw http.ResponseWriter
 // writeDPoPNonceOnSuccess supplies the client with a fresh nonce to carry into its next DPoP proof. A nonce is only
 // issued when nonces are required, as each one issued is persisted for the nonce lifespan.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9449#section-4.3
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8.2
 func (f *Fosite) writeDPoPNonceOnSuccess(ctx context.Context, rw http.ResponseWriter, request Requester) {
 	if !f.Config.GetDPoPEnabled(ctx) || !f.Config.GetDPoPNonceRequired(ctx) {
 		return

@@ -391,7 +391,7 @@ func (s *HMACCoreStrategy) CIBAAuthRequestIDSignature(ctx context.Context, id st
 // GenerateCIBAAuthRequestID implements ciba.AuthRequestIDStrategy. The value is the Enigma token, which is base64url
 // encoded and holds at least 160 bits of entropy, so it only uses the characters A-Z, a-z, 0-9, '.', '-' and '_'.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#successful_authentication_request_acknowledgement
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#successful_authentication_request_acknowdlegment
 func (s *HMACCoreStrategy) GenerateCIBAAuthRequestID(ctx context.Context) (id string, signature string, err error) {
 	if id, signature, err = s.Enigma.Generate(ctx); err != nil {
 		return "", "", err
@@ -401,7 +401,7 @@ func (s *HMACCoreStrategy) GenerateCIBAAuthRequestID(ctx context.Context) (id st
 
 	// The prefix template is shared and unrestricted, but an auth_req_id is limited to these characters.
 	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#successful_authentication_request_acknowledgement
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#successful_authentication_request_acknowdlegment
 	for _, r := range id {
 		if !isCIBAAuthRequestIDRune(r) {
 			return "", "", errorsx.WithStack(fmt.Errorf("oauth2: the token prefix produces an auth_req_id containing the character %q, but only A-Z, a-z, 0-9, '.', '-' and '_' are permitted", r))

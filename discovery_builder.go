@@ -23,7 +23,7 @@ import (
 // IDJAGIssuingHandler is optionally implemented by the handler which issues an Identity Assertion JWT Authorization
 // Grant to report the JWS algorithms it can sign one with.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-7
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-7.1
 type IDJAGIssuingHandler interface {
 	// SigningAlgValuesSupported returns the JWS algorithms the handler can sign an ID-JAG with.
 	SigningAlgValuesSupported(ctx context.Context) (algs []string)
@@ -420,7 +420,7 @@ func (f *Fosite) promptCreateMetadata(ctx context.Context) *OpenIDConnectPromptC
 // signed authentication requests are not supported.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
-// See: https://openid.net/specs/fapi-ciba.html#section-4.3
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.3
 func (f *Fosite) cibaMetadata(ctx context.Context, urls EndpointURLs) *OpenIDConnectCIBAMetadata {
 	if urls.BackChannelAuthentication == "" {
 		return nil
@@ -566,7 +566,7 @@ func (f *Fosite) rfc9126Metadata(ctx context.Context, urls EndpointURLs) *RFC912
 
 func (f *Fosite) rfc9207Metadata(ctx context.Context) *RFC9207AuthorizationServerIssuerIdentificationMetadata {
 	provider, ok := f.Config.(ResponseModeParameterHandlerProvider)
-	// See: https://datatracker.ietf.org/doc/html/rfc9207#section-2
+	// See: https://datatracker.ietf.org/doc/html/rfc9207#section-3
 	if !ok || !f.Config.GetAuthorizationServerIdentificationEnabled(ctx) || f.Config.GetIssuer(ctx) == "" {
 		return nil
 	}
@@ -663,6 +663,7 @@ func (f *Fosite) jarmMetadata(ctx context.Context) *OpenIDConnectJARMMetadata {
 // configured and the RFC 9207 'iss' parameter the authorization response must include is sent.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-7
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-8
 func (f *Fosite) cimdMetadata(ctx context.Context) *DraftClientIDMetadataDocumentMetadata {
 	provider, ok := f.Config.(ClientIDMetadataDocumentConfigProvider)
 	if !ok || provider.GetClientIDMetadataDocumentResolver(ctx) == nil || getAuthorizationServerIdentificationIssuer(ctx, f.Config) == "" {

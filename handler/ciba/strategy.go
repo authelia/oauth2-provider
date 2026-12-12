@@ -13,7 +13,7 @@ import (
 // AuthRequestIDStrategy generates, signs and validates the 'auth_req_id' of an OpenID Connect CIBA authentication
 // request.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#successful_authentication_request_acknowledgement
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#successful_authentication_request_acknowdlegment
 type AuthRequestIDStrategy interface {
 	// CIBAAuthRequestIDSignature returns the signature of the given 'auth_req_id'.
 	CIBAAuthRequestIDSignature(ctx context.Context, id string) (signature string, err error)

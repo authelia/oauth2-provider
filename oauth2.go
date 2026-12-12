@@ -350,17 +350,18 @@ type Provider interface {
 	// written for a successful DELETE, carries no body.
 	//
 	// The following specs must be considered in any implementation of this method:
-	// * https://datatracker.ietf.org/doc/html/rfc7592#section-2.3 (everything MUST be implemented).
+	// * https://datatracker.ietf.org/doc/html/rfc7592#section-2.3 (everything MUST be implemented)
+	// * https://datatracker.ietf.org/doc/html/rfc7592#section-3 (everything MUST be implemented).
 	WriteRFC7592ClientConfigurationResponse(ctx context.Context, rw http.ResponseWriter, requester ClientConfigurationRequester, responder ClientConfigurationResponder)
 
 	// WriteRFC7592ClientConfigurationError writes a client configuration endpoint error response, mapping to the
-	// status codes described in RFC 7592 Sections 2 and 3: 401 (with a 'WWW-Authenticate: Bearer' header) for a
+	// status codes described in RFC 7592 Section 2: 401 (with a 'WWW-Authenticate: Bearer' header) for a
 	// missing or invalid registration access token or a client that does not exist, and 405 for an unsupported method.
 	// r is the request being answered and may be nil. A request which included no access token is answered with HTTP
 	// 401 and the challenge alone, without a body (RFC 6750 Section 3.1).
 	//
 	// The following specs must be considered in any implementation of this method:
-	// * https://datatracker.ietf.org/doc/html/rfc7592#section-3 (everything MUST be implemented).
+	// * https://datatracker.ietf.org/doc/html/rfc7592#section-2 (everything MUST be implemented).
 	WriteRFC7592ClientConfigurationError(ctx context.Context, rw http.ResponseWriter, r *http.Request, requester ClientConfigurationRequester, err error)
 
 	// NewRPInitiatedLogoutRequest parses and validates a request to the OpenID Connect end session endpoint. It does

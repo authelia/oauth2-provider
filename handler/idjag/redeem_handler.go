@@ -786,5 +786,5 @@ var (
 
 // IsIDJAGRedeemHandler marks this handler as the Identity Assertion JWT Authorization Grant redeem handler.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-7
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-7.2
 func (c *RedeemHandler) IsIDJAGRedeemHandler() {}

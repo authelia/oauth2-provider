@@ -21,7 +21,7 @@ type internalIssuanceKey struct{}
 // received at the token endpoint. Such a request has no [*http.Request]: RequestContextKey holds none, and no DPoP proof
 // or client certificate was presented, so a binding handler binds from the key material recorded on the session.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-5
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3
 func IsInternalIssuance(ctx context.Context) bool {
 	internal, _ := ctx.Value(internalIssuanceKey{}).(bool)
 
@@ -86,7 +86,8 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 	// must prove possession of the key or certificate the session is bound to. An internally issued request presents
 	// no proof, so the binding recorded on the session when the grant was requested stands in for it.
 	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-5
+	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3
 	//
 	// RFC 10027 Section 6.1.12: the same is required of a cross-device grant when the configuration or the client
 	// requires it.

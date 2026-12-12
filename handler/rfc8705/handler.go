@@ -60,7 +60,7 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	// An internally issued request presents no certificate, so the certificate recorded on the session when the grant
 	// was requested is the binding.
 	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-5
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.5
 	if oauth2.IsInternalIssuance(ctx) {
 		if required && bound == "" {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The request requires a certificate-bound access token but no mutual-TLS client certificate was recorded for the grant."))

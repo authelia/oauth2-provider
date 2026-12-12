@@ -132,6 +132,7 @@ func normalizeHostname(name string) string {
 //
 // See: https://www.rfc-editor.org/rfc/rfc6454#section-4
 // See: https://www.rfc-editor.org/rfc/rfc6454#section-5
+// See: https://www.rfc-editor.org/rfc/rfc6454#section-6.2
 func Origin(u *url.URL) (origin string, ok bool) {
 	if u == nil || u.Scheme == "" || u.Opaque != "" || u.Host == "" {
 		return "", false

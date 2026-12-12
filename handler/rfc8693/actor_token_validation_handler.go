@@ -30,7 +30,7 @@ type ActorTokenValidationHandler struct{}
 //     names no actor, so the issued token would not record who is acting.
 //   - may_act present with an actor_token → the actor MUST match every constraint in may_act.
 //   - actor_token present but no may_act → the subject token carries no in-token authorization for delegation.
-//     The request is rejected with invalid_grant unless the client implements Client and opts
+//     The request is rejected with invalid_request unless the client implements Client and opts
 //     into externally-gated authorization via GetAllowActorTokenWithoutMayAct.
 //
 // See https://datatracker.ietf.org/doc/html/rfc8693#section-4.4.
@@ -114,7 +114,7 @@ func (c *ActorTokenValidationHandler) HandleTokenEndpointRequest(ctx context.Con
 	}
 }
 
-// PopulateTokenEndpointResponse implements https://tools.ietf.org/html/rfc6749#section-4.3.3
+// PopulateTokenEndpointResponse implements https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
 func (c *ActorTokenValidationHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	return nil
 }

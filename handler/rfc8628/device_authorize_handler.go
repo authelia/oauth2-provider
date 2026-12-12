@@ -16,9 +16,9 @@ import (
 )
 
 // DeviceAuthorizeHandler implements the Device Authorization Grant Flow's relying party interactions as defined in
-// RFC8638 Section 3.1 and Section 3.2.
+// RFC 8628 Section 3.1 and Section 3.2.
 //
-// See: https://tools.ietf.org/html/rfc8628#section-3.1 and https://tools.ietf.org/html/rfc8628#section-3.2
+// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.1 and https://www.rfc-editor.org/rfc/rfc8628#section-3.2
 type DeviceAuthorizeHandler struct {
 	Storage  Storage
 	Strategy CodeStrategy
@@ -28,12 +28,12 @@ type DeviceAuthorizeHandler struct {
 }
 
 // HandleRFC8628DeviceAuthorizeEndpointRequest implements the Device Authorization Grant Flow's relying party
-// Device Authorization Request and Device Authorization Response as defined in RFC8638 Section 3.1 and Section 3.2.
+// Device Authorization Request and Device Authorization Response as defined in RFC 8628 Section 3.1 and Section 3.2.
 // The codes expire after the client's oauth2.DeviceCode lifespan for the grant, or the configured lifespan when the
 // client has none greater than 0 seconds. The 'verification_uri_complete' member is included only when the
 // configuration or the client enables it.
 //
-// See: https://tools.ietf.org/html/rfc8628#section-3.1 and https://tools.ietf.org/html/rfc8628#section-3.2
+// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.1 and https://www.rfc-editor.org/rfc/rfc8628#section-3.2
 func (d *DeviceAuthorizeHandler) HandleRFC8628DeviceAuthorizeEndpointRequest(ctx context.Context, request oauth2.DeviceAuthorizeRequester, response oauth2.DeviceAuthorizeResponder) (err error) {
 	session := request.GetSession()
 

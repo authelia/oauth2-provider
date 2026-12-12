@@ -23,7 +23,7 @@ import (
 // when the request carries DPoP key material, so the tokens are bound to one key only; a client that requires
 // certificate-bound access tokens is then rejected.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-5
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.5
 func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, request oauth2.BackChannelAuthenticationRequester) (err error) {
 	if !h.Config.GetMTLSEnabled(ctx) || request.GetDeliveryMode() != consts.CIBAModePush {
 		return nil

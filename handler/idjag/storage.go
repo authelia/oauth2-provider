@@ -19,7 +19,7 @@ type IssueStorage interface {
 	// GetIDJAGRelationship returns oauth2.ErrNotFound when the audience identifies no Resource Authorization Server the
 	// IdP Authorization Server has a trust relationship with, which answers invalid_target; an audience may be the
 	// Resource Authorization Server issuer identifier or an implementation-specific alias (Section 4.3). It returns
-	// oauth2.ErrAccessDenied when the client or End-User is not authorized for a recognized audience (Section 4.3.4).
+	// oauth2.ErrAccessDenied when the client or End-User is not authorized for a recognized audience (Section 4.3.4.3).
 	GetIDJAGRelationship(ctx context.Context, request oauth2.AccessRequester, audience string) (relationship *oauth2.IDJAGRelationship, err error)
 
 	// GetIDJAGSubject returns the subject identifier for the End-User of the session that an ID Token issued to the
@@ -37,7 +37,7 @@ type IssueStorage interface {
 	// GetIDJAGClaims returns additional claims about the End-User of the session for the grant issued to the Resource
 	// Authorization Server of the relationship, such as 'email', 'aud_sub', 'tenant', 'aud_tenant' or 'sub_id', and nil
 	// when there are none (Section 3.1). It is called for every grant, so the claims can reflect the current attributes
-	// of the End-User (Section 4.3.3), and it MUST return 'tenant' when the issuer is multi-tenant (Section 6). The
+	// of the End-User (Section 4.3.3), and it MUST return 'tenant' when the issuer is multi-tenant (Section 6.1). The
 	// claims cannot override the registered claims, 'cnf', 'act', 'authorization_details', 'resource' or 'scope', and
 	// 'auth_time', 'acr' and 'amr' are used only when neither the subject token nor the session ID token claims carry
 	// any of them. An *oauth2.RFC6749Error is returned to the client, and any other error answers server_error.

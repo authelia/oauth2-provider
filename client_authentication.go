@@ -478,7 +478,7 @@ func (s *TokenEndpointClientAuthStrategy) AllowMethodNone() bool {
 // 'token_endpoint_auth_method' metadata, except that it does not permit the 'none' method, and names the endpoint so
 // that its URLs are accepted as client assertion audiences there and only there.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-7.1
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
 type BackChannelAuthenticationEndpointClientAuthStrategy struct {
 	TokenEndpointClientAuthStrategy
 }

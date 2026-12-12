@@ -137,7 +137,7 @@ func (s *DefaultSecurityEventTokenStrategy) GenerateSecurityEventToken(ctx conte
 // least 2048 bits gives ErrServerError, and so does a JWE (CAEP Interoperability Profile Section 2.6). A client
 // configured for encryption therefore gives ErrServerError with it enabled.
 //
-// See: https://www.rfc-editor.org/rfc/rfc8417.html#section-2
+// See: https://www.rfc-editor.org/rfc/rfc8417.html#section-2.2
 // See: https://www.rfc-editor.org/rfc/rfc8417.html#section-5.1
 // See: https://www.rfc-editor.org/rfc/rfc7519.html#section-5.2
 // See: https://openid.net/specs/openid-caep-interoperability-profile-1_0.html#section-2.6
@@ -383,7 +383,7 @@ func securityEventTokenFaultJWE(header *securityEventTokenHeader) (fault string)
 }
 
 func isSecurityEventTokenHeaderType(value string, types ...string) (is bool) {
-	// RFC 8725 Section 3.11: the type is compared case-insensitively, with or without the 'application/' prefix.
+	// RFC 7515 Section 4.1.9: the type is compared case-insensitively, with or without the 'application/' prefix.
 	for _, t := range types {
 		if strings.EqualFold(value, t) || strings.EqualFold(value, "application/"+t) {
 			return true

@@ -401,7 +401,7 @@ func (s *SubjectIdentifier) Validate() (err error) {
 	return s.validate(false)
 }
 
-// validate accepts, for a receiver, a format this package does not define (SSF 1.0 §3.3, Figure 13).
+// validate accepts, for a receiver, a format this package does not define (SSF 1.0 §3.4, Figure 13).
 //
 //nolint:gocyclo
 func (s *SubjectIdentifier) validate(receiver bool) (err error) {

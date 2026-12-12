@@ -83,7 +83,7 @@ finalized, so support for one may change in any release.
 | [JWT Secured Authorization Response Mode (JARM)](https://openid.net/specs/oauth-v2-jarm.html)                                                   |   ✅   |                          |                                                                                                                                                                                                                                                                                                                                                     |
 | [Multiple Response Type Encoding Practices](https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html)                                 |   ✅   |                          | Including the `none` response type                                                                                                                                                                                                                                                                                                                  |
 | [Form Post Response Mode](https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html)                                                   |   ✅   |                          | Custom response writer support                                                                                                                                                                                                                                                                                                                      |
-| [The OAuth 2.1 Authorization Framework](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17)                                         |   ✅   | `draft-17`               | Checked by `compose.ValidateOAuth21Profile` and applied by `compose.ApplyOAuth21Profile`; clients are not checked                                                                                                                                                                                                                                   |
+| [The OAuth 2.1 Authorization Framework](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18)                                         |   ✅   | `draft-18`               | Checked by `compose.ValidateOAuth21Profile` and applied by `compose.ApplyOAuth21Profile`; clients are not checked                                                                                                                                                                                                                                   |
 | [Updates to OAuth 2.0 Security Best Current Practice](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-security-topics-update-03)         |   ✅   | `draft-03`               | Audience injection countermeasures through RFC 10070; the other sections bind clients and brokers                                                                                                                                                                                                                                                   |
 | [Identity Assertion JWT Authorization Grant (ID-JAG)](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06) |   ✅   | `draft-06`               | Issuing and redeeming through RFC 8693 and RFC 7523                                                                                                                                                                                                                                                                                                 |
 | [Identity and Authorization Chaining Across Domains](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17)               |   ✅   | `draft-17`               | Issuing grants in trust domain A through RFC 8693 (per-client opt-in) and redeeming them in trust domain B through RFC 7523; subject mapping and claim transcription are the application's                                                                                                                                                          |
@@ -154,20 +154,20 @@ finalized, so support for one may change in any release.
 
 Drafts adopted by the IETF OAuth Working Group or the OpenID Foundation which are likely to be finalized.
 
-| Specification                                                                                                                      | Status | Draft                 | Notes |
-| ---------------------------------------------------------------------------------------------------------------------------------- | :----: | --------------------- | ----- |
-| [Attestation-Based Client Authentication](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-attestation-based-client-auth)    |   ❌   | `draft-12`            |       |
-| [OAuth SPIFFE Client Authentication](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-spiffe-client-auth)                    |   ❌   | `draft-03`            |       |
-| [OAuth 2.0 for First-Party Applications](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-first-party-apps)                  |   ❌   | `draft-04`            |       |
-| [Token Status List (TSL)](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list)                                      |   ❌   | `draft-21`            |       |
-| [SD-JWT-based Verifiable Digital Credentials (SD-JWT VC)](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-sd-jwt-vc)        |   ❌   | `draft-27`            |       |
-| [Deferred Token Response](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-deferred-token-response)                          |   ❌   | `draft-01`            |       |
-| [Delegate SD-JWT](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-delegate-sd-jwt)                                          |   ❌   | `draft-00`            |       |
-| [OAuth 2.0 RAR Metadata and Error Remediation](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rar-metadata-remediation)    |   ❌   | `draft-00`            |       |
-| [OpenID Connect Advanced Syntax for Claims (ASC) 1.0](https://openid.net/specs/openid-connect-advanced-syntax-for-claims-1_0.html) |   ❌   | `draft-02`            |       |
-| [OpenID Connect Native SSO for Mobile Apps 1.0](https://openid.net/specs/openid-connect-native-sso-1_0.html)                       |   ❌   | `draft-07`            |       |
-| [Self-Issued OpenID Provider v2](https://openid.net/specs/openid-connect-self-issued-v2-1_0.html)                                  |   ❌   | `draft-13`            |       |
-| [Grant Management for OAuth 2.0](https://openid.net/specs/oauth-v2-grant-management-ID1.html)                                      |   ❌   | Implementer's Draft 1 |       |
+| Specification                                                                                                                      | Status | Draft      | Notes |
+| ---------------------------------------------------------------------------------------------------------------------------------- | :----: | ---------- | ----- |
+| [Attestation-Based Client Authentication](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-attestation-based-client-auth)    |   ❌   | `draft-12` |       |
+| [OAuth SPIFFE Client Authentication](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-spiffe-client-auth)                    |   ❌   | `draft-03` |       |
+| [OAuth 2.0 for First-Party Applications](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-first-party-apps)                  |   ❌   | `draft-04` |       |
+| [Token Status List (TSL)](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list)                                      |   ❌   | `draft-21` |       |
+| [SD-JWT-based Verifiable Digital Credentials (SD-JWT VC)](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-sd-jwt-vc)        |   ❌   | `draft-28` |       |
+| [Deferred Token Response](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-deferred-token-response)                          |   ❌   | `draft-01` |       |
+| [Delegate SD-JWT](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-delegate-sd-jwt)                                          |   ❌   | `draft-00` |       |
+| [OAuth 2.0 RAR Metadata and Error Remediation](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rar-metadata-remediation)    |   ❌   | `draft-00` |       |
+| [OpenID Connect Advanced Syntax for Claims (ASC) 1.0](https://openid.net/specs/openid-connect-advanced-syntax-for-claims-1_0.html) |   ❌   | `draft-02` |       |
+| [OpenID Connect Native SSO for Mobile Apps 1.0](https://openid.net/specs/openid-connect-native-sso-1_0.html)                       |   ❌   | `draft-07` |       |
+| [Self-Issued OpenID Provider v2](https://openid.net/specs/openid-connect-self-issued-v2-1_0.html)                                  |   ❌   | `draft-13` |       |
+| [Grant Management for OAuth 2.0](https://openid.net/specs/oauth-v2-grant-management.html)                                          |   ❌   | `draft-03` |       |
 
 ### Not Yet Supported: Published
 
@@ -243,7 +243,7 @@ the responsibility of the application that uses it:
   recommends ending the refresh tokens of browser-based clients with the session.
 - **Protect client secrets against brute force**
   ([RFC 6749 Section 2.3.1](https://datatracker.ietf.org/doc/html/rfc6749#section-2.3.1),
-  [OAuth 2.1 Section 2.4.1](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-2.4.1)): the
+  [OAuth 2.1 Section 2.4.1](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-2.4.1)): the
   authorization server must protect every endpoint which accepts a client secret against brute force attacks, and the
   library does not limit the rate of attempts. A secret is accepted with `client_secret_basic`, `client_secret_post` or
   `client_secret_jwt` at the endpoints served by `NewAccessRequest`, `NewIntrospectionRequest`, `NewRevocationRequest`,
@@ -439,7 +439,7 @@ signed authorization responses and signed introspection responses, and `compose.
 once the provider is composed. A client is required to use JARM by registering only JWT response modes, and a resource
 server is permitted to introspect through `IntrospectionClient`.
 
-For [The OAuth 2.1 Authorization Framework](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17),
+For [The OAuth 2.1 Authorization Framework](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18),
 `compose.ApplyOAuth21Profile` sets the options above that it requires on an `oauth2.Config`, and
 `compose.ValidateOAuth21Profile` checks any `oauth2.Configurator` once the provider is composed, returning every setting
 that does not meet it and every missing required handler. It refuses the resource owner password credentials grant and

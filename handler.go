@@ -125,7 +125,7 @@ type AuthorizeEndpointBindingHandler interface {
 // them so that it refuses a request the authorization endpoint would refuse. A check may run more than once for the
 // same request.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-4.1.1 and
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-4.1.1 and
 // https://www.rfc-editor.org/rfc/rfc9126#section-2.1
 type AuthorizeRequestValidator interface {
 	// ValidateAuthorizeRequest returns the error the handler would return for the request at the authorization endpoint
@@ -205,7 +205,7 @@ type RFC8628DeviceAuthorizeEndpointHandler interface {
 	// the device authorize request, he must return nil and NOT modify session nor responder neither requester.
 	//
 	// The following spec is a good example of what HandleDeviceAuthorizeRequest should do.
-	// * https://tools.ietf.org/html/rfc8628#section-3.2
+	// * https://www.rfc-editor.org/rfc/rfc8628#section-3.2
 	HandleRFC8628DeviceAuthorizeEndpointRequest(ctx context.Context, request DeviceAuthorizeRequester, response DeviceAuthorizeResponder) (err error)
 }
 

@@ -101,13 +101,13 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 		if verr := c.ValidateCodeAndSession(ctx, request, deviceRequester, code); !IsIntactToken(verr) {
 			// A replayed code which is not intact, or which could not be validated, does not revoke the grant.
 			//
-			// See: https://datatracker.ietf.org/doc/html/rfc9700#section-4.2.4
+			// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-7.5.3
 			return errorsx.WithStack(errCodeValidation(verr, oauth2.ErrInvalidGrant))
 		}
 
 		// A replayed code with invalid parameters does not revoke the grant.
 		//
-		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-7.5.3
+		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-7.5.3
 		if deviceRequester.GetClient().GetID() != request.GetClient().GetID() {
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client ID from this request does not match the one from the authorize request."))
 		}

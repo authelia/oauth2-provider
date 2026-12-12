@@ -827,7 +827,7 @@ func TestRelayPrepareStreams(t *testing.T) {
 
 			tokens, skipped, err := x.relay.Prepare(t.Context(), event)
 
-			// SSF Section 8.1.4: a stream event is of the stream it was received on.
+			// SSF Section 8.1.4.1, Section 8.1.5: a stream event is of the stream it was received on.
 			require.ErrorIs(t, err, ssfreceiver.ErrRelayStreamEvent)
 			assert.Empty(t, tokens)
 			assert.Empty(t, skipped)

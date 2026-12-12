@@ -75,7 +75,7 @@ type ClientRegistrationMetadata struct {
 	// Logout 1.0 client metadata.
 	//
 	// See: https://openid.net/specs/openid-connect-rpinitiated-1_0.html#ClientMetadata
-	// See: https://openid.net/specs/openid-connect-backchannel-1_0.html#ClientMetadata
+	// See: https://openid.net/specs/openid-connect-backchannel-1_0.html#BCRegistration
 	// See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#RPLogout
 
 	PostLogoutRedirectURIs            []string `json:"post_logout_redirect_uris,omitempty"`
@@ -84,9 +84,10 @@ type ClientRegistrationMetadata struct {
 	FrontChannelLogoutURI             string   `json:"frontchannel_logout_uri,omitempty"`
 	FrontChannelLogoutSessionRequired bool     `json:"frontchannel_logout_session_required,omitempty"`
 
-	// OpenID Connect CIBA Core 1.0 client metadata.
+	// OpenID Connect CIBA Core 1.0 and FAPI-CIBA client metadata.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.3
 
 	BackChannelTokenDeliveryMode               string   `json:"backchannel_token_delivery_mode,omitempty"`
 	BackChannelClientNotificationEndpoint      string   `json:"backchannel_client_notification_endpoint,omitempty"`
@@ -97,7 +98,7 @@ type ClientRegistrationMetadata struct {
 	// RFC 8693 (OAuth 2.0 Token Exchange) client metadata. Each is a restriction: an empty value applies no
 	// restriction, which is how a client that expresses none behaves.
 	//
-	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
+	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 
 	TokenExchangeSubjectTokenTypes  []string `json:"token_exchange_subject_token_types,omitempty"`
 	TokenExchangeActorTokenTypes    []string `json:"token_exchange_actor_token_types,omitempty"`

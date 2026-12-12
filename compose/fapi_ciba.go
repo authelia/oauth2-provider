@@ -41,7 +41,7 @@ const (
 // which sign the ID Tokens, UserInfo responses and JWT access tokens the server issues, which must use PS256 or ES256,
 // so ValidateFAPICIBAProfile must still be called once the provider is composed.
 //
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func ApplyFAPICIBAProfile(config *oauth2.Config) {
 	modes := slices.DeleteFunc(slices.Clone(config.CIBATokenDeliveryModes), func(mode string) bool {
 		return mode == consts.CIBAModePush
@@ -62,7 +62,8 @@ func ApplyFAPICIBAProfile(config *oauth2.Config) {
 		config.CIBASignedRequestMaximumLifetime = fapiCIBAMaximumSignedRequestLifetime
 	}
 
-	// See: https://openid.net/specs/fapi-ciba.html#section-5.10
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
+	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
 	config.CIBARequestSigningAlgValues = fapi2Permitted(config.CIBARequestSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
 	config.ClientAssertionSigningAlgValues = fapi2Permitted(config.ClientAssertionSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
 	config.RequestObjectSigningAlgValues = fapi2Permitted(config.RequestObjectSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
@@ -96,7 +97,7 @@ func ApplyFAPICIBAProfile(config *oauth2.Config) {
 // 'binding_message' requirement through oauth2.CIBABindingMessageClient. The signing strategies are checked as
 // ValidateFAPI2SecurityProfile checks them, so pass the strategy given to Compose as one of strategies.
 //
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func ValidateFAPICIBAProfile(ctx context.Context, config oauth2.Configurator, strategies ...any) (err error) {
 	v := &fapi2Violations{document: fapiCIBADocument}
 

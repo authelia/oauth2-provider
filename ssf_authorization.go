@@ -27,7 +27,7 @@ import (
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8
 // See: https://openid.net/specs/openid-caep-interoperability-profile-1_0.html#section-2.7.2
 // See: https://openid.net/specs/openid-caep-interoperability-profile-1_0.html#section-2.7.3
-// See: https://www.rfc-editor.org/rfc/rfc9449.html#section-7.1
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-7.1
 func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, session Session, write bool) (requester AccessRequester, storage SSFStreamStorage, err error) {
 	var (
 		config   *SSFConfig
@@ -104,8 +104,9 @@ func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, sessi
 }
 
 // ssfCredentialFromRequest returns the token of the Authorization header, or empty when it has no Bearer credential
-// and, where dpop permits the scheme, no DPoP credential. An 'access_token' parameter is never used as the token (CAEP profile Section 2.7.3), and is rejected
-// alongside a token in the header (RFC 6750 Section 2). A form body is not parsed here, as these endpoints reject one.
+// and, where dpop permits the scheme, no DPoP credential. An 'access_token' parameter is never used as the token (CAEP
+// profile Section 2.7.2), and is rejected alongside a token in the header (RFC 6750 Section 2). A form body is not
+// parsed here, as these endpoints reject one.
 func ssfCredentialFromRequest(r *http.Request, dpop bool) (token string, err error) {
 	var scheme, value string
 

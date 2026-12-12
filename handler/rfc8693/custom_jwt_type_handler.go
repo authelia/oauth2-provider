@@ -30,7 +30,7 @@ import (
 // when its JWTType sets Issue. An accepted JWT must have an 'iss' claim the client's permitted issuer list or
 // JWTValidationConfig.Issuer trusts, and an 'aud' claim which includes the requesting client or a value of
 // JWTValidationConfig.ExpectedAudience. An issued JWT always has the 'iss' claim JWTIssueConfig.Issuer. RFC 8693
-// Section 5 requires the token be verified as appropriate for the exchange.
+// Section 2.1 requires the validation procedures appropriate for the indicated token type.
 //
 // A token exchange with a custom JWT as the 'subject_token' may only request the scopes in the token's 'scope' claim,
 // either the space-delimited list RFC 8693 Section 4.2 defines or an array of strings, and cannot request a scope
@@ -40,7 +40,7 @@ import (
 //
 // An issued custom JWT carries the granted scopes in its 'scope' claim, unless the session already sets that claim.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 // See: https://datatracker.ietf.org/doc/html/rfc8693#section-4.2
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.3
 type CustomJWTTypeHandler struct {
@@ -50,7 +50,7 @@ type CustomJWTTypeHandler struct {
 	Storage
 }
 
-// HandleTokenEndpointRequest implements https://tools.ietf.org/html/rfc6749#section-4.3.2
+// HandleTokenEndpointRequest implements https://www.rfc-editor.org/rfc/rfc8693#section-2.1
 func (c *CustomJWTTypeHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -110,7 +110,7 @@ func (c *CustomJWTTypeHandler) HandleTokenEndpointRequest(ctx context.Context, r
 	return nil
 }
 
-// PopulateTokenEndpointResponse implements https://tools.ietf.org/html/rfc6749#section-4.3.3
+// PopulateTokenEndpointResponse implements https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
 func (c *CustomJWTTypeHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -323,7 +323,7 @@ func (c *CustomJWTTypeHandler) validate(ctx context.Context, request oauth2.Acce
 // server is not a client of this authorization server.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8693#section-4.3
-// See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 func (c *CustomJWTTypeHandler) validateCustomJWTOwner(ctx context.Context, request oauth2.AccessRequester, role tokenRole, token string, claims jwt.MapClaims) (err error) {
 	client := request.GetClient()
 

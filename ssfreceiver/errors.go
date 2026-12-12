@@ -154,11 +154,13 @@ var (
 	// verification or stream updated event.
 	//
 	// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4
+	// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.5
 	ErrRelayPolicyEvent = errors.New("ssfreceiver: the relay policy returned no event or a stream event")
 
 	// ErrRelayStreamEvent is returned for a verification or stream updated event, which is never relayed.
 	//
 	// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4
+	// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.5
 	ErrRelayStreamEvent = errors.New("ssfreceiver: a verification or stream updated event is not relayed")
 
 	// ErrRelayConfiguration is returned by Relay.Prepare for a Relay which can not relay, such as one in the
@@ -228,7 +230,7 @@ const SetErrorInvalidState = "invalid_state"
 
 // SetError is a SET delivery error reported to the Transmitter.
 //
-// See: https://www.rfc-editor.org/rfc/rfc8935#section-2.4
+// See: https://www.rfc-editor.org/rfc/rfc8935#section-2.3
 type SetError struct {
 	// Code is the 'err' value.
 	Code string

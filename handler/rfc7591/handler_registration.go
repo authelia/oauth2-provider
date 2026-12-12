@@ -29,7 +29,7 @@ type Configurator interface {
 	ClientRegistrationMetadataStrategyConfig
 }
 
-// ClientRegistrationHandler implements oauth2.RFC7591ClientRegistrationEndpointHandler, RFC 7591 Section 3.1's client
+// ClientRegistrationHandler implements oauth2.RFC7591ClientRegistrationEndpointHandler, RFC 7591 Section 3's client
 // registration endpoint. The client secret it generates is plaintext; a deployment that wants secrets hashed at rest
 // supplies its own oauth2.ClientRegistrationStrategy.
 type ClientRegistrationHandler struct {

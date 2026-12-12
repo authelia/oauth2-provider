@@ -213,7 +213,7 @@ type EndpointURLs struct {
 
 	// BackChannelAuthentication is the OpenID Connect CIBA backchannel authentication endpoint URL.
 	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-4
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
 	BackChannelAuthentication string
 
 	// Registration is the RFC 7591 client registration endpoint URL.
@@ -1209,7 +1209,7 @@ type PushedAuthorizeRequestConfigProvider interface {
 // JWTSecuredAuthorizationRequestConfigProvider is the configuration provider for JWT-Secured Authorization
 // Requests (JAR).
 //
-// See: https://www.rfc-editor.org/rfc/rfc9101#section-9.2
+// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.5
 type JWTSecuredAuthorizationRequestConfigProvider interface {
 	// GetRequireSignedRequestObject is equivalent to the 'require_signed_request_object' authorization server metadata
 	// value which indicates if the use of JWT-Secured Authorization Requests is globally required. In this mode a
@@ -1282,7 +1282,7 @@ type IntrospectionEndpointClientAuthDisabledProvider interface {
 // does not implement this interface is treated as returning false, which enforces RFC 6749 Section 4.1.3. A client
 // implementing TokenRequestRedirectURIOptionalClient overrides this value.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-10.2
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.2
 type TokenRequestRedirectURIOptionalProvider interface {
 	// GetTokenRequestRedirectURIOptional returns true if an authorization code token request protected by PKCE may
 	// omit the 'redirect_uri' parameter.
@@ -1307,7 +1307,7 @@ type AccessTokenURIQueryParameterEnabledProvider interface {
 	// 5.1 requires resource servers to ignore it, so it is ignored when this returns false.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc6750#section-2.3
-	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-5.1
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-5.1
 	GetAccessTokenURIQueryParameterEnabled(ctx context.Context) (enabled bool)
 }
 
@@ -1379,7 +1379,7 @@ type ResponseEncryptionTarget string
 const (
 	// ResponseEncryptionTargetIDToken is the ID Token.
 	//
-	// See: https://openid.net/specs/openid-connect-core-1_0.html#IDTokenEncryption
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#Encryption
 	ResponseEncryptionTargetIDToken ResponseEncryptionTarget = "id_token"
 
 	// ResponseEncryptionTargetUserInfo is the UserInfo response.
@@ -1389,7 +1389,7 @@ const (
 
 	// ResponseEncryptionTargetAuthorization is the JWT-secured authorization response.
 	//
-	// See: https://openid.net/specs/oauth-v2-jarm.html#section-2.3
+	// See: https://openid.net/specs/oauth-v2-jarm.html#section-2.2
 	ResponseEncryptionTargetAuthorization ResponseEncryptionTarget = "authorization"
 
 	// ResponseEncryptionTargetIntrospection is the JWT introspection response.
@@ -1399,7 +1399,7 @@ const (
 
 	// ResponseEncryptionTargetAccessToken is a JWT access token.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc9068#section-2.1
+	// See: https://www.rfc-editor.org/rfc/rfc9068#section-4
 	ResponseEncryptionTargetAccessToken ResponseEncryptionTarget = "access_token"
 )
 
@@ -1425,17 +1425,17 @@ type ClientAssertionAlgorithmsProvider interface {
 type RequestObjectAlgorithmsProvider interface {
 	// GetRequestObjectSigningAlgValues returns the JWS algorithms accepted for a request object.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.2
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.1
 	GetRequestObjectSigningAlgValues(ctx context.Context) (algs []string)
 
 	// GetRequestObjectEncryptionAlgValues returns the JWE 'alg' values accepted for an encrypted request object.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.2
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.1
 	GetRequestObjectEncryptionAlgValues(ctx context.Context) (algs []string)
 
 	// GetRequestObjectEncryptionEncValues returns the JWE 'enc' values accepted for an encrypted request object.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.2
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.1
 	GetRequestObjectEncryptionEncValues(ctx context.Context) (encs []string)
 }
 
@@ -1451,7 +1451,7 @@ type GrantAssertionAlgorithmsProvider interface {
 	// Grant presented for redemption. 'none' and the HMAC algorithms are never accepted, whether listed or not, as the
 	// keys of the issuer are public.
 	//
-	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.4.1
 	GetIDJAGRedeemSigningAlgValues(ctx context.Context) (algs []string)
 
 	// GetRFC7591TrustedIssuerSigningAlgValues returns the JWS algorithms accepted for a software statement and an

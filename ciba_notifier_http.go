@@ -48,7 +48,8 @@ type HTTPBackChannelNotifier struct {
 // never follows redirects.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9325#section-4.2
-// See: https://openid.net/specs/fapi-ciba.html#section-5.9
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.2.1
 func NewHTTPBackChannelNotifier(client *http.Client) (notifier *HTTPBackChannelNotifier) {
 	if client == nil {
 		client = newGuardedBackChannelHTTPClient()

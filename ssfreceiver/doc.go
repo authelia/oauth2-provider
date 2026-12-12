@@ -199,7 +199,7 @@
 //
 //   - A JWE without a 'kid' header is refused.
 //   - A SET without a 'sub_id', with the subject inside the event as RISC transmitters before SSF 1.0 send it, is
-//     refused (SSF Section 4.1.2).
+//     refused (SSF Section 3.1.1).
 //   - A SET with more than one event type URI is refused (CAEP Interoperability Profile Section 2.8.1).
 //   - Error descriptions are in English only (RFC 8935 Section 2.3).
 //   - Encryption can not be required per stream: a signed SET is accepted on any stream.

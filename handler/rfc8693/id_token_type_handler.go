@@ -31,7 +31,7 @@ import (
 // MUST positively identify an ID Token with its own openid.TokenValidationStrategy, for example by a claim or a reserved
 // key.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc8693
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2.2
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.3
 type IDTokenTypeHandler struct {
 	Config oauth2.Configurator

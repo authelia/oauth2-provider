@@ -83,7 +83,7 @@ func (h *EndpointHandler) HandleBackChannelAuthenticationEndpointRequest(ctx con
 // request is stored and which is a credential of the end user, so it is never persisted. A custom requester carrying a
 // 'user_code' cannot be copied without it, so it is oauth2.ErrServerError.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1.2
 func withoutUserCode(request oauth2.BackChannelAuthenticationRequester) (stored oauth2.BackChannelAuthenticationRequester, err error) {
 	if request.GetUserCode() == "" {
 		return request, nil

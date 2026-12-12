@@ -75,7 +75,7 @@ type OpenIDConnectSessionManagementMetadata struct {
 
 // OpenIDConnectPromptCreateMetadata is the Initiating User Registration via OpenID Connect 1.0 metadata.
 //
-// See: https://openid.net/specs/openid-connect-prompt-create-1_0.html#section-4.1
+// See: https://openid.net/specs/openid-connect-prompt-create-1_0.html#section-4.2
 type OpenIDConnectPromptCreateMetadata struct {
 	PromptValuesSupported []string `json:"prompt_values_supported,omitempty"`
 }
@@ -99,7 +99,7 @@ type OpenIDConnectCIBAMetadata struct {
 	// BackChannelEndpointLoginHintTokenTypesSupported lists the 'login_hint_token' types the backchannel
 	// authentication endpoint accepts.
 	//
-	// See: https://openid.net/specs/fapi-ciba.html#section-4.3
+	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.3
 	BackChannelEndpointLoginHintTokenTypesSupported []string `json:"backchannel_endpoint_login_hint_token_types_supported,omitempty"`
 }
 

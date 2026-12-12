@@ -120,13 +120,13 @@ const (
 	CAEPRiskLevelHigh = "HIGH"
 )
 
-// The stream status values (SSF 1.0 §8.1.2).
+// The stream status values (SSF 1.0 §8.1.2.1).
 const (
-	// SSFStreamStatusEnabled means the Transmitter delivers events on the stream (SSF 1.0 §8.1.2).
+	// SSFStreamStatusEnabled means the Transmitter delivers events on the stream (SSF 1.0 §8.1.2.1).
 	SSFStreamStatusEnabled = "enabled"
-	// SSFStreamStatusPaused means the Transmitter withholds events on the stream and should keep them (SSF 1.0 §8.1.2).
+	// SSFStreamStatusPaused means the Transmitter withholds events on the stream and should keep them (SSF 1.0 §8.1.2.1).
 	SSFStreamStatusPaused = "paused"
-	// SSFStreamStatusDisabled means the Transmitter neither delivers nor holds events on the stream (SSF 1.0 §8.1.2).
+	// SSFStreamStatusDisabled means the Transmitter neither delivers nor holds events on the stream (SSF 1.0 §8.1.2.1).
 	SSFStreamStatusDisabled = "disabled"
 )
 

@@ -21,7 +21,6 @@ import (
 //
 // See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.1.2
 // See: https://datatracker.ietf.org/doc/html/rfc3986#section-4.3
-// See: https://datatracker.ietf.org/doc/html/rfc6819#section-5.1.1
 func IsValidRedirectURI(uri *url.URL) bool {
 	// We need to explicitly check for a scheme.
 	if !urls.IsRequestURL(uri.String()) {
@@ -159,7 +158,7 @@ func IsLocalhost(uri *url.URL) bool {
 // See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.1.2.3
 // See: https://datatracker.ietf.org/doc/html/rfc8252#section-7.3
 // See: https://datatracker.ietf.org/doc/html/rfc6819#section-4.4.1.7
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-2.3
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-2.3
 func MatchRedirectURIWithClientRedirectURIs(raw string, client Client) (*url.URL, error) {
 	strategy := GetClientRedirectURIComparisonStrategy(client)
 
@@ -194,7 +193,7 @@ func checkRedirectURIAuthorizationResponseParameters(uri *url.URL, client Client
 // 4.2.2 parameters, 'iss' from RFC 9207, 'id_token' from OpenID Connect Core 1.0, 'session_state' from OpenID Connect
 // Session Management 1.0, and 'response' from JARM.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-2.3
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-2.3
 func AuthorizationResponseParameters() (names []string) {
 	return []string{
 		consts.FormParameterAccessToken,
@@ -223,7 +222,7 @@ func IsAuthorizationResponseParameter(name string) bool {
 // is one of the AuthorizationResponseParameters. Names are compared after percent-decoding, and a name which cannot be
 // decoded is compared as is.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-2.3
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-2.3
 func GetRedirectURIAuthorizationResponseParameter(uri *url.URL) (name string, found bool) {
 	if uri == nil {
 		return "", false

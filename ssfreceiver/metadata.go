@@ -38,6 +38,7 @@ const (
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-7.1
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-7.2
+// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-7.2.3
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-7.2.4
 func (r *Receiver) Discover(ctx context.Context, issuer string) (configuration *oauth2.SSFConfiguration, err error) {
 	var location string
@@ -91,7 +92,7 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 
 	defer response.Body.Close()
 
-	// SSF Section 7.2: a successful response is a 200 with the 'application/json' content type.
+	// SSF Section 7.2.3: a successful response is a 200 with the 'application/json' content type.
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata could not be fetched: the status code is %d", response.StatusCode)
 	}
@@ -121,7 +122,7 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 
 	configuration = &oauth2.SSFConfiguration{}
 
-	// SSF Section 7.1: members that are not understood are ignored.
+	// SSF Section 7.2.3: members that are not understood are ignored.
 	if err = json.Unmarshal(data, configuration); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata is not valid: a member has the wrong type: %w", err)
 	}

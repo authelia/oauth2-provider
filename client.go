@@ -216,7 +216,7 @@ type JARClient interface {
 	// rejected, and the Request Object MUST be signed; i.e. a 'request_object_signing_alg' value of 'none' is not
 	// sufficient to satisfy this requirement.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc9101#section-9.3
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.5
 	GetRequireSignedRequestObject() (require bool)
 
 	// GetRequestObjectSigningKeyID returns the specific key identifier used to satisfy JWS requirements of the request
@@ -606,7 +606,7 @@ type CIBAClient interface {
 // CIBALoginHintTokenTypesClient is a Client which has registered the login_hint_token types it uses at the
 // backchannel authentication endpoint.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.3
 type CIBALoginHintTokenTypesClient interface {
 	Client
 
@@ -620,7 +620,7 @@ type CIBALoginHintTokenTypesClient interface {
 // is outside the FAPI-CIBA profile.
 //
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.17
-// See: https://openid.net/specs/fapi-ciba.html#section-4.1.1
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 type CIBABindingMessageClient interface {
 	Client
 
@@ -717,7 +717,7 @@ type IntrospectionTokenTypeClient interface {
 // TokenRequestRedirectURIOptionalProvider. The parameter stays required for a code issued without a verified PKCE
 // 'code_challenge' or with the 'openid' scope.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-17#section-10.2
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.2
 type TokenRequestRedirectURIOptionalClient interface {
 	// GetTokenRequestRedirectURIOptional returns true if this client's token requests may omit the 'redirect_uri'
 	// parameter.
@@ -855,7 +855,7 @@ type RequestedAudienceResourceImplicitClient interface {
 
 // IntrospectionJWTResponseClient is a client which can potentially sign Introspection responses.
 //
-// See: https://www.ietf.org/id/draft-ietf-oauth-jwt-introspection-response-12.html
+// See: https://www.rfc-editor.org/rfc/rfc9701
 type IntrospectionJWTResponseClient interface {
 	// GetIntrospectionSignedResponseKeyID returns the specific key identifier used to satisfy JWS requirements for
 	// OAuth 2.0 JWT introspection response specifications. If unspecified the other available parameters will be
@@ -891,7 +891,7 @@ type IntrospectionJWTResponseClient interface {
 // the issuer, and is nested in a JWE when the client has an encryption algorithm. A type which wraps such a client must
 // forward the three methods, as without them the token is signed and not encrypted.
 //
-// See: https://www.rfc-editor.org/rfc/rfc8417.html#section-5.1
+// See: https://www.rfc-editor.org/rfc/rfc8417#section-5.1
 type SecurityEventTokenClient interface {
 	// GetSecurityEventTokenEncryptedResponseKeyID is equivalent to the 'security_event_token_encrypted_response_kid'
 	// client metadata value which is the specific key identifier used to satisfy JWE requirements for Security Event

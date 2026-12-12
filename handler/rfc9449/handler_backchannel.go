@@ -21,7 +21,7 @@ import (
 // The proof is validated as at the token endpoint, with the backchannel authentication endpoint or its mutual-TLS
 // alias as the 'htu', including the 'jti' replay check.
 //
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#section-5
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.5
 func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, request oauth2.BackChannelAuthenticationRequester) (err error) {
 	if !h.Config.GetDPoPEnabled(ctx) {
 		return nil

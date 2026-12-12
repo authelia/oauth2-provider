@@ -7,7 +7,6 @@ package oauth2
 import (
 	"context"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -146,17 +145,16 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequestHMAC(t *testing.T) {
 				code := aresp.GetParameters().Get(consts.FormParameterAuthorizationCode)
 				assert.NotEmpty(t, code)
 
-				assert.Equal(t, strings.Join(areq.GrantedScope, " "), aresp.GetParameters().Get(consts.FormParameterScope))
+				assert.Empty(t, aresp.GetParameters().Get(consts.FormParameterScope))
 				assert.Equal(t, areq.State, aresp.GetParameters().Get(consts.FormParameterState))
 				assert.Equal(t, oauth2.ResponseModeQuery, areq.GetResponseMode())
 			},
 		},
 		{
-			name: "ShouldPassButNoScopeInRedirectURI",
+			name: "ShouldPassWithoutScopeInRedirectURIByDefault",
 			config: &oauth2.Config{
-				ScopeStrategy:          oauth2.HierarchicScopeStrategy,
-				AudienceStrategy:       oauth2.DefaultAudienceStrategy,
-				OmitRedirectScopeParam: true,
+				ScopeStrategy:    oauth2.HierarchicScopeStrategy,
+				AudienceStrategy: oauth2.DefaultAudienceStrategy,
 			},
 			areq: &oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
@@ -181,6 +179,40 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequestHMAC(t *testing.T) {
 				assert.NotEmpty(t, code)
 
 				assert.Empty(t, aresp.GetParameters().Get(consts.FormParameterScope))
+				assert.Equal(t, areq.State, aresp.GetParameters().Get(consts.FormParameterState))
+				assert.Equal(t, oauth2.ResponseModeQuery, areq.GetResponseMode())
+			},
+		},
+		{
+			name: "ShouldPassWithScopeInRedirectURIWhenIncluded",
+			config: &oauth2.Config{
+				ScopeStrategy:             oauth2.HierarchicScopeStrategy,
+				AudienceStrategy:          oauth2.DefaultAudienceStrategy,
+				IncludeRedirectScopeParam: true,
+			},
+			areq: &oauth2.AuthorizeRequest{
+				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
+				Request: oauth2.Request{
+					Client: &oauth2.DefaultClient{
+						ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
+						RedirectURIs:  []string{"https://asdf.de/cb"},
+						Audience:      []string{"https://www.authelia.com/api"},
+					},
+					RequestedAudience: []string{"https://www.authelia.com/api"},
+					GrantedScope:      oauth2.Arguments{"a", "b"},
+					Session: &oauth2.DefaultSession{
+						ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
+					},
+					RequestedAt: time.Now().UTC(),
+				},
+				State:       "superstate",
+				RedirectURI: parseUrl("https://asdf.de/cb"),
+			},
+			expect: func(t *testing.T, areq *oauth2.AuthorizeRequest, aresp *oauth2.AuthorizeResponse) {
+				code := aresp.GetParameters().Get(consts.FormParameterAuthorizationCode)
+				assert.NotEmpty(t, code)
+
+				assert.Equal(t, "a b", aresp.GetParameters().Get(consts.FormParameterScope))
 				assert.Equal(t, areq.State, aresp.GetParameters().Get(consts.FormParameterState))
 				assert.Equal(t, oauth2.ResponseModeQuery, areq.GetResponseMode())
 			},

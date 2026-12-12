@@ -35,7 +35,7 @@ type AuthorizeExplicitGrantHandler struct {
 		oauth2.RedirectSecureCheckerProvider
 		oauth2.AllowInsecureRedirectURIForPublicClientsProvider
 		oauth2.RefreshTokenScopesProvider
-		oauth2.OmitRedirectScopeParamProvider
+		oauth2.IncludeRedirectScopeParamProvider
 		oauth2.SanitationAllowedProvider
 	}
 }
@@ -105,7 +105,7 @@ func (c *AuthorizeExplicitGrantHandler) IssueAuthorizeCode(ctx context.Context, 
 		response.AddParameter(consts.FormParameterState, state)
 	}
 
-	if !c.Config.GetOmitRedirectScopeParam(ctx) {
+	if c.Config.GetIncludeRedirectScopeParam(ctx) {
 		response.AddParameter(consts.FormParameterScope, strings.Join(request.GetGrantedScopes(), " "))
 	}
 

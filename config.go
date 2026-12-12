@@ -427,11 +427,16 @@ type RedirectFragmentGuardProvider interface {
 	GetEnableRedirectFragmentGuard(ctx context.Context) (enable bool)
 }
 
-// OmitRedirectScopeParamProvider returns the provider for configuring the omit redirect scope param.
-type OmitRedirectScopeParamProvider interface {
-	// GetOmitRedirectScopeParam must be set to true if the scope query param is to be omitted
-	// in the authorization's redirect URI.
-	GetOmitRedirectScopeParam(ctx context.Context) (omit bool)
+// IncludeRedirectScopeParamProvider returns the provider for configuring the inclusion of the 'scope' parameter in
+// authorization responses of the authorization code flow.
+type IncludeRedirectScopeParamProvider interface {
+	// GetIncludeRedirectScopeParam returns true if the granted scopes are returned as the 'scope' parameter of an
+	// authorization response of the 'code' response type, which RFC 6749 Section 4.1.2 does not define. It defaults to
+	// false. A response issuing an access token always returns it as RFC 6749 Section 4.2.2 requires, and a response of
+	// the 'none' response type never does.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2
+	GetIncludeRedirectScopeParam(ctx context.Context) (include bool)
 }
 
 // EnforcePKCEProvider returns the provider for configuring the enforcement of PKCE.

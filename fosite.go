@@ -184,7 +184,7 @@ type Configurator interface {
 	ClientCredentialsImplicitProvider
 	RedirectSecureCheckerProvider
 	AllowInsecureRedirectURIForPublicClientsProvider
-	OmitRedirectScopeParamProvider
+	IncludeRedirectScopeParamProvider
 	SanitationAllowedProvider
 	JWTScopeFieldProvider
 	JWTSecuredAuthorizeResponseModeStrategyProvider

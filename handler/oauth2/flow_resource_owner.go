@@ -30,6 +30,7 @@ type ResourceOwnerPasswordCredentialsGrantHandler struct {
 		oauth2.AudienceStrategyProvider
 		oauth2.ResourceStrategyProvider
 		oauth2.RefreshTokenScopesProvider
+		oauth2.RefreshTokenOnlineScopesProvider
 		oauth2.RefreshTokenLifespanProvider
 		oauth2.RefreshTokenMaximumLifespanProvider
 		oauth2.AccessTokenLifespanProvider
@@ -112,7 +113,7 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResp
 
 	var refresh, refreshSignature string
 
-	mode := getRefreshTokenMode(ctx, c.Config, request, request.GetClient())
+	mode := getRefreshTokenMode(ctx, c.Config, request)
 
 	oauth2.RecordRefreshTokenMode(request.GetSession(), mode)
 

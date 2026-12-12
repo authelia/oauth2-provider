@@ -45,13 +45,9 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 		return requester, errors.New("Session must not be nil")
 	}
 
-	if err = ValidateResourceIndicators(requester.Form); err != nil {
+	if err = f.setAccessRequestTargets(ctx, requester); err != nil {
 		return requester, err
 	}
-
-	requester.SetRequestedScopes(RemoveEmpty(strings.Split(r.PostForm.Get(consts.FormParameterScope), " ")))
-	requester.SetRequestedAudience(GetRequestedAudiences(r.PostForm))
-	requester.SetRequestedResource(GetRequestedResources(r.PostForm))
 
 	requester.GrantTypes = RemoveEmpty(strings.Split(r.PostForm.Get(consts.FormParameterGrantType), " "))
 
@@ -83,6 +79,23 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 	}
 
 	return f.handleAccessRequest(ctx, r, requester, clientErr, identified)
+}
+
+func (f *Fosite) setAccessRequestTargets(ctx context.Context, requester *AccessRequest) (err error) {
+	if err = ValidateResourceIndicators(requester.Form); err != nil {
+		return err
+	}
+
+	requester.SetRequestedScopes(RemoveEmpty(strings.Split(requester.Form.Get(consts.FormParameterScope), " ")))
+
+	if err = ValidateRefreshTokenModeScopes(ctx, f.Config, requester.GetRequestedScopes()); err != nil {
+		return err
+	}
+
+	requester.SetRequestedAudience(GetRequestedAudiences(requester.Form))
+	requester.SetRequestedResource(GetRequestedResources(requester.Form))
+
+	return nil
 }
 
 func hasClientCredentials(r *http.Request, form url.Values) bool {

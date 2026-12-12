@@ -148,7 +148,7 @@ func TestRefreshGrantKeepsTheOriginalGrant(t *testing.T) {
 				strategy := &hmacshaStrategy
 				now := time.Now().UTC()
 
-				client := newOnlineRefreshTokenClient(true)
+				client := newOnlineRefreshTokenClient()
 				client.Scopes = scopes
 				client.Audience = audience
 				client.Resource = resource

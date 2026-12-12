@@ -199,6 +199,18 @@ func TestSupportedScopesDerived(t *testing.T) {
 	assert.Equal(t, []string{"offline_access", "openid", "profile"}, oauth2.SupportedScopes(context.Background(), config))
 }
 
+func TestSupportedScopesRefreshTokenOnlineScopes(t *testing.T) {
+	config := &oauth2.Config{
+		ScopesSupported:                       []string{"profile", "openid"},
+		RefreshTokenScopes:                    []string{"offline_access"},
+		RefreshTokenOnlineScopes:              []string{oauth2.ScopeOnlineAccess},
+		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+	}
+	compose.ComposeAllEnabled(config, storage.NewMemoryStore(), nil)
+
+	assert.Equal(t, []string{"offline_access", oauth2.ScopeOnlineAccess, "openid", "profile"}, oauth2.SupportedScopes(context.Background(), config))
+}
+
 func TestSupportedScopesBoundKey(t *testing.T) {
 	config := &oauth2.Config{
 		ScopesSupported:                       []string{"profile"},

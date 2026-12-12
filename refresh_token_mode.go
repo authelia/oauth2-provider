@@ -4,15 +4,25 @@
 
 package oauth2
 
+import (
+	"context"
+	"strings"
+
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
 // RefreshTokenMode is the kind of refresh token a grant carries.
 type RefreshTokenMode string
+
+// ScopeOnlineAccess is the suggested value of Config.RefreshTokenOnlineScopes.
+const ScopeOnlineAccess = "online_access"
 
 const (
 	// RefreshTokenModeNone is a grant without a refresh token.
 	RefreshTokenModeNone RefreshTokenMode = ""
 
-	// RefreshTokenModeOnline is a grant whose refresh token was issued without any of the refresh token scopes, which
-	// only a RefreshTokenOnlineClient allowing online refresh tokens may be issued or redeem.
+	// RefreshTokenModeOnline is a grant whose refresh token was issued with one of the refresh token online scopes and
+	// without any of the refresh token scopes.
 	RefreshTokenModeOnline RefreshTokenMode = "online"
 
 	// RefreshTokenModeOffline is a grant whose refresh token was issued with one of the refresh token scopes, or while
@@ -31,29 +41,35 @@ type RefreshTokenModeSession interface {
 }
 
 // GetRefreshTokenModeForScopes returns RefreshTokenModeOffline when scopes is empty or granted has one of scopes,
-// otherwise RefreshTokenModeOnline.
-func GetRefreshTokenModeForScopes(scopes []string, granted Arguments) (mode RefreshTokenMode) {
-	if len(scopes) == 0 || granted.HasOneOf(scopes...) {
+// RefreshTokenModeOnline when granted has one of online, otherwise RefreshTokenModeNone.
+func GetRefreshTokenModeForScopes(scopes, online []string, granted Arguments) (mode RefreshTokenMode) {
+	switch {
+	case len(scopes) == 0 || granted.HasOneOf(scopes...):
 		return RefreshTokenModeOffline
+	case granted.HasOneOf(online...):
+		return RefreshTokenModeOnline
+	default:
+		return RefreshTokenModeNone
 	}
-
-	return RefreshTokenModeOnline
 }
 
-// IsRefreshTokenModeAllowed returns true when a refresh token of the mode may be issued to or redeemed by the client:
-// always for RefreshTokenModeOffline, and for RefreshTokenModeOnline only when the client is a
-// RefreshTokenOnlineClient allowing online refresh tokens.
-func IsRefreshTokenModeAllowed(client Client, mode RefreshTokenMode) (allowed bool) {
-	switch mode {
-	case RefreshTokenModeOffline:
-		return true
-	case RefreshTokenModeOnline:
-		c, ok := client.(RefreshTokenOnlineClient)
+// ValidateRefreshTokenModeScopes returns ErrInvalidScope when scopes has both one of the refresh token online scopes and
+// one of the refresh token scopes, as a grant carries either an online or an offline refresh token.
+func ValidateRefreshTokenModeScopes(ctx context.Context, config interface {
+	RefreshTokenScopesProvider
+	RefreshTokenOnlineScopesProvider
+}, scopes Arguments) (err error) {
+	online := config.GetRefreshTokenOnlineScopes(ctx)
 
-		return ok && c.GetAllowOnlineRefreshTokens()
-	default:
-		return false
+	if !scopes.HasOneOf(online...) {
+		return nil
 	}
+
+	if offline := config.GetRefreshTokenScopes(ctx); scopes.HasOneOf(offline...) {
+		return errorsx.WithStack(ErrInvalidScope.WithHintf("The '%s' scopes cannot be requested together with the '%s' scopes.", strings.Join(online, "' or '"), strings.Join(offline, "' or '")))
+	}
+
+	return nil
 }
 
 // RecordRefreshTokenMode sets the mode on the session when it is a RefreshTokenModeSession.

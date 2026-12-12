@@ -391,8 +391,13 @@ type Config struct {
 	// This is not compliant with RFC 9700 Section 2.6. Defaults to false.
 	AllowInsecureRedirectURIForPublicClients bool
 
-	// RefreshTokenScopes defines which OAuth scopes will be given refresh tokens during the authorization code grant exchange. This defaults to "offline" and "offline_access". When set to an empty array, all exchanges will be given refresh tokens. A grant without any of them is only given a refresh token when its client is an oauth2.RefreshTokenOnlineClient allowing online refresh tokens.
+	// RefreshTokenScopes defines which OAuth scopes will be given refresh tokens during the authorization code grant exchange. This defaults to "offline" and "offline_access". When set to an empty array, all exchanges will be given refresh tokens.
 	RefreshTokenScopes []string
+
+	// RefreshTokenOnlineScopes defines which OAuth scopes give a grant without any of the RefreshTokenScopes an online
+	// refresh token; see RefreshTokenModeOnline. A request with one of these and one of the RefreshTokenScopes is
+	// rejected. Disabled when empty, which is the default; ScopeOnlineAccess is the suggested value.
+	RefreshTokenOnlineScopes []string
 
 	// MinParameterEntropy controls the minimum size of the state and nonce parameters when they are present. Defaults to
 	// oauth2.MinParameterEntropy when 0, and -1 disables the minimum.
@@ -1745,6 +1750,11 @@ func (c *Config) GetRefreshTokenScopes(_ context.Context) []string {
 	return c.RefreshTokenScopes
 }
 
+// GetRefreshTokenOnlineScopes returns the value of RefreshTokenOnlineScopes.
+func (c *Config) GetRefreshTokenOnlineScopes(_ context.Context) (scopes []string) {
+	return c.RefreshTokenOnlineScopes
+}
+
 // GetMinParameterEntropy returns MinParameterEntropy if set. Defaults to oauth2.MinParameterEntropy.
 func (c *Config) GetMinParameterEntropy(_ context.Context) int {
 	if c.MinParameterEntropy == 0 {
@@ -2661,6 +2671,7 @@ var (
 	_ RedirectSecureCheckerProvider                            = (*Config)(nil)
 	_ PublicClientIdentityCheckerProvider                      = (*Config)(nil)
 	_ RefreshTokenScopesProvider                               = (*Config)(nil)
+	_ RefreshTokenOnlineScopesProvider                         = (*Config)(nil)
 	_ DisableRefreshTokenValidationProvider                    = (*Config)(nil)
 	_ DisableRefreshTokenRotationProvider                      = (*Config)(nil)
 	_ RefreshTokenGracePeriodProvider                          = (*Config)(nil)

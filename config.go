@@ -144,6 +144,13 @@ type RefreshTokenScopesProvider interface {
 	GetRefreshTokenScopes(ctx context.Context) []string
 }
 
+// RefreshTokenOnlineScopesProvider returns the provider for configuring the refresh token online scopes.
+type RefreshTokenOnlineScopesProvider interface {
+	// GetRefreshTokenOnlineScopes returns the refresh token online scopes, which are empty when online refresh tokens
+	// are disabled.
+	GetRefreshTokenOnlineScopes(ctx context.Context) (scopes []string)
+}
+
 // DisableRefreshTokenValidationProvider returns the provider for configuring the refresh token validation.
 type DisableRefreshTokenValidationProvider interface {
 	// GetDisableRefreshTokenValidation returns the disable refresh token validation flag.

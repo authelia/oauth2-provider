@@ -61,6 +61,10 @@ type AccessTokenTypeHandler struct {
 
 	RefreshTokenScopes []string
 
+	// RefreshTokenOnlineScopes are the scopes which give a grant without any of the RefreshTokenScopes an online refresh
+	// token; see oauth2.RefreshTokenModeOnline. Disabled when empty.
+	RefreshTokenOnlineScopes []string
+
 	ScopeStrategy oauth2.ScopeStrategy
 
 	// AudienceStrategy and ResourceStrategy match the targets of an exchange against the client and the subject token.
@@ -307,7 +311,7 @@ func (c *AccessTokenTypeHandler) issue(ctx context.Context, request oauth2.Acces
 				return err
 			}
 
-			oauth2.RecordRefreshTokenMode(requester.GetSession(), oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, requester.GetGrantedScopes()))
+			oauth2.RecordRefreshTokenMode(requester.GetSession(), oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, c.RefreshTokenOnlineScopes, requester.GetGrantedScopes()))
 
 			// See: https://www.rfc-editor.org/rfc/rfc9396#section-6.1
 			requester.SetRequestedAuthorizationDetails(grant)
@@ -356,11 +360,7 @@ func (c *AccessTokenTypeHandler) getRefreshTokenMode(request oauth2.Requester) (
 		return oauth2.RefreshTokenModeNone
 	}
 
-	if mode = oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, request.GetGrantedScopes()); !oauth2.IsRefreshTokenModeAllowed(client, mode) {
-		return oauth2.RefreshTokenModeNone
-	}
-
-	return mode
+	return oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, c.RefreshTokenOnlineScopes, request.GetGrantedScopes())
 }
 
 // GetScopeStrategy returns the locally-configured scope strategy if set, otherwise the one from Config.

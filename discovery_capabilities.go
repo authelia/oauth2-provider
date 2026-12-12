@@ -305,6 +305,8 @@ func supportedScopes(ctx context.Context, config Configurator, capabilities *dis
 		if gt == consts.GrantTypeRefreshToken {
 			scopes = append(scopes, config.GetRefreshTokenScopes(ctx)...)
 
+			scopes = append(scopes, config.GetRefreshTokenOnlineScopes(ctx)...)
+
 			break
 		}
 	}

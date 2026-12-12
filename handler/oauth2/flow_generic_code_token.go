@@ -66,6 +66,7 @@ type GenericCodeTokenEndpointHandler struct {
 		oauth2.RefreshTokenLifespanProvider
 		oauth2.RefreshTokenMaximumLifespanProvider
 		oauth2.RefreshTokenScopesProvider
+		oauth2.RefreshTokenOnlineScopesProvider
 		oauth2.AudienceStrategyProvider
 		oauth2.ResourceStrategyProvider
 	}
@@ -198,7 +199,7 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 
 	now := time.Now().UTC()
 
-	mode := getRefreshTokenMode(ctx, c.Config, deviceRequester, request.GetClient())
+	mode := getRefreshTokenMode(ctx, c.Config, deviceRequester)
 
 	oauth2.RecordRefreshTokenMode(request.GetSession(), mode)
 
@@ -335,7 +336,7 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
-	if canIssueRefreshToken(ctx, c.Config, ar, request.GetClient()) {
+	if canIssueRefreshToken(ctx, c.Config, ar) {
 		if refresh, refreshSignature, err = c.RefreshTokenStrategy.GenerateRefreshToken(ctx, request); err != nil {
 			return errorsx.WithStack(oauth2.ServerFailureError(err))
 		}

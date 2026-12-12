@@ -35,6 +35,7 @@ type AuthorizeExplicitGrantHandler struct {
 		oauth2.RedirectSecureCheckerProvider
 		oauth2.AllowInsecureRedirectURIForPublicClientsProvider
 		oauth2.RefreshTokenScopesProvider
+		oauth2.RefreshTokenOnlineScopesProvider
 		oauth2.IncludeRedirectScopeParamProvider
 		oauth2.SanitationAllowedProvider
 	}

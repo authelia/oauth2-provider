@@ -2184,6 +2184,54 @@ func TestNewAuthorizeRequestRedirectURIBenignQuery(t *testing.T) {
 	}, location.Query())
 }
 
+func TestNewAuthorizeRequestRefreshTokenModeScopes(t *testing.T) {
+	testCases := []struct {
+		name  string
+		scope string
+		err   bool
+	}{
+		{"ShouldAcceptAnOfflineScope", "foo offline_access", false},
+		{"ShouldAcceptTheOnlineScope", "foo online_access", false},
+		{"ShouldRejectOfflineAndOnlineScopes", "foo offline_access online_access", true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			store := mock.NewMockStorage(ctrl)
+
+			client := &DefaultClient{
+				ID:            "1234",
+				RedirectURIs:  []string{"https://foo.bar/cb"},
+				Scopes:        []string{"foo", consts.ScopeOfflineAccess, ScopeOnlineAccess},
+				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
+			}
+
+			store.EXPECT().GetClient(gomock.Any(), "1234").Return(client, nil)
+
+			query := url.Values{
+				consts.FormParameterClientID:     []string{"1234"},
+				consts.FormParameterRedirectURI:  []string{"https://foo.bar/cb"},
+				consts.FormParameterResponseType: []string{consts.ResponseTypeAuthorizationCodeFlow},
+				consts.FormParameterScope:        []string{tc.scope},
+				consts.FormParameterState:        []string{"strong-enough-state"},
+			}
+
+			provider := &Fosite{Store: store, Config: &Config{ScopeStrategy: ExactScopeStrategy, AudienceStrategy: DefaultAudienceStrategy, RefreshTokenOnlineScopes: []string{ScopeOnlineAccess}}}
+
+			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
+
+			_, err := provider.NewAuthorizeRequest(t.Context(), r)
+
+			if tc.err {
+				assert.ErrorIs(t, err, ErrInvalidScope)
+			} else {
+				assert.NoError(t, ErrorToDebugRFC6749Error(err))
+			}
+		})
+	}
+}
+
 func TestAuthorizeRequestFromPARRejectsRedirectURIAuthorizationResponseParameter(t *testing.T) {
 	const requestURI = "urn:ietf:params:oauth:request_uri:redirecturi"
 

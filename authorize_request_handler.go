@@ -874,6 +874,10 @@ func (f *Fosite) validateScope(ctx context.Context, _ *http.Request, request Req
 		}
 	}
 
+	if err := ValidateRefreshTokenModeScopes(ctx, f.Config, requested); err != nil {
+		return err
+	}
+
 	request.SetRequestedScopes(requested)
 
 	return nil

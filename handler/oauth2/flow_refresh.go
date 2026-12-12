@@ -30,6 +30,7 @@ type RefreshTokenGrantHandler struct {
 		oauth2.AudienceStrategyProvider
 		oauth2.ResourceStrategyProvider
 		oauth2.RefreshTokenScopesProvider
+		oauth2.RefreshTokenOnlineScopesProvider
 		oauth2.DisableRefreshTokenRotationProvider
 		oauth2.RefreshTokenGracePeriodProvider
 	}
@@ -92,8 +93,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
-	if !oauth2.IsRefreshTokenModeAllowed(request.GetClient(), oauth2.GetRefreshTokenModeForScopes(c.Config.GetRefreshTokenScopes(ctx), orequest.GetGrantedScopes())) {
-		scopeNames := strings.Join(c.Config.GetRefreshTokenScopes(ctx), " or ")
+	if getRefreshTokenModeForScopes(ctx, c.Config, orequest.GetGrantedScopes()) == oauth2.RefreshTokenModeNone {
+		scopeNames := strings.Join(refreshTokenScopeNames(c.Config.GetRefreshTokenScopes(ctx), c.Config.GetRefreshTokenOnlineScopes(ctx)), " or ")
 		hint := fmt.Sprintf("The OAuth 2.0 Client was not granted scope %s and may thus not perform the 'refresh_token' authorization grant.", scopeNames)
 
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hint))
@@ -238,7 +239,7 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	// RFC 6749 Section 6: a refresh token keeps the scope originally granted, rotated or not, so its mode is that of
 	// the grant and not of the scope this request asked for.
-	oauth2.RecordRefreshTokenMode(request.GetSession(), oauth2.GetRefreshTokenModeForScopes(c.Config.GetRefreshTokenScopes(ctx), orequest.GetGrantedScopes()))
+	oauth2.RecordRefreshTokenMode(request.GetSession(), getRefreshTokenModeForScopes(ctx, c.Config, orequest.GetGrantedScopes()))
 
 	if !rotate {
 		return nil

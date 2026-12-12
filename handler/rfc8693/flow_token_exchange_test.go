@@ -204,7 +204,7 @@ func TestHandleTokenEndpointRequest_ClientEligibility(t *testing.T) {
 
 		err := handler.HandleTokenEndpointRequest(context.Background(), req)
 		require.Error(t, err)
-		require.ErrorIs(t, err, oauth2.ErrInvalidGrant)
+		require.ErrorIs(t, err, oauth2.ErrInvalidClient)
 	})
 
 	t.Run("ShouldFailWhenClientLacksTokenExchangeGrant", func(t *testing.T) {

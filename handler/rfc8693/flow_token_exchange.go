@@ -56,7 +56,10 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 			return errors.WithStack(oauth2.ErrInvalidClient.WithHintf("A '%s' requires client authentication.", consts.TokenTypeRFC8693IDJAG))
 		}
 
-		return errors.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client is marked as public and is thus not allowed to use authorization grant 'urn:ietf:params:oauth:grant-type:token-exchange'."))
+		// A request without client authentication is 'invalid_client'.
+		// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.1
+		// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+		return errors.WithStack(oauth2.ErrInvalidClient.WithHint("The OAuth 2.0 Client is marked as public and is thus not allowed to use authorization grant 'urn:ietf:params:oauth:grant-type:token-exchange'."))
 	}
 
 	// Check whether client is allowed to use token exchange.

@@ -521,9 +521,9 @@ func TestSpec_2_4_Errors_CustomJWTUndeterminableAudienceReturnsInvalidTarget(t *
 	assert.ErrorIs(t, err, oauth2.ErrInvalidTarget, "RFC 8707 §2: AS MUST NOT silently substitute requester id when audience is undeterminable")
 }
 
-// RFC 6749 §5.2 'invalid_grant': public clients are not permitted to use the token exchange grant, as §2.1 leaves
-// whether to allow unauthenticated clients to the authorization server.
-func TestSpec_2_4_Errors_PublicClientReturnsInvalidGrant(t *testing.T) {
+// §2.1 leaves unauthenticated clients to the authorization server, which refuses a public client with RFC 6749 §5.2
+// 'invalid_client' as no client authentication is included.
+func TestSpec_2_4_Errors_PublicClientReturnsInvalidClient(t *testing.T) {
 	cfg := newSpecConfig(t)
 	session := newSpecSession("alice")
 
@@ -536,7 +536,7 @@ func TestSpec_2_4_Errors_PublicClientReturnsInvalidGrant(t *testing.T) {
 
 	err := runGrantHandler(t, cfg, newSpecRequest(t, publicClient, session, nil))
 	require.Error(t, err)
-	assert.ErrorIs(t, err, oauth2.ErrInvalidGrant)
+	assert.ErrorIs(t, err, oauth2.ErrInvalidClient)
 }
 
 // RFC 6749 §5.2 'unauthorized_client': a client without the token-exchange grant_type registered is rejected.

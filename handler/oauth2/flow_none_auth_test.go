@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -105,7 +104,7 @@ func TestNone_HandleAuthorizeEndpointRequest(t *testing.T) {
 				RedirectURI: parseUrl("https://asdf.de/cb"),
 			},
 			expect: func(t *testing.T, areq *oauth2.AuthorizeRequest, aresp *oauth2.AuthorizeResponse) {
-				assert.Equal(t, strings.Join(areq.GrantedScope, " "), aresp.GetParameters().Get(consts.FormParameterScope))
+				assert.Empty(t, aresp.GetParameters().Get(consts.FormParameterScope))
 				assert.Equal(t, areq.State, aresp.GetParameters().Get(consts.FormParameterState))
 				assert.Equal(t, oauth2.ResponseModeQuery, areq.GetResponseMode())
 			},
@@ -133,7 +132,7 @@ func TestNone_HandleAuthorizeEndpointRequest(t *testing.T) {
 				RedirectURI: parseUrl("https://asdf.de/cb"),
 			},
 			expect: func(t *testing.T, requester *oauth2.AuthorizeRequest, responder *oauth2.AuthorizeResponse) {
-				assert.Equal(t, strings.Join(requester.GrantedScope, " "), responder.GetParameters().Get(consts.FormParameterScope))
+				assert.Empty(t, responder.GetParameters().Get(consts.FormParameterScope))
 				assert.Equal(t, requester.State, responder.GetParameters().Get(consts.FormParameterState))
 				assert.Equal(t, oauth2.ResponseModeQuery, requester.GetResponseMode())
 			},
@@ -160,7 +159,7 @@ func TestNone_HandleAuthorizeEndpointRequest(t *testing.T) {
 				RedirectURI: parseUrl("https://asdf.de/cb"),
 			},
 			expect: func(t *testing.T, areq *oauth2.AuthorizeRequest, aresp *oauth2.AuthorizeResponse) {
-				assert.Equal(t, strings.Join(areq.GrantedScope, " "), aresp.GetParameters().Get(consts.FormParameterScope))
+				assert.Empty(t, aresp.GetParameters().Get(consts.FormParameterScope))
 				assert.Equal(t, areq.State, aresp.GetParameters().Get(consts.FormParameterState))
 				assert.Equal(t, oauth2.ResponseModeQuery, areq.GetResponseMode())
 			},
@@ -205,7 +204,7 @@ func TestNone_HandleAuthorizeEndpointRequest(t *testing.T) {
 				RedirectURI: parseUrl("https://asdf.de/cb"),
 			},
 			expect: func(t *testing.T, requester *oauth2.AuthorizeRequest, responder *oauth2.AuthorizeResponse) {
-				assert.Equal(t, strings.Join(requester.GrantedScope, " "), responder.GetParameters().Get(consts.FormParameterScope))
+				assert.Empty(t, responder.GetParameters().Get(consts.FormParameterScope))
 				assert.Equal(t, "", responder.GetParameters().Get(consts.FormParameterState))
 				assert.Equal(t, oauth2.ResponseModeQuery, requester.GetResponseMode())
 			},
@@ -232,7 +231,7 @@ func TestNone_HandleAuthorizeEndpointRequest(t *testing.T) {
 				RedirectURI: parseUrl("https://asdf.de/cb"),
 			},
 			expect: func(t *testing.T, areq *oauth2.AuthorizeRequest, aresp *oauth2.AuthorizeResponse) {
-				assert.Equal(t, strings.Join(areq.GrantedScope, " "), aresp.GetParameters().Get(consts.FormParameterScope))
+				assert.Empty(t, aresp.GetParameters().Get(consts.FormParameterScope))
 				assert.Equal(t, areq.State, aresp.GetParameters().Get(consts.FormParameterState))
 				assert.Equal(t, oauth2.ResponseModeQuery, areq.GetResponseMode())
 			},
@@ -264,12 +263,11 @@ func TestNone_HandleAuthorizeEndpointRequest(t *testing.T) {
 			},
 		},
 		{
-			name: "should pass but no scope in redirect uri",
+			name: "should pass without scope in redirect uri by default",
 			handler: &NoneResponseTypeHandler{
 				Config: &oauth2.Config{
-					ScopeStrategy:          oauth2.HierarchicScopeStrategy,
-					AudienceStrategy:       oauth2.DefaultAudienceStrategy,
-					OmitRedirectScopeParam: true,
+					ScopeStrategy:    oauth2.HierarchicScopeStrategy,
+					AudienceStrategy: oauth2.DefaultAudienceStrategy,
 				},
 			},
 			requester: &oauth2.AuthorizeRequest{

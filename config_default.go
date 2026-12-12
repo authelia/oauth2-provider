@@ -475,8 +475,9 @@ type Config struct {
 	// overwriting the behavior of this element.
 	FormPostResponseWriter FormPostResponseWriter
 
-	// OmitRedirectScopeParam indicates whether the "scope" parameter should be omitted from the redirect URL.
-	OmitRedirectScopeParam bool
+	// IncludeRedirectScopeParam returns the granted scopes as the 'scope' parameter of an authorization response of the
+	// 'code' response type, which RFC 6749 Section 4.1.2 does not define, for clients which read it there.
+	IncludeRedirectScopeParam bool
 
 	// SanitationWhiteList is a list of additional form values retained when an authorize request is stored for the
 	// token endpoint. These values must be safe for storage in a database (cleartext). The list extends the parameters
@@ -1433,9 +1434,10 @@ func (c *Config) GetSanitationWhiteList(ctx context.Context) []string {
 	return c.SanitationWhiteList
 }
 
-// GetOmitRedirectScopeParam returns whether the 'scope' parameter should be omitted from the redirect URL.
-func (c *Config) GetOmitRedirectScopeParam(ctx context.Context) bool {
-	return c.OmitRedirectScopeParam
+// GetIncludeRedirectScopeParam returns whether the 'scope' parameter is returned in an authorization response of the
+// 'code' response type.
+func (c *Config) GetIncludeRedirectScopeParam(ctx context.Context) bool {
+	return c.IncludeRedirectScopeParam
 }
 
 // GetJWTScopeField returns the claim key the scope is set in for a JWT.
@@ -2659,7 +2661,7 @@ var (
 	_ JWTSecuredAuthorizeResponseModeLifespanProvider          = (*Config)(nil)
 	_ JWTProfileAccessTokensProvider                           = (*Config)(nil)
 	_ AllowedPromptsProvider                                   = (*Config)(nil)
-	_ OmitRedirectScopeParamProvider                           = (*Config)(nil)
+	_ IncludeRedirectScopeParamProvider                        = (*Config)(nil)
 	_ MinParameterEntropyProvider                              = (*Config)(nil)
 	_ SanitationAllowedProvider                                = (*Config)(nil)
 	_ AllowPublicClientsWithoutPKCEProvider                    = (*Config)(nil)

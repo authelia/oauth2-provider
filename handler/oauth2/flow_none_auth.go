@@ -7,7 +7,6 @@ package oauth2
 import (
 	"context"
 	"net/url"
-	"strings"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -23,13 +22,12 @@ type NoneResponseTypeHandler struct {
 		oauth2.ResourceStrategyProvider
 		oauth2.RedirectSecureCheckerProvider
 		oauth2.AllowInsecureRedirectURIForPublicClientsProvider
-		oauth2.OmitRedirectScopeParamProvider
 	}
 }
 
 // HandleAuthorizeEndpointRequest handles an authorize request whose 'response_type' is exactly 'none'. It rejects an
 // insecure redirect URI, validates the requested scopes, audience and resources against the client, and adds the
-// 'state' and, unless omitted by configuration, 'scope' parameters to the response. No code or token is issued.
+// 'state' parameter to the response. No code or token is issued, and no 'scope' parameter is returned.
 func (c *NoneResponseTypeHandler) HandleAuthorizeEndpointRequest(ctx context.Context, request oauth2.AuthorizeRequester, response oauth2.AuthorizeResponder) (err error) {
 	if !request.GetResponseTypes().ExactOne(consts.ResponseTypeNone) {
 		return nil
@@ -61,10 +59,6 @@ func (c *NoneResponseTypeHandler) HandleAuthorizeEndpointRequest(ctx context.Con
 
 	if state := request.GetState(); len(state) != 0 {
 		response.AddParameter(consts.FormParameterState, state)
-	}
-
-	if !c.Config.GetOmitRedirectScopeParam(ctx) {
-		response.AddParameter(consts.FormParameterScope, strings.Join(request.GetGrantedScopes(), " "))
 	}
 
 	request.SetResponseTypeHandled(consts.ResponseTypeNone)

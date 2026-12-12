@@ -195,6 +195,7 @@ type Configurator interface {
 	DisableRefreshTokenRotationProvider
 	RefreshTokenGracePeriodProvider
 	RefreshTokenScopesProvider
+	RefreshTokenOnlineScopesProvider
 	AccessTokenLifespanProvider
 	RefreshTokenLifespanProvider
 	DisableRefreshTokenExpirationParametersProvider

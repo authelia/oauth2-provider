@@ -34,10 +34,10 @@ func TestTokenExchangeRefreshTokenOptIn(t *testing.T) {
 		{name: "ShouldRefuseARefreshTokenWithoutOptingIn", requested: consts.TokenTypeRFC8693RefreshToken, err: oauth2.ErrUnauthorizedClient},
 		{name: "ShouldIssueARefreshTokenWhenOptedIn", optedIn: true, requested: consts.TokenTypeRFC8693RefreshToken, issued: true},
 		{name: "ShouldRefuseARefreshTokenWithoutTheRefreshScope", optedIn: true, required: []string{consts.ScopeOfflineAccess}, requested: consts.TokenTypeRFC8693RefreshToken, err: oauth2.ErrInvalidScope},
-		{name: "ShouldIssueOnlineWithAnAccessTokenWhenOnlineIsAllowed", optedIn: true, required: []string{consts.ScopeOfflineAccess}, online: new(true), requested: consts.TokenTypeRFC8693AccessToken, issued: true, mode: oauth2.RefreshTokenModeOnline},
-		{name: "ShouldNotIssueOnlineWithAnAccessTokenWhenOnlineIsNotAllowed", optedIn: true, required: []string{consts.ScopeOfflineAccess}, online: new(false), requested: consts.TokenTypeRFC8693AccessToken},
-		{name: "ShouldIssueAnOnlineRefreshTokenWhenOnlineIsAllowed", optedIn: true, required: []string{consts.ScopeOfflineAccess}, online: new(true), requested: consts.TokenTypeRFC8693RefreshToken, mode: oauth2.RefreshTokenModeOnline},
-		{name: "ShouldRefuseAnOnlineRefreshTokenWhenOnlineIsNotAllowed", optedIn: true, required: []string{consts.ScopeOfflineAccess}, online: new(false), requested: consts.TokenTypeRFC8693RefreshToken, err: oauth2.ErrInvalidScope},
+		{name: "ShouldIssueOnlineWithAnAccessTokenWhenTheOnlineScopeIsConfigured", optedIn: true, required: []string{consts.ScopeOfflineAccess}, online: new(true), requested: consts.TokenTypeRFC8693AccessToken, issued: true, mode: oauth2.RefreshTokenModeOnline},
+		{name: "ShouldNotIssueOnlineWithAnAccessTokenWhenTheOnlineScopeIsNotConfigured", optedIn: true, required: []string{consts.ScopeOfflineAccess}, online: new(false), requested: consts.TokenTypeRFC8693AccessToken},
+		{name: "ShouldIssueAnOnlineRefreshTokenWhenTheOnlineScopeIsConfigured", optedIn: true, required: []string{consts.ScopeOfflineAccess}, online: new(true), requested: consts.TokenTypeRFC8693RefreshToken, mode: oauth2.RefreshTokenModeOnline},
+		{name: "ShouldRefuseAnOnlineRefreshTokenWhenTheOnlineScopeIsNotConfigured", optedIn: true, required: []string{consts.ScopeOfflineAccess}, online: new(false), requested: consts.TokenTypeRFC8693RefreshToken, err: oauth2.ErrInvalidScope},
 	}
 
 	for _, sc := range bindingExchangeStores() {
@@ -51,13 +51,13 @@ func TestTokenExchangeRefreshTokenOptIn(t *testing.T) {
 				client := store.GetClients()["my-client"].(*oauth2.DefaultClient)
 				token := chainSubjectToken(t, strategy, store, client, newOptInSubject(), true)
 
+				if tc.online != nil {
+					token = mintScopedRefreshToken(t.Context(), strategy, store, client, oauth2.Arguments{oauth2.ScopeOnlineAccess})
+				}
+
 				request := newLifetimeExchangeRequest(store, consts.TokenTypeRFC8693RefreshToken, token, tc.requested)
 				registered := &oauth2.DefaultRegisteredClient{DefaultClient: client, TokenExchangeRefreshToken: tc.optedIn, TokenExchangeOwnRefreshToken: true}
 				request.Client = registered
-
-				if tc.online != nil {
-					request.Client = &onlineRegisteredClient{DefaultRegisteredClient: registered, allow: *tc.online}
-				}
 
 				access := newLifetimeAccessTokenHandler(config, strategy, store)
 				access.RefreshTokenScopes = tc.required
@@ -68,6 +68,15 @@ func TestTokenExchangeRefreshTokenOptIn(t *testing.T) {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(refresh.HandleTokenEndpointRequest(t.Context(), request)))
 
 				refresh.RefreshTokenScopes = tc.required
+
+				if tc.online != nil {
+					request.GrantScope(oauth2.ScopeOnlineAccess)
+
+					if *tc.online {
+						access.RefreshTokenOnlineScopes = []string{oauth2.ScopeOnlineAccess}
+						refresh.RefreshTokenOnlineScopes = []string{oauth2.ScopeOnlineAccess}
+					}
+				}
 
 				response := oauth2.NewAccessResponse()
 
@@ -98,30 +107,31 @@ func TestTokenExchangeRefreshTokenOptIn(t *testing.T) {
 					assert.Equal(t, oauth2.RefreshTokenModeNone, request.GetSession().(oauth2.RefreshTokenModeSession).GetRefreshTokenMode())
 				}
 
-				if tc.requested == consts.TokenTypeRFC8693RefreshToken {
-					assert.NotEmpty(t, response.GetAccessToken())
+				issued := response.GetAccessToken()
 
-					return
+				if tc.requested != consts.TokenTypeRFC8693RefreshToken {
+					if !tc.issued {
+						assert.Empty(t, response.GetExtra(consts.FormParameterRefreshToken))
+
+						return
+					}
+
+					issued, _ = response.GetExtra(consts.FormParameterRefreshToken).(string)
 				}
 
-				if tc.issued {
-					assert.NotEmpty(t, response.GetExtra(consts.FormParameterRefreshToken))
-				} else {
-					assert.Empty(t, response.GetExtra(consts.FormParameterRefreshToken))
+				require.NotEmpty(t, issued)
+
+				stored, err := store.GetRefreshTokenSession(t.Context(), strategy.RefreshTokenSignature(t.Context(), issued), NewDefaultSession())
+				require.NoError(t, err)
+
+				if tc.mode == oauth2.RefreshTokenModeOnline {
+					assert.True(t, stored.GetGrantedScopes().Has(oauth2.ScopeOnlineAccess))
 				}
+
+				assert.Equal(t, request.GetSession().(oauth2.RefreshTokenModeSession).GetRefreshTokenMode(), stored.GetSession().(oauth2.RefreshTokenModeSession).GetRefreshTokenMode())
 			})
 		}
 	}
-}
-
-type onlineRegisteredClient struct {
-	*oauth2.DefaultRegisteredClient
-
-	allow bool
-}
-
-func (c *onlineRegisteredClient) GetAllowOnlineRefreshTokens() bool {
-	return c.allow
 }
 
 func TestCustomJWTIsNotConsumedWhenARefreshTokenIsNotPermitted(t *testing.T) {

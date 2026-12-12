@@ -543,6 +543,21 @@ func TestNewAccessRequestEdgeCases(t *testing.T) {
 			session:  new(DefaultSession),
 			expected: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Request parameter 'grant_type' is missing",
 		},
+		{
+			name: "ShouldFailWhenOfflineAndOnlineScopesAreRequested",
+			req: func() *http.Request {
+				form := url.Values{consts.FormParameterGrantType: {consts.GrantTypeRefreshToken}, consts.FormParameterScope: {"openid offline_access online_access"}}
+
+				return &http.Request{
+					Method:   http.MethodPost,
+					Header:   http.Header{},
+					PostForm: form,
+					Form:     form,
+				}
+			},
+			session:  new(DefaultSession),
+			expected: "The requested scope is invalid, unknown, or malformed. The 'online_access' scopes cannot be requested together with the 'offline' or 'offline_access' scopes.",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -550,7 +565,8 @@ func TestNewAccessRequestEdgeCases(t *testing.T) {
 			provider := &Fosite{
 				Store: mock.NewMockStorage(gomock.NewController(t)),
 				Config: &Config{
-					AudienceStrategy: DefaultAudienceStrategy,
+					AudienceStrategy:         DefaultAudienceStrategy,
+					RefreshTokenOnlineScopes: []string{ScopeOnlineAccess},
 				},
 			}
 

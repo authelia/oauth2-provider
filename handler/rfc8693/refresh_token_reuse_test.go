@@ -47,26 +47,25 @@ func TestRefreshTokenTypeHandlerAppliesTheRefreshTokenGrantChecks(t *testing.T) 
 		hint               string
 		revoked            bool
 		foreign            bool
-		online             *bool
+		online             []string
 	}{
 		{
-			name:               "ShouldAcceptAnOnlineSubjectTokenWhenTheClientAllowsOnlineRefreshTokens",
-			granted:            []string{consts.ScopeOpenID},
+			name:               "ShouldAcceptAnOnlineSubjectToken",
+			granted:            []string{consts.ScopeOpenID, oauth2.ScopeOnlineAccess},
 			refreshTokenScopes: offline,
-			online:             new(true),
+			online:             []string{oauth2.ScopeOnlineAccess},
 		},
 		{
-			name:               "ShouldAcceptAnOnlineActorTokenWhenTheClientAllowsOnlineRefreshTokens",
+			name:               "ShouldAcceptAnOnlineActorToken",
 			actor:              true,
-			granted:            []string{consts.ScopeOpenID},
+			granted:            []string{consts.ScopeOpenID, oauth2.ScopeOnlineAccess},
 			refreshTokenScopes: offline,
-			online:             new(true),
+			online:             []string{oauth2.ScopeOnlineAccess},
 		},
 		{
-			name:               "ShouldRejectAnOnlineSubjectTokenWhenTheClientDisallowsOnlineRefreshTokens",
-			granted:            []string{consts.ScopeOpenID},
+			name:               "ShouldRejectAnOnlineSubjectTokenWhenTheOnlineScopeIsNotConfigured",
+			granted:            []string{consts.ScopeOpenID, oauth2.ScopeOnlineAccess},
 			refreshTokenScopes: offline,
-			online:             new(false),
 			code:               http.StatusBadRequest,
 			hint:               hintNoRefreshTokenScope,
 		},
@@ -76,6 +75,14 @@ func TestRefreshTokenTypeHandlerAppliesTheRefreshTokenGrantChecks(t *testing.T) 
 			refreshTokenScopes: offline,
 			code:               http.StatusBadRequest,
 			hint:               hintNoRefreshTokenScope,
+		},
+		{
+			name:               "ShouldRejectASubjectTokenWithoutARefreshTokenScopeOrTheOnlineScope",
+			granted:            []string{consts.ScopeOpenID},
+			refreshTokenScopes: offline,
+			online:             []string{oauth2.ScopeOnlineAccess},
+			code:               http.StatusBadRequest,
+			hint:               "The refresh token was not granted scope offline or offline_access or online_access and may thus not be used for token exchange.",
 		},
 		{
 			name:               "ShouldRejectAnActorTokenWithoutARefreshTokenScope",
@@ -247,13 +254,14 @@ func TestRefreshTokenTypeHandlerAppliesTheRefreshTokenGrantChecks(t *testing.T) 
 				}
 
 				handler := &RefreshTokenTypeHandler{
-					Config:                 config,
-					RefreshTokenLifespan:   5 * time.Minute,
-					RefreshTokenScopes:     tc.refreshTokenScopes,
-					ScopeStrategy:          config.ScopeStrategy,
-					CoreStrategy:           validator,
-					Storage:                store,
-					TokenRevocationStorage: store,
+					Config:                   config,
+					RefreshTokenLifespan:     5 * time.Minute,
+					RefreshTokenScopes:       tc.refreshTokenScopes,
+					RefreshTokenOnlineScopes: tc.online,
+					ScopeStrategy:            config.ScopeStrategy,
+					CoreStrategy:             validator,
+					Storage:                  store,
+					TokenRevocationStorage:   store,
 				}
 
 				if tc.noRevocation {
@@ -261,10 +269,6 @@ func TestRefreshTokenTypeHandlerAppliesTheRefreshTokenGrantChecks(t *testing.T) 
 				}
 
 				client := ownRefreshTokenClient(store.GetClients()["my-client"])
-
-				if tc.online != nil {
-					client = &onlineRefreshTokenClient{Client: client, allow: *tc.online}
-				}
 
 				owner := client
 				if tc.foreign {
@@ -333,20 +337,6 @@ func TestRefreshTokenTypeHandlerAppliesTheRefreshTokenGrantChecks(t *testing.T) 
 			})
 		}
 	}
-}
-
-type onlineRefreshTokenClient struct {
-	oauth2.Client
-
-	allow bool
-}
-
-func (c *onlineRefreshTokenClient) GetAllowOnlineRefreshTokens() bool {
-	return c.allow
-}
-
-func (c *onlineRefreshTokenClient) GetAllowOwnRefreshTokenExchange() bool {
-	return true
 }
 
 type failingRefreshTokenStrategy struct {

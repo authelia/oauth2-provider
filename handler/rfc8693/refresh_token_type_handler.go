@@ -53,6 +53,10 @@ type RefreshTokenTypeHandler struct {
 
 	RefreshTokenScopes []string
 
+	// RefreshTokenOnlineScopes are the scopes which give a grant without any of the RefreshTokenScopes an online refresh
+	// token; see oauth2.RefreshTokenModeOnline. Disabled when empty.
+	RefreshTokenOnlineScopes []string
+
 	ScopeStrategy oauth2.ScopeStrategy
 
 	// AudienceStrategy and ResourceStrategy match the targets of an exchange against the client and the subject token.
@@ -256,8 +260,8 @@ func (c *RefreshTokenTypeHandler) validateIDTokenGrant(ctx context.Context, requ
 }
 
 func (c *RefreshTokenTypeHandler) validateRefreshTokenUse(client oauth2.Client, or oauth2.Requester) (err error) {
-	if !oauth2.IsRefreshTokenModeAllowed(client, oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, or.GetGrantedScopes())) {
-		return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The refresh token was not granted scope %s and may thus not be used for token exchange.", strings.Join(c.RefreshTokenScopes, " or ")))
+	if oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, c.RefreshTokenOnlineScopes, or.GetGrantedScopes()) == oauth2.RefreshTokenModeNone {
+		return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The refresh token was not granted scope %s and may thus not be used for token exchange.", strings.Join(c.refreshTokenScopeNames(), " or ")))
 	}
 
 	// A refresh token is only usable while its client may use the refresh_token grant, as ID-JAG draft 06 Section 4.3.3
@@ -427,10 +431,10 @@ func (c *RefreshTokenTypeHandler) issue(ctx context.Context, request oauth2.Acce
 		return errors.WithStack(oauth2.ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client is not registered for the '%s' grant type and so cannot be issued a refresh token via token exchange.", consts.GrantTypeRefreshToken))
 	}
 
-	mode := oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, request.GetGrantedScopes())
+	mode := oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, c.RefreshTokenOnlineScopes, request.GetGrantedScopes())
 
-	if !oauth2.IsRefreshTokenModeAllowed(request.GetClient(), mode) {
-		return errors.WithStack(oauth2.ErrInvalidScope.WithHintf("The token exchange request was not granted any of the scopes (%s) required by the authorization server to issue a refresh token.", strings.Join(c.RefreshTokenScopes, ", ")))
+	if mode == oauth2.RefreshTokenModeNone {
+		return errors.WithStack(oauth2.ErrInvalidScope.WithHintf("The token exchange request was not granted any of the scopes (%s) required by the authorization server to issue a refresh token.", strings.Join(c.refreshTokenScopeNames(), ", ")))
 	}
 
 	var subject oauth2.Requester
@@ -473,7 +477,7 @@ func (c *RefreshTokenTypeHandler) issue(ctx context.Context, request oauth2.Acce
 		return err
 	}
 
-	oauth2.RecordRefreshTokenMode(requester.GetSession(), oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, requester.GetGrantedScopes()))
+	oauth2.RecordRefreshTokenMode(requester.GetSession(), oauth2.GetRefreshTokenModeForScopes(c.RefreshTokenScopes, c.RefreshTokenOnlineScopes, requester.GetGrantedScopes()))
 
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6.1
 	if oauth2.IsAuthorizationDetailsEnabled(ctx, c.Config) {
@@ -589,3 +593,7 @@ func (c *RefreshTokenTypeHandler) issues(identifier string) bool {
 }
 
 var _ oauth2.TokenEndpointHandler = (*RefreshTokenTypeHandler)(nil)
+
+func (c *RefreshTokenTypeHandler) refreshTokenScopeNames() (names []string) {
+	return append(append(make([]string, 0, len(c.RefreshTokenScopes)+len(c.RefreshTokenOnlineScopes)), c.RefreshTokenScopes...), c.RefreshTokenOnlineScopes...)
+}

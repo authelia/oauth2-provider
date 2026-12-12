@@ -17,24 +17,11 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-type onlineRefreshTokenClient struct {
-	*oauth2.DefaultClient
-
-	allow bool
-}
-
-func (c *onlineRefreshTokenClient) GetAllowOnlineRefreshTokens() bool {
-	return c.allow
-}
-
-func newOnlineRefreshTokenClient(allow bool) *onlineRefreshTokenClient {
-	return &onlineRefreshTokenClient{
-		DefaultClient: &oauth2.DefaultClient{
-			ID:         "foo",
-			GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
-			Scopes:     []string{"foo", consts.ScopeOffline, consts.ScopeOfflineAccess},
-		},
-		allow: allow,
+func newOnlineRefreshTokenClient() *oauth2.DefaultClient {
+	return &oauth2.DefaultClient{
+		ID:         "foo",
+		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
+		Scopes:     []string{"foo", consts.ScopeOffline, consts.ScopeOfflineAccess, oauth2.ScopeOnlineAccess},
 	}
 }
 
@@ -65,17 +52,16 @@ func TestAuthorizeCodeGrantOnlineRefreshToken(t *testing.T) {
 		name     string
 		scopes   []string
 		granted  oauth2.Arguments
-		allow    bool
-		stored   *bool
+		online   []string
 		expected oauth2.RefreshTokenMode
 	}{
-		{"ShouldIssueOfflineWithOfflineAccess", nil, oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, false, nil, oauth2.RefreshTokenModeOffline},
-		{"ShouldIssueOfflineWithOfflineAccessWhenOnlineIsAllowed", nil, oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, true, nil, oauth2.RefreshTokenModeOffline},
-		{"ShouldNotIssueWithoutOfflineAccess", nil, oauth2.Arguments{"foo"}, false, nil, oauth2.RefreshTokenModeNone},
-		{"ShouldIssueOnlineWithoutOfflineAccessWhenAllowed", nil, oauth2.Arguments{"foo"}, true, nil, oauth2.RefreshTokenModeOnline},
-		{"ShouldIssueOfflineWithoutRefreshTokenScopes", []string{}, oauth2.Arguments{"foo"}, false, nil, oauth2.RefreshTokenModeOffline},
-		{"ShouldIssueOnlineWhenTheAuthenticatedClientNowAllowsIt", nil, oauth2.Arguments{"foo"}, true, new(false), oauth2.RefreshTokenModeOnline},
-		{"ShouldNotIssueOnlineWhenTheAuthenticatedClientNoLongerAllowsIt", nil, oauth2.Arguments{"foo"}, false, new(true), oauth2.RefreshTokenModeNone},
+		{"ShouldIssueOfflineWithOfflineAccess", nil, oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, nil, oauth2.RefreshTokenModeOffline},
+		{"ShouldIssueOfflineWithOfflineAccessAndOnlineAccess", nil, oauth2.Arguments{"foo", consts.ScopeOfflineAccess, oauth2.ScopeOnlineAccess}, []string{oauth2.ScopeOnlineAccess}, oauth2.RefreshTokenModeOffline},
+		{"ShouldNotIssueWithoutOfflineAccess", nil, oauth2.Arguments{"foo"}, nil, oauth2.RefreshTokenModeNone},
+		{"ShouldNotIssueWithoutOfflineAccessOrOnlineAccess", nil, oauth2.Arguments{"foo"}, []string{oauth2.ScopeOnlineAccess}, oauth2.RefreshTokenModeNone},
+		{"ShouldIssueOnlineWithOnlineAccess", nil, oauth2.Arguments{"foo", oauth2.ScopeOnlineAccess}, []string{oauth2.ScopeOnlineAccess}, oauth2.RefreshTokenModeOnline},
+		{"ShouldNotIssueOnlineWhenTheOnlineScopeIsNotConfigured", nil, oauth2.Arguments{"foo", oauth2.ScopeOnlineAccess}, nil, oauth2.RefreshTokenModeNone},
+		{"ShouldIssueOfflineWithoutRefreshTokenScopes", []string{}, oauth2.Arguments{"foo"}, nil, oauth2.RefreshTokenModeOffline},
 	}
 
 	for _, s := range onlineRefreshTokenStores() {
@@ -83,12 +69,7 @@ func TestAuthorizeCodeGrantOnlineRefreshToken(t *testing.T) {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := s.new()
 				strategy := &hmacshaStrategy
-				client := newOnlineRefreshTokenClient(tc.allow)
-
-				stored := client
-				if tc.stored != nil {
-					stored = newOnlineRefreshTokenClient(*tc.stored)
-				}
+				client := newOnlineRefreshTokenClient()
 
 				handler := AuthorizeExplicitGrantHandler{
 					CoreStorage:           store,
@@ -101,6 +82,8 @@ func TestAuthorizeCodeGrantOnlineRefreshToken(t *testing.T) {
 						AccessTokenLifespan:   time.Minute,
 						AuthorizeCodeLifespan: time.Minute,
 						RefreshTokenScopes:    tc.scopes,
+
+						RefreshTokenOnlineScopes: tc.online,
 					},
 				}
 
@@ -109,7 +92,7 @@ func TestAuthorizeCodeGrantOnlineRefreshToken(t *testing.T) {
 
 				authorize := &oauth2.AuthorizeRequest{
 					Request: oauth2.Request{
-						Client:         stored,
+						Client:         client,
 						Form:           url.Values{},
 						RequestedScope: tc.granted,
 						GrantedScope:   tc.granted,
@@ -161,20 +144,21 @@ func TestRefreshGrantOnlineRefreshToken(t *testing.T) {
 		name     string
 		granted  oauth2.Arguments
 		scope    string
-		allow    bool
+		online   []string
 		disable  bool
 		expected oauth2.RefreshTokenMode
 		err      error
 	}{
-		{name: "ShouldRedeemOnlineWhenAllowed", granted: oauth2.Arguments{"foo"}, allow: true, expected: oauth2.RefreshTokenModeOnline},
-		{name: "ShouldRejectOnlineWhenNotAllowed", granted: oauth2.Arguments{"foo"}, err: oauth2.ErrInvalidGrant},
-		{name: "ShouldRedeemOfflineWhenOnlineIsNotAllowed", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, expected: oauth2.RefreshTokenModeOffline},
-		{name: "ShouldKeepOfflineWhenOnlineIsAllowed", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, allow: true, expected: oauth2.RefreshTokenModeOffline},
-		{name: "ShouldKeepOfflineWithoutRotationWhenOnlineIsAllowed", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, allow: true, disable: true, expected: oauth2.RefreshTokenModeOffline},
-		{name: "ShouldKeepOfflineWhenTheRefreshNarrowsOfflineAccessAway", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, scope: "foo", allow: true, expected: oauth2.RefreshTokenModeOffline},
-		{name: "ShouldKeepOfflineWhenTheRefreshNarrowsOfflineAccessAwayAndOnlineIsNotAllowed", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, scope: "foo", expected: oauth2.RefreshTokenModeOffline},
-		{name: "ShouldKeepThePresentedModeWithoutRotation", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, scope: "foo", allow: true, disable: true, expected: oauth2.RefreshTokenModeOffline},
-		{name: "ShouldRejectOnlineWithoutRotationWhenNotAllowed", granted: oauth2.Arguments{"foo"}, disable: true, err: oauth2.ErrInvalidGrant},
+		{name: "ShouldRedeemOnline", granted: oauth2.Arguments{"foo", oauth2.ScopeOnlineAccess}, online: []string{oauth2.ScopeOnlineAccess}, expected: oauth2.RefreshTokenModeOnline},
+		{name: "ShouldRejectOnlineWhenTheOnlineScopeIsNotConfigured", granted: oauth2.Arguments{"foo", oauth2.ScopeOnlineAccess}, err: oauth2.ErrInvalidGrant},
+		{name: "ShouldRejectWithoutOfflineAccessOrOnlineAccess", granted: oauth2.Arguments{"foo"}, online: []string{oauth2.ScopeOnlineAccess}, err: oauth2.ErrInvalidGrant},
+		{name: "ShouldRedeemOfflineWhenTheOnlineScopeIsNotConfigured", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, expected: oauth2.RefreshTokenModeOffline},
+		{name: "ShouldKeepOfflineWhenTheOnlineScopeIsConfigured", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, online: []string{oauth2.ScopeOnlineAccess}, expected: oauth2.RefreshTokenModeOffline},
+		{name: "ShouldKeepOfflineWithoutRotationWhenTheOnlineScopeIsConfigured", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, online: []string{oauth2.ScopeOnlineAccess}, disable: true, expected: oauth2.RefreshTokenModeOffline},
+		{name: "ShouldKeepOfflineWhenTheRefreshNarrowsOfflineAccessAway", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, scope: "foo", online: []string{oauth2.ScopeOnlineAccess}, expected: oauth2.RefreshTokenModeOffline},
+		{name: "ShouldKeepOfflineWhenTheRefreshNarrowsOfflineAccessAwayAndTheOnlineScopeIsNotConfigured", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, scope: "foo", expected: oauth2.RefreshTokenModeOffline},
+		{name: "ShouldKeepThePresentedModeWithoutRotation", granted: oauth2.Arguments{"foo", consts.ScopeOfflineAccess}, scope: "foo", online: []string{oauth2.ScopeOnlineAccess}, disable: true, expected: oauth2.RefreshTokenModeOffline},
+		{name: "ShouldRejectOnlineWithoutRotationWhenTheOnlineScopeIsNotConfigured", granted: oauth2.Arguments{"foo", oauth2.ScopeOnlineAccess}, disable: true, err: oauth2.ErrInvalidGrant},
 	}
 
 	for _, s := range onlineRefreshTokenStores() {
@@ -182,7 +166,7 @@ func TestRefreshGrantOnlineRefreshToken(t *testing.T) {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := s.new()
 				strategy := &hmacshaStrategy
-				client := newOnlineRefreshTokenClient(tc.allow)
+				client := newOnlineRefreshTokenClient()
 				now := time.Now().UTC()
 
 				original := &oauth2.Request{
@@ -194,7 +178,7 @@ func TestRefreshGrantOnlineRefreshToken(t *testing.T) {
 					Session: &oauth2.DefaultSession{
 						Subject:          "peter",
 						ExpiresAt:        map[oauth2.TokenType]time.Time{oauth2.RefreshToken: now.Add(time.Hour)},
-						RefreshTokenMode: oauth2.GetRefreshTokenModeForScopes([]string{consts.ScopeOffline, consts.ScopeOfflineAccess}, tc.granted),
+						RefreshTokenMode: oauth2.GetRefreshTokenModeForScopes([]string{consts.ScopeOffline, consts.ScopeOfflineAccess}, []string{oauth2.ScopeOnlineAccess}, tc.granted),
 					},
 					Form: url.Values{},
 				}
@@ -218,6 +202,7 @@ func TestRefreshGrantOnlineRefreshToken(t *testing.T) {
 						ScopeStrategy:               oauth2.HierarchicScopeStrategy,
 						AudienceStrategy:            oauth2.DefaultAudienceStrategy,
 						DisableRefreshTokenRotation: tc.disable,
+						RefreshTokenOnlineScopes:    tc.online,
 					},
 				}
 

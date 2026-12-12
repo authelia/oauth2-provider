@@ -187,7 +187,7 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 
 	now := time.Now().UTC()
 
-	mode := getRefreshTokenMode(ctx, c.Config, authorizeRequest, request.GetClient())
+	mode := getRefreshTokenMode(ctx, c.Config, authorizeRequest)
 
 	oauth2.RecordRefreshTokenMode(request.GetSession(), mode)
 
@@ -227,20 +227,29 @@ func (c *AuthorizeExplicitGrantHandler) isTokenRequestRedirectURIOptional(ctx co
 	return ok && provider.GetTokenRequestRedirectURIOptional(ctx)
 }
 
-func canIssueRefreshToken(ctx context.Context, config oauth2.RefreshTokenScopesProvider, request oauth2.Requester, client oauth2.Client) (issue bool) {
-	return getRefreshTokenMode(ctx, config, request, client) != oauth2.RefreshTokenModeNone
+type refreshTokenModeProvider interface {
+	oauth2.RefreshTokenScopesProvider
+	oauth2.RefreshTokenOnlineScopesProvider
 }
 
-func getRefreshTokenMode(ctx context.Context, config oauth2.RefreshTokenScopesProvider, request oauth2.Requester, client oauth2.Client) (mode oauth2.RefreshTokenMode) {
+func canIssueRefreshToken(ctx context.Context, config refreshTokenModeProvider, request oauth2.Requester) (issue bool) {
+	return getRefreshTokenMode(ctx, config, request) != oauth2.RefreshTokenModeNone
+}
+
+func getRefreshTokenMode(ctx context.Context, config refreshTokenModeProvider, request oauth2.Requester) (mode oauth2.RefreshTokenMode) {
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeRefreshToken) {
 		return oauth2.RefreshTokenModeNone
 	}
 
-	if mode = oauth2.GetRefreshTokenModeForScopes(config.GetRefreshTokenScopes(ctx), request.GetGrantedScopes()); !oauth2.IsRefreshTokenModeAllowed(client, mode) {
-		return oauth2.RefreshTokenModeNone
-	}
+	return getRefreshTokenModeForScopes(ctx, config, request.GetGrantedScopes())
+}
 
-	return mode
+func getRefreshTokenModeForScopes(ctx context.Context, config refreshTokenModeProvider, granted oauth2.Arguments) (mode oauth2.RefreshTokenMode) {
+	return oauth2.GetRefreshTokenModeForScopes(config.GetRefreshTokenScopes(ctx), config.GetRefreshTokenOnlineScopes(ctx), granted)
+}
+
+func refreshTokenScopeNames(scopes, online []string) (names []string) {
+	return append(append(make([]string, 0, len(scopes)+len(online)), scopes...), online...)
 }
 
 // PopulateTokenEndpointResponse implements oauth2.TokenEndpointHandler.
@@ -312,7 +321,7 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 
 	var refresh, refreshSignature string
 
-	if canIssueRefreshToken(ctx, c.Config, ar, request.GetClient()) {
+	if canIssueRefreshToken(ctx, c.Config, ar) {
 		if refresh, refreshSignature, err = c.RefreshTokenStrategy.GenerateRefreshToken(ctx, request); err != nil {
 			return errorsx.WithStack(oauth2.ServerFailureError(err))
 		}

@@ -16,7 +16,8 @@ import (
 // NewAuthorizeResponse dispatches the authorize request to each configured AuthorizeEndpointHandler to produce the
 // response parameters. Returns ErrUnsupportedResponseType when not every requested response_type was handled, or
 // ErrUnsupportedResponseMode if the negotiated response mode would expose tokens via the URL query for a flow that
-// defaults to fragment delivery.
+// defaults to fragment delivery. When grant management is enabled the granted values of the request are restored
+// if an error is returned, so a retry does not take the permissions of a merged grant as approved.
 func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequester, session Session) (responder AuthorizeResponder, err error) {
 	var response = &AuthorizeResponse{
 		Header:     http.Header{},
@@ -25,6 +26,16 @@ func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequ
 
 	ctx = context.WithValue(ctx, AuthorizeRequestContextKey, request)
 	ctx = context.WithValue(ctx, AuthorizeResponseContextKey, response)
+
+	if IsGrantManagementEnabled(ctx, f.Config) {
+		granted := newGrantedValues(request)
+
+		defer func() {
+			if err != nil {
+				granted.restore(request)
+			}
+		}()
+	}
 
 	request.SetSession(session)
 
@@ -40,6 +51,10 @@ func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequ
 		if err = h.BindAuthorizeRequest(ctx, request); err != nil {
 			return nil, err
 		}
+	}
+
+	if err = validateGrantMergeRestorable(request, session); err != nil {
+		return nil, err
 	}
 
 	for _, h := range f.Config.GetAuthorizeEndpointHandlers(ctx) {

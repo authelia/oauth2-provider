@@ -150,7 +150,7 @@ func (f *Fosite) ApproveBackChannelAuthentication(ctx context.Context, request B
 		return nil, err
 	}
 
-	if err = validateSessionBindingCarry(restored, session); err != nil {
+	if err = validateBackChannelAuthenticationCarry(request, restored, session); err != nil {
 		return nil, err
 	}
 
@@ -187,6 +187,8 @@ func (f *Fosite) ApproveBackChannelAuthentication(ctx context.Context, request B
 		return nil, err
 	}
 
+	granted := newGrantedValues(request)
+
 	if request.GetDeliveryMode() == consts.CIBAModePush {
 		result, err = f.approveBackChannelAuthenticationPush(ctx, request, restored)
 	} else {
@@ -195,11 +197,20 @@ func (f *Fosite) ApproveBackChannelAuthentication(ctx context.Context, request B
 
 	if err != nil {
 		request.SetSession(restored)
+		granted.restore(request)
 
 		return result, err
 	}
 
 	return result, nil
+}
+
+func validateBackChannelAuthenticationCarry(request BackChannelAuthenticationRequester, restored, session Session) (err error) {
+	if err = validateSessionBindingCarry(restored, session); err != nil {
+		return err
+	}
+
+	return validateGrantMergeRestorable(request, restored)
 }
 
 // DenyBackChannelAuthentication records the end user's denial of the authentication request and runs the decision

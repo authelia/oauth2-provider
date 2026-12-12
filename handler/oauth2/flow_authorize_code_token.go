@@ -165,6 +165,10 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		return err
 	}
 
+	if _, err = grantedScopes(ctx, c.Config, request, authorizeRequest); err != nil {
+		return err
+	}
+
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6
 	var details oauth2.AuthorizationDetails
 
@@ -296,7 +300,13 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 		return errorsx.WithStack(errCodeValidation(err, oauth2.ErrInvalidGrant))
 	}
 
-	for _, scope := range ar.GetGrantedScopes() {
+	var scopes oauth2.Arguments
+
+	if scopes, err = grantedScopes(ctx, c.Config, request, ar); err != nil {
+		return err
+	}
+
+	for _, scope := range scopes {
 		request.GrantScope(scope)
 	}
 

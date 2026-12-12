@@ -13,11 +13,42 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/oauth2"
+	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/internal/clone/clonetest"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 )
+
+func TestStoredTokenSessionRestoresTheGrantOfAnotherSessionType(t *testing.T) {
+	types := map[string]func() oauth2.Session{
+		"Default":  func() oauth2.Session { return &oauth2.DefaultSession{} },
+		"OpenID":   func() oauth2.Session { return openid.NewDefaultSession() },
+		"JWT":      func() oauth2.Session { return &hoauth2.JWTSession{} },
+		"Exchange": func() oauth2.Session { return NewDefaultSession() },
+	}
+
+	permissions := &oauth2.GrantPermissions{Scopes: []oauth2.GrantScope{{Scope: "read", Resource: []string{"https://rs1"}}}}
+
+	for from, stored := range types {
+		for to, target := range types {
+			t.Run(from+"To"+to, func(t *testing.T) {
+				session := stored()
+				session.(oauth2.GrantManagementSession).SetGrantID("grant-1")
+				session.(oauth2.GrantManagementSession).SetGrantPermissions(permissions)
+
+				data, err := json.Marshal(session)
+				require.NoError(t, err)
+
+				restored := target()
+				require.NoError(t, json.Unmarshal(data, &storedTokenSession{Session: restored}))
+
+				assert.Equal(t, "grant-1", restored.(oauth2.GrantManagementSession).GetGrantID())
+				assert.Equal(t, permissions, restored.(oauth2.GrantManagementSession).GetGrantPermissions())
+			})
+		}
+	}
+}
 
 func TestDefaultSessionSetClaimActor(t *testing.T) {
 	act := map[string]any{consts.ClaimSubject: "actor"}
@@ -142,6 +173,23 @@ func TestDefaultSessionClone(t *testing.T) {
 				ApprovalID:                           "approval",
 				UserCodeBindingSubject:               "peter",
 				RequestedAt:                          now,
+				GrantID:                              "grant-1",
+				GrantManagementAction:                oauth2.GrantManagementActionMerge,
+				GrantGeneration:                      3,
+				GrantApprovedAt:                      time.Unix(1700000000, 0).UTC(),
+				GrantPermissions: &oauth2.GrantPermissions{
+					Scopes: []oauth2.GrantScope{{Scope: "read", Resource: []string{"https://rs1"}, Audience: []string{"https://rs1"}}},
+					Claims: []string{"email"},
+					AuthorizationDetails: oauth2.AuthorizationDetails{{
+						Type:       "account_information",
+						Locations:  []string{"https://rs1"},
+						Actions:    []string{"read"},
+						DataTypes:  []string{"balances"},
+						Identifier: new("account-1"),
+						Privileges: []string{"admin"},
+						Extra:      map[string]any{"limit": map[string]any{"currency": "EUR"}},
+					}},
+				},
 			},
 			ActorToken:     map[string]any{consts.ClaimSubject: "actor"},
 			SubjectToken:   map[string]any{consts.ClaimSubject: "peter"},

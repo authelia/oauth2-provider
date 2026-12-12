@@ -157,6 +157,10 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client ID from this request does not match the one from the authorize request."))
 	}
 
+	if _, err = grantedScopes(ctx, c.Config, request, deviceRequester); err != nil {
+		return err
+	}
+
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6
 	var details oauth2.AuthorizationDetails
 
@@ -313,7 +317,13 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 		return errorsx.WithStack(errCodeValidation(err, oauth2.ErrInvalidGrant))
 	}
 
-	for _, scope := range ar.GetGrantedScopes() {
+	var scopes oauth2.Arguments
+
+	if scopes, err = grantedScopes(ctx, c.Config, request, ar); err != nil {
+		return err
+	}
+
+	for _, scope := range scopes {
 		request.GrantScope(scope)
 	}
 

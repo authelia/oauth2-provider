@@ -219,7 +219,16 @@ func (f *Fosite) notifyBackChannelPushError(ctx context.Context, request BackCha
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3.1
 func (f *Fosite) issueBackChannelPushAccessResponse(ctx context.Context, request BackChannelAuthenticationRequester) (response AccessResponder, err error) {
-	if response, err = f.issueInternalAccessResponse(ctx, newBackChannelPushAccessRequest(request)); err != nil {
+	requester := newBackChannelPushAccessRequest(request)
+
+	// A token request naming no target is issued for every granted one, which a merge may have added.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc8707#section-2
+	if isGrantMerge(request) && len(request.GetRequestedAudience())+len(request.GetRequestedResource()) != 0 && len(requester.GetRequestedAudience())+len(requester.GetRequestedResource()) == 0 {
+		return nil, errorsx.WithStack(ErrInvalidTarget.WithDebug("None of the targets the backchannel authentication request named were granted."))
+	}
+
+	if response, err = f.issueInternalAccessResponse(ctx, requester); err != nil {
 		return nil, err
 	}
 
@@ -232,7 +241,10 @@ func (f *Fosite) issueBackChannelPushAccessResponse(ctx context.Context, request
 
 // newBackChannelPushAccessRequest builds the token request of an approved push request from the stored request. It
 // names no audience, resource or authorization details, so the grant handler applies those granted, as for a token
-// request naming none.
+// request naming none. One whose approval merged a grant names the granted targets of the request instead, as its
+// client cannot name any and the scopes approved for the grant may differ by target.
+//
+// See: https://www.rfc-editor.org/rfc/rfc8707#section-2
 func newBackChannelPushAccessRequest(request BackChannelAuthenticationRequester) (requester *AccessRequest) {
 	requester = NewAccessRequest(request.GetSession().Clone())
 	requester.Client = request.GetClient()
@@ -245,7 +257,28 @@ func newBackChannelPushAccessRequest(request BackChannelAuthenticationRequester)
 
 	requester.SetRequestedScopes(request.GetRequestedScopes())
 
+	if isGrantMerge(request) {
+		requester.SetRequestedAudience(intersectArguments(request.GetRequestedAudience(), request.GetGrantedAudience()))
+		requester.SetRequestedResource(intersectArguments(request.GetRequestedResource(), request.GetGrantedResource()))
+	}
+
 	return requester
+}
+
+func isGrantMerge(request Requester) bool {
+	session, ok := request.GetSession().(GrantManagementSession)
+
+	return ok && session.GetGrantManagementAction() == GrantManagementActionMerge
+}
+
+func intersectArguments(values, allowed Arguments) (both Arguments) {
+	for _, value := range values {
+		if allowed.Has(value) {
+			both = append(both, value)
+		}
+	}
+
+	return both
 }
 
 // backChannelIssuanceFailureCause returns the failure cause recorded for an issuance error.

@@ -94,6 +94,7 @@ finalized, so support for one may change in any release.
 | [FAPI 2.0 Security Profile](https://openid.net/specs/fapi-security-profile-2_0-final.html)                                                      |   ✅   |                          | Applied by `compose.ApplyFAPI2SecurityProfile` and checked by `compose.ValidateFAPI2SecurityProfile`, or per client by `compose.ValidateFAPI2SecurityProfileClientSupport`; neither checks client registrations or a signer reporting no algorithms. Transport security and resource server checks are left to the application                      |
 | [FAPI 2.0 Message Signing](https://openid.net/specs/fapi-message-signing-2_0-final.html)                                                        |   ✅   |                          | Applied by `compose.ApplyFAPI2MessageSigning` and checked by `compose.ValidateFAPI2MessageSigning`, per part                                                                                                                                                                                                                                        |
 | [FAPI Client Initiated Backchannel Authentication Profile](https://openid.github.io/fapi/fapi-ciba.html)                                        |   ✅   | Editor's copy 2026-11-18 | Applied by `compose.ApplyFAPICIBAProfile` and checked by `compose.ValidateFAPICIBAProfile`, on the FAPI 2.0 Security Profile                                                                                                                                                                                                                        |
+| [Grant Management for OAuth 2.0](https://openid.net/specs/oauth-v2-grant-management.html)                                                       |   ✅   | `draft-03`               | Opt-in, for authorization, PAR, JAR and CIBA requests, with the query and revoke API; see [Grant Management](#grant-management). Sharing a grant among the client IDs of one client is not implemented, and the API route and expiring grants are left to the application                                                                           |
 
 ### OpenID Connect 1.0
 
@@ -167,7 +168,6 @@ Drafts adopted by the IETF OAuth Working Group or the OpenID Foundation which ar
 | [OpenID Connect Advanced Syntax for Claims (ASC) 1.0](https://openid.net/specs/openid-connect-advanced-syntax-for-claims-1_0.html) |   ❌   | `draft-02` |       |
 | [OpenID Connect Native SSO for Mobile Apps 1.0](https://openid.net/specs/openid-connect-native-sso-1_0.html)                       |   ❌   | `draft-07` |       |
 | [Self-Issued OpenID Provider v2](https://openid.net/specs/openid-connect-self-issued-v2-1_0.html)                                  |   ❌   | `draft-13` |       |
-| [Grant Management for OAuth 2.0](https://openid.net/specs/oauth-v2-grant-management.html)                                          |   ❌   | `draft-03` |       |
 
 ### Not Yet Supported: Published
 
@@ -452,6 +452,39 @@ omit `redirect_uri`, access tokens in the URI query ignored, and a `RefreshToken
 `compose.ApplyOAuth21Profile` caps at `RefreshTokenLifespan`, so a rotated refresh token never outlives the first. It
 does not set `Issuer`, and does not check the clients, such as their redirect URI comparison strategy or their own
 lifespans, or a custom `RedirectSecureChecker`.
+
+### Grant Management
+
+[Grant Management for OAuth 2.0](https://openid.net/specs/oauth-v2-grant-management.html) is disabled by default.
+Registering `compose.GrantManagementFactory`, before `compose.CIBADecisionFactory`, and setting `Config.GrantManagement`
+enables it. The storage must implement `GrantManagementStorage` and the sessions `GrantManagementSession`. The following
+are the responsibility of the application.
+
+- **Update grants conditionally**: `UpdateGrant` must store a grant only when its `Version` is still the stored one, as
+  one atomic operation, and otherwise return `ErrSerializationFailure`. Concurrent requests can lose permissions or
+  leave tokens unrevoked without it. Change a grant through `oauth2.ModifyGrant`, which retries on a conflict, and
+  remove permissions with `Grant.RemovePermissions`, so an authorization approved before then cannot restore them. A
+  refused `UpdateGrant` must leave an open transaction usable and the next `GetGrant` must see the change, so use an
+  isolation level no stricter than READ COMMITTED. Keep `ApprovedAt` to the microsecond, as it decides which of two
+  overlapping replacements applies.
+- **Serve the API**: route `GET` and `DELETE` on the grant resource URL to `GrantManagementProvider` over TLS, and set
+  `GrantManagementConfig.Endpoint` to its base URL
+  ([Section 6.2](https://openid.net/specs/oauth-v2-grant-management.html#section-6.2)). Permit the
+  `grant_management_query` and `grant_management_revoke` scopes only to the clients which need them.
+- **Show what a merge grants**: a merge adds the stored permissions of the grant to the authorization when it is
+  approved, so the resource owner should be told that the tokens carry those as well.
+- **Name the targets of a token**: an access token only carries the scopes approved for every `resource` and `audience`
+  it is issued for. After a merge of permissions for different ones, a client should name those it wants a token for. A
+  token request naming none is for all of them, and is refused with `invalid_target` when no scope was approved for all
+  ([RFC 8707 Section 2](https://datatracker.ietf.org/doc/html/rfc8707#section-2)).
+- **Expire and remove grants**: the library sets no `ExpiresAt` and removes a grant only when it is revoked. Call
+  `RevokeGrant` to remove one, which also revokes its tokens
+  ([Section 5.6](https://openid.net/specs/oauth-v2-grant-management.html#section-5.6)). Do so for a grant whose
+  `ClaimedAt` is still zero a reasonable time after it was created, as its tokens were never issued
+  ([Section 5.6.1](https://openid.net/specs/oauth-v2-grant-management.html#section-5.6.1)).
+- **Account for self-contained access tokens**: a resource server which validates a JWT access token without
+  introspection accepts it until it expires, even after its grant is replaced or revoked, so keep its lifespan short
+  ([Section 10](https://openid.net/specs/oauth-v2-grant-management.html#section-10)).
 
 ### Shared Signals Transmitter
 

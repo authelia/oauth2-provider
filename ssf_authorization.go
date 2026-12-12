@@ -42,29 +42,13 @@ func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, sessi
 		return nil, nil, errorsx.WithStack(ErrServerError.WithDebug("The Shared Signals Framework transmitter is not configured with an audience."))
 	}
 
-	var token string
-
-	if token, err = ssfCredentialFromRequest(r, f.Config.GetDPoPEnabled(ctx)); err != nil {
-		return nil, nil, err
-	}
-
-	if token == "" {
-		return nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The request did not include an Access Token."))
-	}
-
 	var (
-		use TokenUse
-		ar  AccessRequester
+		token string
+		ar    AccessRequester
 	)
 
-	use, ar, err = f.IntrospectToken(ctx, token, AccessToken, session)
-
-	if failure, ok := IntrospectionServerFailure(err); ok {
-		return nil, nil, failure
-	} else if err != nil {
-		return nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithWrap(err).WithDebugError(err))
-	} else if use != "" && use != AccessToken {
-		return nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebugf("The credential was of type '%s' rather than 'access_token'.", use))
+	if token, ar, err = f.introspectBearerCredential(ctx, r, session); err != nil {
+		return nil, nil, err
 	}
 
 	scopes := []string{consts.ScopeSSFManage}
@@ -103,11 +87,11 @@ func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, sessi
 	return ar, storage, nil
 }
 
-// ssfCredentialFromRequest returns the token of the Authorization header, or empty when it has no Bearer credential
+// bearerCredentialFromRequest returns the token of the Authorization header, or empty when it has no Bearer credential
 // and, where dpop permits the scheme, no DPoP credential. An 'access_token' parameter is never used as the token (CAEP
 // profile Section 2.7.2), and is rejected alongside a token in the header (RFC 6750 Section 2). A form body is not
 // parsed here, as these endpoints reject one.
-func ssfCredentialFromRequest(r *http.Request, dpop bool) (token string, err error) {
+func bearerCredentialFromRequest(r *http.Request, dpop bool) (token string, err error) {
 	var scheme, value string
 
 	if scheme, value, err = AuthorizationCredentialFromRequest(r); err != nil {

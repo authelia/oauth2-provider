@@ -236,6 +236,30 @@ func validateBearerSenderConstrained(ctx context.Context, config BearerAuthoriza
 		WithDebug("Sender-constrained access tokens are enforced, so every credential presented to authenticate a request must be bound to a DPoP key or a client certificate, but this credential records no binding of an enabled method."))
 }
 
+func (f *Fosite) introspectBearerCredential(ctx context.Context, r *http.Request, session Session) (token string, requester AccessRequester, err error) {
+	if token, err = bearerCredentialFromRequest(r, f.Config.GetDPoPEnabled(ctx)); err != nil {
+		return "", nil, err
+	}
+
+	if token == "" {
+		return "", nil, errorsx.WithStack(ErrInvalidToken.WithHint("The request did not include an Access Token."))
+	}
+
+	var use TokenUse
+
+	use, requester, err = f.IntrospectToken(ctx, token, AccessToken, session)
+
+	if failure, ok := IntrospectionServerFailure(err); ok {
+		return "", nil, failure
+	} else if err != nil {
+		return "", nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithWrap(err).WithDebugError(err))
+	} else if use != "" && use != AccessToken {
+		return "", nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebugf("The credential was of type '%s' rather than 'access_token'.", use))
+	}
+
+	return token, requester, nil
+}
+
 func isDPoPAuthorizationScheme(r *http.Request) bool {
 	if r == nil {
 		return false

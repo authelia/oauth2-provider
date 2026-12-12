@@ -147,6 +147,88 @@ func TestStrategyValidateProofIssuedAtWindow(t *testing.T) {
 	})
 }
 
+func TestStrategyValidateProofTimeFunc(t *testing.T) {
+	const (
+		skew     = 30 * time.Second
+		lifespan = 15 * time.Second
+	)
+
+	// issued is far from the real time, so only a strategy whose clock is set to it can accept a proof issued then.
+	issued := time.Unix(1_700_000_000, 0)
+
+	const expired = `^The DPoP proof is missing or invalid\. The DPoP proof 'iat' claim is outside of the acceptable time window\. The proof was issued at '2023-11-14T22:13:20Z' and expired at '2023-11-14T22:14:05Z', being its lifespan of 15s plus the permitted clock skew of 30s\.$`
+
+	testCases := []struct {
+		name    string
+		timef   func() time.Time
+		pattern string
+	}{
+		{
+			name:  "ShouldAcceptAtTheSetInstant",
+			timef: func() time.Time { return issued },
+		},
+		{
+			name:    "ShouldRejectBeyondTheLifespanPlusSkewOfTheSetInstant",
+			timef:   func() time.Time { return issued.Add(lifespan + skew + 5*time.Second) },
+			pattern: expired,
+		},
+		{
+			name:    "ShouldRejectAgainstTheRealClockWhenUnset",
+			pattern: expired,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewDefaultStrategy(&testStrategyConfig{algs: []string{"ES256"}, skew: skew, lifespan: lifespan, nonceExp: time.Minute}, storage.NewMemoryStore())
+			s.TimeFunc = tc.timef
+
+			raw := signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, map[string]any{
+				jwt.ClaimJWTID: "timef-" + tc.name, jwt.ClaimHTTPMethod: http.MethodPost,
+				jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: issued.Unix(),
+			})
+
+			_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+
+			if tc.pattern == "" {
+				assert.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
+			assert.Regexp(t, tc.pattern, oauth2.ErrorToDebugRFC6749Error(err).Error())
+		})
+	}
+}
+
+func TestStrategyValidateProofTimeFuncReplay(t *testing.T) {
+	// issued is far behind the real time, so a store judging the replay marker on the real clock sees it expired.
+	issued := time.Unix(1_700_000_000, 0)
+	clock := func() time.Time { return issued }
+
+	store := storage.NewMemoryStore()
+	store.Clock = clock
+
+	s := NewDefaultStrategy(&testStrategyConfig{algs: []string{"ES256"}, skew: 30 * time.Second, lifespan: 15 * time.Second, nonceExp: time.Minute}, store)
+	s.TimeFunc = clock
+
+	raw := signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, map[string]any{
+		jwt.ClaimJWTID: "timef-replay-1", jwt.ClaimHTTPMethod: http.MethodPost,
+		jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: issued.Unix(),
+	})
+
+	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	require.NoError(t, err)
+
+	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
+	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof has already been used.")
+}
+
 func TestStrategyValidateProofReplayMarkerCoversTheWholeWindow(t *testing.T) {
 	s := NewDefaultStrategy(&testStrategyConfig{
 		algs: []string{"ES256"}, skew: 30 * time.Second, lifespan: 15 * time.Second, nonceExp: time.Minute,

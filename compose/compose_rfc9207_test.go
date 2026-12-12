@@ -103,6 +103,13 @@ func TestComposeRegistersTheIssuerAuthorizationResponseParameterHandlerOnce(t *t
 
 	_ = Compose(config, storage.NewMemoryStore(), NewOAuth2HMACStrategy(config), OAuth2AuthorizeExplicitFactory)
 
-	require.Len(t, config.ResponseModeParameterHandlers, 1)
-	assert.IsType(t, &oauth2.RFC9207ResponseModeParameterHandler{}, config.ResponseModeParameterHandlers[0])
+	var count int
+
+	for _, handler := range config.ResponseModeParameterHandlers {
+		if _, ok := handler.(*oauth2.RFC9207ResponseModeParameterHandler); ok {
+			count++
+		}
+	}
+
+	assert.Equal(t, 1, count)
 }

@@ -203,6 +203,14 @@ type Config struct {
 	// including the 'sid' claim in ID Tokens is the integrator's responsibility. Defaults to false.
 	FrontChannelLogoutEnabled bool
 
+	// SessionStateStrategy provides the OP User Agent state the OpenID Connect Session Management 1.0 'session_state'
+	// authorization response parameter is calculated from. Nil omits the parameter. Defaults to nil.
+	SessionStateStrategy SessionStateStrategy
+
+	// CheckSessionIFrameHTMLTemplate is the HTML template of the OpenID Connect Session Management 1.0
+	// check_session_iframe page. Nil uses DefaultCheckSessionIFrameTemplate.
+	CheckSessionIFrameHTMLTemplate *template.Template
+
 	// EnforceClaimsParameter enforces the requirements of the OpenID Connect 1.0 'claims' request parameter: a
 	// requested 'sub' value, an Essential 'acr' value, an Essential 'auth_time' in the ID Token, and the access token
 	// needed for a 'userinfo' request. Defaults to false.
@@ -1398,6 +1406,16 @@ func (c *Config) GetAllowPostLogoutRedirectWithoutIDTokenHint(_ context.Context)
 // GetFrontChannelLogoutEnabled returns the value of FrontChannelLogoutEnabled.
 func (c *Config) GetFrontChannelLogoutEnabled(_ context.Context) (enabled bool) {
 	return c.FrontChannelLogoutEnabled
+}
+
+// GetSessionStateStrategy returns the value of SessionStateStrategy.
+func (c *Config) GetSessionStateStrategy(_ context.Context) (strategy SessionStateStrategy) {
+	return c.SessionStateStrategy
+}
+
+// GetCheckSessionIFrameHTMLTemplate returns the value of CheckSessionIFrameHTMLTemplate.
+func (c *Config) GetCheckSessionIFrameHTMLTemplate(_ context.Context) (t *template.Template) {
+	return c.CheckSessionIFrameHTMLTemplate
 }
 
 // GetEnforceClaimsParameter returns the value of EnforceClaimsParameter.
@@ -2649,6 +2667,8 @@ var (
 	_ EnablePKCEPlainChallengeMethodProvider                   = (*Config)(nil)
 	_ ClaimsParameterEnforcementProvider                       = (*Config)(nil)
 	_ FrontChannelLogoutProvider                               = (*Config)(nil)
+	_ SessionStateStrategyProvider                             = (*Config)(nil)
+	_ CheckSessionIFrameHTMLTemplateProvider                   = (*Config)(nil)
 	_ RedirectFragmentGuardProvider                            = (*Config)(nil)
 	_ PostLogoutRedirectWithoutIDTokenHintProvider             = (*Config)(nil)
 	_ AuthenticationRequirementsEnforcementProvider            = (*Config)(nil)

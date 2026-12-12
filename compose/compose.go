@@ -66,6 +66,10 @@ func Compose(config *oauth2.Config, storage any, strategy any, factories ...Fact
 	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.1 and https://www.rfc-editor.org/rfc/rfc9207#section-2
 	config.ResponseModeParameterHandlers.Append(&oauth2.RFC9207ResponseModeParameterHandler{Config: config})
 
+	// The 'session_state' authorization response parameter is returned when SessionStateStrategy is set.
+	// See: https://openid.net/specs/openid-connect-session-1_0.html#CreatingUpdatingSessions
+	config.ResponseModeParameterHandlers.Append(&oauth2.SessionStateResponseModeParameterHandler{Config: config})
+
 	if err := ValidateHandlerOrder(config); err != nil {
 		panic(err)
 	}

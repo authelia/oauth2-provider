@@ -271,6 +271,11 @@ func (f *Fosite) newOpenIDConnectProviderMetadata(ctx context.Context) (metadata
 	metadata.OpenIDConnectRPInitiatedLogoutMetadata = rpInitiatedLogoutMetadata(urls)
 	metadata.OpenIDConnectBackChannelLogoutMetadata = f.backChannelLogoutMetadata(ctx)
 	metadata.OpenIDConnectFrontChannelLogoutMetadata = f.frontChannelLogoutMetadata(ctx)
+
+	if metadata.OpenIDConnectSessionManagementMetadata, err = sessionManagementMetadata(urls); err != nil {
+		return nil, err
+	}
+
 	metadata.OpenIDConnectPromptCreateMetadata = f.promptCreateMetadata(ctx)
 	metadata.OpenIDConnectCIBAMetadata = f.cibaMetadata(ctx, urls)
 	metadata.RFC8705MutualTLSMetadata = f.rfc8705Metadata(ctx, urls, openIDConnectAdvertisedEndpoints(metadata))
@@ -359,6 +364,21 @@ func rpInitiatedLogoutMetadata(urls EndpointURLs) *OpenIDConnectRPInitiatedLogou
 	return &OpenIDConnectRPInitiatedLogoutMetadata{
 		EndSessionEndpoint: urls.EndSession,
 	}
+}
+
+// See: https://openid.net/specs/openid-connect-session-1_0.html#OPMetadata
+func sessionManagementMetadata(urls EndpointURLs) (metadata *OpenIDConnectSessionManagementMetadata, err error) {
+	if urls.CheckSessionIFrame == "" {
+		return nil, nil
+	}
+
+	if uri, perr := url.Parse(urls.CheckSessionIFrame); perr != nil || uri.Scheme != consts.SchemeHTTPS || uri.Hostname() == "" {
+		return nil, fmt.Errorf("the openid provider metadata requires the 'check_session_iframe' value '%s' to be an absolute 'https' URL", urls.CheckSessionIFrame)
+	}
+
+	return &OpenIDConnectSessionManagementMetadata{
+		CheckSessionIFrame: urls.CheckSessionIFrame,
+	}, nil
 }
 
 func (f *Fosite) backChannelLogoutMetadata(ctx context.Context) *OpenIDConnectBackChannelLogoutMetadata {

@@ -91,7 +91,7 @@ In an effort to assist users who wish to use this library we aim to maintain the
     - [ ] [OpenID Connect Advanced Syntax for Claims (ASC) 1.0](https://openid.net/specs/openid-connect-advanced-syntax-for-claims-1_0-ID1.html)
   - [x] [RFC9101: OAuth 2.0 JWT-Secured Authorization Requests](https://datatracker.ietf.org/doc/html/rfc9101)
   - Sessions:
-    - [ ] [OpenID Connect Session Management 1.0](https://openid.net/specs/openid-connect-session-1_0.html)
+    - [x] [OpenID Connect Session Management 1.0](https://openid.net/specs/openid-connect-session-1_0.html)
     - [x] [OpenID Connect Frontchannel Logout 1.0](https://openid.net/specs/openid-connect-frontchannel-1_0.html)
     - [x] [OpenID Connect Backchannel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)
     - [x] [OpenID Connect RP Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html)]

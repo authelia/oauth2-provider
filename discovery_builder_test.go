@@ -1687,3 +1687,49 @@ func TestOpenIDMetadataFrontChannelLogout(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenIDMetadataCheckSessionIFrame(t *testing.T) {
+	testCases := []struct {
+		name  string
+		value string
+		err   string
+	}{
+		{name: "ShouldAdvertiseTheCheckSessionIFrame", value: "https://auth.example.com/check_session?a=b"},
+		{name: "ShouldOmitTheCheckSessionIFrameWhenNotConfigured"},
+		{name: "ShouldRejectAnHTTPCheckSessionIFrame", value: "http://auth.example.com/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value 'http://auth.example.com/check_session' to be an absolute 'https' URL"},
+		{name: "ShouldRejectARelativeCheckSessionIFrame", value: "/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value '/check_session' to be an absolute 'https' URL"},
+		{name: "ShouldRejectAHostlessCheckSessionIFrame", value: "https:/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value 'https:/check_session' to be an absolute 'https' URL"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
+			config.EndpointURLs.CheckSessionIFrame = tc.value
+
+			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
+
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+
+			if tc.err != "" {
+				assert.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			members := marshalMembers(t, metadata)
+
+			if tc.value == "" {
+				assert.Nil(t, metadata.OpenIDConnectSessionManagementMetadata)
+				assert.NotContains(t, members, consts.DiscoveryCheckSessionIFrame)
+
+				return
+			}
+
+			require.NotNil(t, metadata.OpenIDConnectSessionManagementMetadata)
+			assert.Equal(t, tc.value, metadata.CheckSessionIFrame)
+			assert.Contains(t, members, consts.DiscoveryCheckSessionIFrame)
+		})
+	}
+}

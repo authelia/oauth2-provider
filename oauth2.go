@@ -412,6 +412,20 @@ type Provider interface {
 	// * https://openid.net/specs/openid-connect-frontchannel-1_0.html#OPLogout (everything MUST be implemented).
 	BuildFrontChannelLogout(ctx context.Context, requester FrontChannelLogoutRequester) (results []FrontChannelLogoutResult)
 
+	// WriteCheckSessionIFrame writes the OP iframe page served at the check_session_iframe URL.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-connect-session-1_0.html#OPiframe (everything MUST be implemented).
+	WriteCheckSessionIFrame(ctx context.Context, rw http.ResponseWriter, data CheckSessionIFrameData)
+
+	// ValidateCheckSessionOrigin returns nil when the origin is the origin of one of the redirect URIs of the client,
+	// for the check_session_iframe to reject messages from any other origin.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-connect-session-1_0.html#OPiframe (everything MUST be implemented)
+	// * https://openid.net/specs/openid-connect-session-1_0.html#Security (everything MUST be implemented).
+	ValidateCheckSessionOrigin(ctx context.Context, clientID, origin string) (err error)
+
 	// GenerateSecurityEventToken returns a signed Security Event Token carrying the event for the subject, issued by
 	// and addressed to the audience of the stream, and the 'jti' it used. An empty jti generates one. A retry of the
 	// same event should reuse the same 'jti', which is also the key of a poll response and of an acknowledgement. It

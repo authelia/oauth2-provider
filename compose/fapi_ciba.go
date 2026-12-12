@@ -15,31 +15,33 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
-	"authelia.com/provider/oauth2/handler/rfc7523"
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
 const (
 	fapiCIBADocument                     = "FAPI-CIBA Profile"
 	fapiCIBASectionAuthorizationServer   = "4.1.1"
-	fapiCIBASectionAlgorithms            = "5.10"
-	fapiCIBASectionEncryptionAlgorithms  = "5.11"
+	fapiCIBASectionTLSAndJOSE            = "5.6"
 	fapiCIBAMaximumSignedRequestLifetime = 60 * time.Minute
 )
 
-// ApplyFAPICIBAProfile applies the FAPI-CIBA profile (editor's copy 2026-06-26) on top of ApplyFAPI2SecurityProfile,
+// ApplyFAPICIBAProfile applies the FAPI-CIBA profile (editor's copy 2026-11-18) on top of ApplyFAPI2SecurityProfile,
 // which must be applied first. It removes the push token delivery mode and adds the poll mode, requires a
 // 'binding_message' unless the request carries authorization details of a type which identifies a unique
 // authorization context, bounds a signed authentication request to a lifetime of at most 60 minutes, requires the
-// issuer as the sole client assertion audience at the backchannel authentication endpoint, permits only the PS256 and
-// ES256 JWS algorithms for signed authentication requests, client assertions, request objects, DPoP proofs, JWT bearer
-// grant assertions, and signed authorization and introspection responses, and disables EnableRSA15KeyManagement and
-// removes the RSA1_5 JWE algorithm from every response encryption, client assertion decryption and request object
-// decryption algorithm list. A value already within the profile is kept.
+// issuer as the sole client assertion audience at the backchannel authentication endpoint, and disables
+// EnableRSA15KeyManagement and removes the RSA1_5 JWE algorithm from every response encryption, client assertion
+// decryption and request object decryption algorithm list. A value already within the profile is kept. The profile
+// takes its TLS and JWS/JWE requirements from the FAPI 2.0 Security Profile, so the JWS algorithms are those
+// ApplyFAPI2SecurityProfile permits; the FAPI 2.0 Security Profile requires adherence to RFC 8725, which says to avoid
+// the RSA1_5 JWE algorithm.
 //
-// It does not register handlers or require 'request_context', which the profile leaves optional, or restrict the keys
-// which sign the ID Tokens, UserInfo responses and JWT access tokens the server issues, which must use PS256 or ES256,
-// so ValidateFAPICIBAProfile must still be called once the provider is composed.
+// It does not register handlers or require 'request_context', which the profile leaves optional, so
+// ValidateFAPICIBAProfile must still be called once the provider is composed.
+//
+// See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
+// See: https://www.rfc-editor.org/rfc/rfc8725#section-3.2
 //
 // See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func ApplyFAPICIBAProfile(config *oauth2.Config) {
@@ -60,24 +62,6 @@ func ApplyFAPICIBAProfile(config *oauth2.Config) {
 
 	if config.CIBASignedRequestMaximumLifetime <= 0 || config.CIBASignedRequestMaximumLifetime > fapiCIBAMaximumSignedRequestLifetime {
 		config.CIBASignedRequestMaximumLifetime = fapiCIBAMaximumSignedRequestLifetime
-	}
-
-	// See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
-	config.CIBARequestSigningAlgValues = fapi2Permitted(config.CIBARequestSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
-	config.ClientAssertionSigningAlgValues = fapi2Permitted(config.ClientAssertionSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
-	config.RequestObjectSigningAlgValues = fapi2Permitted(config.RequestObjectSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
-	config.DPoPAllowedJWSAlgorithms = fapi2Permitted(config.DPoPAllowedJWSAlgorithms, oauth2.FAPICIBASigningAlgValues)
-	config.RFC7523AssertionSigningAlgValues = fapi2Permitted(config.RFC7523AssertionSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
-	config.AuthorizationSignedResponseAlgValues = fapi2Permitted(config.AuthorizationSignedResponseAlgValues, oauth2.FAPICIBASigningAlgValues)
-	config.IntrospectionSignedResponseAlgValues = fapi2Permitted(config.IntrospectionSignedResponseAlgValues, oauth2.FAPICIBASigningAlgValues)
-
-	if len(config.RevocationEndpointAuthSigningAlgValues) != 0 {
-		config.RevocationEndpointAuthSigningAlgValues = fapi2Permitted(config.RevocationEndpointAuthSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
-	}
-
-	if len(config.IntrospectionEndpointAuthSigningAlgValues) != 0 {
-		config.IntrospectionEndpointAuthSigningAlgValues = fapi2Permitted(config.IntrospectionEndpointAuthSigningAlgValues, oauth2.FAPICIBASigningAlgValues)
 	}
 
 	config.EnableRSA15KeyManagement = false
@@ -107,7 +91,6 @@ func ValidateFAPICIBAProfile(ctx context.Context, config oauth2.Configurator, st
 	}
 
 	v.cibaAuthorizationServer(ctx, config)
-	v.cibaAlgorithms(ctx, config)
 	v.cibaEncryptionAlgorithms(ctx, config)
 
 	return errors.Join(v.errs...)
@@ -141,69 +124,18 @@ func (v *fapi2Violations) cibaAuthorizationServer(ctx context.Context, config oa
 	}
 }
 
-//nolint:gocyclo
-func (v *fapi2Violations) cibaAlgorithms(ctx context.Context, config oauth2.Configurator) {
-	permitted := oauth2.FAPICIBASigningAlgValues
-
-	// An empty list means signed authentication requests are not supported, which the profile permits on FAPI 2.0.
-	if algs := config.GetCIBARequestSigningAlgValues(ctx); len(algs) != 0 && !fapi2Subset(algs, permitted) {
-		v.fail(fapiCIBASectionAlgorithms, "the signed authentication request algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-	}
-
-	if algs := config.GetClientAssertionSigningAlgValues(ctx); !fapi2Subset(algs, permitted) {
-		v.fail(fapiCIBASectionAlgorithms, "the client assertion algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-	}
-
-	if algs := oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointRevocation); !fapi2Subset(algs, permitted) {
-		v.fail(fapiCIBASectionAlgorithms, "the revocation endpoint client assertion algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-	}
-
-	if len(config.GetTokenIntrospectionHandlers(ctx)) != 0 {
-		if algs := oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointIntrospection); !fapi2Subset(algs, permitted) {
-			v.fail(fapiCIBASectionAlgorithms, "the introspection endpoint client assertion algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-		}
-	}
-
-	if algs := config.GetRequestObjectSigningAlgValues(ctx); !fapi2Subset(algs, permitted) {
-		v.fail(fapiCIBASectionAlgorithms, "the request object algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-	}
-
-	if config.GetDPoPEnabled(ctx) {
-		if algs := config.GetDPoPAllowedJWSAlgorithms(ctx); !fapi2Subset(algs, permitted) {
-			v.fail(fapiCIBASectionAlgorithms, "the DPoP proof algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-		}
-	}
-
-	if fapi2Registered[*rfc7523.Handler](config.GetTokenEndpointHandlers(ctx)) {
-		if p, ok := config.(oauth2.GrantAssertionAlgorithmsProvider); ok {
-			if algs := p.GetRFC7523AssertionSigningAlgValues(ctx); !fapi2Subset(algs, permitted) {
-				v.fail(fapiCIBASectionAlgorithms, "the JWT bearer grant assertion algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-			}
-		}
-	}
-
-	// An empty list means the response is not signed by this server.
-	if algs := oauth2.SupportedAuthorizationSignedResponseAlgValues(ctx, config); len(algs) != 0 && !fapi2Subset(algs, permitted) {
-		v.fail(fapiCIBASectionAlgorithms, "the authorization response algorithms '%s' include one not permitted, set through AuthorizationSignedResponseAlgValues", strings.Join(algs, "', '"))
-	}
-
-	if algs := oauth2.SupportedIntrospectionSignedResponseAlgValues(ctx, config); len(algs) != 0 && !fapi2Subset(algs, permitted) {
-		v.fail(fapiCIBASectionAlgorithms, "the introspection response algorithms '%s' include one not permitted, set through IntrospectionSignedResponseAlgValues", strings.Join(algs, "', '"))
-	}
-}
-
 func (v *fapi2Violations) cibaEncryptionAlgorithms(ctx context.Context, config oauth2.Configurator) {
 	if algs := config.GetClientAssertionEncryptionAlgValues(ctx); slices.Contains(algs, string(jose.RSA1_5)) {
-		v.fail(fapiCIBASectionEncryptionAlgorithms, "the RSA1_5 algorithm must not be used, but the client assertion encryption algorithms are '%s'", strings.Join(algs, "', '"))
+		v.fail(fapiCIBASectionTLSAndJOSE, "the RSA1_5 algorithm must not be used, but the client assertion encryption algorithms are '%s'", strings.Join(algs, "', '"))
 	}
 
 	if algs := config.GetRequestObjectEncryptionAlgValues(ctx); slices.Contains(algs, string(jose.RSA1_5)) {
-		v.fail(fapiCIBASectionEncryptionAlgorithms, "the RSA1_5 algorithm must not be used, but the request object encryption algorithms are '%s'", strings.Join(algs, "', '"))
+		v.fail(fapiCIBASectionTLSAndJOSE, "the RSA1_5 algorithm must not be used, but the request object encryption algorithms are '%s'", strings.Join(algs, "', '"))
 	}
 
 	for _, target := range fapiCIBAResponseEncryptionTargets {
 		if algs := config.GetResponseEncryptionAlgValues(ctx, target); slices.Contains(algs, string(jose.RSA1_5)) {
-			v.fail(fapiCIBASectionEncryptionAlgorithms, "the RSA1_5 algorithm must not be used, but the %s response encryption algorithms are '%s'", target, strings.Join(algs, "', '"))
+			v.fail(fapiCIBASectionTLSAndJOSE, "the RSA1_5 algorithm must not be used, but the %s response encryption algorithms are '%s'", target, strings.Join(algs, "', '"))
 		}
 	}
 }

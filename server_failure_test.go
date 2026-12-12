@@ -120,7 +120,7 @@ func TestAuthenticateClientPrivateKeyJWTKeySetFetchFailures(t *testing.T) {
 
 			provider.WriteAccessError(t.Context(), rw, nil, err)
 
-			assert.Equal(t, tc.expected.CodeField, rw.Code)
+			assert.Equal(t, writtenStatus(tc.expected), rw.Code)
 			assert.Contains(t, rw.Body.String(), `"error":"`+tc.expected.ErrorField+`"`)
 
 			assertServerFailureKeySetNotDisclosed(t, location, err, rw, tc.expected)
@@ -138,7 +138,7 @@ func TestAuthenticateClientPrivateKeyJWTKeySetFetchFailures(t *testing.T) {
 
 			provider.WriteIntrospectionError(t.Context(), rw, r, err)
 
-			assert.Equal(t, tc.expected.CodeField, rw.Code)
+			assert.Equal(t, writtenStatus(tc.expected), rw.Code)
 
 			assertServerFailureKeySetNotDisclosed(t, location, err, rw, tc.expected)
 		})
@@ -329,7 +329,7 @@ func TestWriteRevocationResponseOutermostDecides(t *testing.T) {
 		challenge bool
 	}{
 		{name: "ShouldAnswerInvalidRequest", have: ErrInvalidRequest.WithHint("hint"), code: http.StatusBadRequest, expected: "invalid_request"},
-		{name: "ShouldAnswerInvalidClient", have: ErrInvalidClient, code: http.StatusUnauthorized, expected: "invalid_client"},
+		{name: "ShouldAnswerInvalidClient", have: ErrInvalidClient, code: http.StatusBadRequest, expected: "invalid_client"},
 		{name: "ShouldAnswerInvalidGrant", have: ErrInvalidGrant, code: http.StatusBadRequest, expected: "invalid_grant"},
 		{name: "ShouldAnswerUnauthorizedClient", have: ErrUnauthorizedClient, code: http.StatusBadRequest, expected: "unauthorized_client"},
 		{name: "ShouldAnswerUnsupportedGrantType", have: ErrUnsupportedGrantType, code: http.StatusBadRequest, expected: "unsupported_grant_type"},
@@ -1034,7 +1034,7 @@ func TestNewAccessRequestDoesNotCountAClientCertificateAsIdentification(t *testi
 
 			provider.WriteAccessError(t.Context(), rw, nil, err)
 
-			assert.Equal(t, http.StatusUnauthorized, rw.Code)
+			assert.Equal(t, http.StatusBadRequest, rw.Code)
 			assert.Empty(t, rw.Header().Get(consts.HeaderWWWAuthenticate))
 		})
 	}
@@ -1103,7 +1103,7 @@ func TestIssuerDecryptionKeyFailureAtDecodeSites(t *testing.T) {
 
 				write(rw)
 
-				assert.Equal(t, expected.CodeField, rw.Code)
+				assert.Equal(t, writtenStatus(expected), rw.Code)
 				assert.NotContains(t, rw.Body.String(), "kms.internal")
 
 				if tc.failure != nil {
@@ -1571,4 +1571,14 @@ type serverFailureIssuer struct {
 
 func (i *serverFailureIssuer) GetIssuerStrictJWK(_ context.Context, _, _, _ string) (*jose.JSONWebKey, error) {
 	return nil, i.err
+}
+
+// writtenStatus returns the status an error is written with for a request without the Authorization header, where an
+// 'invalid_client' error carries no challenge and so is answered with 400 rather than 401.
+func writtenStatus(rfc *RFC6749Error) int {
+	if rfc.ErrorField == "invalid_client" && rfc.CodeField == http.StatusUnauthorized {
+		return http.StatusBadRequest
+	}
+
+	return rfc.CodeField
 }

@@ -217,6 +217,8 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeErrorFieldResponse(ctx 
 func (h *DefaultResponseModeHandler) handleWriteAuthorizeErrorFieldResponseJSON(ctx context.Context, rw http.ResponseWriter, rfc *RFC6749Error) {
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
+	rfc = withClientAuthenticationStatus(rw, rfc)
+
 	var (
 		data []byte
 		err  error

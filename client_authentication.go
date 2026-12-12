@@ -128,12 +128,28 @@ func withClientAuthenticationChallenge(r *http.Request, err error, realm string)
 	return errorsx.WithStack(&challenged)
 }
 
-func setClientAuthenticationChallenge(rw http.ResponseWriter, rfc *RFC6749Error) {
-	if rfc == nil || len(rfc.challenge) == 0 || rfc.CodeField != http.StatusUnauthorized {
-		return
+// withClientAuthenticationStatus sets the 'WWW-Authenticate' header of a 401 error which records a challenge, and
+// returns the error to write. A 401 response must carry a challenge, so an 'invalid_client' error recording none, as
+// for a client which did not use the Authorization header, is answered with 400, which RFC 6749 Section 5.2 permits.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9110#section-11.6.1
+// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+func withClientAuthenticationStatus(rw http.ResponseWriter, rfc *RFC6749Error) *RFC6749Error {
+	if rfc == nil || rfc.CodeField != http.StatusUnauthorized {
+		return rfc
 	}
 
-	rw.Header().Set(consts.HeaderWWWAuthenticate, rfc.challenge)
+	if len(rfc.challenge) != 0 {
+		rw.Header().Set(consts.HeaderWWWAuthenticate, rfc.challenge)
+
+		return rfc
+	}
+
+	if rfc.ErrorField == errInvalidClientName {
+		return rfc.WithCode(http.StatusBadRequest)
+	}
+
+	return rfc
 }
 
 func clientAuthenticationBasicChallenge(realm string) string {

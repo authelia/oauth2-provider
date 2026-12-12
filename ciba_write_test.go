@@ -142,7 +142,7 @@ func TestWriteBackChannelAuthenticationError(t *testing.T) {
 	}{
 		{name: "ShouldWriteUnknownUserID", err: ErrUnknownUserID, status: http.StatusBadRequest, code: "unknown_user_id"},
 		{name: "ShouldWriteInvalidClientWithChallenge", err: challenged, status: http.StatusUnauthorized, code: "invalid_client", challenge: true},
-		{name: "ShouldWriteInvalidClientAsUnauthorized", err: ErrInvalidClient.WithCode(http.StatusBadRequest), status: http.StatusUnauthorized, code: "invalid_client"},
+		{name: "ShouldWriteInvalidClientWithoutAChallengeAsBadRequest", err: ErrInvalidClient.WithCode(http.StatusBadRequest), status: http.StatusBadRequest, code: "invalid_client"},
 		{name: "ShouldWriteAccessDeniedAsForbidden", err: ErrAccessDenied.WithCode(http.StatusBadRequest), status: http.StatusForbidden, code: "access_denied"},
 		{name: "ShouldSanitizeDescription", err: ErrInvalidRequest.WithDescription("a \"quoted\" \\ value"), status: http.StatusBadRequest, code: "invalid_request", desc: "a 'quoted'   value"},
 	}

@@ -221,7 +221,7 @@ func (s *introspectJWTBearerTokenSuite) TestTheSameTokenInRequestAndHeader() {
 		map[string]string{consts.HeaderAuthorization: "bearer " + token.AccessToken},
 	)
 
-	s.assertUnauthorizedResponse(s.T(), response, err)
+	s.assertErrorResponse(s.T(), response, err, http.StatusUnauthorized)
 }
 
 func (s *introspectJWTBearerTokenSuite) TestUnauthorizedResponseForRequestWithoutAuthorization() {
@@ -238,7 +238,7 @@ func (s *introspectJWTBearerTokenSuite) TestUnauthorizedResponseForRequestWithou
 		nil,
 	)
 
-	s.assertUnauthorizedResponse(s.T(), response, err)
+	s.assertErrorResponse(s.T(), response, err, http.StatusBadRequest)
 }
 
 func (s *introspectJWTBearerTokenSuite) getJWTClient() *clients.JWTBearer {
@@ -267,15 +267,16 @@ func (s *introspectJWTBearerTokenSuite) assertSuccessResponse(
 	assert.Greater(t, int64(tokenDuration), int64(time.Hour-time.Minute))
 }
 
-func (s *introspectJWTBearerTokenSuite) assertUnauthorizedResponse(
+func (s *introspectJWTBearerTokenSuite) assertErrorResponse(
 	t *testing.T,
 	response *clients.IntrospectResponse,
 	err error,
+	status int,
 ) {
 	assert.Nil(t, response)
 	assert.NotNil(t, err)
 
 	retrieveError, ok := err.(*clients.RequestError)
 	assert.True(t, ok)
-	assert.Equal(t, http.StatusUnauthorized, retrieveError.Response.StatusCode)
+	assert.Equal(t, status, retrieveError.Response.StatusCode)
 }

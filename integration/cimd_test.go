@@ -242,7 +242,7 @@ func TestClientIDMetadataDocumentJWKSURIFailsClosedWithoutGuardedFetcher(t *test
 		consts.FormParameterClientAssertion:     {env.assertion(t, id)},
 	}
 
-	token := env.token(t, http.StatusUnauthorized, form)
+	token := env.token(t, http.StatusBadRequest, form)
 
 	assert.Empty(t, token["access_token"])
 	assert.Equal(t, int64(1), env.documentHits("/confidential.json"))

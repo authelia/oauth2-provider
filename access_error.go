@@ -82,7 +82,7 @@ func (f *Fosite) writeErrorJSONRFC(ctx context.Context, rw http.ResponseWriter, 
 	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
 	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 
-	setClientAuthenticationChallenge(rw, rfc)
+	rfc = withClientAuthenticationStatus(rw, rfc)
 
 	if rfc.CodeField == http.StatusMethodNotAllowed && rfc.allow != "" {
 		rw.Header().Set(consts.HeaderAllow, rfc.allow)

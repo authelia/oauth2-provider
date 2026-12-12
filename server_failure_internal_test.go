@@ -481,7 +481,7 @@ func TestAuthenticateClientSelfSignedMTLSDoesNotDiscloseTheKeySetLocation(t *tes
 
 			(&Fosite{Config: config}).WriteAccessError(t.Context(), rw, nil, err)
 
-			assert.Equal(t, tc.expected.CodeField, rw.Code)
+			assert.Equal(t, withClientAuthenticationStatus(httptest.NewRecorder(), tc.expected).CodeField, rw.Code)
 			assert.NotContains(t, rw.Body.String(), "127.0.0.1")
 			assert.NotContains(t, rw.Body.String(), "/secret/internal/path")
 			assert.NotContains(t, rfc.HintField, "127.0.0.1")

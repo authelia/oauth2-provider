@@ -92,7 +92,7 @@ In an effort to assist users who wish to use this library we aim to maintain the
   - [x] [RFC9101: OAuth 2.0 JWT-Secured Authorization Requests](https://datatracker.ietf.org/doc/html/rfc9101)
   - Sessions:
     - [ ] [OpenID Connect Session Management 1.0](https://openid.net/specs/openid-connect-session-1_0.html)
-    - [ ] [OpenID Connect Frontchannel Logout 1.0](https://openid.net/specs/openid-connect-frontchannel-1_0.html)
+    - [x] [OpenID Connect Frontchannel Logout 1.0](https://openid.net/specs/openid-connect-frontchannel-1_0.html)
     - [x] [OpenID Connect Backchannel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)
     - [x] [OpenID Connect RP Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html)]
   - [x] [RFC8707: OAuth 2.0 Resource Indicators](https://www.rfc-editor.org/rfc/rfc8707.html)

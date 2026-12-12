@@ -104,6 +104,7 @@ finalized, so support for one may change in any release.
 | [OpenID Connect Dynamic Client Registration 1.0](https://openid.net/specs/openid-connect-registration-1_0.html)                                                         |   ✅   |            |                                                                                                                                     |
 | [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html)                                                                  |   ✅   |            |                                                                                                                                     |
 | [OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)                                                                  |   ✅   |            |                                                                                                                                     |
+| [OpenID Connect Front-Channel Logout 1.0](https://openid.net/specs/openid-connect-frontchannel-1_0.html)                                                                |   ✅   |            | Builds the logout URIs; the application tracks the clients of a session, renders the iframes and sets `FrontChannelLogoutEnabled`   |
 | [OpenID Connect Client-Initiated Backchannel Authentication Flow - Core 1.0](https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html) |   ✅   |            | Poll, ping and push token delivery; the application resolves the user from the hint and authenticates them                          |
 | [OpenID Connect Core Error Code `unmet_authentication_requirements`](https://openid.net/specs/openid-connect-unmet-authentication-requirements-1_0.html)                |   ✅   |            |                                                                                                                                     |
 | [OpenID Connect Extended Authentication Profile (EAP) ACR Values 1.0](https://openid.net/specs/openid-connect-eap-acr-values-1_0.html)                                  |   ✅   |            | The application asserts `phr`, `phrh` and `pop`; constants are provided                                                             |
@@ -172,7 +173,6 @@ Drafts adopted by the IETF OAuth Working Group or the OpenID Foundation which ar
 | Specification                                                                                                                                      | Status | Draft | Notes |
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | :----: | ----- | ----- |
 | [RFC 9901: Selective Disclosure for JWTs (SD-JWT)](https://datatracker.ietf.org/doc/html/rfc9901)                                                  |   ❌   |       |       |
-| [OpenID Connect Front-Channel Logout 1.0](https://openid.net/specs/openid-connect-frontchannel-1_0.html)                                           |   ❌   |       |       |
 | [OpenID Connect Session Management 1.0](https://openid.net/specs/openid-connect-session-1_0.html)                                                  |   ❌   |       |       |
 | [OpenID Connect Relying Party Metadata Choices 1.0](https://openid.net/specs/openid-connect-rp-metadata-choices-1_0-final.html)                    |   ❌   |       |       |
 | [OpenID Connect for Identity Assurance 1.0](https://openid.net/specs/openid-connect-4-identity-assurance-1_0-final.html)                           |   ❌   |       |       |
@@ -231,12 +231,12 @@ the responsibility of the application that uses it:
   trusts.
 - **Revoke tokens when the session ends**
   ([Section 4.14.2](https://datatracker.ietf.org/doc/html/rfc9700#section-4.14.2)): the lifetime of the tokens the
-  library issues is not tied to the user's login session, and neither `NewRPInitiatedLogoutRequest` nor
-  `SendBackChannelLogout` ends a session or revokes a token. When the user logs out, or the session ends for another
-  reason such as a password change, revoke the grants issued during it with `RevokeRefreshToken` and `RevokeAccessToken`
-  of the `TokenRevocationStorage` interface in `handler/oauth2`. Both take the request ID, which is the `GetID` of the
-  authorization request and is kept by every token issued from it, including rotated refresh tokens, so record it
-  against the session when the user grants consent.
+  library issues is not tied to the user's login session, and none of `NewRPInitiatedLogoutRequest`,
+  `SendBackChannelLogout` and `BuildFrontChannelLogout` ends a session or revokes a token. When the user logs out, or
+  the session ends for another reason such as a password change, revoke the grants issued during it with
+  `RevokeRefreshToken` and `RevokeAccessToken` of the `TokenRevocationStorage` interface in `handler/oauth2`. Both take
+  the request ID, which is the `GetID` of the authorization request and is kept by every token issued from it, including
+  rotated refresh tokens, so record it against the session when the user grants consent.
   [OpenID Connect Back-Channel Logout 1.0 Section 2.7](https://openid.net/specs/openid-connect-backchannel-1_0.html#BCActions)
   expects refresh tokens issued without `offline_access` to be revoked at logout, and those issued with it normally to
   be kept. [RFC 10017 Section 6.3.2.3](https://datatracker.ietf.org/doc/html/rfc10017#section-6.3.2.3) likewise

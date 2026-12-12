@@ -560,6 +560,14 @@ func TestJSONAuthorizeErrorFieldResponseStrategy(t *testing.T) {
 				assert.Equal(t, consts.ContentTypeApplicationJSON, header.Get(consts.HeaderContentType))
 			},
 		},
+		{
+			name:     "ShouldWriteInvalidClientAsBadRequestWithoutAChallenge",
+			err:      ErrInvalidClient,
+			expected: http.StatusBadRequest,
+			check: func(t *testing.T, header http.Header) {
+				assert.Empty(t, header.Get(consts.HeaderWWWAuthenticate))
+			},
+		},
 	}
 
 	for _, tc := range testCases {

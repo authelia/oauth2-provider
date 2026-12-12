@@ -108,6 +108,8 @@ func (f *Fosite) handleWriteAuthorizeErrorFieldResponse(ctx context.Context, rw 
 func (f *Fosite) handleWriteAuthorizeErrorFieldResponseJSON(ctx context.Context, rw http.ResponseWriter, rfc *RFC6749Error) {
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
+	rfc = withClientAuthenticationStatus(rw, rfc)
+
 	var (
 		data []byte
 		err  error
@@ -139,6 +141,8 @@ type JSONAuthorizeErrorFieldResponseStrategy struct {
 // status code. This is the default strategy used by Fosite.WriteAuthorizeError when no response_mode handler matches.
 func (s *JSONAuthorizeErrorFieldResponseStrategy) WriteErrorFieldResponse(ctx context.Context, rw http.ResponseWriter, request AuthorizeRequester, rfc *RFC6749Error) {
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
+
+	rfc = withClientAuthenticationStatus(rw, rfc)
 
 	var (
 		data []byte

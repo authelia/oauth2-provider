@@ -47,6 +47,7 @@ func (f *Fosite) WriteRFC8628UserAuthorizeError(ctx context.Context, rw http.Res
 	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 
 	rfcerr := ErrorToRFC6749Error(err).WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx)).WithLocalizer(f.Config.GetMessageCatalog(ctx), getLangFromRequester(req))
+	rfcerr = withClientAuthenticationStatus(rw, rfcerr)
 
 	var data []byte
 

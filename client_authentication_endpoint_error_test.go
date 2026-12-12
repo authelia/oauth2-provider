@@ -45,7 +45,7 @@ func TestClientAuthenticationEndpointErrors(t *testing.T) {
 		{name: "ShouldAnswerAServerError", inject: errorsx.WithStack(ErrServerError), status: http.StatusInternalServerError, field: "server_error"},
 		{name: "ShouldAnswerTemporarilyUnavailable", inject: errorsx.WithStack(ErrTemporarilyUnavailable), status: http.StatusServiceUnavailable, field: "temporarily_unavailable"},
 		{name: "ShouldAnswerAPlainErrorAsAServerError", inject: errors.New("store failed"), status: http.StatusInternalServerError, field: "server_error", helper: true},
-		{name: "ShouldAnswerAnotherErrorAsInvalidClient", inject: errorsx.WithStack(ErrInvalidGrant), status: http.StatusUnauthorized, field: "invalid_client", helper: true},
+		{name: "ShouldAnswerAnotherErrorAsInvalidClient", inject: errorsx.WithStack(ErrInvalidGrant), status: http.StatusBadRequest, field: "invalid_client", helper: true},
 		{name: "ShouldChallengeAnotherErrorAsInvalidClientWithTheAuthorizationHeader", inject: errorsx.WithStack(ErrInvalidGrant), basic: clientAuthenticationEndpointErrorSecret, status: http.StatusUnauthorized, field: "invalid_client", challenged: true, helper: true},
 		{name: "ShouldNotChallengeAServerErrorWithTheAuthorizationHeader", inject: errorsx.WithStack(ErrTemporarilyUnavailable), basic: clientAuthenticationEndpointErrorSecret, status: http.StatusServiceUnavailable, field: "temporarily_unavailable"},
 	}

@@ -496,7 +496,7 @@ func TestIDJAG(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new, idjagOptions{skipClientAuth: true})
 
 				status, redeemed, errBody := postIDJAGToken(t, env.rs, "", idjagRedeemForm(env.grant(t)), "")
-				assert.Equal(t, http.StatusUnauthorized, status)
+				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, oauth2.ErrInvalidClient.ErrorField, errBody.Error, "%+v", errBody)
 				assert.Empty(t, redeemed.AccessToken)
 			})
@@ -688,7 +688,7 @@ func TestIDJAG(t *testing.T) {
 
 				status, redeemed, errBody := postIDJAGToken(t, env.rs, "", form, "")
 
-				assert.Equal(t, http.StatusUnauthorized, status)
+				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, "invalid_client", errBody.Error)
 				assert.Empty(t, redeemed.AccessToken)
 			})

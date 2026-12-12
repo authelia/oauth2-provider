@@ -296,7 +296,7 @@ func TestWriteRevocationResponse(t *testing.T) {
 		{
 			name:     "ShouldHandleErrInvalidClient",
 			have:     ErrInvalidClient,
-			expected: -1,
+			expected: http.StatusBadRequest,
 		},
 		{
 			name:     "ShouldHandleErrInvalidGrant",

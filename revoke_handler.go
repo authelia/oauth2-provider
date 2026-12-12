@@ -84,8 +84,10 @@ func (f *Fosite) WriteRevocationResponse(ctx context.Context, rw http.ResponseWr
 	case !ok, rfc.ErrorField == "", rfc.ErrorField == errUnknownErrorName:
 		f.writeRevocationResponseError(ctx, rw, ErrServerError)
 	case rfc.ErrorField == errInvalidClientName:
-		setClientAuthenticationChallenge(rw, rfc)
-		f.writeRevocationResponseError(ctx, rw, ErrInvalidClient)
+		answer := *ErrInvalidClient
+		answer.challenge = rfc.challenge
+
+		f.writeRevocationResponseError(ctx, rw, withClientAuthenticationStatus(rw, &answer))
 	case revocationResponseErrors[rfc.ErrorField] != nil:
 		f.writeRevocationResponseError(ctx, rw, revocationResponseErrors[rfc.ErrorField])
 	case rfc.StatusCode() < http.StatusInternalServerError:

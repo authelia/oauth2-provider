@@ -56,10 +56,10 @@ func TestWriteIntrospectionError(t *testing.T) {
 			},
 		},
 		{
-			name:     "ShouldWriteUnauthorizedForErrInvalidClient",
+			name:     "ShouldWriteBadRequestForErrInvalidClientWithoutAChallenge",
 			err:      errorsx.WithStack(ErrInvalidClient),
 			expected: "Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method).",
-			code:     http.StatusUnauthorized,
+			code:     http.StatusBadRequest,
 			body:     `{"error":"invalid_client","error_description":"Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method)."}`,
 			headers: http.Header{
 				consts.HeaderContentType:  []string{consts.ContentTypeApplicationJSON},

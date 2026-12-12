@@ -68,7 +68,7 @@ func (f *Fosite) WriteBackChannelAuthenticationError(ctx context.Context, rw htt
 		}
 	}
 
-	setClientAuthenticationChallenge(rw, rfc)
+	rfc = withClientAuthenticationStatus(rw, rfc)
 
 	rfc = rfc.WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx))
 

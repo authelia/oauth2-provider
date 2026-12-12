@@ -1598,7 +1598,13 @@ func TestClientAuthenticationChallenge(t *testing.T) {
 					rw := httptest.NewRecorder()
 					endpoint.write(t, provider, r, rw)
 
-					assert.Equal(t, http.StatusUnauthorized, rw.Code)
+					// RFC 9110 Section 11.6.1: a 401 carries a challenge, so a request without one is answered with 400.
+					status := http.StatusUnauthorized
+					if len(tc.expected) == 0 {
+						status = http.StatusBadRequest
+					}
+
+					assert.Equal(t, status, rw.Code)
 					assert.Equal(t, tc.expected, rw.Header().Get(consts.HeaderWWWAuthenticate))
 				})
 			}

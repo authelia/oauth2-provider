@@ -724,8 +724,8 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 						Return(nil, oauth2.ErrNotFound),
 				)
 			},
-			oauth2.ErrInvalidGrant,
-			"The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. Unable to find initial PKCE data tied to this request. Could not find the requested resource(s).",
+			oauth2.ErrInvalidRequest,
+			"The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The PKCE code verifier was provided but the code challenge was absent from the authorization request.",
 		},
 		{
 			"ShouldFailStorageGetError",
@@ -1051,8 +1051,8 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 						}, nil),
 				)
 			},
-			oauth2.ErrInvalidGrant,
-			"The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The PKCE code verifier was provided but the code challenge was absent from the authorization request.",
+			oauth2.ErrInvalidRequest,
+			"The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The PKCE code verifier was provided but the code challenge was absent from the authorization request.",
 		},
 		{
 			"ShouldFailVerifierInvalidValues",
@@ -1607,7 +1607,7 @@ func TestPKCERequestSessionSurvivesAFailedTokenRequest(t *testing.T) {
 	require.ErrorIs(t, err, oauth2.ErrUseDPoPNonce)
 
 	_, err = post("")
-	require.ErrorIs(t, err, oauth2.ErrInvalidGrant)
+	require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 
 	requester, err := post(verifier)
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -1708,7 +1708,7 @@ func TestHandlerTokenEndpointReportsAMissingVerifier(t *testing.T) {
 
 	err = (&Handler{AuthorizeCodeStrategy: strategy, Storage: store, Config: config}).HandleTokenEndpointRequest(t.Context(), request)
 
-	require.ErrorIs(t, err, oauth2.ErrInvalidGrant)
+	require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "The PKCE code verifier is missing, but the authorization request included a code challenge.")
 }
 

@@ -71,7 +71,7 @@ func TestHandlerTokenEndpointSessionStoreOutermostDecides(t *testing.T) {
 		have     error
 		expected *oauth2.RFC6749Error
 	}{
-		{"ShouldRejectWhenNotFound", oauth2.ErrNotFound, oauth2.ErrInvalidGrant},
+		{"ShouldRejectWhenNotFound", oauth2.ErrNotFound, oauth2.ErrInvalidRequest},
 		{"ShouldPassThroughAFailureWrappingNotFound", oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrNotFound), oauth2.ErrTemporarilyUnavailable},
 		{"ShouldPassThroughARateLimit", oauth2.ErrTooManyRequests, oauth2.ErrTooManyRequests},
 		{"ShouldReportAnErrorWhichIsNotAnRFC6749Error", errors.New("bad connection"), oauth2.ErrServerError},

@@ -90,8 +90,9 @@ var (
 // authorization requests must carry a 'redirect_uri' using the 'https' scheme and a signed request object holding
 // every parameter, with an 'aud' claim holding the issuer and 'nbf' and 'exp' claims at most 60 minutes apart, the
 // 'nbf' no more than 60 minutes in the past. They must use the 'code id_token' response type, or the 'code' response
-// type with the 'jwt' response mode, and its pushed authorization requests must use PKCE with S256. Its access tokens
-// are sender-constrained, and the JWTs it sends and is issued must be signed with PS256 or ES256.
+// type with the 'jwt' response mode, a 'nonce' when they request the 'openid' scope or a 'state' otherwise, and its
+// pushed authorization requests must use PKCE with S256. Its access tokens are sender-constrained, and the JWTs it
+// sends and is issued must be signed with PS256 or ES256.
 //
 // What the handlers registered determine, such as mutual-TLS certificate-bound access tokens, is left to the
 // configuration, which compose.ValidateFAPI1SecurityProfile checks.
@@ -165,13 +166,12 @@ func validateFAPI1AuthorizeRequest(ctx context.Context, config any, request *Aut
 		return err
 	}
 
-	switch profile {
-	case FAPI1SecurityProfileBaseline:
-		return validateFAPI1BaselineNonceAndState(client, request)
-	case FAPI1SecurityProfileAdvanced:
-		if isPARRequest {
-			return validateFAPI1AdvancedPushedPKCE(client, request.GetRequestForm().Get(consts.FormParameterCodeChallenge), request.GetRequestForm().Get(consts.FormParameterCodeChallengeMethod))
-		}
+	if err = validateFAPI1NonceAndState(client, profile, request); err != nil {
+		return err
+	}
+
+	if profile == FAPI1SecurityProfileAdvanced && isPARRequest {
+		return validateFAPI1AdvancedPushedPKCE(client, request.GetRequestForm().Get(consts.FormParameterCodeChallenge), request.GetRequestForm().Get(consts.FormParameterCodeChallengeMethod))
 	}
 
 	return nil
@@ -200,19 +200,23 @@ func validateFAPI1ResponseType(client Client, profile FAPI1SecurityProfile, resp
 	}
 }
 
+// validateFAPI1NonceAndState applies the Baseline 'nonce' and 'state' provisions, which Advanced includes, to every
+// response type and response mode.
+//
 // See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2.2
 // See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2.3
-func validateFAPI1BaselineNonceAndState(client Client, request *AuthorizeRequest) (err error) {
+// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
+func validateFAPI1NonceAndState(client Client, profile FAPI1SecurityProfile, request *AuthorizeRequest) (err error) {
 	if request.GetRequestedScopes().Has(consts.ScopeOpenID) {
 		if request.GetRequestForm().Get(consts.FormParameterNonce) == "" {
-			return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'nonce' parameter is required when requesting the 'openid' scope.").WithDebugf("The client with id '%s' is held to %s, which requires the 'nonce' parameter when the 'openid' scope is requested.", client.GetID(), FAPI1SecurityProfileBaseline))
+			return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'nonce' parameter is required when requesting the 'openid' scope.").WithDebugf("The client with id '%s' is held to %s, which requires the 'nonce' parameter when the 'openid' scope is requested.", client.GetID(), profile))
 		}
 
 		return nil
 	}
 
 	if request.GetState() == "" {
-		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'state' parameter is required when not requesting the 'openid' scope.").WithDebugf("The client with id '%s' is held to %s, which requires the 'state' parameter when the 'openid' scope is not requested.", client.GetID(), FAPI1SecurityProfileBaseline))
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'state' parameter is required when not requesting the 'openid' scope.").WithDebugf("The client with id '%s' is held to %s, which requires the 'state' parameter when the 'openid' scope is not requested.", client.GetID(), profile))
 	}
 
 	return nil

@@ -88,12 +88,13 @@ func ValidateBearerAuthorization(ctx context.Context, config BearerAuthorization
 }
 
 func validateBearerTransport(ctx context.Context, config any, r *http.Request, recorded, client Client, token string) (err error) {
-	if !IsSecurityProfileHeld(ctx, config, recorded, client) {
+	profile := heldSecurityProfileName(ctx, config, recorded, client)
+	if profile == "" {
 		return nil
 	}
 
 	if isAccessTokenURIQueryParameter(r, token) {
-		return errorsx.WithStack(ErrInvalidRequest.WithHint("An access token in the URI query is not accepted under the FAPI 2.0 Security Profile."))
+		return errorsx.WithStack(ErrInvalidRequest.WithHintf("An access token in the URI query is not accepted under %s.", profile))
 	}
 
 	return nil

@@ -86,3 +86,25 @@ func jwtAssertionAudiences(groups ...[]string) (audiences []string) {
 
 	return audiences
 }
+
+// clientAssertionFAPI1Audiences returns the client assertion 'aud' values accepted under FAPI 1.0: the issuer
+// identifier, and the URL and RFC 8705 mutual TLS alias of the endpoint the assertion is presented to, as well as those
+// of the token endpoint when it is presented to the pushed authorization request endpoint.
+//
+// See: https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication
+// See: https://www.rfc-editor.org/rfc/rfc9126#section-2
+func clientAssertionFAPI1Audiences(ctx context.Context, config JWTAssertionAudienceConfig, endpoint EndpointName) (audiences []string) {
+	urls := config.GetEndpointURLs(ctx)
+
+	var token []string
+
+	if endpoint == EndpointPushedAuthorizationRequest {
+		token = urls.URLs(EndpointToken)
+	}
+
+	return jwtAssertionAudiences(
+		[]string{config.GetIssuer(ctx)},
+		urls.URLs(endpoint),
+		token,
+	)
+}

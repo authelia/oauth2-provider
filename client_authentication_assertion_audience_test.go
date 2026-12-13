@@ -572,3 +572,85 @@ func newAudienceTestFormRequest(target string, form url.Values) *http.Request {
 
 	return r
 }
+
+// OpenID Connect Core Section 9, RFC 9126 Section 2 and FAPI 1.0 Advanced Section 5.2.2.
+func TestClientAssertionAudienceFAPI1(t *testing.T) {
+	const audienceTestPARMTLS = "https://mtls.as.example.com/par"
+
+	testCases := []struct {
+		name     string
+		server   FAPI1SecurityProfile
+		client   FAPI1SecurityProfile
+		fapi2    bool
+		endpoint string
+		aud      any
+		err      string
+	}{
+		{name: "ShouldAcceptTheIssuer", client: FAPI1SecurityProfileAdvanced, aud: audienceTestIssuer},
+		{name: "ShouldAcceptAnArrayContainingTheIssuer", client: FAPI1SecurityProfileAdvanced, aud: []string{audienceTestOther, audienceTestIssuer}},
+		{name: "ShouldAcceptTheTokenEndpointURL", client: FAPI1SecurityProfileAdvanced, aud: audienceTestTokenURL},
+		{name: "ShouldAcceptTheMutualTLSTokenEndpointAlias", client: FAPI1SecurityProfileAdvanced, aud: audienceTestMTLSURL},
+		{name: "ShouldAcceptAnArrayContainingTheTokenEndpointURL", client: FAPI1SecurityProfileAdvanced, aud: []string{audienceTestOther, audienceTestTokenURL}},
+		{name: "ShouldRejectThePushedAuthorizationRequestEndpointURLAtTheTokenEndpoint", client: FAPI1SecurityProfileAdvanced, aud: audienceTestPARURL, err: audienceTestErrInvalid},
+		{name: "ShouldRejectAnUnknownAudience", client: FAPI1SecurityProfileAdvanced, aud: audienceTestOther, err: audienceTestErrInvalid},
+		{name: "ShouldRejectAnArrayWithoutAnAcceptedAudience", client: FAPI1SecurityProfileAdvanced, aud: []string{audienceTestOther, audienceTestListed}, err: audienceTestErrInvalid},
+		{name: "ShouldAcceptTheTokenEndpointURLFromABaselineClient", client: FAPI1SecurityProfileBaseline, aud: audienceTestTokenURL},
+		{name: "ShouldAcceptTheTokenEndpointURLOnABaselineServer", server: FAPI1SecurityProfileBaseline, aud: audienceTestTokenURL},
+		{name: "ShouldRejectTheTokenEndpointURLWithoutAProfile", aud: audienceTestTokenURL, err: audienceTestErrInvalid},
+		{name: "ShouldAcceptThePushedAuthorizationRequestEndpointURLAtThatEndpoint", client: FAPI1SecurityProfileAdvanced, endpoint: audienceTestPAR, aud: audienceTestPARURL},
+		{name: "ShouldAcceptTheMutualTLSPushedAuthorizationRequestEndpointAliasAtThatEndpoint", client: FAPI1SecurityProfileAdvanced, endpoint: audienceTestPAR, aud: audienceTestPARMTLS},
+		{name: "ShouldAcceptTheTokenEndpointURLAtThePushedAuthorizationRequestEndpoint", client: FAPI1SecurityProfileAdvanced, endpoint: audienceTestPAR, aud: audienceTestTokenURL},
+		{name: "ShouldAcceptAnArrayAtThePushedAuthorizationRequestEndpoint", client: FAPI1SecurityProfileAdvanced, endpoint: audienceTestPAR, aud: []string{audienceTestIssuer, audienceTestPARURL}},
+		{name: "ShouldRejectTheRevocationEndpointURLAtThePushedAuthorizationRequestEndpoint", client: FAPI1SecurityProfileAdvanced, endpoint: audienceTestPAR, aud: audienceTestRevURL, err: audienceTestErrInvalid},
+		{name: "ShouldRejectTheTokenEndpointURLFromAClientAlsoHeldToFAPI2", client: FAPI1SecurityProfileAdvanced, fapi2: true, aud: audienceTestTokenURL, err: audienceTestErrInvalid},
+		{name: "ShouldRejectAnArrayFromAClientAlsoHeldToFAPI2", client: FAPI1SecurityProfileAdvanced, fapi2: true, aud: []string{audienceTestIssuer}, err: audienceTestErrString},
+	}
+
+	key := gen.MustES256Key()
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config, provider := newAudienceTestProvider(gen.MustRSAKey())
+			config.FAPI1SecurityProfile = tc.server
+			config.EndpointURLs.MutualTLSAliases.PushedAuthorizationRequest = audienceTestPARMTLS
+
+			provider.Store.(*storage.MemoryStore).Clients[audienceTestES] = &DefaultRegisteredClient{
+				DefaultClient:           &DefaultClient{ID: audienceTestES},
+				JSONWebKeys:             &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{KeyID: "kid-es", Use: "sig", Algorithm: "ES256", Key: &key.PublicKey}}},
+				TokenEndpointAuthMethod: consts.ClientAuthMethodPrivateKeyJWT,
+				FAPI1SecurityProfile:    tc.client,
+				FAPI2SecurityProfile:    tc.fapi2,
+			}
+
+			claims := jwt.MapClaims{
+				consts.ClaimSubject:        audienceTestES,
+				consts.ClaimIssuer:         audienceTestES,
+				consts.ClaimJWTID:          time.Now().String(),
+				consts.ClaimExpirationTime: time.Now().Add(time.Hour).Unix(),
+				consts.ClaimAudience:       tc.aud,
+			}
+
+			form := url.Values{
+				consts.FormParameterClientAssertion:     {mustGenerateClientAssertion(t, claims, jose.ES256, jwt.JSONWebTokenTypeClientAuthentication, "kid-es", key)},
+				consts.FormParameterClientAssertionType: {consts.ClientAssertionTypeJWTBearer},
+			}
+
+			err := authenticateAudienceTestClient(t, config, provider, tc.endpoint, form)
+
+			if tc.err == "" {
+				if tc.endpoint == audienceTestPAR {
+					// Authenticated, then refused for lacking the request object Advanced requires.
+					require.ErrorIs(t, err, ErrInvalidRequest)
+					assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "requires a signed request object")
+				} else {
+					require.NoError(t, ErrorToDebugRFC6749Error(err))
+				}
+
+				return
+			}
+
+			require.ErrorIs(t, err, ErrInvalidClient)
+			assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.err)
+		})
+	}
+}

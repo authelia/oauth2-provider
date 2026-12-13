@@ -710,6 +710,36 @@ func TestAuthenticateClientSelfSignedMTLS(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
 	})
+
+	// RFC 7517 Section 4.7: only the first 'x5c' certificate holds the key; the rest certify it.
+	t.Run("ShouldRejectACertificateAfterTheFirstInX5C", func(t *testing.T) {
+		chained := &DefaultMTLSClient{
+			DefaultJARClient: &DefaultJARClient{
+				DefaultClient:           &DefaultClient{ID: "chained"},
+				TokenEndpointAuthMethod: consts.ClientAuthMethodSelfSignedTLSClientAuth,
+				JSONWebKeys:             &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: cert.PublicKey, Certificates: []*x509.Certificate{cert, other}, KeyID: cert.Subject.CommonName}}},
+			},
+		}
+
+		store.clients["chained"] = chained
+
+		chainedForm := url.Values{consts.FormParameterClientID: []string{"chained"}}
+
+		r := &http.Request{Header: http.Header{}, PostForm: chainedForm, Form: chainedForm, TLS: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{other}}}
+
+		_, _, err := strategy.AuthenticateClient(context.TODO(), r, chainedForm, &TokenEndpointClientAuthStrategy{})
+
+		require.Error(t, err)
+		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
+
+		r = &http.Request{Header: http.Header{}, PostForm: chainedForm, Form: chainedForm, TLS: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}}
+
+		actual, method, err := strategy.AuthenticateClient(context.TODO(), r, chainedForm, &TokenEndpointClientAuthStrategy{})
+
+		require.NoError(t, err)
+		require.NotNil(t, actual)
+		assert.Equal(t, consts.ClientAuthMethodSelfSignedTLSClientAuth, method)
+	})
 }
 
 func TestAuthenticateClientMTLSRequiresVerifiedChain(t *testing.T) {

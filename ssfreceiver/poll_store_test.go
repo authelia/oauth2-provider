@@ -107,7 +107,7 @@ func newTestStorePoll(t *testing.T, st testStore) *testStorePoll {
 
 	p := &testStorePoll{key: gen.MustES256Key(), store: st.new(time.Now), handler: &testPollHandler{}}
 
-	p.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var data []byte
 
 		switch r.URL.Path {
@@ -178,6 +178,9 @@ func newTestStorePoll(t *testing.T, st testStore) *testStorePoll {
 
 		_, _ = w.Write(data)
 	}))
+
+	p.server.EnableHTTP2 = true
+	p.server.StartTLS()
 
 	t.Cleanup(p.server.Close)
 

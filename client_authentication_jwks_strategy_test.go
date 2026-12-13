@@ -386,6 +386,13 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 		assert.ErrorIs(t, err, context.DeadlineExceeded)
 
 		// The fetch of the first lookup ends at its deadline, and the second fetches again with its own.
+		select {
+		case <-srv.received:
+		case <-time.After(10 * time.Second):
+			close(srv.release)
+			require.FailNow(t, "the second lookup did not fetch again")
+		}
+
 		close(srv.release)
 
 		assert.Equal(t, "a", kid(<-second))
@@ -681,7 +688,7 @@ func TestDefaultJWKSFetcherStrategyHardening(t *testing.T) {
 		var rfc *RFC6749Error
 
 		require.ErrorAs(t, err, &rfc)
-		assert.NotContains(t, rfc.HintField, "418", "the origin's status code must not reach the caller through the hint")
+		assert.NotContains(t, strings.ReplaceAll(rfc.HintField, ts.URL, ""), "418", "the origin's status code must not reach the caller through the hint")
 	})
 }
 

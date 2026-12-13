@@ -49,11 +49,13 @@ func (d *jwksURIDiscovery) resolve(ctx context.Context, config oauth2.HTTPClient
 		return trusted.JSONWebKeysURI, nil
 	}
 
+	clock := oauth2.GetClock(ctx, config)
+
 	d.mu.Lock()
 
 	entry, ok := d.entries[trusted.Issuer]
 
-	if !ok || (entry.settled() && !time.Now().Before(entry.expires)) {
+	if !ok || (entry.settled() && !clock.NowUTC().Before(entry.expires)) {
 		if d.entries == nil {
 			d.entries = map[string]*discoveredJWKSURI{}
 		}
@@ -72,9 +74,9 @@ func (d *jwksURIDiscovery) resolve(ctx context.Context, config oauth2.HTTPClient
 		cancel()
 
 		if entry.err == nil {
-			entry.expires = time.Now().Add(discoveredJWKSURILifespan)
+			entry.expires = clock.NowUTC().Add(discoveredJWKSURILifespan)
 		} else {
-			entry.expires = time.Now().Add(discoveredJWKSURIFailureLifespan)
+			entry.expires = clock.NowUTC().Add(discoveredJWKSURIFailureLifespan)
 		}
 
 		close(entry.done)

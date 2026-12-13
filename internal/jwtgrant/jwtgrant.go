@@ -33,9 +33,11 @@ type Keys struct {
 	SigningAlgs    []string
 }
 
-// TimeOptions is the clock skew allowed for the 'nbf' and 'iat' claims and the longest lifetime a grant may have.
+// TimeOptions is the clock skew allowed for the 'nbf' and 'iat' claims, the longest lifetime a grant may have, and the
+// current time, which is the system time when zero.
 type TimeOptions struct {
 	Skew, MaxDuration time.Duration
+	Now               time.Time
 }
 
 // Parse parses a compact serialized grant signed with one of the algorithms and returns it with its unverified 'iss'
@@ -151,7 +153,11 @@ func ValidateTime(name string, claims josejwt.Claims, opts TimeOptions) (err err
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s must contain an 'exp' claim.", name))
 	}
 
-	now := time.Now()
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
 	skewed := now.Add(max(opts.Skew, 0))
 
 	issued := now

@@ -41,9 +41,11 @@ func (h *HandleHelper) IssueAccessToken(ctx context.Context, defaultLifespan tim
 		return "", err
 	}
 
+	clock := oauth2.GetClock(ctx, h.Config)
+
 	response.SetAccessToken(token)
 	response.SetTokenType(oauth2.BearerAccessToken)
-	response.SetExpiresIn(getExpiresIn(request, oauth2.AccessToken, defaultLifespan, time.Now().UTC()))
+	response.SetExpiresIn(getExpiresIn(request, oauth2.AccessToken, defaultLifespan, clock.NowUTC()))
 	response.SetScopes(request.GetGrantedScopes())
 	setAuthorizationDetailsResponse(response, request)
 

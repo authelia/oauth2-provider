@@ -1004,6 +1004,9 @@ type IDTokenValidationOpts struct {
 
 	// ClockSkew accepts an 'iat' or 'nbf' claim up to this duration in the future.
 	ClockSkew time.Duration
+
+	// Clock returns the current time the claims are validated at. RealClock is used when nil.
+	Clock Clock
 }
 
 // IDTokenValidationOpt configures IDTokenValidationOpts.
@@ -1055,6 +1058,13 @@ func WithIDTokenSigningAlgValues(algs ...string) IDTokenValidationOpt {
 func WithIDTokenClockSkew(skew time.Duration) IDTokenValidationOpt {
 	return func(opts *IDTokenValidationOpts) {
 		opts.ClockSkew = skew
+	}
+}
+
+// WithIDTokenClock validates the time claims of the ID Token at the current time of clock.
+func WithIDTokenClock(clock Clock) IDTokenValidationOpt {
+	return func(opts *IDTokenValidationOpts) {
+		opts.Clock = clock
 	}
 }
 

@@ -7,7 +7,6 @@ package rfc7591
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -28,6 +27,8 @@ type ClientConfigurationHandler struct {
 	// Config supplies the client registration strategy, validators, endpoint URL, and token entropy this handler
 	// needs.
 	Config Configurator
+
+	jwksRefreshes jwksRefreshLimiter
 }
 
 // HandleRFC7592ClientConfigurationEndpointRequest implements oauth2.RFC7592ClientConfigurationEndpointHandler. It
@@ -154,7 +155,7 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 	if isStoredSoftwareStatement(stored, metadata) {
 		err = applyStoredSoftwareStatement(metadata)
 	} else {
-		err = applySoftwareStatement(ctx, h.Config, metadata)
+		err = applySoftwareStatement(ctx, h.Config, &h.jwksRefreshes, metadata)
 	}
 
 	if err != nil {
@@ -217,7 +218,7 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 
 	if lifespan := h.Config.GetRFC7591ClientSecretLifespan(ctx); lifespan > 0 && secret != nil {
 		if registered, ok := patched.(*oauth2.DefaultRegisteredClient); ok {
-			registered.ClientSecretExpiresAt = time.Now().UTC().Add(lifespan)
+			registered.ClientSecretExpiresAt = oauth2.GetClock(ctx, h.Config).NowUTC().Add(lifespan)
 		}
 	}
 

@@ -506,7 +506,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	optsClaims := []jwt.ClaimValidationOption{
 		jwt.ValidateAudienceAny(audience...), // Satisfies RFC7523 Section 3 Point 3.
 		jwt.ValidateRequireExpiresAt(),       // Satisfies RFC7523 Section 3 Point 4.
-		jwt.ValidateTimeFunc(time.Now),
+		jwt.ValidateTimeFunc(GetClock(ctx, s.Config).NowUTC),
 		jwt.ValidateClockSkew(GetJWTClockSkew(ctx, s.Config, client)),
 	}
 

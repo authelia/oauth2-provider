@@ -89,6 +89,8 @@ func (c *AuthorizeImplicitGrantTypeHandler) HandleAuthorizeEndpointRequest(ctx c
 // IssueImplicitAccessToken validates the granted authorization details, generates and persists an access token, and
 // adds the 'access_token', 'expires_in', 'token_type', 'state' and 'scope' parameters to the response.
 func (c *AuthorizeImplicitGrantTypeHandler) IssueImplicitAccessToken(ctx context.Context, request oauth2.AuthorizeRequester, response oauth2.AuthorizeResponder) (err error) {
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-5
 	if err = oauth2.ValidateAuthorizationDetailsTypes(ctx, c.Config, request.GetClient(), request.GetGrantedAuthorizationDetails()); err != nil {
 		return err
@@ -97,7 +99,7 @@ func (c *AuthorizeImplicitGrantTypeHandler) IssueImplicitAccessToken(ctx context
 	// Only override expiry if none is set.
 	atLifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeImplicit, oauth2.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 	if request.GetSession().GetExpiresAt(oauth2.AccessToken).IsZero() {
-		request.GetSession().SetExpiresAt(oauth2.AccessToken, time.Now().UTC().Add(atLifespan).Truncate(jwt.TimePrecision))
+		request.GetSession().SetExpiresAt(oauth2.AccessToken, clock.NowUTC().Add(atLifespan).Truncate(jwt.TimePrecision))
 	}
 
 	// Generate the code.
@@ -111,7 +113,7 @@ func (c *AuthorizeImplicitGrantTypeHandler) IssueImplicitAccessToken(ctx context
 	}
 
 	response.AddParameter(consts.AccessResponseAccessToken, token)
-	response.AddParameter(consts.AccessResponseExpiresIn, strconv.FormatInt(int64(getExpiresIn(request, oauth2.AccessToken, atLifespan, time.Now().UTC())/time.Second), 10))
+	response.AddParameter(consts.AccessResponseExpiresIn, strconv.FormatInt(int64(getExpiresIn(request, oauth2.AccessToken, atLifespan, clock.NowUTC())/time.Second), 10))
 	response.AddParameter(consts.AccessResponseTokenType, oauth2.BearerAccessToken)
 
 	if state := request.GetState(); len(state) != 0 {

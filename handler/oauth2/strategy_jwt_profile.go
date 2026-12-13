@@ -11,7 +11,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/pkg/errors"
 
@@ -86,7 +85,7 @@ func (s *JWTProfileCoreStrategy) ValidateAccessToken(ctx context.Context, reques
 			return errorsx.WithStack(oauth2.ErrInvalidTokenFormat.WithHint("The Access Token is not encrypted, but the client registered for encrypted Access Tokens."))
 		}
 
-		_, err = validateJWT(ctx, s.Strategy, jwt.NewJWTProfileAccessTokenClient(request.GetClient()), tokenString)
+		_, err = validateJWT(ctx, oauth2.GetClock(ctx, s.Config), s.Strategy, jwt.NewJWTProfileAccessTokenClient(request.GetClient()), tokenString)
 
 		return
 	}
@@ -254,7 +253,9 @@ func (s *JWTProfileCoreStrategy) validateEncryptedAccessToken(ctx context.Contex
 		exp = request.GetRequestedAt().Add(s.HMACCoreStrategy.Config.GetAccessTokenLifespan(ctx))
 	}
 
-	if exp.Before(time.Now().UTC()) {
+	clock := oauth2.GetClock(ctx, s.Config)
+
+	if exp.Before(clock.NowUTC()) {
 		return errorsx.WithStack(oauth2.ErrTokenExpired.WithHintf("Access Token expired at '%s'.", exp))
 	}
 
@@ -280,6 +281,8 @@ func (s *JWTProfileCoreStrategy) validateEncryptedAccessToken(ctx context.Contex
 // See: https://www.rfc-editor.org/rfc/rfc9068#section-2.2
 // See: https://www.rfc-editor.org/rfc/rfc9068#section-3
 func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oauth2.TokenType, request oauth2.Requester, client oauth2.JWTProfileClient) (tokenString string, signature string, err error) {
+	clock := oauth2.GetClock(ctx, s.Config)
+
 	var (
 		session JWTSessionContainer
 		ok      bool
@@ -309,8 +312,8 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 			oauth2.JoinGrantedAudienceAndResource(request.GetGrantedAudience(), request.GetGrantedResource()),
 		).
 		WithDefaults(
-			time.Now().UTC(),
-			time.Now().UTC(),
+			clock.NowUTC(),
+			clock.NowUTC(),
 			s.Config.GetIssuer(ctx),
 		).
 		WithScopeField(
@@ -425,12 +428,12 @@ func applyDefaultSubject(claims jwt.MapClaims, request oauth2.Requester, session
 	return errorsx.WithStack(oauth2.ErrServerError.WithDebug("A JWT profile access token requires a 'sub' claim, but the session has no subject."))
 }
 
-func validateJWT(ctx context.Context, strategy jwt.Strategy, client jwt.Client, tokenString string) (token *jwt.Token, err error) {
+func validateJWT(ctx context.Context, clock oauth2.Clock, strategy jwt.Strategy, client jwt.Client, tokenString string) (token *jwt.Token, err error) {
 	if token, err = strategy.Decode(ctx, tokenString, jwt.WithClient(client)); err != nil {
 		return nil, fmtValidateJWTError(token, client, err)
 	}
 
-	if err = token.Claims.Valid(); err != nil {
+	if err = token.Claims.Valid(jwt.ValidateTimeFunc(clock.NowUTC)); err != nil {
 		return token, fmtValidateJWTError(token, client, err)
 	}
 

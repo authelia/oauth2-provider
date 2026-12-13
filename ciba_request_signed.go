@@ -94,7 +94,7 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 	claims := token.Claims.ToMapClaims()
 
 	if err = claims.Valid(
-		jwt.ValidateTimeFunc(func() time.Time { return time.Now().UTC() }),
+		jwt.ValidateTimeFunc(GetClock(ctx, f.Config).NowUTC),
 		jwt.ValidateClockSkew(GetJWTClockSkew(ctx, f.Config, client)),
 		jwt.ValidateIssuer(client.GetID()),
 		jwt.ValidateAudienceAny(issuer),

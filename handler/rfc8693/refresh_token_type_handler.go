@@ -547,7 +547,7 @@ func (c *RefreshTokenTypeHandler) issue(ctx context.Context, request oauth2.Acce
 	response.SetTokenType(oauth2.RFC8693NAToken)
 
 	if !request.GetSession().GetExpiresAt(oauth2.RefreshToken).IsZero() {
-		response.SetExpiresIn(c.GetExpiresIn(request, oauth2.RefreshToken, rtLifespan, time.Now().UTC()))
+		response.SetExpiresIn(c.GetExpiresIn(request, oauth2.RefreshToken, rtLifespan, oauth2.GetClock(ctx, c.Config).NowUTC()))
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2.1

@@ -65,7 +65,8 @@ type DefaultEndpointAuthStrategy struct {
 	// implements jwt.Strategy, and otherwise every creation token is resolved from access token storage.
 	JWTStrategy jwt.Strategy
 
-	discovery jwksURIDiscovery
+	discovery     jwksURIDiscovery
+	jwksRefreshes jwksRefreshLimiter
 }
 
 // NewDefaultEndpointAuthStrategy returns a new *DefaultEndpointAuthStrategy.
@@ -254,7 +255,7 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 		return nil, errInvalidAccessToken(err)
 	}
 
-	if err = token.Claims.Valid(jwt.ValidateIssuer(issuer), jwt.ValidateRequireExpiresAt()); err != nil {
+	if err = token.Claims.Valid(jwt.ValidateTimeFunc(oauth2.GetClock(ctx, s.Config).NowUTC), jwt.ValidateIssuer(issuer), jwt.ValidateRequireExpiresAt()); err != nil {
 		return nil, errInvalidAccessToken(err)
 	}
 
@@ -390,7 +391,7 @@ func (s *DefaultEndpointAuthStrategy) clientRegistrationJWTIssuer(ctx context.Co
 
 		return trusted.Issuer, []jwt.StrategyOpt{
 			jwt.WithSigAlgorithm(trustedIssuerSigningAlgs(ctx, s.Config)...),
-			jwt.WithKeyFunc(jwksKeyFunc(s.Config, location)),
+			jwt.WithKeyFunc(jwksKeyFunc(s.Config, &s.jwksRefreshes, location)),
 		}, nil
 	}
 
@@ -401,7 +402,7 @@ func trustedIssuerSigningAlgs(ctx context.Context, config oauth2.GrantAssertionA
 	return jwt.ToAsymmetricSignatureAlgorithms(oauth2.FilterSecurityProfileSigningAlgValues(ctx, config, nil, config.GetRFC7591TrustedIssuerSigningAlgValues(ctx)))
 }
 
-func jwksKeyFunc(config oauth2.JWKSFetcherStrategyProvider, location string) jwt.KeyFuncJWS {
+func jwksKeyFunc(config oauth2.JWKSFetcherStrategyProvider, limiter *jwksRefreshLimiter, location string) jwt.KeyFuncJWS {
 	return func(ctx context.Context, token *josejwt.JSONWebToken, _ jwt.MapClaims) (key *jose.JSONWebKey, err error) {
 		if len(token.Headers) != 1 {
 			return nil, errors.New("the token does not have exactly one signature")
@@ -421,7 +422,7 @@ func jwksKeyFunc(config oauth2.JWKSFetcherStrategyProvider, location string) jwt
 		}
 
 		// The 'kid' of an unverified token is attacker controlled, so the forced refresh it triggers is rate limited.
-		if !jwksRefreshes.allow(location, time.Now()) {
+		if !limiter.allow(location, oauth2.GetClock(ctx, config).NowUTC()) {
 			return nil, err
 		}
 

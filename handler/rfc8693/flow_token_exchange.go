@@ -1610,7 +1610,7 @@ func refreshTokenExpiry(ctx context.Context, config any, request oauth2.Requeste
 	limit := issuedTokenExpiryLimit(ctx, config, request)
 
 	if lifespan > -1 {
-		return capToExpiryLimit(limit, time.Now().UTC().Add(lifespan)).Truncate(jwt.TimePrecision)
+		return capToExpiryLimit(limit, oauth2.GetClock(ctx, config).NowUTC().Add(lifespan)).Truncate(jwt.TimePrecision)
 	}
 
 	return limit

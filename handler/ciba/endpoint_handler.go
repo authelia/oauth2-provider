@@ -55,7 +55,7 @@ func (h *EndpointHandler) HandleBackChannelAuthenticationEndpointRequest(ctx con
 		}
 	}
 
-	request.GetSession().SetExpiresAt(oauth2.CIBAAuthRequestID, time.Now().UTC().Add(lifespan).Truncate(jwt.TimePrecision))
+	request.GetSession().SetExpiresAt(oauth2.CIBAAuthRequestID, oauth2.GetClock(ctx, h.Config).NowUTC().Add(lifespan).Truncate(jwt.TimePrecision))
 
 	var stored oauth2.BackChannelAuthenticationRequester
 

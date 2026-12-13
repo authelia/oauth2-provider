@@ -7,7 +7,6 @@ package rfc8628
 import (
 	"context"
 	"net/url"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -51,7 +50,8 @@ func (d *DeviceAuthorizeHandler) HandleRFC8628DeviceAuthorizeEndpointRequest(ctx
 		lifespan = d.Config.GetRFC8628CodeLifespan(ctx)
 	}
 
-	expireAt := time.Now().UTC().Add(lifespan).Truncate(jwt.TimePrecision)
+	clock := oauth2.GetClock(ctx, d.Config)
+	expireAt := clock.NowUTC().Add(lifespan).Truncate(jwt.TimePrecision)
 	session.SetExpiresAt(oauth2.DeviceCode, expireAt)
 	session.SetExpiresAt(oauth2.UserCode, expireAt)
 
@@ -82,7 +82,7 @@ func (d *DeviceAuthorizeHandler) HandleRFC8628DeviceAuthorizeEndpointRequest(ctx
 		response.SetVerificationURIComplete(uri.String())
 	}
 
-	response.SetExpiresIn(int64(time.Until(expireAt).Seconds()))
+	response.SetExpiresIn(int64(expireAt.Sub(clock.NowUTC()).Seconds()))
 	response.SetInterval(int(d.Config.GetRFC8628TokenPollingInterval(ctx).Seconds()))
 
 	return nil

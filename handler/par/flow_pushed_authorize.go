@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -28,6 +27,8 @@ type PushedAuthorizeHandler struct {
 // sets the 'request_uri' and 'expires_in' values on the response. It returns nil without modifying the request or
 // response when the response type is not one it is responsible for.
 func (c *PushedAuthorizeHandler) HandlePushedAuthorizeEndpointRequest(ctx context.Context, request oauth2.AuthorizeRequester, response oauth2.PushedAuthorizeResponder) (err error) {
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	config, ok := c.Config.(oauth2.PushedAuthorizeRequestConfigProvider)
 	if !ok {
 		return errorsx.WithStack(oauth2.ErrServerError.WithHint(oauth2.ErrorPARNotSupported).WithDebug(oauth2.DebugPARConfigMissing))
@@ -67,7 +68,7 @@ func (c *PushedAuthorizeHandler) HandlePushedAuthorizeEndpointRequest(ctx contex
 	expiresIn := oauth2.GetPushedAuthorizeContextLifespan(ctx, config, client)
 
 	if request.GetSession() != nil {
-		request.GetSession().SetExpiresAt(oauth2.PushedAuthorizeRequestContext, time.Now().UTC().Add(expiresIn))
+		request.GetSession().SetExpiresAt(oauth2.PushedAuthorizeRequestContext, clock.NowUTC().Add(expiresIn))
 	}
 
 	stateKey, err := hmac.RandomBytes(defaultPARKeyLength)

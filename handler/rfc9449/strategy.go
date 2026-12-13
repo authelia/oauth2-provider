@@ -89,7 +89,7 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 	var (
 		skew     = oauth2.GetDPoPClockSkew(ctx, s.Config, client)
 		lifespan = s.Config.GetDPoPProofLifespan(ctx)
-		now      = time.Now()
+		now      = oauth2.GetClock(ctx, s.Config).NowUTC()
 	)
 
 	if parsed.IssuedAt.After(now.Add(skew)) {
@@ -153,8 +153,10 @@ func matchesAlternate(expected string, alternates []string) bool {
 //
 // See: https://www.rfc-editor.org/rfc/rfc9449#section-8, https://www.rfc-editor.org/rfc/rfc9449#section-11.1
 func (s *DefaultStrategy) NewDPoPNonce(ctx context.Context) (nonce string, err error) {
+	clock := oauth2.GetClock(ctx, s.Config)
+
 	if s.Config.GetDPoPNonceStateless(ctx) {
-		return s.newStatelessNonce(ctx, time.Now())
+		return s.newStatelessNonce(ctx, clock.NowUTC())
 	}
 
 	b := make([]byte, 32)
@@ -165,7 +167,7 @@ func (s *DefaultStrategy) NewDPoPNonce(ctx context.Context) (nonce string, err e
 
 	nonce = base64.RawURLEncoding.EncodeToString(b)
 
-	if err = s.Store.CreateDPoPNonce(ctx, nonce, time.Now().Add(s.Config.GetDPoPNonceLifespan(ctx))); err != nil {
+	if err = s.Store.CreateDPoPNonce(ctx, nonce, clock.NowUTC().Add(s.Config.GetDPoPNonceLifespan(ctx))); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
@@ -177,7 +179,7 @@ func (s *DefaultStrategy) NewDPoPNonce(ctx context.Context) (nonce string, err e
 // report the nonce as valid.
 func (s *DefaultStrategy) ValidateDPoPNonce(ctx context.Context, nonce string) (err error) {
 	if s.Config.GetDPoPNonceStateless(ctx) {
-		return s.validateStatelessNonce(ctx, nonce, time.Now())
+		return s.validateStatelessNonce(ctx, nonce, oauth2.GetClock(ctx, s.Config).NowUTC())
 	}
 
 	var valid bool
@@ -202,8 +204,10 @@ func (s *DefaultStrategy) ValidateDPoPNonce(ctx context.Context, nonce string) (
 // See: https://www.rfc-editor.org/rfc/rfc9449#section-8
 // See: https://www.rfc-editor.org/rfc/rfc9449#section-11.1
 func (s *DefaultStrategy) GetDPoPNonceExpiry(ctx context.Context, nonce string) (expiry time.Time, err error) {
+	clock := oauth2.GetClock(ctx, s.Config)
+
 	if s.Config.GetDPoPNonceStateless(ctx) {
-		return s.statelessNonceExpiry(ctx, nonce, time.Now())
+		return s.statelessNonceExpiry(ctx, nonce, clock.NowUTC())
 	}
 
 	store, ok := s.Store.(DPoPNonceExpiryStorage)
@@ -216,7 +220,7 @@ func (s *DefaultStrategy) GetDPoPNonceExpiry(ctx context.Context, nonce string) 
 		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
 	case err != nil:
 		return time.Time{}, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
-	case !expiry.After(time.Now()):
+	case !expiry.After(clock.NowUTC()):
 		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
 	}
 

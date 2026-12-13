@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"time"
 
 	"github.com/pkg/errors"
 
@@ -94,7 +93,9 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) HandleTokenEndpointReques
 
 	rtLifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypePassword, oauth2.RefreshToken, c.Config.GetRefreshTokenLifespan(ctx))
 
-	now := time.Now().UTC()
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	now := clock.NowUTC()
 
 	request.GetSession().SetExpiresAt(oauth2.AccessToken, oauth2.CapToExpiryDeadline(request.GetSession(), now.Add(atLifespan).Truncate(jwt.TimePrecision)))
 
@@ -107,6 +108,8 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) HandleTokenEndpointReques
 
 // PopulateTokenEndpointResponse implements https://datatracker.ietf.org/doc/html/rfc6749#section-4.3.3
 func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
@@ -118,7 +121,7 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResp
 	oauth2.RecordRefreshTokenMode(request.GetSession(), mode)
 
 	if mode != oauth2.RefreshTokenModeNone {
-		now := time.Now().UTC()
+		now := clock.NowUTC()
 
 		if err = oauth2.RecordRefreshTokenExpiryDeadline(ctx, c.Config, request.GetClient(), request.GetSession(), now); err != nil {
 			return err

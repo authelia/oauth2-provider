@@ -195,7 +195,7 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-refresh-token-expiration-03#section-7
 	if r.GetTokenUse() == RefreshToken && !f.Config.GetDisableRefreshTokenExpirationParameters(ctx) {
-		for name, value := range GetRefreshTokenExpirationParameters(r.GetAccessRequester().GetSession(), time.Now()) {
+		for name, value := range GetRefreshTokenExpirationParameters(r.GetAccessRequester().GetSession(), GetClock(ctx, f.Config).NowUTC()) {
 			response[name] = value
 		}
 	}
@@ -287,7 +287,7 @@ func (f *Fosite) writeIntrospectionResponse(ctx context.Context, rw http.Respons
 		claims := jwt.MapClaims{
 			jwt.ClaimJWTID:              jti.String(),
 			jwt.ClaimIssuer:             f.Config.GetIssuer(ctx),
-			jwt.ClaimIssuedAt:           time.Now().UTC().Unix(),
+			jwt.ClaimIssuedAt:           GetClock(ctx, f.Config).NowUTC().Unix(),
 			jwt.ClaimTokenIntrospection: response,
 		}
 

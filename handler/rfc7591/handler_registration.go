@@ -42,6 +42,8 @@ type ClientRegistrationHandler struct {
 	// Config supplies the client registration strategy, validators, endpoint URL, secret lifespan, and token
 	// entropy this handler needs.
 	Config Configurator
+
+	jwksRefreshes jwksRefreshLimiter
 }
 
 // HandleRFC7591ClientRegistrationEndpointRequest implements oauth2.RFC7591ClientRegistrationEndpointHandler. If minting
@@ -68,7 +70,7 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 
 	// The software statement is verified and merged first, so the filter, the validators and the registration policy
 	// all judge the metadata the client will be registered with.
-	if err = applySoftwareStatement(ctx, h.Config, metadata); err != nil {
+	if err = applySoftwareStatement(ctx, h.Config, &h.jwksRefreshes, metadata); err != nil {
 		return err
 	}
 
@@ -150,10 +152,14 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 	// client before it is persisted, so the expiry stated is the one CompareClientSecret enforces. A client type that
 	// cannot carry an expiry is advertised none.
 	var (
-		now             = time.Now().UTC()
+		now             = oauth2.GetClock(ctx, h.Config).NowUTC()
 		issuedAt        = now
 		secretExpiresAt time.Time
 	)
+
+	if registered, ok := client.(*oauth2.DefaultRegisteredClient); ok && registered.ClientIDIssuedAt.IsZero() {
+		registered.ClientIDIssuedAt = now
+	}
 
 	if issued, ok := client.(oauth2.ClientIDIssuedAtClient); ok {
 		issuedAt = issued.GetClientIDIssuedAt()

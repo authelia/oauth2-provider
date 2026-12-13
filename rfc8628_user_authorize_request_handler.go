@@ -29,6 +29,7 @@ import (
 // read from the body.
 func (f *Fosite) NewRFC8628UserAuthorizeRequest(ctx context.Context, r *http.Request, session Session) (requester DeviceAuthorizeRequester, err error) {
 	request := NewDeviceAuthorizeRequest()
+	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
 	if err = r.ParseForm(); err != nil {

@@ -272,9 +272,10 @@ func (c *AccessTokenTypeHandler) issue(ctx context.Context, request oauth2.Acces
 		}
 	}
 
+	clock := oauth2.GetClock(ctx, c.Config)
 	atLifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeTokenExchange, oauth2.AccessToken, c.AccessTokenLifespan)
 
-	request.GetSession().SetExpiresAt(oauth2.AccessToken, capToSubjectTokenExpiry(ctx, c.Config, request, time.Now().UTC().Add(atLifespan)))
+	request.GetSession().SetExpiresAt(oauth2.AccessToken, capToSubjectTokenExpiry(ctx, c.Config, request, clock.NowUTC().Add(atLifespan)))
 
 	var token, signature string
 
@@ -350,7 +351,7 @@ func (c *AccessTokenTypeHandler) issue(ctx context.Context, request oauth2.Acces
 
 	response.SetAccessToken(token)
 	response.SetTokenType(oauth2.BearerAccessToken)
-	response.SetExpiresIn(c.GetExpiresIn(request, oauth2.AccessToken, atLifespan, time.Now().UTC()))
+	response.SetExpiresIn(c.GetExpiresIn(request, oauth2.AccessToken, atLifespan, clock.NowUTC()))
 	response.SetScopes(request.GetGrantedScopes())
 	response.SetExtra(consts.FormParameterIssuedTokenType, consts.TokenTypeRFC8693AccessToken)
 

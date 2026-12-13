@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -70,7 +69,9 @@ func (c *ClientCredentialsGrantHandler) HandleTokenEndpointRequest(ctx context.C
 
 	lifespan := oauth2.GetEffectiveLifespan(client, oauth2.GrantTypeClientCredentials, oauth2.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 
-	request.GetSession().SetExpiresAt(oauth2.AccessToken, time.Now().UTC().Add(lifespan))
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	request.GetSession().SetExpiresAt(oauth2.AccessToken, clock.NowUTC().Add(lifespan))
 
 	return nil
 }

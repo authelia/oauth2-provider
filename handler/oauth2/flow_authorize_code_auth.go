@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -94,7 +93,9 @@ func (c *AuthorizeExplicitGrantHandler) IssueAuthorizeCode(ctx context.Context, 
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	request.GetSession().SetExpiresAt(oauth2.AuthorizeCode, time.Now().UTC().Add(oauth2.GetAuthorizeCodeLifespan(ctx, c.Config, request.GetClient())))
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	request.GetSession().SetExpiresAt(oauth2.AuthorizeCode, clock.NowUTC().Add(oauth2.GetAuthorizeCodeLifespan(ctx, c.Config, request.GetClient())))
 
 	if err = c.CoreStorage.CreateAuthorizeCodeSession(ctx, signature, request.Sanitize(c.GetAuthorizeCodeSessionParameters(ctx))); err != nil {
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))

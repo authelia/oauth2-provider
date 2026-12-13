@@ -29,7 +29,7 @@ type softwareStatementConfig interface {
 	oauth2.GrantAssertionAlgorithmsProvider
 }
 
-func applySoftwareStatement(ctx context.Context, config softwareStatementConfig, metadata *oauth2.ClientRegistrationMetadata) (err error) {
+func applySoftwareStatement(ctx context.Context, config softwareStatementConfig, limiter *jwksRefreshLimiter, metadata *oauth2.ClientRegistrationMetadata) (err error) {
 	if metadata == nil {
 		return nil
 	}
@@ -56,7 +56,7 @@ func applySoftwareStatement(ctx context.Context, config softwareStatementConfig,
 
 	var token *jwt.Token
 
-	if token, err = strategy.Decode(ctx, statement, jwt.WithSigAlgorithm(trustedIssuerSigningAlgs(ctx, config)...), jwt.WithKeyFunc(jwksKeyFunc(config, approved.JSONWebKeysURI))); err != nil {
+	if token, err = strategy.Decode(ctx, statement, jwt.WithSigAlgorithm(trustedIssuerSigningAlgs(ctx, config)...), jwt.WithKeyFunc(jwksKeyFunc(config, limiter, approved.JSONWebKeysURI))); err != nil {
 		if failure, ok := isKeySourceFailure(err); ok {
 			return errKeySourceFailure(failure, "The keys of the software statement issuer could not be retrieved.")
 		}
@@ -71,7 +71,7 @@ func applySoftwareStatement(ctx context.Context, config softwareStatementConfig,
 		return errInvalidSoftwareStatement(err)
 	}
 
-	if err = token.Claims.Valid(jwt.ValidateIssuer(approved.Issuer)); err != nil {
+	if err = token.Claims.Valid(jwt.ValidateTimeFunc(oauth2.GetClock(ctx, config).NowUTC), jwt.ValidateIssuer(approved.Issuer)); err != nil {
 		return errInvalidSoftwareStatement(err)
 	}
 

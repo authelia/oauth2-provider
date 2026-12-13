@@ -84,9 +84,11 @@ func (c *OpenIDConnectRefreshHandler) PopulateTokenEndpointResponse(ctx context.
 	claims.JTI = uuid.New().String()
 	claims.CodeHash = ""
 
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	// OpenID Connect Core 1.0 Section 12.2: a refreshed ID Token SHOULD NOT have a nonce claim.
 	claims.Nonce = ""
-	claims.IssuedAt = jwt.Now()
+	claims.IssuedAt = jwt.NewNumericDate(clock.NowUTC())
 
 	lifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeRefreshToken, oauth2.IDToken, c.Config.GetIDTokenLifespan(ctx))
 

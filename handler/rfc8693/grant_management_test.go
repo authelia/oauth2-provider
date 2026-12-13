@@ -629,7 +629,7 @@ func TestTokenExchangeRefusesASubjectTokenNoLongerOfTheGrant(t *testing.T) {
 					require.NoError(t, grants.CreateGrant(t.Context(), newGrantExchangeGrant(f.subjectID, time.Time{})))
 
 					change := func() {
-						_, err := oauth2.ModifyGrant(t.Context(), grants, grantExchangeID, func(grant *oauth2.Grant) (bool, error) {
+						_, err := oauth2.ModifyGrant(t.Context(), oauth2.RealClock{}, grants, grantExchangeID, func(grant *oauth2.Grant) (bool, error) {
 							grant.Requests = tc.requests(f.subjectID)
 
 							return true, nil

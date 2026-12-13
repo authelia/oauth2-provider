@@ -86,7 +86,7 @@ func IDTokenValidationClientOpts(ctx context.Context, config any, client Client)
 		skew = p.GetJWTClockSkew(ctx)
 	}
 
-	opts = append(opts, WithIDTokenClockSkew(fapi2ClockSkew(IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client), skew)))
+	opts = append(opts, WithIDTokenClock(GetClock(ctx, config)), WithIDTokenClockSkew(fapi2ClockSkew(IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client), skew)))
 
 	if algs := SecurityProfileSigningAlgValues(ctx, config, client); algs != nil {
 		opts = append(opts, WithIDTokenSigningAlgValues(algs...))

@@ -38,6 +38,8 @@ type OpenIDConnectHybridHandler struct {
 //
 //nolint:gocyclo
 func (c *OpenIDConnectHybridHandler) HandleAuthorizeEndpointRequest(ctx context.Context, request oauth2.AuthorizeRequester, response oauth2.AuthorizeResponder) (err error) {
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	if len(request.GetResponseTypes()) < 2 {
 		return nil
 	}
@@ -126,7 +128,7 @@ func (c *OpenIDConnectHybridHandler) HandleAuthorizeEndpointRequest(ctx context.
 	// Hybrid flow uses implicit flow config for the ID Token's lifespan.
 	lifespan := oauth2.GetEffectiveLifespan(client, oauth2.GrantTypeImplicit, oauth2.IDToken, c.Config.GetIDTokenLifespan(ctx))
 
-	idTokenExpiresAt := getIDTokenExpiresAt(session, lifespan)
+	idTokenExpiresAt := getIDTokenExpiresAt(session, lifespan, clock.NowUTC())
 
 	if err = setNonceUsed(ctx, c.OpenIDConnectRequestStorage, request, c.getNonceExpiresAt(ctx, request, idTokenExpiresAt)); err != nil {
 		return err
@@ -162,7 +164,7 @@ func (c *OpenIDConnectHybridHandler) HandleAuthorizeEndpointRequest(ctx context.
 		}
 
 		// This is required because we must limit the authorize code lifespan.
-		request.GetSession().SetExpiresAt(oauth2.AuthorizeCode, time.Now().UTC().Add(c.AuthorizeExplicitGrantHandler.Config.GetAuthorizeCodeLifespan(ctx)).Truncate(jwt.TimePrecision))
+		request.GetSession().SetExpiresAt(oauth2.AuthorizeCode, clock.NowUTC().Add(c.AuthorizeExplicitGrantHandler.Config.GetAuthorizeCodeLifespan(ctx)).Truncate(jwt.TimePrecision))
 
 		if err = c.AuthorizeExplicitGrantHandler.CoreStorage.CreateAuthorizeCodeSession(ctx, signature, request.Sanitize(c.AuthorizeExplicitGrantHandler.GetAuthorizeCodeSessionParameters(ctx))); err != nil {
 			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
@@ -218,7 +220,9 @@ func (c *OpenIDConnectHybridHandler) HandleAuthorizeEndpointRequest(ctx context.
 }
 
 func (c *OpenIDConnectHybridHandler) getNonceExpiresAt(ctx context.Context, request oauth2.AuthorizeRequester, idTokenExpiresAt time.Time) (expiresAt time.Time) {
-	now := time.Now().UTC()
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	now := clock.NowUTC()
 
 	if request.GetResponseTypes().Has(consts.ResponseTypeImplicitFlowIDToken) {
 		expiresAt = idTokenExpiresAt

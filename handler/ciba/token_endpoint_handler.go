@@ -122,7 +122,7 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 		return code, signature, r, err
 	}
 
-	now := requestedAt(request)
+	now := requestedAt(request, oauth2.GetClock(ctx, c.Config))
 
 	interval := stored.GetPollingInterval()
 	if interval <= 0 {
@@ -270,7 +270,7 @@ func (c *TokenHandler) longPollingTimeout(ctx context.Context, client oauth2.Cli
 		return pollHold{}
 	}
 
-	now := time.Now()
+	now := oauth2.GetClock(ctx, c.Config).NowUTC()
 	window := config.GetDPoPProofLifespan(ctx) + oauth2.GetDPoPClockSkew(ctx, config, client)
 
 	expires := receivedAt.Add(window)
@@ -313,20 +313,20 @@ type pollHold struct {
 	revalidate func(ctx context.Context) (err error)
 }
 
-func (h *pollHold) remaining() (timeout time.Duration) {
+func (h *pollHold) remaining(now time.Time) (timeout time.Duration) {
 	if h.deadline.IsZero() {
 		return h.timeout
 	}
 
-	return min(h.timeout, time.Until(h.deadline))
+	return min(h.timeout, h.deadline.Sub(now))
 }
 
-func (h *pollHold) suppress(pending bool, err error) (suppress bool) {
-	return (pending || err == nil) && h.expired()
+func (h *pollHold) suppress(now time.Time, pending bool, err error) (suppress bool) {
+	return (pending || err == nil) && h.expired(now)
 }
 
-func (h *pollHold) expired() (expired bool) {
-	if h.deadline.IsZero() || time.Now().Before(h.deadline) {
+func (h *pollHold) expired(now time.Time) (expired bool) {
+	if h.deadline.IsZero() || now.Before(h.deadline) {
 		return false
 	}
 
@@ -359,12 +359,12 @@ func dpopNonceExpiry(ctx context.Context, strategy oauth2.DPoPStrategy, nonce st
 	}, nil
 }
 
-func requestedAt(request oauth2.AccessRequester) time.Time {
+func requestedAt(request oauth2.AccessRequester, clock oauth2.Clock) time.Time {
 	if at := request.GetRequestedAt(); !at.IsZero() {
 		return at
 	}
 
-	return time.Now().UTC()
+	return clock.NowUTC()
 }
 
 func withDPoPNonce(err *oauth2.RFC6749Error, nonce bool) *oauth2.RFC6749Error {
@@ -407,9 +407,11 @@ func unverifiedDPoPProofClaims(proof string) (claims dpopProofClaims, ok bool) {
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1
 func (c *TokenHandler) longPoll(ctx context.Context, request oauth2.AccessRequester, code, signature string, base oauth2.Session, poll string, hold *pollHold) (r oauth2.Requester, decided bool, err error) {
-	timeout := hold.remaining()
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	timeout := hold.remaining(clock.NowUTC())
 	if timeout <= 0 {
-		hold.expired()
+		hold.expired(clock.NowUTC())
 
 		return nil, false, nil
 	}
@@ -425,7 +427,7 @@ func (c *TokenHandler) longPoll(ctx context.Context, request oauth2.AccessReques
 		case <-ctx.Done():
 			return nil, false, nil
 		case <-timer.C:
-			hold.expired()
+			hold.expired(clock.NowUTC())
 
 			return nil, false, nil
 		case <-ticker.C:
@@ -451,7 +453,7 @@ func (c *TokenHandler) longPoll(ctx context.Context, request oauth2.AccessReques
 
 		r, pending, err = c.evaluate(ctx, request, code, stored, gerr)
 
-		if hold.suppress(pending, err) {
+		if hold.suppress(clock.NowUTC(), pending, err) {
 			return nil, false, nil
 		}
 
@@ -479,7 +481,7 @@ func (c *TokenHandler) UpdateLastChecked(ctx context.Context, request oauth2.Acc
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to update the backchannel authentication request because it is not of the right type."))
 	}
 
-	r.SetLastPolled(requestedAt(request))
+	r.SetLastPolled(requestedAt(request, oauth2.GetClock(ctx, c.Config)))
 	r.SetPollID(uuid.NewString())
 
 	return c.Storage.UpdateCIBASession(ctx, r.GetAuthRequestIDSignature(), r)

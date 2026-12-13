@@ -196,7 +196,7 @@ func TestAuthenticateClientConfigurationDoesNotChangeTheStoredRequest(t *testing
 			store := factory()
 			auth, _, tokens := newAuthStrategy(store)
 
-			token, err := newClientRegistrationToken(ctx, tokens, store, &oauth2.DefaultClient{ID: testManagedClientID}, &oauth2.DefaultSession{}, ClientConfigurationURL(testEndpoint, testManagedClientID), 0, nil, nil, nil)
+			token, err := newClientRegistrationToken(ctx, tokens, store, nil, &oauth2.DefaultClient{ID: testManagedClientID}, &oauth2.DefaultSession{}, ClientConfigurationURL(testEndpoint, testManagedClientID), 0, nil, nil, nil)
 			require.NoError(t, err)
 
 			signature := tokens.ClientRegistrationTokenSignature(ctx, token)
@@ -260,7 +260,7 @@ func TestAuthenticateClientConfigurationSurfacesPolicy(t *testing.T) {
 
 					session := &oauth2.DefaultSession{Extra: tc.extra}
 
-					token, err := newClientRegistrationToken(ctx, tokens, store, &oauth2.DefaultClient{ID: testManagedClientID}, session, ClientConfigurationURL(testEndpoint, testManagedClientID), 0, nil, nil, nil)
+					token, err := newClientRegistrationToken(ctx, tokens, store, nil, &oauth2.DefaultClient{ID: testManagedClientID}, session, ClientConfigurationURL(testEndpoint, testManagedClientID), 0, nil, nil, nil)
 					require.NoError(t, err)
 
 					result, err := auth.AuthenticateClientRegistrationRequest(ctx, authRequest(t, http.MethodGet, "https://auth.example.com/register/client-a", token), "client-a")

@@ -334,7 +334,7 @@ func TestApplySoftwareStatement(t *testing.T) {
 
 			metadata := &oauth2.ClientRegistrationMetadata{SoftwareStatement: tc.statement(t)}
 
-			err := applySoftwareStatement(t.Context(), config, metadata)
+			err := applySoftwareStatement(t.Context(), config, &jwksRefreshLimiter{}, metadata)
 
 			if tc.err == nil {
 				require.NoError(t, err)
@@ -370,7 +370,7 @@ func TestApplySoftwareStatementMergesClaims(t *testing.T) {
 		Extra:             map[string]any{testStatementLargeNumberName: json.Number(testStatementLargeNumber)},
 	}
 
-	require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), metadata))
+	require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), &jwksRefreshLimiter{}, metadata))
 
 	assert.Equal(t, testStatementClientName, metadata.ClientName)
 	assert.Equal(t, []string{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken}, metadata.GrantTypes)
@@ -432,7 +432,7 @@ func TestApplySoftwareStatementTakesPrecedenceOverCaseVariants(t *testing.T) {
 			metadata := &oauth2.ClientRegistrationMetadata{}
 			require.NoError(t, json.Unmarshal(body, metadata))
 
-			require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), metadata))
+			require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), &jwksRefreshLimiter{}, metadata))
 
 			assert.Equal(t, tc.want, tc.get(metadata))
 			assert.Contains(t, metadata.SoftwareStatementMembers, tc.member)
@@ -450,7 +450,7 @@ func TestApplySoftwareStatementKeepsEmptyArrays(t *testing.T) {
 			SoftwareStatement:         fixture.sign(t, jwt.MapClaims{testMetadataClientName: testStatementClientName}),
 		}
 
-		require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), metadata))
+		require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), &jwksRefreshLimiter{}, metadata))
 
 		assert.NotNil(t, metadata.AuthorizationDetailsTypes)
 		assert.Empty(t, metadata.AuthorizationDetailsTypes)
@@ -463,7 +463,7 @@ func TestApplySoftwareStatementKeepsEmptyArrays(t *testing.T) {
 			SoftwareStatement:         fixture.sign(t, jwt.MapClaims{"authorization_details_types": []any{"payment_initiation"}}),
 		}
 
-		require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), metadata))
+		require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), &jwksRefreshLimiter{}, metadata))
 
 		assert.Equal(t, []string{"payment_initiation"}, metadata.AuthorizationDetailsTypes)
 	})
@@ -472,7 +472,7 @@ func TestApplySoftwareStatementKeepsEmptyArrays(t *testing.T) {
 func TestApplySoftwareStatementWithoutStatement(t *testing.T) {
 	metadata := &oauth2.ClientRegistrationMetadata{ClientName: testStatementUnchanged, SoftwareStatementMembers: []string{testMetadataClientName}}
 
-	require.NoError(t, applySoftwareStatement(t.Context(), &oauth2.Config{}, metadata))
+	require.NoError(t, applySoftwareStatement(t.Context(), &oauth2.Config{}, &jwksRefreshLimiter{}, metadata))
 	assert.Equal(t, &oauth2.ClientRegistrationMetadata{ClientName: testStatementUnchanged}, metadata)
 }
 
@@ -508,7 +508,7 @@ func TestApplySoftwareStatementFAPI2SecurityProfile(t *testing.T) {
 
 			metadata := &oauth2.ClientRegistrationMetadata{SoftwareStatement: signSoftwareStatementWithAlg(t, tc.alg, tc.key, tc.kid, testStatementType, softwareStatementClaims(nil))}
 
-			err := applySoftwareStatement(t.Context(), config, metadata)
+			err := applySoftwareStatement(t.Context(), config, &jwksRefreshLimiter{}, metadata)
 
 			if tc.reason == "" {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))

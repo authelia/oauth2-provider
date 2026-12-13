@@ -85,7 +85,7 @@ func (c *OpenIDConnectImplicitHandler) HandleAuthorizeEndpointRequest(ctx contex
 
 	lifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeImplicit, oauth2.IDToken, c.Config.GetIDTokenLifespan(ctx))
 
-	idTokenExpiresAt := getIDTokenExpiresAt(session, lifespan)
+	idTokenExpiresAt := getIDTokenExpiresAt(session, lifespan, oauth2.GetClock(ctx, c.Config).NowUTC())
 
 	if err = setNonceUsed(ctx, c.OpenIDConnectRequestStorage, request, idTokenExpiresAt); err != nil {
 		return err

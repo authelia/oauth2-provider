@@ -158,7 +158,9 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 
 	atLifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeJWTBearer, oauth2.AccessToken, c.HandleHelper.Config.GetAccessTokenLifespan(ctx))
 
-	session.SetExpiresAt(oauth2.AccessToken, jwtgrant.CapExpiry(time.Now().UTC().Add(atLifespan).Round(time.Second), claims.Expiry.Time(), 0))
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	session.SetExpiresAt(oauth2.AccessToken, jwtgrant.CapExpiry(clock.NowUTC().Add(atLifespan).Round(time.Second), claims.Expiry.Time(), 0))
 	session.SetSubject(subject)
 
 	if s, ok := session.(GrantClaimsSession); ok {
@@ -338,7 +340,7 @@ func (c *Handler) validateTokenClaims(ctx context.Context, client oauth2.Client,
 	}
 
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-	if err = jwtgrant.ValidateTime(grantName, claims, jwtgrant.TimeOptions{Skew: max(oauth2.GetJWTClockSkew(ctx, c.Config, client), 0), MaxDuration: c.Config.GetJWTMaxDuration(ctx)}); err != nil {
+	if err = jwtgrant.ValidateTime(grantName, claims, jwtgrant.TimeOptions{Skew: max(oauth2.GetJWTClockSkew(ctx, c.Config, client), 0), MaxDuration: c.Config.GetJWTMaxDuration(ctx), Now: oauth2.GetClock(ctx, c.Config).NowUTC()}); err != nil {
 		return err
 	}
 

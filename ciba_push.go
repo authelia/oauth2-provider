@@ -219,7 +219,7 @@ func (f *Fosite) notifyBackChannelPushError(ctx context.Context, request BackCha
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3.1
 func (f *Fosite) issueBackChannelPushAccessResponse(ctx context.Context, request BackChannelAuthenticationRequester) (response AccessResponder, err error) {
-	requester := newBackChannelPushAccessRequest(request)
+	requester := newBackChannelPushAccessRequest(request, GetClock(ctx, f.Config).NowUTC())
 
 	// A token request naming no target is issued for every granted one, which a merge may have added.
 	//
@@ -245,11 +245,11 @@ func (f *Fosite) issueBackChannelPushAccessResponse(ctx context.Context, request
 // client cannot name any and the scopes approved for the grant may differ by target.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8707#section-2
-func newBackChannelPushAccessRequest(request BackChannelAuthenticationRequester) (requester *AccessRequest) {
+func newBackChannelPushAccessRequest(request BackChannelAuthenticationRequester, now time.Time) (requester *AccessRequest) {
 	requester = NewAccessRequest(request.GetSession().Clone())
 	requester.Client = request.GetClient()
 	requester.GrantTypes = Arguments{consts.GrantTypeOpenIDCIBA}
-	requester.RequestedAt = time.Now().UTC()
+	requester.RequestedAt = now
 	requester.Form = url.Values{
 		consts.FormParameterGrantType: {consts.GrantTypeOpenIDCIBA},
 		consts.FormParameterAuthReqID: {GetAuthRequestID(request)},

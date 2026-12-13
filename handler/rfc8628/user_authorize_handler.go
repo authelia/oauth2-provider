@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -149,7 +148,7 @@ func (d *UserAuthorizeHandler) HandleRFC8628UserAuthorizeEndpointRequest(ctx con
 		return errUserCode(oauth2.ErrUserCodeDecided)
 	}
 
-	if session.GetExpiresAt(oauth2.UserCode).Before(time.Now().UTC()) {
+	if session.GetExpiresAt(oauth2.UserCode).Before(oauth2.GetClock(ctx, d.Config).NowUTC()) {
 		return errUserCode(oauth2.ErrUserCodeExpired)
 	}
 

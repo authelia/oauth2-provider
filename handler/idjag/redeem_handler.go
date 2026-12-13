@@ -264,7 +264,7 @@ func (h *RedeemHandler) finish(ctx context.Context, request oauth2.AccessRequest
 
 	session.SetSubject(subject)
 
-	expires := time.Now().UTC().Add(h.lifespan(ctx, client)).Round(time.Second)
+	expires := oauth2.GetClock(ctx, h.Config).NowUTC().Add(h.lifespan(ctx, client)).Round(time.Second)
 
 	// RFC 7521 Section 4.1: the access token SHOULD NOT outlive the assertion by a significant period.
 	if allowance := h.Config.GetIDJAGAccessTokenAllowance(ctx); allowance >= 0 {
@@ -360,7 +360,7 @@ func (h *RedeemHandler) validate(ctx context.Context, client oauth2.Client, clai
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The '%s' claim is not supported.", consts.ClaimAuthorizationDetails))
 	}
 
-	return jwtgrant.ValidateTime(grantName, claims, jwtgrant.TimeOptions{Skew: oauth2.GetJWTClockSkew(ctx, h.Config, client), MaxDuration: h.Config.GetJWTMaxDuration(ctx)})
+	return jwtgrant.ValidateTime(grantName, claims, jwtgrant.TimeOptions{Skew: oauth2.GetJWTClockSkew(ctx, h.Config, client), MaxDuration: h.Config.GetJWTMaxDuration(ctx), Now: oauth2.GetClock(ctx, h.Config).NowUTC()})
 }
 
 func (h *RedeemHandler) validateTenant(ctx context.Context, trusted *oauth2.IDJAGTrustedIssuer, raw map[string]any) (err error) {

@@ -97,7 +97,7 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 	}
 
 	if requestedAt.IsZero() {
-		requestedAt = time.Now()
+		requestedAt = oauth2.GetClock(ctx, c.Config).NowUTC()
 	}
 
 	// The client waits the interval between polls, not before the first, so a poll is only early when one was made
@@ -200,7 +200,7 @@ func (c *DeviceCodeTokenHandler) UpdateLastChecked(ctx context.Context, request 
 
 	lastChecked := request.GetRequestedAt()
 	if lastChecked.IsZero() {
-		lastChecked = time.Now()
+		lastChecked = oauth2.GetClock(ctx, c.Config).NowUTC()
 	}
 
 	r.SetLastChecked(lastChecked)

@@ -170,7 +170,7 @@ func TestRevokeGrant(t *testing.T) {
 		require.NoError(t, store.CreateGrant(t.Context(), &Grant{ID: "one", ClientID: "a", Requests: []GrantRequest{{ID: "first", Refreshable: true}}, PendingRequestIDs: []string{"replaced"}}))
 
 		store.hook = func(string) {
-			_, err := ModifyGrant(t.Context(), store, "one", func(*Grant) (bool, error) { return true, nil })
+			_, err := ModifyGrant(t.Context(), RealClock{}, store, "one", func(*Grant) (bool, error) { return true, nil })
 			require.ErrorIs(t, err, ErrNotFound)
 		}
 

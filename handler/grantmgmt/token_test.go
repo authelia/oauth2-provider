@@ -592,7 +592,7 @@ func TestCommitAccessRequestReplaceAppliesTheNewestApproval(t *testing.T) {
 		{name: "ShouldApplyAReplaceApprovedAfterARedeemedReplace", action: oauth2.GrantManagementActionReplace, at: approved.Add(-time.Minute)},
 		{name: "ShouldRefuseAReplaceApprovedBeforeARedeemedReplace", action: oauth2.GrantManagementActionReplace, at: approved.Add(time.Minute), err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRefuseAReplaceApprovedBeforeARedeemedMerge", action: oauth2.GrantManagementActionMerge, at: approved.Add(time.Minute), err: oauth2.ErrInvalidGrant},
-		{name: "ShouldRefuseAReplaceApprovedBeforeARemoval", setup: func(grant *oauth2.Grant) { grant.RemovePermissions(oauth2.GrantPermissions{}) }, err: oauth2.ErrInvalidGrant},
+		{name: "ShouldRefuseAReplaceApprovedBeforeARemoval", setup: func(grant *oauth2.Grant) { grant.RemovePermissions(oauth2.GrantPermissions{}, oauth2.RealClock{}) }, err: oauth2.ErrInvalidGrant},
 	}
 
 	for _, sc := range bindTestStores {
@@ -968,7 +968,7 @@ func TestGrantIsNotClaimedWithARefreshTokenAMergeInvalidates(t *testing.T) {
 	store.onUpdate = func() {
 		store.onUpdate = nil
 
-		_, err := oauth2.ModifyGrant(t.Context(), store.GrantManagementStorage, "created", func(grant *oauth2.Grant) (bool, error) {
+		_, err := oauth2.ModifyGrant(t.Context(), oauth2.RealClock{}, store.GrantManagementStorage, "created", func(grant *oauth2.Grant) (bool, error) {
 			grant.Requests[0].Refreshable = false
 
 			return true, nil
@@ -1055,7 +1055,7 @@ func TestBindAccessRequestRefresh(t *testing.T) {
 func tokenTestModify(t *testing.T, store *tokenTestStore, modify func(grant *oauth2.Grant)) {
 	t.Helper()
 
-	_, err := oauth2.ModifyGrant(t.Context(), store.GrantManagementStorage, "stored", func(grant *oauth2.Grant) (bool, error) {
+	_, err := oauth2.ModifyGrant(t.Context(), oauth2.RealClock{}, store.GrantManagementStorage, "stored", func(grant *oauth2.Grant) (bool, error) {
 		modify(grant)
 
 		return true, nil

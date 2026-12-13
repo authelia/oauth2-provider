@@ -55,7 +55,7 @@ func (c *OpenIDConnectExplicitHandler) HandleAuthorizeEndpointRequest(ctx contex
 		return errorsx.WithStack(oauth2.ErrInsufficientEntropy.WithHintf("Parameter 'nonce' is set but does not satisfy the minimum entropy of %d characters.", c.Config.GetMinParameterEntropy(ctx)))
 	}
 
-	if err = setNonceUsed(ctx, c.OpenIDConnectRequestStorage, request, getSessionExpiresAt(request, oauth2.AuthorizeCode, c.Config.GetIDTokenLifespan(ctx))); err != nil {
+	if err = setNonceUsed(ctx, c.OpenIDConnectRequestStorage, request, getSessionExpiresAt(request, oauth2.AuthorizeCode, c.Config.GetIDTokenLifespan(ctx), oauth2.GetClock(ctx, c.Config).NowUTC())); err != nil {
 		return err
 	}
 

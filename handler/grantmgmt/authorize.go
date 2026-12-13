@@ -95,7 +95,7 @@ func (h *Handler) applyGrant(ctx context.Context, request oauth2.Requester, sess
 	session.SetGrantID(id)
 	session.SetGrantManagementAction(action)
 	session.SetGrantPermissions(snapshot)
-	session.SetGrantApprovedAt(oauth2.GrantApprovalTime())
+	session.SetGrantApprovedAt(oauth2.GrantApprovalTime(oauth2.GetClock(ctx, h.Config)))
 	session.SetGrantGeneration(0)
 
 	if grant != nil {

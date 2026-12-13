@@ -80,7 +80,12 @@ func (s *DefaultIDTokenValidationStrategy) ValidateIDToken(ctx context.Context, 
 		return nil, errorsx.WithStack(err)
 	}
 
-	copts := []jwt.ClaimValidationOption{jwt.ValidateClockSkew(o.ClockSkew), jwt.ValidateRequireIssuedAt()}
+	clock := o.Clock
+	if clock == nil {
+		clock = oauth2.RealClock{}
+	}
+
+	copts := []jwt.ClaimValidationOption{jwt.ValidateTimeFunc(clock.NowUTC), jwt.ValidateClockSkew(o.ClockSkew), jwt.ValidateRequireIssuedAt()}
 
 	// OpenID Connect Core 1.0 Section 2: the 'exp' and 'iat' claims are REQUIRED. An expired ID Token must still have
 	// one, so a JWT of another kind without it is not accepted, per RFC 8725 Section 3.12.
@@ -125,7 +130,7 @@ func validateIDTokenHint(ctx context.Context, strategy jwt.Strategy, config any,
 		return "", err
 	}
 
-	if err = claims.Valid(jwt.ValidateIgnoreExpiration(), jwt.ValidateClockSkew(oauth2.NewIDTokenValidationOpts(opts...).ClockSkew), jwt.ValidateIssuer(issuer), jwt.ValidateAudienceAny(client.GetID())); err != nil {
+	if err = claims.Valid(jwt.ValidateTimeFunc(oauth2.GetClock(ctx, config).NowUTC), jwt.ValidateIgnoreExpiration(), jwt.ValidateClockSkew(oauth2.NewIDTokenValidationOpts(opts...).ClockSkew), jwt.ValidateIssuer(issuer), jwt.ValidateAudienceAny(client.GetID())); err != nil {
 		return "", err
 	}
 

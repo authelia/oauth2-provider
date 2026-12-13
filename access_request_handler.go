@@ -24,6 +24,7 @@ import (
 // TODO: Refactor time permitting.
 func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session Session) (ar AccessRequester, err error) {
 	requester := NewAccessRequest(session)
+	requester.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	requester.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
 	ctx = context.WithValue(ctx, RequestContextKey, r)

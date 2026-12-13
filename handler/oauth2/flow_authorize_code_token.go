@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -185,7 +184,9 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	request.SetSession(authorizeRequest.GetSession())
 	request.SetID(authorizeRequest.GetID())
 
-	now := time.Now().UTC()
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	now := clock.NowUTC()
 
 	mode := getRefreshTokenMode(ctx, c.Config, authorizeRequest)
 
@@ -381,9 +382,11 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 
 	atLifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeAuthorizationCode, oauth2.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
 
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	response.SetAccessToken(access)
 	response.SetTokenType(oauth2.BearerAccessToken)
-	response.SetExpiresIn(getExpiresIn(request, oauth2.AccessToken, atLifespan, time.Now().UTC()))
+	response.SetExpiresIn(getExpiresIn(request, oauth2.AccessToken, atLifespan, clock.NowUTC()))
 	response.SetScopes(request.GetGrantedScopes())
 	setAuthorizationDetailsResponse(response, request)
 

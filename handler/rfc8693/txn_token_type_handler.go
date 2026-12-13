@@ -164,7 +164,7 @@ func (c *TxnTokenTypeHandler) validateAssertedSubjectToken(ctx context.Context, 
 			return nil
 		}
 
-		if claims, err = validateUnsignedJSON(request.GetClient(), value); err != nil {
+		if claims, err = validateUnsignedJSON(request.GetClient(), value, oauth2.GetClock(ctx, c.Config).NowUTC()); err != nil {
 			return err
 		}
 	default:
@@ -207,6 +207,7 @@ func (c *TxnTokenTypeHandler) validateReplacedToken(ctx context.Context, request
 		KeyFunc:     domain.Replacement.KeyFunc,
 		Algorithms:  c.txnTokenAlgorithms(ctx, request.GetClient()),
 		ClockSkew:   oauth2.GetJWTClockSkew(ctx, c.Config, request.GetClient()),
+		Clock:       oauth2.GetClock(ctx, c.Config),
 	})
 	if err != nil {
 		return errInvalidSelfSigned("The presented Transaction Token could not be validated.", err)
@@ -433,7 +434,7 @@ func (c *TxnTokenTypeHandler) issue(ctx context.Context, request oauth2.AccessRe
 
 	response.SetAccessToken(token)
 	response.SetTokenType(oauth2.RFC8693NAToken)
-	response.SetExpiresIn(time.Until(expires))
+	response.SetExpiresIn(expires.Sub(oauth2.GetClock(ctx, c.Config).NowUTC()))
 	response.SetScopes(scopeClaim(draft))
 	response.SetExtra(consts.FormParameterIssuedTokenType, tokenType.GetType(ctx))
 
@@ -472,7 +473,7 @@ func draftTxnTokenClaims(ctx context.Context, config any, request oauth2.AccessR
 		return nil, time.Time{}, errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("No requested scope was granted for the '%s'.", consts.FormParameterSubjectToken))
 	}
 
-	now := time.Now().UTC()
+	now := oauth2.GetClock(ctx, config).NowUTC()
 	expires = capToSubjectTokenExpiry(ctx, config, request, now.Add(domain.expiry()))
 
 	if expires.Unix() <= now.Unix() {
@@ -768,17 +769,18 @@ func (c *TxnTokenTypeHandler) validateSelfSigned(ctx context.Context, client oau
 		return nil, err
 	}
 
+	clock := oauth2.GetClock(ctx, c.Config)
 	skew := oauth2.GetJWTClockSkew(ctx, c.Config, client)
 
 	var token *jwt.Token
 
-	if token, err = jwt.ParseCustomWithClaims(value, jwt.MapClaims{}, keyfunc, c.txnTokenAlgorithms(ctx, client)...); err != nil && (!resolved || !jwt.IsTimingValidationError(err)) {
+	if token, err = jwt.ParseCustomWithClaimsOptions(value, jwt.MapClaims{}, keyfunc, c.txnTokenAlgorithms(ctx, client), jwt.ValidateTimeFunc(clock.NowUTC)); err != nil && (!resolved || !jwt.IsTimingValidationError(err)) {
 		return nil, errSelfSignedVerification(err)
 	}
 
 	claims = token.Claims.ToMapClaims()
 
-	if err = claims.Valid(jwt.ValidateTimeFunc(time.Now), jwt.ValidateClockSkew(skew), jwt.ValidateRequireExpiresAt(), jwt.ValidateRequireIssuedAt()); err != nil {
+	if err = claims.Valid(jwt.ValidateTimeFunc(clock.NowUTC), jwt.ValidateClockSkew(skew), jwt.ValidateRequireExpiresAt(), jwt.ValidateRequireIssuedAt()); err != nil {
 		return nil, errInvalidSelfSigned("The time claims of the self-signed subject token are not valid.", err)
 	}
 
@@ -794,7 +796,7 @@ func (c *TxnTokenTypeHandler) validateSelfSigned(ctx context.Context, client oau
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'aud' from the self-signed subject token must include '%s'.", tokenType.Identifier))
 	}
 
-	if err = validateSelfSignedWindow(claims, tokenType.window(), skew); err != nil {
+	if err = validateSelfSignedWindow(claims, tokenType.window(), skew, clock.NowUTC()); err != nil {
 		return nil, err
 	}
 
@@ -921,8 +923,8 @@ func validateSelfSignedType(token *jwt.Token) error {
 // comparison is of seconds so that no value can overflow a [time.Time].
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11#section-11.2.1
-func validateSelfSignedWindow(claims map[string]any, window, skew time.Duration) error {
-	now := time.Now().Unix()
+func validateSelfSignedWindow(claims map[string]any, window, skew time.Duration, at time.Time) error {
+	now := at.Unix()
 	windowSeconds, skewSeconds := int64(window/time.Second), int64(skew/time.Second)
 
 	iat, _ := claimvalue.Number[int64](claims[consts.ClaimIssuedAt])
@@ -943,7 +945,7 @@ func validateSelfSignedWindow(claims map[string]any, window, skew time.Duration)
 }
 
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11#section-11.2.2
-func validateUnsignedJSON(client oauth2.Client, value string) (claims map[string]any, err error) {
+func validateUnsignedJSON(client oauth2.Client, value string, now time.Time) (claims map[string]any, err error) {
 	if c, ok := client.(TxnTokenClient); !ok || !c.GetAllowUnsignedJSONSubjectToken() {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The OAuth 2.0 Client is not permitted to present an unsigned JSON subject token."))
 	}
@@ -959,7 +961,7 @@ func validateUnsignedJSON(client oauth2.Client, value string) (claims map[string
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The unsigned JSON subject token must be a single JSON object."))
 	}
 
-	if err = validateUnsignedExpiry(claims); err != nil {
+	if err = validateUnsignedExpiry(claims, now); err != nil {
 		return nil, err
 	}
 
@@ -970,7 +972,7 @@ func validateUnsignedJSON(client oauth2.Client, value string) (claims map[string
 // requires only 'sub', but one that is present must be a NumericDate in the future.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc7519#section-2
-func validateUnsignedExpiry(claims map[string]any) error {
+func validateUnsignedExpiry(claims map[string]any, now time.Time) error {
 	value, present := claims[consts.ClaimExpirationTime]
 	if !present {
 		return nil
@@ -982,7 +984,7 @@ func validateUnsignedExpiry(claims map[string]any) error {
 	}
 
 	exp, err := number.Float64()
-	if err != nil || exp <= float64(time.Now().Unix()) || exp > maxUnsignedExpiry {
+	if err != nil || exp <= float64(now.Unix()) || exp > maxUnsignedExpiry {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'exp' from the '%s' is not a valid expiry.", consts.FormParameterSubjectToken))
 	}
 

@@ -170,7 +170,7 @@ func (f *Fosite) PushSecurityEventToken(ctx context.Context, client Client, deli
 		result.Err = errorsx.WithStack(ErrServerError.WithHintf("The receiver rejected the Security Event Token with status code '%d'.", response.StatusCode))
 	case ssfPushStatusRetryable(response.StatusCode):
 		result.Outcome = SSFPushRetryable
-		result.RetryAfter = ssfjson.RetryAfter(response.Header.Get("Retry-After"), time.Now())
+		result.RetryAfter = ssfjson.RetryAfter(response.Header.Get("Retry-After"), GetClock(ctx, f.Config).NowUTC())
 		result.Err = errorsx.WithStack(ErrServerError.WithHintf("The receiver responded with status code '%d'.", response.StatusCode))
 	default:
 		// Any other status is a general HTTP error (RFC 8935 Section 2.3) that waiting does not resolve.

@@ -6,7 +6,6 @@ package openid
 
 import (
 	"context"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
@@ -53,7 +52,9 @@ func (c *OpenIDConnectCIBAHandler) HandleBackChannelAuthenticationEndpointReques
 		return nil
 	}
 
-	expiresAt := time.Now().UTC().Add(oauth2.GetCIBAAuthRequestLifespan(ctx, c.Config, request)).Truncate(jwt.TimePrecision)
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	expiresAt := clock.NowUTC().Add(oauth2.GetCIBAAuthRequestLifespan(ctx, c.Config, request)).Truncate(jwt.TimePrecision)
 
 	return setNonceUsed(ctx, c.OpenIDConnectRequestStorage, request, expiresAt)
 }

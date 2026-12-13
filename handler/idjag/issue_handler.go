@@ -183,7 +183,7 @@ func (h *IssueHandler) PopulateTokenEndpointResponse(ctx context.Context, reques
 		return err
 	}
 
-	now := time.Now().UTC()
+	now := oauth2.GetClock(ctx, h.Config).NowUTC()
 	policy, _ := h.Config.(oauth2.RFC8693SubjectTokenExpiryCapProvider)
 
 	expires := rfc8693.CapIssuedTokenExpiry(ctx, policy, request, now.Add(h.Config.GetIDJAGLifespan(ctx))).Truncate(jwt.TimePrecision)

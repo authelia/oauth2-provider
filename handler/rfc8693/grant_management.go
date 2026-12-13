@@ -37,9 +37,10 @@ func propagateGrant(ctx context.Context, config, store any, request oauth2.Acces
 	}
 
 	refresh := isRefreshTokenSubject(request)
+	clock := oauth2.GetClock(ctx, config)
 
-	_, err = oauth2.ModifyGrant(ctx, storage, id, func(grant *oauth2.Grant) (changed bool, err error) {
-		if err = validateSubjectGrant(grant, subject.GetID(), refresh); err != nil {
+	_, err = oauth2.ModifyGrant(ctx, clock, storage, id, func(grant *oauth2.Grant) (changed bool, err error) {
+		if err = validateSubjectGrant(grant, subject.GetID(), refresh, clock.NowUTC()); err != nil {
 			return false, err
 		}
 
@@ -81,12 +82,12 @@ func validateRefreshTokenGrant(ctx context.Context, config, store any, original 
 		return errSubjectGrant(err)
 	}
 
-	return validateSubjectGrant(grant, original.GetID(), true)
+	return validateSubjectGrant(grant, original.GetID(), true, oauth2.GetClock(ctx, config).NowUTC())
 }
 
-func validateSubjectGrant(grant *oauth2.Grant, requestID string, refresh bool) (err error) {
+func validateSubjectGrant(grant *oauth2.Grant, requestID string, refresh bool, now time.Time) (err error) {
 	switch {
-	case !grant.IsActive(time.Now().UTC()):
+	case !grant.IsActive(now):
 		return errGrantGone("The grant has expired or does not exist.")
 	case !grant.HasRequest(requestID):
 		return errGrantGone("The grant no longer includes the request the token was issued for.")

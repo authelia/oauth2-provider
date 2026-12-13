@@ -177,6 +177,7 @@ type Configurator interface {
 	GrantTypeJWTBearerIssuedDateOptionalProvider
 	GetJWTMaxDurationProvider
 	JWTClockSkewProvider
+	ClockProvider
 	ScopeStrategyProvider
 	AudienceStrategyProvider
 	ClientCredentialsImplicitProvider

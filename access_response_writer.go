@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"time"
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -45,7 +44,7 @@ func (f *Fosite) NewAccessResponse(ctx context.Context, request AccessRequester)
 	}
 
 	if !f.Config.GetDisableRefreshTokenExpirationParameters(ctx) && carriesRefreshToken(request, response) {
-		for name, value := range GetRefreshTokenExpirationParameters(request.GetSession(), time.Now().UTC()) {
+		for name, value := range GetRefreshTokenExpirationParameters(request.GetSession(), GetClock(ctx, f.Config).NowUTC()) {
 			response.SetExtra(name, value)
 		}
 	}

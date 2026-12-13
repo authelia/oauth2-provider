@@ -134,11 +134,7 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9701#section-4
 	// See: https://www.rfc-editor.org/rfc/rfc9701#section-6
-	var permitted []string
-
-	if provider, isProvider := f.Config.(SignedResponseAlgValuesProvider); isProvider {
-		permitted = provider.GetIntrospectionSignedResponseAlgValues(ctx)
-	}
+	permitted := f.Config.GetIntrospectionSignedResponseAlgValues(ctx)
 
 	if alg == "" && ((kid == "" && f.isIntrospectionJWTRequested(ctx, r, caller)) || (kid != "" && len(permitted) != 0)) {
 		if alg = IntrospectionSignedResponseAlgDefault(ctx, f.Config.GetIntrospectionJWTResponseStrategy(ctx), permitted); alg == "" {

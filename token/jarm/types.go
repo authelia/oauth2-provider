@@ -22,7 +22,8 @@ type Configurator interface {
 }
 
 // SignedResponseAlgValuesProvider is optionally implemented by the Configurator to restrict the JWS algorithms which
-// may sign a response.
+// may sign a response. A Configurator which does not implement it permits every algorithm. The oauth2.Configurator
+// requires it.
 type SignedResponseAlgValuesProvider interface {
 	// GetAuthorizationSignedResponseAlgValues returns the JWS algorithms which may sign a response, or nil for every
 	// algorithm.

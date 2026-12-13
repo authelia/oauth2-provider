@@ -174,17 +174,13 @@ func (f *Fosite) isSenderConstrainedByRequest(ctx context.Context, r *http.Reque
 }
 
 func (f *Fosite) isSenderConstraintEnforced(ctx context.Context, requester AccessRequester) (enforce bool) {
-	provider, _ := f.Config.(EnforceSenderConstrainedAccessTokensProvider)
-
-	if IsSenderConstrainedAccessTokenEnforced(ctx, provider, requester.GetClient()) {
+	if IsSenderConstrainedAccessTokenEnforced(ctx, f.Config, requester.GetClient()) {
 		return true
 	}
 
-	crossDevice, _ := f.Config.(CrossDeviceSenderConstrainedAccessTokensProvider)
-
 	for _, grantType := range []GrantType{GrantTypeDeviceCode, GrantTypeCIBA} {
 		if requester.GetGrantTypes().ExactOne(string(grantType)) {
-			return IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx, crossDevice, requester.GetClient(), grantType)
+			return IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx, f.Config, requester.GetClient(), grantType)
 		}
 	}
 

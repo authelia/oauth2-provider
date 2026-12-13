@@ -167,11 +167,12 @@ func (c *Handler) validate(ctx context.Context, challenge, method string, client
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Authorization was requested with a 'code_challenge_method' value the authorization server doesn't know how to handle, try 'S256' instead.").WithDebugf("Authorization was requested with 'code_challenge_method' value '%s'.", method))
 	}
 
-	// FAPI 2.0 Security Profile Section 5.3.2.2: PKCE with the S256 code challenge method.
-	if method != consts.PKCEChallengeMethodSHA256 && (oauth2.IsFAPI2SecurityProfile(ctx, c.Config) || oauth2.IsFAPI2SecurityProfileClient(client)) {
+	// FAPI 2.0 Security Profile Section 5.3.2.2 and FAPI 1.0 Baseline Section 5.2.2: PKCE with the S256 code challenge
+	// method.
+	if profile := c.securityProfile(ctx, client); method != consts.PKCEChallengeMethodSHA256 && profile != "" {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.
 			WithHintf("Authorization was requested with 'code_challenge_method' value '%s', but the authorization server policy does not allow method '%s' and requires method 'S256'.", method, method).
-			WithDebugf("The client with id '%s' is held to the FAPI 2.0 Security Profile, which requires the 'S256' 'code_challenge_method'.", client.GetID()))
+			WithDebugf("The client with id '%s' is held to the %s, which requires the 'S256' 'code_challenge_method'.", client.GetID(), profile))
 	}
 
 	if pkce, ok := client.(oauth2.ProofKeyCodeExchangeClient); ok {
@@ -285,6 +286,19 @@ func (c *Handler) PopulateTokenEndpointResponse(ctx context.Context, request oau
 	return nil
 }
 
+// securityProfile returns the name of the security profile which requires PKCE with S256 of the client, or an empty
+// string when none does.
+func (c *Handler) securityProfile(ctx context.Context, client oauth2.Client) string {
+	switch {
+	case oauth2.IsFAPI2SecurityProfile(ctx, c.Config) || oauth2.IsFAPI2SecurityProfileClient(client):
+		return "FAPI 2.0 Security Profile"
+	case oauth2.GetFAPI1SecurityProfile(ctx, c.Config, client) == oauth2.FAPI1SecurityProfileBaseline:
+		return oauth2.FAPI1SecurityProfileBaseline.String()
+	default:
+		return ""
+	}
+}
+
 // CanSkipClientAuth always returns false, client authentication is never skipped by this handler.
 func (c *Handler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) (skip bool) {
 	return false
@@ -322,10 +336,10 @@ func (c *Handler) validateNoPKCE(ctx context.Context, parameter string, client o
 		}
 	}
 
-	if oauth2.IsFAPI2SecurityProfile(ctx, c.Config) || oauth2.IsFAPI2SecurityProfileClient(client) {
+	if profile := c.securityProfile(ctx, client); profile != "" {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.
 			WithHintf("Clients must include a '%s' when performing the authorize code flow, but it is missing.", parameter).
-			WithDebugf("The client with id '%s' is held to the FAPI 2.0 Security Profile, which requires PKCE.", client.GetID()))
+			WithDebugf("The client with id '%s' is held to the %s, which requires PKCE.", client.GetID(), profile))
 	}
 
 	if pkce, ok := client.(oauth2.ProofKeyCodeExchangeClient); ok {

@@ -478,7 +478,7 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		mapClaims[consts.ClaimAuthenticationContextClassReference] = acr
 	}
 
-	token, _, err = h.Encode(ctx, mapClaims, append(oauth2.FAPI2SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient()), jwt.WithHeaders(session.IDTokenHeaders()), jwt.WithClient(jwtClient))...)
+	token, _, err = h.Encode(ctx, mapClaims, append(oauth2.SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient()), jwt.WithHeaders(session.IDTokenHeaders()), jwt.WithClient(jwtClient))...)
 
 	return token, oauth2.ClientKeySetEncodeError(err)
 }
@@ -514,7 +514,7 @@ func (h DefaultStrategy) GenerateBackChannelLogoutToken(ctx context.Context, cli
 		ctx,
 		claims.ToMapClaims(),
 		append(
-			oauth2.FAPI2SecurityProfileEncodeOptions(ctx, h.Config, client),
+			oauth2.SecurityProfileEncodeOptions(ctx, h.Config, client),
 			jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: jwt.JSONWebTokenTypeLogoutToken}}),
 			jwt.WithHeadersJWE(&jwt.Headers{Extra: map[string]any{consts.ClaimIssuer: claims.Issuer}}),
 			jwt.WithClient(jwt.NewIDTokenClient(client)),

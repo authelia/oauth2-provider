@@ -1244,8 +1244,10 @@ func TestWriteIntrospectionResponseSignedResponseAlgValues(t *testing.T) {
 		kid       string
 		expected  string
 		refused   bool
+		fapi1     FAPI1SecurityProfile
 	}{
 		{name: "ShouldDefaultToRS256", expected: string(jose.RS256)},
+		{name: "ShouldDefaultToAnAlgorithmFAPI1AdvancedPermits", fapi1: FAPI1SecurityProfileAdvanced, expected: string(jose.ES256)},
 		{name: "ShouldDefaultToRS256WhenPermitted", permitted: []string{string(jose.ES256), string(jose.RS256)}, expected: string(jose.RS256)},
 		{name: "ShouldDefaultToTheFirstPermittedAlgorithm", permitted: []string{string(jose.ES256)}, expected: string(jose.ES256)},
 		{name: "ShouldUseAPermittedRegisteredAlgorithm", permitted: []string{string(jose.ES256)}, alg: string(jose.ES256), expected: string(jose.ES256)},
@@ -1261,6 +1263,7 @@ func TestWriteIntrospectionResponseSignedResponseAlgValues(t *testing.T) {
 			config := &Config{
 				Issuer:                               "https://issuer.example.com",
 				IntrospectionSignedResponseAlgValues: tc.permitted,
+				FAPI1SecurityProfile:                 tc.fapi1,
 			}
 
 			config.IntrospectionJWTResponseStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(keys)}

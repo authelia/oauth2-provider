@@ -1,0 +1,116 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oauth2
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"authelia.com/provider/oauth2/token/jwt"
+)
+
+// SecurityProfileSigningAlgValues returns the JWS algorithms the security profiles which hold the authorization server
+// or the client permit, or nil when neither is held to a profile which restricts them. The FAPI 2.0 Security Profile
+// permits those of FAPI2SecurityProfileSigningAlgValues and FAPI 1.0 Advanced those of FAPI1AdvancedSigningAlgValues,
+// so a server or client held to both is permitted only those in both.
+//
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
+// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
+func SecurityProfileSigningAlgValues(ctx context.Context, config any, client Client) (permitted []string) {
+	fapi2 := IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client)
+	fapi1 := GetFAPI1SecurityProfile(ctx, config, client) == FAPI1SecurityProfileAdvanced
+
+	switch {
+	case fapi2 && fapi1:
+		return slices.DeleteFunc(slices.Clone(FAPI2SecurityProfileSigningAlgValues), func(alg string) bool { return !slices.Contains(FAPI1AdvancedSigningAlgValues, alg) })
+	case fapi2:
+		return slices.Clone(FAPI2SecurityProfileSigningAlgValues)
+	case fapi1:
+		return slices.Clone(FAPI1AdvancedSigningAlgValues)
+	default:
+		return nil
+	}
+}
+
+// IsSecurityProfileRestrictingSigningAlgValues returns true if config holds the whole authorization server to a
+// security profile which restricts the JWS algorithms, so the discovery metadata lists only those it permits.
+func IsSecurityProfileRestrictingSigningAlgValues(ctx context.Context, config any) (restricted bool) {
+	return SecurityProfileSigningAlgValues(ctx, config, nil) != nil
+}
+
+// FilterSecurityProfileSigningAlgValues returns the algs which SecurityProfileSigningAlgValues permits for the
+// authorization server and the client, and the algs unchanged when no profile restricts them.
+//
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
+// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
+func FilterSecurityProfileSigningAlgValues(ctx context.Context, config any, client Client, algs []string) (permitted []string) {
+	allowed := SecurityProfileSigningAlgValues(ctx, config, client)
+	if allowed == nil {
+		return algs
+	}
+
+	return slices.DeleteFunc(slices.Clone(algs), func(alg string) bool { return !slices.Contains(allowed, alg) })
+}
+
+// SecurityProfileEncodeOptions returns the jwt.Strategy options which make Encode refuse to issue a JWT that is unsigned
+// or signed with an algorithm SecurityProfileSigningAlgValues does not permit for the authorization server and the
+// client, and nil when no profile restricts them.
+//
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
+// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
+func SecurityProfileEncodeOptions(ctx context.Context, config any, client Client) (opts []jwt.StrategyOpt) {
+	allowed := SecurityProfileSigningAlgValues(ctx, config, client)
+	if allowed == nil {
+		return nil
+	}
+
+	return []jwt.StrategyOpt{jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(allowed)...)}
+}
+
+// IDTokenValidationClientOpts returns the IDTokenValidationOpt which validate an ID Token received in a request of the
+// client: the clock skew of GetJWTClockSkew when config is a JWTClockSkewProvider, a clock skew of at least
+// FAPI2SecurityProfileMinimumClockSkew when config holds the whole authorization server to the FAPI 2.0 Security
+// Profile or the client is held to it, and the algorithms of SecurityProfileSigningAlgValues when a profile restricts
+// them.
+//
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
+// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
+func IDTokenValidationClientOpts(ctx context.Context, config any, client Client) (opts []IDTokenValidationOpt) {
+	var skew time.Duration
+
+	if p, ok := config.(JWTClockSkewProvider); ok {
+		skew = p.GetJWTClockSkew(ctx)
+	}
+
+	opts = append(opts, WithIDTokenClockSkew(fapi2ClockSkew(IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client), skew)))
+
+	if algs := SecurityProfileSigningAlgValues(ctx, config, client); algs != nil {
+		opts = append(opts, WithIDTokenSigningAlgValues(algs...))
+	}
+
+	return opts
+}
+
+// IsSecurityProfileHeld returns true if config holds the whole authorization server, or any of the clients is held, to
+// the FAPI 2.0 Security Profile or a FAPI 1.0 profile. Each requires a protected resource to refuse an access token in
+// the URI query and to verify that it is not revoked.
+//
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.4
+// See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-6.2.1
+func IsSecurityProfileHeld(ctx context.Context, config any, clients ...Client) (held bool) {
+	if IsFAPI2SecurityProfile(ctx, config) || GetFAPI1SecurityProfile(ctx, config, nil) != FAPI1SecurityProfileNone {
+		return true
+	}
+
+	for _, client := range clients {
+		if IsFAPI2SecurityProfileClient(client) || GetFAPI1SecurityProfile(ctx, nil, client) != FAPI1SecurityProfileNone {
+			return true
+		}
+	}
+
+	return false
+}

@@ -1881,6 +1881,33 @@ func TestHandlerFAPI2SecurityProfileServer(t *testing.T) {
 	})
 }
 
+func TestHandlerFAPI1SecurityProfile(t *testing.T) {
+	h := &Handler{Config: &oauth2.Config{EnablePKCEPlainChallengeMethod: true, AllowPublicClientsWithoutPKCE: true}}
+
+	baseline := &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "baseline"}, FAPI1SecurityProfile: oauth2.FAPI1SecurityProfileBaseline}
+	advanced := &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "advanced"}, FAPI1SecurityProfile: oauth2.FAPI1SecurityProfileAdvanced}
+
+	t.Run("ShouldRequirePKCEForBaseline", func(t *testing.T) {
+		assert.ErrorIs(t, h.validate(t.Context(), "", "", baseline), oauth2.ErrInvalidRequest)
+		assert.ErrorIs(t, h.validateNoPKCE(t.Context(), consts.FormParameterCodeVerifier, baseline), oauth2.ErrInvalidRequest)
+	})
+
+	t.Run("ShouldRequireS256ForBaseline", func(t *testing.T) {
+		assert.ErrorIs(t, h.validate(t.Context(), testChallengeS256, consts.PKCEChallengeMethodPlain, baseline), oauth2.ErrInvalidRequest)
+		assert.NoError(t, h.validate(t.Context(), testChallengeS256, consts.PKCEChallengeMethodSHA256, baseline))
+	})
+
+	t.Run("ShouldNotRequirePKCEForAdvanced", func(t *testing.T) {
+		assert.NoError(t, h.validate(t.Context(), "", "", advanced))
+	})
+
+	t.Run("ShouldRequirePKCEForAServerHeldToBaseline", func(t *testing.T) {
+		server := &Handler{Config: &oauth2.Config{AllowPublicClientsWithoutPKCE: true, FAPI1SecurityProfile: oauth2.FAPI1SecurityProfileBaseline}}
+
+		assert.ErrorIs(t, server.validate(t.Context(), "", "", &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "client"}}), oauth2.ErrInvalidRequest)
+	})
+}
+
 func TestHandlerNativeClient(t *testing.T) {
 	native := &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "native"}, ApplicationType: consts.ApplicationTypeNative}
 	web := &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "web"}, ApplicationType: consts.ApplicationTypeWeb}

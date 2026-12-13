@@ -724,7 +724,7 @@ func errInvalidTxnTokenHook(format string, args ...any) error {
 func (c *TxnTokenTypeHandler) signTxnToken(ctx context.Context, client oauth2.Client, domain *TxnTokenTrustDomain, claims map[string]any) (token string, err error) {
 	headers := &jwt.Headers{Extra: map[string]any{consts.JSONWebTokenHeaderType: consts.JSONWebTokenTypeTxnToken}}
 
-	if token, _, err = c.Strategy.Encode(ctx, jwt.MapClaims(claims), append(oauth2.FAPI2SecurityProfileEncodeOptions(ctx, c.Config, client), jwt.WithHeaders(headers), jwt.WithIssuerSigningAlg(domain.signingAlg()), jwt.WithIssuerSigningKeyID(domain.SigningKeyID))...); err != nil {
+	if token, _, err = c.Strategy.Encode(ctx, jwt.MapClaims(claims), append(oauth2.SecurityProfileEncodeOptions(ctx, c.Config, client), jwt.WithHeaders(headers), jwt.WithIssuerSigningAlg(domain.signingAlg()), jwt.WithIssuerSigningKeyID(domain.SigningKeyID))...); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
@@ -734,12 +734,13 @@ func (c *TxnTokenTypeHandler) signTxnToken(ctx context.Context, client oauth2.Cl
 func (c *TxnTokenTypeHandler) txnTokenAlgorithms(ctx context.Context, client oauth2.Client) []jose.SignatureAlgorithm {
 	algs := txntoken.DefaultAlgorithms()
 
-	if !oauth2.IsFAPI2SecurityProfile(ctx, c.Config) && !oauth2.IsFAPI2SecurityProfileClient(client) {
+	permitted := oauth2.SecurityProfileSigningAlgValues(ctx, c.Config, client)
+	if permitted == nil {
 		return algs
 	}
 
 	return slices.DeleteFunc(algs, func(alg jose.SignatureAlgorithm) bool {
-		return !slices.Contains(oauth2.FAPI2SecurityProfileSigningAlgValues, string(alg))
+		return !slices.Contains(permitted, string(alg))
 	})
 }
 

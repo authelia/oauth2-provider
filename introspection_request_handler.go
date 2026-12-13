@@ -304,7 +304,7 @@ func (f *Fosite) accessTokenCredentialFromRequest(ctx context.Context, r *http.R
 }
 
 func (f *Fosite) accessTokenURIQueryParameterEnabled(ctx context.Context) bool {
-	return f.Config.GetAccessTokenURIQueryParameterEnabled(ctx) && !IsFAPI2SecurityProfile(ctx, f.Config)
+	return f.Config.GetAccessTokenURIQueryParameterEnabled(ctx) && !IsSecurityProfileHeld(ctx, f.Config)
 }
 
 // introspectionCredentialFromRequest extracts the access token presented to authenticate a request to the introspection

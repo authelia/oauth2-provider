@@ -187,6 +187,10 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, isPAR
 		request.SetDefaultResponseMode(defaultResponseModeForResponseTypes(request.ResponseTypes))
 	}
 
+	if err = validateFAPI1AuthorizeRequest(ctx, f.Config, request, isPARRequest); err != nil {
+		return request, err
+	}
+
 	// The 'state' parameter is optional, but when present it must not be guessable.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-4.1.1 and
@@ -438,7 +442,7 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 
 	strategy := f.Config.GetJWTStrategy(ctx)
 
-	token, err := strategy.Decode(ctx, assertion, jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterFAPI2SecurityProfileSigningAlgValues(ctx, f.Config, client, f.Config.GetRequestObjectSigningAlgValues(ctx)))...), jwt.WithKeyAlgorithm(jwt.ToKeyAlgorithms(f.Config.GetRequestObjectEncryptionAlgValues(ctx))...), jwt.WithContentEncryption(jwt.ToContentEncryptions(f.Config.GetRequestObjectEncryptionEncValues(ctx))...), jwt.WithJARClient(client))
+	token, err := strategy.Decode(ctx, assertion, jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterSecurityProfileSigningAlgValues(ctx, f.Config, client, f.Config.GetRequestObjectSigningAlgValues(ctx)))...), jwt.WithKeyAlgorithm(jwt.ToKeyAlgorithms(f.Config.GetRequestObjectEncryptionAlgValues(ctx))...), jwt.WithContentEncryption(jwt.ToContentEncryptions(f.Config.GetRequestObjectEncryptionEncValues(ctx))...), jwt.WithJARClient(client))
 	if err != nil {
 		// A transient failure to fetch the 'jwks_uri' of the client says nothing about the Request Object, so it is
 		// answered as temporarily_unavailable and not as invalid_request_object.
@@ -776,6 +780,16 @@ func (f *Fosite) RequestObjectAudienceAndLifetime(ctx context.Context, client JA
 		}
 	}
 
+	// FAPI 1.0 Advanced Section 5.2.2: 'aud', 'nbf' and 'exp' claims, with 'exp' at most 60 minutes after 'nbf' and 'nbf'
+	// at most 60 minutes in the past.
+	if GetFAPI1SecurityProfile(ctx, f.Config, client) == FAPI1SecurityProfileAdvanced {
+		require = true
+
+		if lifetime <= 0 || lifetime > FAPI1AdvancedMaximumRequestObjectLifetime {
+			lifetime = FAPI1AdvancedMaximumRequestObjectLifetime
+		}
+	}
+
 	return require, lifetime
 }
 
@@ -786,6 +800,11 @@ func (f *Fosite) RequestObjectAudienceAndLifetime(ctx context.Context, client JA
 //
 // See: https://www.rfc-editor.org/rfc/rfc9101#section-9.2 and https://www.rfc-editor.org/rfc/rfc9101#section-9.3
 func (f *Fosite) requireSignedRequestObject(ctx context.Context, client Client, isPARRequest bool) (require bool) {
+	// FAPI 1.0 Advanced Section 5.2.2: a signed request object, which a pushed authorization request also carries.
+	if GetFAPI1SecurityProfile(ctx, f.Config, client) == FAPI1SecurityProfileAdvanced {
+		return true
+	}
+
 	config, hasConfig := f.Config.(JWTSecuredAuthorizationRequestConfigProvider)
 
 	if isPARRequest && hasConfig && config.GetRequireSignedRequestObjectSkipPushedAuthorizationRequests(ctx) {
@@ -1177,6 +1196,10 @@ func (f *Fosite) validateAuthorizeRequestFromPARClient(ctx context.Context, r *h
 	}
 
 	if err = validateFAPI2ResponseTypes(client, request.ResponseTypes); err != nil {
+		return err
+	}
+
+	if err = validateFAPI1AuthorizeRequest(ctx, f.Config, request, true); err != nil {
 		return err
 	}
 

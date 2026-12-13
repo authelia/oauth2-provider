@@ -182,12 +182,13 @@ func customJWTAlgorithms(ctx context.Context, config any, client oauth2.Client, 
 		}
 	}
 
-	if !oauth2.IsFAPI2SecurityProfile(ctx, config) && !oauth2.IsFAPI2SecurityProfileClient(client) {
+	permitted := oauth2.SecurityProfileSigningAlgValues(ctx, config, client)
+	if permitted == nil {
 		return algs
 	}
 
 	return slices.DeleteFunc(algs, func(alg jose.SignatureAlgorithm) bool {
-		return !slices.Contains(oauth2.FAPI2SecurityProfileSigningAlgValues, string(alg))
+		return !slices.Contains(permitted, string(alg))
 	})
 }
 
@@ -201,6 +202,10 @@ func (noJWTClockSkew) GetJWTClockSkew(context.Context) time.Duration {
 
 func (n noJWTClockSkew) GetFAPI2SecurityProfile(ctx context.Context) bool {
 	return oauth2.IsFAPI2SecurityProfile(ctx, n.config)
+}
+
+func (n noJWTClockSkew) GetFAPI1SecurityProfile(ctx context.Context) oauth2.FAPI1SecurityProfile {
+	return oauth2.GetFAPI1SecurityProfile(ctx, n.config, nil)
 }
 
 func (c *CustomJWTTypeHandler) inherit(ctx context.Context, request oauth2.AccessRequester, claims map[string]any, role tokenRole) (err error) {
@@ -488,7 +493,7 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 
 	var token string
 
-	if token, _, err = c.Encode(ctx, mapped, append(oauth2.FAPI2SecurityProfileEncodeOptions(ctx, c.Config, request.GetClient()), jwt.WithHeaders(headers), jwt.WithIDTokenClient(request.GetClient()))...); err != nil {
+	if token, _, err = c.Encode(ctx, mapped, append(oauth2.SecurityProfileEncodeOptions(ctx, c.Config, request.GetClient()), jwt.WithHeaders(headers), jwt.WithIDTokenClient(request.GetClient()))...); err != nil {
 		return oauth2.ClientKeySetEncodeError(err)
 	}
 
@@ -591,7 +596,7 @@ func (c *CustomJWTTypeHandler) issueAuthorizationGrant(ctx context.Context, requ
 
 	var token string
 
-	if token, _, err = c.Encode(ctx, jwt.MapClaims(claims), append(oauth2.FAPI2SecurityProfileEncodeOptions(ctx, c.Config, request.GetClient()), jwt.WithIssuerSigningAlg(jwtType.Issue.SigningAlg))...); err != nil {
+	if token, _, err = c.Encode(ctx, jwt.MapClaims(claims), append(oauth2.SecurityProfileEncodeOptions(ctx, c.Config, request.GetClient()), jwt.WithIssuerSigningAlg(jwtType.Issue.SigningAlg))...); err != nil {
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 

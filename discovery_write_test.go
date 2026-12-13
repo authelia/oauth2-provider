@@ -140,7 +140,7 @@ func TestDiscoverySigningFAPI2SecurityProfile(t *testing.T) {
 			keys: []jose.JSONWebKey{
 				{Key: gen.MustRSAKey(), KeyID: "rsa", Use: jwt.JSONWebTokenUseSignature, Algorithm: string(jose.RS256)},
 			},
-			err: "unable to sign the discovery metadata: the signing strategy has no signing algorithm the FAPI 2.0 Security Profile permits",
+			err: "unable to sign the discovery metadata: the signing strategy has no signing algorithm the security profile permits",
 		},
 	}
 

@@ -81,6 +81,7 @@ func (s *DefaultClientRegistrationStrategy) PatchClient(ctx context.Context, cli
 	replacement.CIBARequireBindingMessage = registered.CIBARequireBindingMessage
 	replacement.RFC8628EnforceSenderConstrainedAccessTokens = registered.RFC8628EnforceSenderConstrainedAccessTokens
 	replacement.CIBAEnforceSenderConstrainedAccessTokens = registered.CIBAEnforceSenderConstrainedAccessTokens
+	replacement.FAPI1SecurityProfile = registered.FAPI1SecurityProfile
 	replacement.FAPI2SecurityProfile = registered.FAPI2SecurityProfile
 	replacement.TokenExchangeOwnAccessTokenRestrictTargets = registered.TokenExchangeOwnAccessTokenRestrictTargets
 	replacement.TokenExchangeOwnAccessToken = registered.TokenExchangeOwnAccessToken

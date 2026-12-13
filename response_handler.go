@@ -196,7 +196,7 @@ func (h *DefaultResponseModeHandler) EncodeResponseForm(ctx context.Context, rm 
 			return nil, errorsx.WithStack(ErrServerError.WithDebug("The client is not capable of handling the JWT-Secured Authorization Response Mode."))
 		}
 
-		if form, err = jarm.EncodeParameters(jarm.Generate(ctx, h.Config, jclient, request.GetSession(), parameters, FAPI2SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient())...)); err != nil {
+		if form, err = jarm.EncodeParameters(jarm.Generate(ctx, h.Config, jclient, request.GetSession(), parameters, SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient())...)); err != nil {
 			return nil, ClientKeySetEncodeError(err)
 		}
 

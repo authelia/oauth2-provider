@@ -184,6 +184,7 @@ func TestDefaultClientRegistrationStrategyPatchClientPreservesEveryUnregisteredF
 		CIBARequireBindingMessage:                     new(bool),
 		RFC8628EnforceSenderConstrainedAccessTokens:   true,
 		CIBAEnforceSenderConstrainedAccessTokens:      true,
+		FAPI1SecurityProfile:                          oauth2.FAPI1SecurityProfileAdvanced,
 		FAPI2SecurityProfile:                          true,
 	}
 

@@ -6,6 +6,7 @@ package oauth2
 
 import (
 	"context"
+	"crypto/x509"
 	"hash"
 	"html/template"
 	"net/url"
@@ -1595,8 +1596,22 @@ type MTLSConfigProvider interface {
 	GetMTLSEnforce(ctx context.Context) (enforce bool)
 
 	// GetMTLSClientCertificateHeader returns the name of the header carrying the client certificate forwarded by a
-	// trusted TLS terminating proxy, or an empty string to never read one.
+	// trusted TLS terminating proxy, or an empty string to never read one. The application is responsible for
+	// accepting it only from that proxy and removing it, and the chain header, from every other request; see
+	// ClientCertificateFromRequest.
 	GetMTLSClientCertificateHeader(ctx context.Context) (header string)
+
+	// GetMTLSClientCertificateChainHeader returns the name of the header carrying the intermediate certificates of the
+	// client certificate forwarded by a trusted TLS terminating proxy, or an empty string to never read one.
+	GetMTLSClientCertificateChainHeader(ctx context.Context) (header string)
+
+	// GetMTLSClientCertificateRoots returns the trust anchors a client certificate chain is validated against for the
+	// 'tls_client_auth' method when Go did not validate it, or nil to accept only a chain Go validated.
+	GetMTLSClientCertificateRoots(ctx context.Context) (roots *x509.CertPool)
+
+	// GetMTLSClientCertificateIntermediates returns intermediate certificates used to build a client certificate
+	// chain to the roots, in addition to those presented, or nil for none.
+	GetMTLSClientCertificateIntermediates(ctx context.Context) (intermediates *x509.CertPool)
 }
 
 // ConfirmationConfigProvider is the configuration ApplyConfirmation consults to decide whether a given RFC 7800

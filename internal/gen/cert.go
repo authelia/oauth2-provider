@@ -5,7 +5,9 @@
 package gen
 
 import (
+	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
@@ -35,10 +37,25 @@ type CertificateOptions struct {
 	// SerialNumber distinguishes two certificates minted with otherwise identical options, which matters whenever a
 	// test needs two certificates with different thumbprints. When zero it defaults to 1.
 	SerialNumber int64
+
+	// IsCA marks the certificate as a certificate authority able to issue others.
+	IsCA bool
+
+	// Issuer and IssuerKey sign the certificate. When Issuer is nil it is self-signed.
+	Issuer    *x509.Certificate
+	IssuerKey crypto.Signer
 }
 
-// MustCertificate mints a self-signed certificate from opts and panics on failure. It is intended for tests.
+// MustCertificate mints a certificate from opts and panics on failure. It is intended for tests.
 func MustCertificate(opts CertificateOptions) *x509.Certificate {
+	cert, _ := MustCertificateAndKey(opts)
+
+	return cert
+}
+
+// MustCertificateAndKey mints a certificate from opts, returning it with its private key, and panics on failure. It is
+// intended for tests.
+func MustCertificateAndKey(opts CertificateOptions) (*x509.Certificate, *rsa.PrivateKey) {
 	subject := opts.Subject
 
 	if subject.String() == "" {
@@ -65,9 +82,20 @@ func MustCertificate(opts CertificateOptions) *x509.Certificate {
 		BasicConstraintsValid: true,
 	}
 
+	if opts.IsCA {
+		template.IsCA = true
+		template.KeyUsage |= x509.KeyUsageCertSign
+	}
+
 	key := MustRSAKey()
 
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	parent, signer := template, crypto.Signer(key)
+
+	if opts.Issuer != nil {
+		parent, signer = opts.Issuer, opts.IssuerKey
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
 	if err != nil {
 		panic(err)
 	}
@@ -77,5 +105,5 @@ func MustCertificate(opts CertificateOptions) *x509.Certificate {
 		panic(err)
 	}
 
-	return cert
+	return cert, key
 }

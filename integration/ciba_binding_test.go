@@ -6,7 +6,6 @@ package integration_test
 
 import (
 	"context"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -23,7 +22,6 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
@@ -117,8 +115,8 @@ func TestPollDPoPJKTEnforcedAtTokenEndpoint(t *testing.T) {
 			})
 
 			t.Run("ShouldBindAPollClientToTheCertificateAtTheTokenEndpoint", func(t *testing.T) {
-				presented := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: cibaMTLSClientID}, SerialNumber: 101})
-				rotated := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: cibaMTLSClientID}, SerialNumber: 102})
+				presented := newCIBAClientCertificate(cibaMTLSClientID, 101)
+				rotated := newCIBAClientCertificate(cibaMTLSClientID, 102)
 
 				id := flow.authenticate(t, cibaMTLSClientID, &cibaRequestOptions{certificate: presented})
 

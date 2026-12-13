@@ -6,6 +6,7 @@ package oauth2_test
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -149,6 +150,12 @@ func TestAuthMethodsSupportedMTLS(t *testing.T) {
 
 	on := &DefaultClientAuthenticationStrategy{Config: &Config{MTLSEnabled: true}}
 	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth), on.AuthMethodsSupported(context.Background()))
+
+	forwardedWithoutRoots := &DefaultClientAuthenticationStrategy{Config: &Config{MTLSEnabled: true, MTLSClientCertificateHeader: "X-Forwarded-Tls-Client-Cert"}}
+	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodSelfSignedTLSClientAuth), forwardedWithoutRoots.AuthMethodsSupported(context.Background()))
+
+	forwardedWithRoots := &DefaultClientAuthenticationStrategy{Config: &Config{MTLSEnabled: true, MTLSClientCertificateHeader: "X-Forwarded-Tls-Client-Cert", MTLSClientCertificateRoots: x509.NewCertPool()}}
+	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth), forwardedWithRoots.AuthMethodsSupported(context.Background()))
 
 	config := &Config{}
 	assert.Equal(t, base, SupportedTokenEndpointAuthMethods(context.Background(), config))

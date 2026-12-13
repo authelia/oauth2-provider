@@ -6,6 +6,7 @@ package oauth2
 
 import (
 	"context"
+	"crypto/x509"
 	"sync"
 	"testing"
 	"time"
@@ -164,17 +165,25 @@ func TestConfigMTLS(t *testing.T) {
 	assert.False(t, config.GetMTLSEnabled(context.TODO()))
 	assert.False(t, config.GetMTLSEnforce(context.TODO()))
 	assert.Empty(t, config.GetMTLSClientCertificateHeader(context.TODO()))
+	assert.Empty(t, config.GetMTLSClientCertificateChainHeader(context.TODO()))
+	assert.Nil(t, config.GetMTLSClientCertificateRoots(context.TODO()))
+	assert.Nil(t, config.GetMTLSClientCertificateIntermediates(context.TODO()))
 
 	config = &Config{MTLSEnforce: true}
 
 	assert.True(t, config.GetMTLSEnabled(context.TODO()))
 	assert.True(t, config.GetMTLSEnforce(context.TODO()))
 
-	config = &Config{MTLSEnabled: true, MTLSEnforce: true, MTLSClientCertificateHeader: "X-Forwarded-Tls-Client-Cert"}
+	roots, intermediates := x509.NewCertPool(), x509.NewCertPool()
+
+	config = &Config{MTLSEnabled: true, MTLSEnforce: true, MTLSClientCertificateHeader: "X-Forwarded-Tls-Client-Cert", MTLSClientCertificateChainHeader: "Client-Cert-Chain", MTLSClientCertificateRoots: roots, MTLSClientCertificateIntermediates: intermediates}
 
 	assert.True(t, config.GetMTLSEnabled(context.TODO()))
 	assert.True(t, config.GetMTLSEnforce(context.TODO()))
 	assert.Equal(t, "X-Forwarded-Tls-Client-Cert", config.GetMTLSClientCertificateHeader(context.TODO()))
+	assert.Equal(t, "Client-Cert-Chain", config.GetMTLSClientCertificateChainHeader(context.TODO()))
+	assert.Same(t, roots, config.GetMTLSClientCertificateRoots(context.TODO()))
+	assert.Same(t, intermediates, config.GetMTLSClientCertificateIntermediates(context.TODO()))
 
 	var provider MTLSConfigProvider
 

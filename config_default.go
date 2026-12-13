@@ -6,6 +6,7 @@ package oauth2
 
 import (
 	"context"
+	"crypto/x509"
 	"hash"
 	"html/template"
 	"net"
@@ -939,16 +940,49 @@ type Config struct {
 	// certificate in, for example 'X-Forwarded-Tls-Client-Cert'. It is empty by default, which disables the header so
 	// that only a certificate from the TLS connection itself is used.
 	//
-	// The header is not authenticated. A deployment that sets this MUST ensure the proxy unconditionally overwrites the
-	// header on every inbound request, rather than appending to it, and that the server is unreachable except through
-	// that proxy.
+	// The header is not authenticated: it is trusted as authored by the proxy, and establishing that trust is the
+	// responsibility of the application, not this package. An application that sets this MUST:
 	//
-	// The certificate chain is not validated here: a forwarded certificate is validated by the proxy that performed the
-	// handshake.
+	//   - accept the header only from the trusted proxy, and remove both this header and
+	//     MTLSClientCertificateChainHeader from every request that did not arrive through it;
+	//   - ensure the proxy overwrites or removes both headers on every request it forwards, rather than appending to
+	//     them, including requests whose client presented no certificate. Traefik's 'passTLSClientCert' sets
+	//     'X-Forwarded-Tls-Client-Cert' only when a certificate was presented and otherwise forwards one the client
+	//     supplied; Envoy needs 'forward_client_cert_details: SANITIZE_SET' at the edge, as its appending modes keep the
+	//     client's 'x-forwarded-client-cert' element first, which is the one used.
+	//
+	// Every encoding nginx, HAProxy, Traefik, Caddy and Envoy emit is accepted, as is the RFC 9440 'Client-Cert'
+	// field; see ParseClientCertificateHeader. A forwarded certificate satisfies the 'tls_client_auth' method only when
+	// its chain validates against MTLSClientCertificateRoots, whatever the proxy itself validated.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8705#section-6.5
 	// See: https://www.rfc-editor.org/rfc/rfc8705#section-7.4
+	// See: https://www.rfc-editor.org/rfc/rfc9440#section-2.2
 	MTLSClientCertificateHeader string
+
+	// MTLSClientCertificateChainHeader is the name of the header a trusted TLS terminating proxy forwards the
+	// intermediate certificates of the client certificate in, for example the RFC 9440 'Client-Cert-Chain' field or
+	// one carrying HAProxy's 'ssl_c_chain_der'. It is empty by default. It is only read alongside
+	// MTLSClientCertificateHeader and only to validate a chain for the 'tls_client_auth' method. The application MUST
+	// remove it from every request that did not arrive through the trusted proxy, and the proxy MUST overwrite or
+	// remove it on every request, exactly as for MTLSClientCertificateHeader.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9440#section-2.3
+	MTLSClientCertificateChainHeader string
+
+	// MTLSClientCertificateRoots are the trust anchors a client certificate chain must validate against to satisfy
+	// the 'tls_client_auth' method when the certificate was forwarded by a proxy, or when Go did not validate the
+	// chain of a direct connection. When nil, which is the default, only a chain Go validated against the listener's
+	// ClientCAs satisfies it.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc8705#section-2.1
+	MTLSClientCertificateRoots *x509.CertPool
+
+	// MTLSClientCertificateIntermediates are intermediate certificates used to build a client certificate chain to
+	// MTLSClientCertificateRoots, in addition to any the client or the proxy presented. They are required for a proxy
+	// that forwards only the leaf, such as nginx or Caddy, unless the clients' certificates are issued by a root
+	// directly.
+	MTLSClientCertificateIntermediates *x509.CertPool
 
 	// MTLSStrictRefreshTokenBinding keeps a confidential client's certificate-bound refresh token bound to the
 	// certificate it was issued for, so a refresh with another certificate is rejected. Defaults to false, which
@@ -2540,6 +2574,24 @@ func (c *Config) GetEnforceIntrospectionPermission(_ context.Context) (enforce b
 // certificate in. Empty disables the header. See the MTLSClientCertificateHeader field.
 func (c *Config) GetMTLSClientCertificateHeader(ctx context.Context) (header string) {
 	return c.MTLSClientCertificateHeader
+}
+
+// GetMTLSClientCertificateChainHeader returns the name of the header a trusted TLS terminating proxy forwards the
+// client certificate's intermediates in. See the MTLSClientCertificateChainHeader field.
+func (c *Config) GetMTLSClientCertificateChainHeader(ctx context.Context) (header string) {
+	return c.MTLSClientCertificateChainHeader
+}
+
+// GetMTLSClientCertificateRoots returns the trust anchors a client certificate chain is validated against. See the
+// MTLSClientCertificateRoots field.
+func (c *Config) GetMTLSClientCertificateRoots(ctx context.Context) (roots *x509.CertPool) {
+	return c.MTLSClientCertificateRoots
+}
+
+// GetMTLSClientCertificateIntermediates returns the intermediate certificates used to build a client certificate
+// chain. See the MTLSClientCertificateIntermediates field.
+func (c *Config) GetMTLSClientCertificateIntermediates(ctx context.Context) (intermediates *x509.CertPool) {
+	return c.MTLSClientCertificateIntermediates
 }
 
 // GetMTLSStrictRefreshTokenBinding returns whether a confidential client's certificate-bound refresh token stays

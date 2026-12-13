@@ -761,17 +761,23 @@ func matchSelfSignedCertificateJWKS(jwks *jose.JSONWebKeySet, cert *x509.Certifi
 
 	presented := []byte(X509CertificateSHA256Thumbprint(cert))
 
+	// Only the first 'x5c' certificate holds the key, as the rest certify it.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc8705#section-2.2.2
+	// See: https://www.rfc-editor.org/rfc/rfc7517#section-4.7
 	for _, key := range jwks.Keys {
-		for _, registered := range key.Certificates {
-			// An empty thumbprint is skipped so a malformed or absent registered entry is never treated as a match.
-			thumbprint := X509CertificateSHA256Thumbprint(registered)
-			if thumbprint == "" {
-				continue
-			}
+		if len(key.Certificates) == 0 {
+			continue
+		}
 
-			if subtle.ConstantTimeCompare(presented, []byte(thumbprint)) == 1 {
-				return true
-			}
+		// An empty thumbprint is skipped so a malformed or absent registered entry is never treated as a match.
+		thumbprint := X509CertificateSHA256Thumbprint(key.Certificates[0])
+		if thumbprint == "" {
+			continue
+		}
+
+		if subtle.ConstantTimeCompare(presented, []byte(thumbprint)) == 1 {
+			return true
 		}
 	}
 

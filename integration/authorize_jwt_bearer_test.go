@@ -322,7 +322,7 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseForSecondRequestWithSameJTI
 			Issuer:   firstJWTBearerIssuer,
 			Subject:  firstJWTBearerSubject,
 			Audience: []string{tokenURL},
-			Expiry:   jwt.NewNumericDate(time.Now().Add(time.Second)),
+			Expiry:   jwt.NewNumericDate(time.Now().Add(2 * time.Second)),
 			IssuedAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
 			ID:       uuid.New().String(),
 		},
@@ -332,7 +332,7 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseForSecondRequestWithSameJTI
 	s.NoError(err)
 	s.NotNil(token)
 
-	time.Sleep(time.Second)
+	time.Sleep(time.Until(config.Expiry.Time()) + 250*time.Millisecond)
 
 	config.Expiry = jwt.NewNumericDate(time.Now().Add(time.Hour))
 

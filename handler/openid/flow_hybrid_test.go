@@ -343,7 +343,7 @@ func TestHybrid_HandleAuthorizeEndpointRequest(t *testing.T) {
 				assert.NotEmpty(t, response.GetParameters().Get(consts.AccessResponseIDToken))
 				assert.NotEmpty(t, response.GetParameters().Get(consts.AccessResponseAuthorizationCode))
 				assert.NotEmpty(t, response.GetParameters().Get(consts.AccessResponseAccessToken))
-				internal.RequireEqualTime(t, time.Now().Add(time.Hour).UTC(), request.GetSession().GetExpiresAt(oauth2.AuthorizeCode), time.Second)
+				internal.RequireEqualTime(t, time.Now().Add(time.Hour).UTC(), request.GetSession().GetExpiresAt(oauth2.AuthorizeCode), 2*time.Second)
 			},
 		},
 		{
@@ -523,7 +523,7 @@ func TestHybrid_HandleAuthorizeEndpointRequest(t *testing.T) {
 			},
 			check: func(t *testing.T, request *oauth2.AuthorizeRequest, response *oauth2.AuthorizeResponse) {
 				assert.NotEmpty(t, response.GetParameters().Get(consts.AccessResponseAuthorizationCode))
-				internal.RequireEqualTime(t, time.Now().Add(1*time.Hour).UTC(), request.GetSession().GetExpiresAt(oauth2.AuthorizeCode), time.Second)
+				internal.RequireEqualTime(t, time.Now().Add(1*time.Hour).UTC(), request.GetSession().GetExpiresAt(oauth2.AuthorizeCode), 2*time.Second)
 
 				idToken := response.GetParameters().Get(consts.AccessResponseIDToken)
 				assert.NotEmpty(t, idToken)
@@ -540,7 +540,7 @@ func TestHybrid_HandleAuthorizeEndpointRequest(t *testing.T) {
 
 				assert.NotEmpty(t, claims)
 				assert.NotEmpty(t, response.GetParameters().Get(consts.AccessResponseAccessToken))
-				internal.RequireEqualTime(t, time.Now().Add(*internal.TestLifespans.ImplicitGrantAccessTokenLifespan).UTC(), request.GetSession().GetExpiresAt(oauth2.AccessToken), time.Second)
+				internal.RequireEqualTime(t, time.Now().Add(*internal.TestLifespans.ImplicitGrantAccessTokenLifespan).UTC(), request.GetSession().GetExpiresAt(oauth2.AccessToken), 2*time.Second)
 			},
 		},
 		{

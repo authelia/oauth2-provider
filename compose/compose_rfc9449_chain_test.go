@@ -298,9 +298,23 @@ func TestMTLSIsEnforcedWhenAnAccessTokenAuthenticatesIntrospection(t *testing.T)
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The access token provided is expired, revoked, malformed, or invalid for other reasons. The client certificate does not match the certificate the access token is bound to.")
 	})
 
-	t.Run("ShouldSkipOnceMTLSIsDisabled", func(t *testing.T) {
+	t.Run("ShouldRejectOnceMTLSIsDisabled", func(t *testing.T) {
 		config.MTLSEnabled = false
 		defer func() { config.MTLSEnabled = true }()
+
+		_, err := chainIntrospectAsWithCert(t, provider, subject, "Bearer", caller, "", nil)
+
+		assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
+	})
+
+	t.Run("ShouldSkipOnceMTLSIsDisabledAndBoundTokensAreAccepted", func(t *testing.T) {
+		config.MTLSEnabled = false
+		config.AcceptBoundTokensWhenBindingDisabled = true
+
+		defer func() {
+			config.MTLSEnabled = true
+			config.AcceptBoundTokensWhenBindingDisabled = false
+		}()
 
 		body, err := chainIntrospectAsWithCert(t, provider, subject, "Bearer", caller, "", nil)
 
@@ -529,7 +543,7 @@ func TestRefreshRequiresTheMTLSBindingTheGrantCarries(t *testing.T) {
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The request requires a mutual-TLS client certificate but none was presented.")
 	})
 
-	t.Run("ShouldGoDormantOnceMTLSIsDisabled", func(t *testing.T) {
+	t.Run("ShouldRejectOnceMTLSIsDisabledUnlessBoundTokensAreAccepted", func(t *testing.T) {
 		client.TLSClientCertificateBoundAccessTokens = true
 		defer func() { client.TLSClientCertificateBoundAccessTokens = false }()
 
@@ -545,7 +559,17 @@ func TestRefreshRequiresTheMTLSBindingTheGrantCarries(t *testing.T) {
 		require.NotEmpty(t, dormant)
 
 		config.MTLSEnabled = false
-		defer func() { config.MTLSEnabled = true }()
+
+		defer func() {
+			config.MTLSEnabled = true
+			config.AcceptBoundTokensWhenBindingDisabled = false
+		}()
+
+		_, err = chainTokenRequestWithCert(t, provider, chainRefreshForm(dormant), "", nil)
+
+		require.ErrorIs(t, err, oauth2.ErrInvalidGrant)
+
+		config.AcceptBoundTokensWhenBindingDisabled = true
 
 		_, err = chainTokenRequestWithCert(t, provider, chainRefreshForm(dormant), "", nil)
 

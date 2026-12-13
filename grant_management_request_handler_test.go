@@ -138,12 +138,16 @@ func TestGrantManagementDPoPBoundToken(t *testing.T) {
 	jkt, err := jwt.ThumbprintJWK(key)
 	require.NoError(t, err)
 
+	h.config.AcceptBoundTokensWhenBindingDisabled = true
+
 	issued, err := h.exchangeWithSession(grantManagementAPIClientA, url.Values{
 		consts.FormParameterGrantType: []string{consts.GrantTypeClientCredentials},
 		consts.FormParameterScope:     []string{consts.ScopeGrantManagementQuery},
 		consts.FormParameterAudience:  []string{grantManagementAPIIssuer},
 	}, &DefaultSession{JWKThumbprint: jkt})
 	require.NoError(t, ErrorToDebugRFC6749Error(err))
+
+	h.config.AcceptBoundTokensWhenBindingDisabled = false
 
 	token := issued.GetAccessToken()
 

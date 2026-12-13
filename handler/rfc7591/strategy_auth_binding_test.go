@@ -87,9 +87,22 @@ func TestAuthEnforcesDPoPBindingAtTheRegistrationEndpoint(t *testing.T) {
 		assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 	})
 
-	t.Run("ShouldSkipWhenDPoPIsDisabled", func(t *testing.T) {
+	t.Run("ShouldRejectWhenDPoPIsDisabled", func(t *testing.T) {
 		auth, config, store, access := newBindingFixtures(t)
 		config.DPoPEnabled = false
+
+		key := newProofKey(t)
+		token := mintBoundAccessToken(t, ctx, store, access, proofThumbprint(t, key), "")
+
+		_, err := auth.AuthenticateClientRegistrationRequest(ctx, bindingRequest("Bearer", token, "", nil), "")
+
+		assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
+	})
+
+	t.Run("ShouldAcceptWhenDPoPIsDisabledAndBoundTokensAreAccepted", func(t *testing.T) {
+		auth, config, store, access := newBindingFixtures(t)
+		config.DPoPEnabled = false
+		config.AcceptBoundTokensWhenBindingDisabled = true
 
 		key := newProofKey(t)
 		token := mintBoundAccessToken(t, ctx, store, access, proofThumbprint(t, key), "")
@@ -168,9 +181,21 @@ func TestAuthEnforcesMTLSBindingAtTheRegistrationEndpoint(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("ShouldSkipWhenMTLSIsDisabled", func(t *testing.T) {
+	t.Run("ShouldRejectWhenMTLSIsDisabled", func(t *testing.T) {
 		auth, config, store, access := newBindingFixtures(t)
 		config.MTLSEnabled = false
+
+		token := mintBoundAccessToken(t, ctx, store, access, "", oauth2.X509CertificateSHA256Thumbprint(cert))
+
+		_, err := auth.AuthenticateClientRegistrationRequest(ctx, bindingRequest("Bearer", token, "", nil), "")
+
+		assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
+	})
+
+	t.Run("ShouldAcceptWhenMTLSIsDisabledAndBoundTokensAreAccepted", func(t *testing.T) {
+		auth, config, store, access := newBindingFixtures(t)
+		config.MTLSEnabled = false
+		config.AcceptBoundTokensWhenBindingDisabled = true
 
 		token := mintBoundAccessToken(t, ctx, store, access, "", oauth2.X509CertificateSHA256Thumbprint(cert))
 

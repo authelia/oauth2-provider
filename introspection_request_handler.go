@@ -92,6 +92,12 @@ func (f *Fosite) NewIntrospectionRequest(ctx context.Context, r *http.Request, s
 		return inactive, errorsx.WithStack(&inactiveIntrospectionError{responder: inactive, error: ErrInactiveToken.WithHint("The token was neither issued to nor intended for the client making the introspection request.")})
 	}
 
+	if method := disabledBinding(ctx, f.Config, ar.GetSession()); method != nil {
+		inactive := &IntrospectionResponse{Client: client, Active: false, JWTRequested: jwtRequested}
+
+		return inactive, errorsx.WithStack(&inactiveIntrospectionError{responder: inactive, error: ErrInactiveToken.WithHintf("The token is bound to %s but %s is not enabled.", method.binding, method.method)})
+	}
+
 	accessTokenType := ""
 
 	if use == AccessToken {

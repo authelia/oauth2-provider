@@ -184,8 +184,21 @@ func TestValidateBearerAuthorizationBinding(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, rfc.CodeField)
 	})
 
-	t.Run("ShouldSkipDPoPBindingWhenDisabled", func(t *testing.T) {
+	t.Run("ShouldRejectDPoPBindingWhenDisabled", func(t *testing.T) {
 		config := &Config{DPoPEnabled: false}
+
+		requester := NewRequest()
+		requester.Session = &DefaultSession{JWKThumbprint: "some-thumbprint"}
+		requester.GrantAudience("urn:aud")
+
+		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
+			BearerAuthorization{Audiences: []string{"urn:aud"}})
+
+		assert.ErrorIs(t, err, ErrInvalidToken)
+	})
+
+	t.Run("ShouldSkipDPoPBindingWhenDisabledAndBoundTokensAccepted", func(t *testing.T) {
+		config := &Config{DPoPEnabled: false, AcceptBoundTokensWhenBindingDisabled: true}
 
 		requester := NewRequest()
 		requester.Session = &DefaultSession{JWKThumbprint: "some-thumbprint"}
@@ -226,8 +239,21 @@ func TestValidateBearerAuthorizationBinding(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("ShouldSkipMTLSBindingWhenDisabled", func(t *testing.T) {
+	t.Run("ShouldRejectMTLSBindingWhenDisabled", func(t *testing.T) {
 		config := &Config{MTLSEnabled: false}
+
+		requester := NewRequest()
+		requester.Session = &DefaultSession{ClientCertificateThumbprint: "some-x5t"}
+		requester.GrantAudience("urn:aud")
+
+		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
+			BearerAuthorization{Audiences: []string{"urn:aud"}})
+
+		assert.ErrorIs(t, err, ErrInvalidToken)
+	})
+
+	t.Run("ShouldSkipMTLSBindingWhenDisabledAndBoundTokensAccepted", func(t *testing.T) {
+		config := &Config{MTLSEnabled: false, AcceptBoundTokensWhenBindingDisabled: true}
 
 		requester := NewRequest()
 		requester.Session = &DefaultSession{ClientCertificateThumbprint: "some-x5t"}
@@ -436,14 +462,14 @@ func TestValidateBearerAuthorizationSenderConstrained(t *testing.T) {
 		},
 		{
 			name:     "ShouldRejectACredentialBoundByADisabledMethod",
-			config:   &Config{MTLSEnabled: true},
+			config:   &Config{MTLSEnabled: true, AcceptBoundTokensWhenBindingDisabled: true},
 			client:   newFAPI2Client(),
 			session:  &DefaultSession{JWKThumbprint: "some-jkt"},
 			expected: expected,
 		},
 		{
 			name:     "ShouldRejectWhenNoMethodIsEnabled",
-			config:   &Config{EnforceSenderConstrainedAccessTokens: true},
+			config:   &Config{EnforceSenderConstrainedAccessTokens: true, AcceptBoundTokensWhenBindingDisabled: true},
 			client:   &DefaultClient{},
 			session:  &DefaultSession{JWKThumbprint: "some-jkt"},
 			expected: expected,

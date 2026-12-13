@@ -189,7 +189,7 @@ func TestInternalIssuanceSenderConstraintFromSession(t *testing.T) {
 		},
 		{
 			name:    "ShouldFailWithMTLSThumbprintWhenMTLSDisabled",
-			config:  &Config{EnforceSenderConstrainedAccessTokens: true},
+			config:  &Config{EnforceSenderConstrainedAccessTokens: true, AcceptBoundTokensWhenBindingDisabled: true},
 			session: &DefaultSession{ClientCertificateThumbprint: "x5t"},
 			err:     ErrInvalidRequest,
 		},

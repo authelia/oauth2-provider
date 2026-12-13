@@ -68,6 +68,10 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 		return nil, errorsx.WithStack(ErrUnsupportedGrantType.WithDebugf("The client with id '%s' requested grant type '%s' which is invalid, unknown, not supported, or not configured to be handled.", accessRequestClientID(requester), strings.Join(requester.GetGrantTypes(), " ")))
 	}
 
+	if method := disabledBinding(ctx, f.Config, requester.GetSession()); method != nil {
+		return requester, errorsx.WithStack(ErrInvalidGrant.WithHintf("The grant is bound to %s but %s is not enabled.", method.binding, method.method))
+	}
+
 	// Created here rather than by a handler because context values do not propagate between the handlers in this
 	// loop: the container must exist before the first handler runs for a later one to observe what an earlier one
 	// published.

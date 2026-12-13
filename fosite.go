@@ -271,6 +271,7 @@ type Configurator interface {
 	DPoPStrictRefreshTokenBindingProvider
 	MTLSConfigProvider
 	MTLSStrictRefreshTokenBindingProvider
+	AcceptBoundTokensWhenBindingDisabledProvider
 	OIDCKeyBindingConfigProvider
 	RFC7591ClientRegistrationConfigProvider
 	RFC7591ClientRegistrationPolicyProvider

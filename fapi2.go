@@ -6,13 +6,11 @@ package oauth2
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -94,14 +92,6 @@ func IsFAPI2SecurityProfile(ctx context.Context, config any) (enabled bool) {
 
 const fapi2SecurityProfileContextKey = ContextKey("fapi2SecurityProfile")
 
-func newFAPI2SecurityProfileContext(ctx context.Context, config any) context.Context {
-	if !IsFAPI2SecurityProfile(ctx, config) {
-		return ctx
-	}
-
-	return context.WithValue(ctx, fapi2SecurityProfileContextKey, true)
-}
-
 // IsFAPI2SecurityProfileClient returns true if the client is a FAPI2SecurityProfileClient held to the profile.
 func IsFAPI2SecurityProfileClient(client Client) (enabled bool) {
 	c, ok := client.(FAPI2SecurityProfileClient)
@@ -165,57 +155,6 @@ type DPoPClockSkewProvider interface {
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 func GetDPoPClockSkew(ctx context.Context, config DPoPClockSkewProvider, client Client) (skew time.Duration) {
 	return fapi2ClockSkew(IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client), config.GetDPoPClockSkew(ctx))
-}
-
-// IDTokenValidationClientOpts returns the IDTokenValidationOpt which validate an ID Token received in a request of the
-// client: the clock skew of GetJWTClockSkew when config is a JWTClockSkewProvider, and when config holds the whole
-// authorization server to the FAPI 2.0 Security Profile or the client is held to it, the algorithms of
-// FAPI2SecurityProfileSigningAlgValues and a clock skew of at least FAPI2SecurityProfileMinimumClockSkew.
-//
-// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
-func IDTokenValidationClientOpts(ctx context.Context, config any, client Client) (opts []IDTokenValidationOpt) {
-	var skew time.Duration
-
-	if p, ok := config.(JWTClockSkewProvider); ok {
-		skew = p.GetJWTClockSkew(ctx)
-	}
-
-	fapi2 := IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client)
-
-	opts = append(opts, WithIDTokenClockSkew(fapi2ClockSkew(fapi2, skew)))
-
-	if fapi2 {
-		opts = append(opts, WithIDTokenSigningAlgValues(FAPI2SecurityProfileSigningAlgValues...))
-	}
-
-	return opts
-}
-
-// FilterFAPI2SecurityProfileSigningAlgValues returns the algs which FAPI2SecurityProfileSigningAlgValues holds when
-// config holds the whole authorization server to the FAPI 2.0 Security Profile or the client is held to it, and the
-// algs unchanged otherwise.
-//
-// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
-func FilterFAPI2SecurityProfileSigningAlgValues(ctx context.Context, config any, client Client, algs []string) (permitted []string) {
-	if !IsFAPI2SecurityProfile(ctx, config) && !IsFAPI2SecurityProfileClient(client) {
-		return algs
-	}
-
-	return slices.DeleteFunc(slices.Clone(algs), func(alg string) bool { return !slices.Contains(FAPI2SecurityProfileSigningAlgValues, alg) })
-}
-
-// FAPI2SecurityProfileEncodeOptions returns the jwt.Strategy options which make Encode refuse to issue a JWT that is
-// unsigned or signed with an algorithm outside FAPI2SecurityProfileSigningAlgValues when config holds the whole
-// authorization server to the FAPI 2.0 Security Profile or the client is held to it, and nil otherwise.
-//
-// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
-func FAPI2SecurityProfileEncodeOptions(ctx context.Context, config any, client Client) (opts []jwt.StrategyOpt) {
-	if !IsFAPI2SecurityProfile(ctx, config) && !IsFAPI2SecurityProfileClient(client) {
-		return nil
-	}
-
-	return []jwt.StrategyOpt{jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FAPI2SecurityProfileSigningAlgValues)...)}
 }
 
 // NewDPoPProofClientContext returns a context carrying the client a DPoP proof is validated for, which lets a

@@ -964,7 +964,7 @@ func TestGenerateSecurityEventTokenFAPI2SecurityProfile(t *testing.T) {
 
 			if tc.refused {
 				require.ErrorIs(t, err, oauth2.ErrServerError)
-				assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "which the FAPI 2.0 Security Profile does not permit")
+				assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "which the security profile does not permit")
 				assert.Empty(t, token)
 				assert.Empty(t, jti)
 

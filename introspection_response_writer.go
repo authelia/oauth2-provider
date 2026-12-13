@@ -130,15 +130,21 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 	}
 
 	// RFC 9701 Section 4: the caller requests a JWT with the 'Accept' header, and Section 6 makes RS256 the default
-	// algorithm. A registered algorithm always applies, so a caller cannot be downgraded by the header being absent.
+	// algorithm unless a security profile held by the caller does not permit it. A registered algorithm always applies,
+	// so a caller cannot be downgraded by the header being absent.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9701#section-4
 	// See: https://www.rfc-editor.org/rfc/rfc9701#section-6
 	permitted := f.Config.GetIntrospectionSignedResponseAlgValues(ctx)
 
 	if alg == "" && ((kid == "" && f.isIntrospectionJWTRequested(ctx, r, caller)) || (kid != "" && len(permitted) != 0)) {
-		if alg = IntrospectionSignedResponseAlgDefault(ctx, f.Config.GetIntrospectionJWTResponseStrategy(ctx), permitted); alg == "" {
-			f.writeErrorJSON(ctx, rw, nil, errors.WithStack(ErrServerError.WithHint("The introspection response could not be signed.").WithDebugf("The first of the permitted algorithms '%s' is empty.", strings.Join(permitted, "', '"))))
+		defaults := permitted
+		if len(defaults) == 0 {
+			defaults = SecurityProfileSigningAlgValues(ctx, f.Config, caller)
+		}
+
+		if alg = IntrospectionSignedResponseAlgDefault(ctx, f.Config.GetIntrospectionJWTResponseStrategy(ctx), defaults); alg == "" {
+			f.writeErrorJSON(ctx, rw, nil, errors.WithStack(ErrServerError.WithHint("The introspection response could not be signed.").WithDebugf("The first of the permitted algorithms '%s' is empty.", strings.Join(defaults, "', '"))))
 
 			return
 		}
@@ -304,7 +310,7 @@ func (f *Fosite) writeIntrospectionResponse(ctx context.Context, rw http.Respons
 			signer = &introspectionSignedResponseAlgClient{IntrospectionClient: c, alg: alg}
 		}
 
-		if token, _, err = strategy.Encode(ctx, claims, append(FAPI2SecurityProfileEncodeOptions(ctx, f.Config, caller), jwt.WithHeaders(header), jwt.WithIntrospectionClient(signer))...); err != nil {
+		if token, _, err = strategy.Encode(ctx, claims, append(SecurityProfileEncodeOptions(ctx, f.Config, caller), jwt.WithHeaders(header), jwt.WithIntrospectionClient(signer))...); err != nil {
 			f.WriteIntrospectionError(ctx, rw, nil, errors.WithStack(ErrServerError.WithHint("Failed to generate the response.").WithDebugf("The Introspection JWT itself could not be generated with error %+v.", err)))
 
 			return

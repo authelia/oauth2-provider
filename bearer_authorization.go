@@ -88,7 +88,7 @@ func ValidateBearerAuthorization(ctx context.Context, config BearerAuthorization
 }
 
 func validateBearerTransport(ctx context.Context, config any, r *http.Request, recorded, client Client, token string) (err error) {
-	if !IsFAPI2SecurityProfile(ctx, config) && !IsFAPI2SecurityProfileClient(recorded) && !IsFAPI2SecurityProfileClient(client) {
+	if !IsSecurityProfileHeld(ctx, config, recorded, client) {
 		return nil
 	}
 

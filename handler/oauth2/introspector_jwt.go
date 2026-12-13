@@ -65,7 +65,7 @@ func (v *StatelessJWTValidator) IntrospectToken(ctx context.Context, tokenString
 		}
 	}
 
-	if oauth2.IsFAPI2SecurityProfile(ctx, v.Config) || v.IsOpaqueAccessToken(ctx, tokenString) || v.IsOpaqueRefreshToken(ctx, tokenString) {
+	if oauth2.IsSecurityProfileHeld(ctx, v.Config) || v.IsOpaqueAccessToken(ctx, tokenString) || v.IsOpaqueRefreshToken(ctx, tokenString) {
 		return "", oauth2.ErrUnknownRequest
 	}
 
@@ -188,7 +188,7 @@ func (v *StatelessJWTValidator) registration(ctx context.Context, client oauth2.
 
 	switch {
 	case err == nil:
-		if oauth2.IsFAPI2SecurityProfileClient(registered) {
+		if oauth2.IsSecurityProfileHeld(ctx, nil, registered) {
 			return registered, oauth2.ErrUnknownRequest
 		}
 

@@ -73,9 +73,9 @@ func TestFAPI2SigningAlgValues(t *testing.T) {
 
 	algs := []string{rs256, ps256, es256, consts.JSONWebTokenAlgNone}
 
-	assert.Equal(t, algs, FilterFAPI2SecurityProfileSigningAlgValues(t.Context(), &Config{}, &DefaultClient{}, algs))
-	assert.Equal(t, []string{ps256, es256}, FilterFAPI2SecurityProfileSigningAlgValues(t.Context(), &Config{}, newFAPI2Client(), algs))
-	assert.Equal(t, []string{ps256, es256}, FilterFAPI2SecurityProfileSigningAlgValues(t.Context(), &Config{FAPI2SecurityProfile: true}, &DefaultClient{}, algs))
+	assert.Equal(t, algs, FilterSecurityProfileSigningAlgValues(t.Context(), &Config{}, &DefaultClient{}, algs))
+	assert.Equal(t, []string{ps256, es256}, FilterSecurityProfileSigningAlgValues(t.Context(), &Config{}, newFAPI2Client(), algs))
+	assert.Equal(t, []string{ps256, es256}, FilterSecurityProfileSigningAlgValues(t.Context(), &Config{FAPI2SecurityProfile: true}, &DefaultClient{}, algs))
 	assert.Equal(t, []string{rs256, ps256, es256, consts.JSONWebTokenAlgNone}, algs)
 }
 
@@ -109,15 +109,15 @@ func TestGetJWTClockSkewFAPI2SecurityProfileClient(t *testing.T) {
 	}
 }
 
-func TestFAPI2SecurityProfileEncodeOptions(t *testing.T) {
+func TestSecurityProfileEncodeOptions(t *testing.T) {
 	ctx := t.Context()
 
-	assert.Nil(t, FAPI2SecurityProfileEncodeOptions(ctx, &Config{}, nil))
-	assert.Nil(t, FAPI2SecurityProfileEncodeOptions(ctx, &Config{}, &DefaultClient{}))
-	assert.Nil(t, FAPI2SecurityProfileEncodeOptions(ctx, nil, &DefaultClient{}))
-	assert.Len(t, FAPI2SecurityProfileEncodeOptions(ctx, &Config{}, newFAPI2Client()), 1)
-	assert.Len(t, FAPI2SecurityProfileEncodeOptions(ctx, &Config{FAPI2SecurityProfile: true}, &DefaultClient{}), 1)
-	assert.Len(t, FAPI2SecurityProfileEncodeOptions(ctx, &Config{FAPI2SecurityProfile: true}, nil), 1)
+	assert.Nil(t, SecurityProfileEncodeOptions(ctx, &Config{}, nil))
+	assert.Nil(t, SecurityProfileEncodeOptions(ctx, &Config{}, &DefaultClient{}))
+	assert.Nil(t, SecurityProfileEncodeOptions(ctx, nil, &DefaultClient{}))
+	assert.Len(t, SecurityProfileEncodeOptions(ctx, &Config{}, newFAPI2Client()), 1)
+	assert.Len(t, SecurityProfileEncodeOptions(ctx, &Config{FAPI2SecurityProfile: true}, &DefaultClient{}), 1)
+	assert.Len(t, SecurityProfileEncodeOptions(ctx, &Config{FAPI2SecurityProfile: true}, nil), 1)
 }
 
 func TestDPoPProofClientContext(t *testing.T) {

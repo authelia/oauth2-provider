@@ -70,7 +70,7 @@ func (s *DefaultSecurityEventTokenStrategy) GenerateSecurityEventToken(ctx conte
 		return "", errorsx.WithStack(ErrServerError.WithDebug("The Security Event Token client is a nil pointer."))
 	}
 
-	opts := append(FAPI2SecurityProfileEncodeOptions(ctx, nil, client),
+	opts := append(SecurityProfileEncodeOptions(ctx, nil, client),
 		jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: jwt.JSONWebTokenTypeSecurityEventToken}}),
 	)
 
@@ -183,7 +183,7 @@ func (f *Fosite) GenerateSecurityEventToken(ctx context.Context, stream *SSFStre
 		claims.JTI = jti
 	}
 
-	if token, err = config.TokenStrategy.GenerateSecurityEventToken(newFAPI2SecurityProfileContext(ctx, f.Config), client, claims); err != nil {
+	if token, err = config.TokenStrategy.GenerateSecurityEventToken(newSecurityProfileContext(ctx, f.Config), client, claims); err != nil {
 		return "", "", errorsx.WithStack(ErrServerError.WithHint("Failed to generate the Security Event Token.").WithWrap(err).WithDebugError(err))
 	}
 
@@ -297,12 +297,13 @@ func (f *Fosite) validateSecurityEventToken(ctx context.Context, config *SSFConf
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Security Event Token strategy returned a token %s.", fault))
 	}
 
-	if !IsFAPI2SecurityProfile(ctx, f.Config) && !IsFAPI2SecurityProfileClient(client) || isSecurityEventTokenCompactJWE(token) {
+	permitted := SecurityProfileSigningAlgValues(ctx, f.Config, client)
+	if permitted == nil || isSecurityEventTokenCompactJWE(token) {
 		return nil
 	}
 
-	if alg := securityEventTokenAlgorithm(token); !slices.Contains(FAPI2SecurityProfileSigningAlgValues, alg) {
-		return errorsx.WithStack(ErrServerError.WithDebugf("The Security Event Token strategy returned a token signed with the 'alg' '%s', which the FAPI 2.0 Security Profile does not permit.", alg))
+	if alg := securityEventTokenAlgorithm(token); !slices.Contains(permitted, alg) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Security Event Token strategy returned a token signed with the 'alg' '%s', which the security profile does not permit.", alg))
 	}
 
 	return nil

@@ -76,15 +76,25 @@ func IsRedirectURISecureForClient(ctx context.Context, client Client, uri *url.U
 // unless the client is public and AllowInsecureRedirectURIForPublicClients is enabled. When the client or the
 // authorization server is held to the FAPI 2.0 Security Profile the redirect URI must pass IsRedirectURISecureForClient
 // as well as the RedirectSecureChecker, AllowInsecureRedirectURIForPublicClients does not apply, and an 'http' redirect
-// URI must have a loopback IP literal as its host rather than a name such as 'localhost'.
+// URI must have a loopback IP literal as its host rather than a name such as 'localhost'. When the client or the
+// authorization server is held to a FAPI 1.0 profile the redirect URI must use the 'https' scheme.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8252#section-7.3
 // See: https://www.rfc-editor.org/rfc/rfc9700#section-2.6
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.2
+// See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2
 func ValidateRedirectURISecurity(ctx context.Context, config RedirectURISecurityProvider, client Client, uri *url.URL) (err error) {
+	if uri == nil {
+		return nil
+	}
+
+	if GetFAPI1SecurityProfile(ctx, config, client) != FAPI1SecurityProfileNone && uri.Scheme != consts.SchemeHTTPS {
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("Redirect URL is using an insecure protocol, only https is allowed for this client."))
+	}
+
 	fapi2 := IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client)
 
-	if uri == nil || (!fapi2 && client != nil && client.IsPublic() && config.GetAllowInsecureRedirectURIForPublicClients(ctx)) {
+	if !fapi2 && isInsecureRedirectURIAllowed(ctx, config, client) {
 		return nil
 	}
 
@@ -106,6 +116,10 @@ func ValidateRedirectURISecurity(ctx context.Context, config RedirectURISecurity
 	}
 
 	return nil
+}
+
+func isInsecureRedirectURIAllowed(ctx context.Context, config RedirectURISecurityProvider, client Client) bool {
+	return client != nil && client.IsPublic() && config.GetAllowInsecureRedirectURIForPublicClients(ctx)
 }
 
 // IsPublicClientIdentityAssured reports whether the redirect URI of an authorization request assures the identity of a

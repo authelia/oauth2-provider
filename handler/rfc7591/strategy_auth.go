@@ -398,13 +398,7 @@ func (s *DefaultEndpointAuthStrategy) clientRegistrationJWTIssuer(ctx context.Co
 }
 
 func trustedIssuerSigningAlgs(ctx context.Context, config oauth2.GrantAssertionAlgorithmsProvider) []jose.SignatureAlgorithm {
-	algs := config.GetRFC7591TrustedIssuerSigningAlgValues(ctx)
-
-	if oauth2.IsFAPI2SecurityProfile(ctx, config) {
-		algs = slices.DeleteFunc(slices.Clone(algs), func(alg string) bool { return !slices.Contains(oauth2.FAPI2SecurityProfileSigningAlgValues, alg) })
-	}
-
-	return jwt.ToAsymmetricSignatureAlgorithms(algs)
+	return jwt.ToAsymmetricSignatureAlgorithms(oauth2.FilterSecurityProfileSigningAlgValues(ctx, config, nil, config.GetRFC7591TrustedIssuerSigningAlgValues(ctx)))
 }
 
 func jwksKeyFunc(config oauth2.JWKSFetcherStrategyProvider, location string) jwt.KeyFuncJWS {

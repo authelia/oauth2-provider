@@ -276,6 +276,7 @@ type Configurator interface {
 	CrossDeviceSenderConstrainedAccessTokensProvider
 	IntrospectionPermissionProvider
 	RequireStringClientAssertionAudienceProvider
+	FAPI1SecurityProfileProvider
 	FAPI2SecurityProfileProvider
 	SignedResponseAlgValuesProvider
 	AuthenticationRequirementsEnforcementProvider
@@ -480,6 +481,11 @@ func getRefreshTokenGraceDeadlineForRequest(ctx context.Context, config RefreshT
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 func IsSenderConstrainedAccessTokenEnforced(ctx context.Context, config EnforceSenderConstrainedAccessTokensProvider, client Client) (enforce bool) {
 	if (config != nil && config.GetEnforceSenderConstrainedAccessTokens(ctx)) || IsFAPI2SecurityProfileClient(client) {
+		return true
+	}
+
+	// FAPI 1.0 Advanced Section 5.2.2: only sender-constrained access tokens.
+	if GetFAPI1SecurityProfile(ctx, config, client) == FAPI1SecurityProfileAdvanced {
 		return true
 	}
 

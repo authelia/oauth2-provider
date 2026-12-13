@@ -1575,6 +1575,16 @@ type FAPI2SecurityProfileProvider interface {
 	GetFAPI2SecurityProfile(ctx context.Context) (enabled bool)
 }
 
+// FAPI1SecurityProfileProvider returns the provider for declaring that the whole authorization server is held to a
+// FAPI 1.0 profile.
+//
+// See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2
+// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
+type FAPI1SecurityProfileProvider interface {
+	// GetFAPI1SecurityProfile returns the FAPI 1.0 profile the authorization server is held to.
+	GetFAPI1SecurityProfile(ctx context.Context) (profile FAPI1SecurityProfile)
+}
+
 // EnforceSenderConstrainedAccessTokensProvider returns the provider for requiring every access token to be
 // sender-constrained by either RFC 9449 DPoP or RFC 8705 Mutual-TLS.
 //

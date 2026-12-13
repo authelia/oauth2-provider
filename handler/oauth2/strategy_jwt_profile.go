@@ -361,7 +361,7 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 	// binding methods that are currently enabled.
 	oauth2.ApplyConfirmation(ctx, s.Config, mapClaims, request.GetSession())
 
-	if tokenString, signature, err = s.Encode(ctx, mapClaims, append(oauth2.FAPI2SecurityProfileEncodeOptions(ctx, s.Config, request.GetClient()), jwt.WithHeaders(header), jwt.WithJWTProfileAccessTokenClient(client))...); err != nil {
+	if tokenString, signature, err = s.Encode(ctx, mapClaims, append(oauth2.SecurityProfileEncodeOptions(ctx, s.Config, request.GetClient()), jwt.WithHeaders(header), jwt.WithJWTProfileAccessTokenClient(client))...); err != nil {
 		return "", "", oauth2.ClientKeySetEncodeError(err)
 	}
 

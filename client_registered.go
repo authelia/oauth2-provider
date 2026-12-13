@@ -229,18 +229,19 @@ type DefaultRegisteredClient struct {
 	PKCEChallengeMethod               string        `json:"-"`
 	PushedAuthorizeContextLifespan    time.Duration `json:"-"`
 
-	RequireRedirectURIPushedAuthorizationRequests bool           `json:"-"`
-	RequireRequestObjectAudienceAndLifetime       bool           `json:"-"`
-	RequestObjectMaximumLifetime                  time.Duration  `json:"-"`
-	DisableRefreshTokenRotation                   bool           `json:"-"`
-	RefreshTokenGracePeriod                       *time.Duration `json:"-"`
-	RefreshTokenMaximumLifespan                   time.Duration  `json:"-"`
-	EnforceSenderConstrainedAccessTokens          bool           `json:"-"`
-	RFC8628VerificationURIComplete                bool           `json:"-"`
-	CIBARequireBindingMessage                     *bool          `json:"-"`
-	RFC8628EnforceSenderConstrainedAccessTokens   bool           `json:"-"`
-	CIBAEnforceSenderConstrainedAccessTokens      bool           `json:"-"`
-	FAPI2SecurityProfile                          bool           `json:"-"`
+	RequireRedirectURIPushedAuthorizationRequests bool                 `json:"-"`
+	RequireRequestObjectAudienceAndLifetime       bool                 `json:"-"`
+	RequestObjectMaximumLifetime                  time.Duration        `json:"-"`
+	DisableRefreshTokenRotation                   bool                 `json:"-"`
+	RefreshTokenGracePeriod                       *time.Duration       `json:"-"`
+	RefreshTokenMaximumLifespan                   time.Duration        `json:"-"`
+	EnforceSenderConstrainedAccessTokens          bool                 `json:"-"`
+	RFC8628VerificationURIComplete                bool                 `json:"-"`
+	CIBARequireBindingMessage                     *bool                `json:"-"`
+	RFC8628EnforceSenderConstrainedAccessTokens   bool                 `json:"-"`
+	CIBAEnforceSenderConstrainedAccessTokens      bool                 `json:"-"`
+	FAPI1SecurityProfile                          FAPI1SecurityProfile `json:"-"`
+	FAPI2SecurityProfile                          bool                 `json:"-"`
 
 	// Extra holds every unregistered client metadata parameter carried by ClientRegistrationMetadata.Extra so it can
 	// survive a registration round trip. This type only provides the storage location; converting to and from
@@ -616,6 +617,11 @@ func (c *DefaultRegisteredClient) GetRFC8628EnforceSenderConstrainedAccessTokens
 // authentication requests must be bound to a DPoP proof or a mutual-TLS client certificate.
 func (c *DefaultRegisteredClient) GetCIBAEnforceSenderConstrainedAccessTokens() bool {
 	return c.CIBAEnforceSenderConstrainedAccessTokens
+}
+
+// GetFAPI1SecurityProfile returns the FAPI 1.0 profile this client is held to.
+func (c *DefaultRegisteredClient) GetFAPI1SecurityProfile() FAPI1SecurityProfile {
+	return c.FAPI1SecurityProfile
 }
 
 // GetFAPI2SecurityProfile returns true if this client is held to the FAPI 2.0 Security Profile.

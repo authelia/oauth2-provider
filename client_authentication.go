@@ -81,6 +81,13 @@ func (f *Fosite) checkEndpointAuthMethod(ctx context.Context, client Client, met
 		return errorsx.WithStack(ErrInvalidClient.WithHint(fmt.Sprintf("The client authentication method '%s' is not permitted for this client.", method)).WithDebugf("The client with id '%s' is held to the FAPI 2.0 Security Profile, which permits only the client authentication methods '%s'.", client.GetID(), strings.Join(FAPI2SecurityProfileClientAuthMethods, "', '")))
 	}
 
+	// FAPI 1.0 Baseline Section 5.2.2 and FAPI 1.0 Advanced Section 5.2.2.
+	if profile := GetFAPI1SecurityProfile(ctx, f.Config, client); profile != FAPI1SecurityProfileNone && !slices.Contains(fapi1ClientAuthMethods(profile), method) {
+		if profile != FAPI1SecurityProfileBaseline || !client.IsPublic() || method != consts.ClientAuthMethodNone {
+			return fapi1ClientAuthMethodError(client, profile, method)
+		}
+	}
+
 	methods := configuredEndpointAuthMethods(ctx, f.Config, ClientAuthEndpoint(strategy.Name()))
 	if len(methods) == 0 || slices.Contains(methods, method) {
 		return nil

@@ -913,6 +913,16 @@ type Config struct {
 	// client can be required individually through SenderConstrainedAccessTokensClient.
 	EnforceSenderConstrainedAccessTokens bool
 
+	// FAPI1SecurityProfile declares the FAPI 1.0 profile the authorization server is held to, as
+	// compose.ApplyFAPI1SecurityProfile sets. Every request is then held to the authorization request, client
+	// authentication and, for FAPI 1.0 Advanced, request object, sender-constrained access token and JWS algorithm
+	// provisions of the profile, as a FAPI1SecurityProfileClient would be, and under FAPI 1.0 Advanced the discovery
+	// metadata lists only the JWS algorithms the profile permits.
+	//
+	// See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2
+	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
+	FAPI1SecurityProfile FAPI1SecurityProfile
+
 	// FAPI2SecurityProfile declares that the authorization server is held to the FAPI 2.0 Security Profile, as
 	// compose.ApplyFAPI2SecurityProfile sets. The discovery metadata then lists only the JWS algorithms the profile
 	// permits, rather than including 'RS256' for the ID Token as OpenID Connect Discovery 1.0 requires, and no JWT
@@ -2571,6 +2581,11 @@ func (c *Config) GetEnforceSenderConstrainedAccessTokens(_ context.Context) (enf
 	return c.EnforceSenderConstrainedAccessTokens
 }
 
+// GetFAPI1SecurityProfile returns the FAPI1SecurityProfile field.
+func (c *Config) GetFAPI1SecurityProfile(_ context.Context) (profile FAPI1SecurityProfile) {
+	return c.FAPI1SecurityProfile
+}
+
 // GetFAPI2SecurityProfile returns the FAPI2SecurityProfile field.
 func (c *Config) GetFAPI2SecurityProfile(_ context.Context) (enabled bool) {
 	return c.FAPI2SecurityProfile
@@ -2865,6 +2880,7 @@ var (
 	_ OIDCKeyBindingConfigProvider                             = (*Config)(nil)
 	_ MTLSConfigProvider                                       = (*Config)(nil)
 	_ EnforceSenderConstrainedAccessTokensProvider             = (*Config)(nil)
+	_ FAPI1SecurityProfileProvider                             = (*Config)(nil)
 	_ FAPI2SecurityProfileProvider                             = (*Config)(nil)
 	_ CrossDeviceSenderConstrainedAccessTokensProvider         = (*Config)(nil)
 	_ IntrospectionPermissionProvider                          = (*Config)(nil)

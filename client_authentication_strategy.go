@@ -482,28 +482,9 @@ func errClientAssertionDecode(token *jwt.Token, client AuthenticationMethodClien
 }
 
 func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssertionJWTBearer(ctx context.Context, client AuthenticationMethodClient, assertion *ClientAssertion, strategy EndpointClientAuthStrategy) (method, kid, alg string, token *jwt.Token, err error) {
-	var audience []string
-
-	// For client authentication the 'aud' claim must be solely the issuer identifier and never the token endpoint URL.
-	// This differs from the authorization grant handled in handler/rfc7523, which may use either. With
-	// DisableClientAssertionIssuerAudience set, the URL of the endpoint the assertion is presented to is also accepted,
-	// but still as the sole value, except from a client held to the FAPI 2.0 Security Profile.
-	//
-	// See: https://www.rfc-editor.org/rfc/rfc10070#section-4
-	// See: https://www.rfc-editor.org/rfc/rfc10070#section-5
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-	enforceIssuerAudience := s.enforceIssuerAudience(ctx, client, strategy)
-
-	if enforceIssuerAudience {
-		issuer := s.Config.GetIssuer(ctx)
-
-		if issuer == "" {
-			return "", "", "", nil, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The authorization server requires the issuer identifier as the sole audience of a client assertion but has no issuer identifier configured, which RFC 10070 requires of an authorization server using this method."))
-		}
-
-		audience = []string{issuer}
-	} else {
-		audience = clientAssertionLegacyAudiences(ctx, s.Config, clientAssertionAudienceEndpoint(strategy))
+	audience, enforceIssuerAudience, fapi1Audience, err := s.clientAssertionAudiences(ctx, client, strategy)
+	if err != nil {
+		return "", "", "", nil, err
 	}
 
 	if len(audience) == 0 {
@@ -533,8 +514,10 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 		return "", "", "", nil, errClientAssertionDecode(token, client, strategy, audience, err)
 	}
 
-	if err = s.validateSoleAudience(ctx, client, token, audience, enforceIssuerAudience); err != nil {
-		return "", "", "", nil, err
+	if !fapi1Audience {
+		if err = s.validateSoleAudience(ctx, client, token, audience, enforceIssuerAudience); err != nil {
+			return "", "", "", nil, err
+		}
 	}
 
 	// RFC 8725 Section 3.12 and RFC 9101 Section 10.8: a Request Object or a CIBA signed authentication request, each of
@@ -591,6 +574,42 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	return assertion.Method, kid, alg, token, nil
 }
 
+// clientAssertionAudiences returns the 'aud' values accepted in a client assertion from the client at the endpoint of
+// strategy, whether the issuer must be the sole value, and whether the FAPI 1.0 audience rule applies.
+func (s *DefaultClientAuthenticationStrategy) clientAssertionAudiences(ctx context.Context, client Client, strategy EndpointClientAuthStrategy) (audience []string, enforceIssuerAudience, fapi1Audience bool, err error) {
+	// For client authentication the 'aud' claim must be solely the issuer identifier and never the token endpoint URL.
+	// This differs from the authorization grant handled in handler/rfc7523, which may use either. With
+	// DisableClientAssertionIssuerAudience set, the URL of the endpoint the assertion is presented to is also accepted,
+	// but still as the sole value, except from a client held to the FAPI 2.0 Security Profile. Under FAPI 1.0, which
+	// defers to OpenID Connect, the issuer or the endpoint URL is accepted alone or within an array.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc10070#section-4
+	// See: https://www.rfc-editor.org/rfc/rfc10070#section-5
+	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication
+	enforceIssuerAudience = s.enforceIssuerAudience(ctx, client, strategy)
+	fapi1Audience = s.fapi1Audience(ctx, client, strategy)
+
+	switch {
+	case fapi1Audience:
+		enforceIssuerAudience = false
+		audience = clientAssertionFAPI1Audiences(ctx, s.Config, clientAssertionAudienceEndpoint(strategy))
+	case enforceIssuerAudience:
+		issuer := s.Config.GetIssuer(ctx)
+
+		if issuer == "" {
+			return nil, false, false, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The authorization server requires the issuer identifier as the sole audience of a client assertion but has no issuer identifier configured, which RFC 10070 requires of an authorization server using this method."))
+		}
+
+		audience = []string{issuer}
+	default:
+		audience = clientAssertionLegacyAudiences(ctx, s.Config, clientAssertionAudienceEndpoint(strategy))
+	}
+
+	return audience, enforceIssuerAudience, fapi1Audience, nil
+}
+
 // enforceIssuerAudience returns true if a client assertion from the client at the endpoint of strategy must have the
 // issuer as its sole audience, which is when DisableClientAssertionIssuerAudience is not set, when the client is held
 // to the FAPI 2.0 Security Profile or the configuration holds the authorization server to it, or, at the backchannel
@@ -605,6 +624,10 @@ func (s *DefaultClientAuthenticationStrategy) enforceIssuerAudience(ctx context.
 		return true
 	}
 
+	return s.requireSingleBackChannelAudience(ctx, strategy)
+}
+
+func (s *DefaultClientAuthenticationStrategy) requireSingleBackChannelAudience(ctx context.Context, strategy EndpointClientAuthStrategy) bool {
 	if ClientAuthEndpoint(strategy.Name()) != ClientAuthEndpointBackChannelAuthentication {
 		return false
 	}
@@ -614,6 +637,17 @@ func (s *DefaultClientAuthenticationStrategy) enforceIssuerAudience(ctx context.
 	})
 
 	return ok && p.GetCIBARequireSingleAudienceAssertion(ctx)
+}
+
+// fapi1Audience returns true if a client assertion from the client at the endpoint of strategy is held to the FAPI 1.0
+// audience rule, which is when a FAPI 1.0 profile applies and neither the FAPI 2.0 Security Profile nor
+// CIBARequireSingleAudienceAssertion does.
+func (s *DefaultClientAuthenticationStrategy) fapi1Audience(ctx context.Context, client Client, strategy EndpointClientAuthStrategy) bool {
+	if IsFAPI2SecurityProfile(ctx, s.Config) || IsFAPI2SecurityProfileClient(client) || s.requireSingleBackChannelAudience(ctx, strategy) {
+		return false
+	}
+
+	return GetFAPI1SecurityProfile(ctx, s.Config, client) != FAPI1SecurityProfileNone
 }
 
 func (s *DefaultClientAuthenticationStrategy) validateSoleAudience(ctx context.Context, client Client, token *jwt.Token, audience []string, enforceIssuerAudience bool) (err error) {

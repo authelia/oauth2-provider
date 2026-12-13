@@ -17,16 +17,19 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// FAPI 2.0 Security Profile Section 5.3.4.
+// FAPI 2.0 Security Profile Section 5.3.4 and FAPI 1.0 Baseline Section 6.2.1.
 func TestValidateBearerAuthorizationURIQueryAccessToken(t *testing.T) {
 	const queryRejection = "An access token in the URI query is not accepted under the FAPI 2.0 Security Profile."
 
 	fapi2 := &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "client"}, FAPI2SecurityProfile: true}
+	fapi1 := &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "client"}, FAPI1SecurityProfile: FAPI1SecurityProfileAdvanced}
+	both := &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "client"}, FAPI1SecurityProfile: FAPI1SecurityProfileAdvanced, FAPI2SecurityProfile: true}
 
 	testCases := []struct {
 		name      string
 		transport string
 		profile   bool
+		fapi1     FAPI1SecurityProfile
 		recorded  Client
 		store     ClientGetter
 		err       error
@@ -36,6 +39,9 @@ func TestValidateBearerAuthorizationURIQueryAccessToken(t *testing.T) {
 		{name: "ShouldRejectAQueryTokenOfAFAPI2Client", transport: "query", recorded: fapi2, err: ErrInvalidRequest, debug: queryRejection},
 		{name: "ShouldRejectAQueryTokenOfAFAPI2Registration", transport: "query", recorded: &DefaultClient{ID: "client"}, store: bearerClients{"client": fapi2}, err: ErrInvalidRequest, debug: queryRejection},
 		{name: "ShouldRejectAQueryTokenOfAFAPI2Server", transport: "query", profile: true, recorded: &DefaultClient{ID: "client"}, err: ErrInvalidRequest, debug: queryRejection},
+		{name: "ShouldRejectAQueryTokenOfAFAPI1Client", transport: "query", recorded: fapi1, err: ErrInvalidRequest, debug: "not accepted under FAPI 1.0 Advanced."},
+		{name: "ShouldRejectAQueryTokenOfAFAPI1BaselineServer", transport: "query", fapi1: FAPI1SecurityProfileBaseline, recorded: &DefaultClient{ID: "client"}, err: ErrInvalidRequest, debug: "not accepted under FAPI 1.0 Baseline."},
+		{name: "ShouldNameFAPI2ForAClientHeldToBoth", transport: "query", recorded: both, err: ErrInvalidRequest, debug: queryRejection},
 		{name: "ShouldRejectAQueryTokenWithABasicHeaderOfAFAPI2Client", transport: "basic", recorded: fapi2, err: ErrInvalidRequest, debug: queryRejection},
 		{name: "ShouldPassAHeaderTokenOfAFAPI2ClientToTheBindingCheck", transport: "header", recorded: fapi2, err: ErrInvalidToken, debug: "is not sender-constrained"},
 		{name: "ShouldPassABodyTokenOfAFAPI2ClientToTheBindingCheck", transport: "body", recorded: fapi2, err: ErrInvalidToken, debug: "is not sender-constrained"},
@@ -66,7 +72,7 @@ func TestValidateBearerAuthorizationURIQueryAccessToken(t *testing.T) {
 			requester := newBearerRequester([]string{"read"}, []string{"urn:aud"}).(*Request)
 			requester.Client = tc.recorded
 
-			_, err := ValidateBearerAuthorization(t.Context(), &Config{FAPI2SecurityProfile: tc.profile}, tc.store, r, requester, token, BearerAuthorization{Audiences: []string{"urn:aud"}, Scopes: []string{"read"}})
+			_, err := ValidateBearerAuthorization(t.Context(), &Config{FAPI2SecurityProfile: tc.profile, FAPI1SecurityProfile: tc.fapi1}, tc.store, r, requester, token, BearerAuthorization{Audiences: []string{"urn:aud"}, Scopes: []string{"read"}})
 
 			if tc.err == nil {
 				require.NoError(t, ErrorToDebugRFC6749Error(err))

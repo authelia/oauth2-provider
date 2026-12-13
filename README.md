@@ -440,15 +440,17 @@ For [FAPI 1.0 Baseline](https://openid.net/specs/openid-financial-api-part-1-1_0
 `compose.ApplyFAPI1SecurityProfile(config, profile)` sets the options the profile requires on an `oauth2.Config`,
 including `FAPI1SecurityProfile`, and `compose.ValidateFAPI1SecurityProfile(ctx, config, profile, strategy)` checks any
 `oauth2.Configurator` once the provider is composed. Under either profile every authorization request must carry a
-`redirect_uri` using the `https` scheme, the client must authenticate with mutual-TLS, `private_key_jwt` or, under
-Baseline only, `client_secret_jwt`, and an access token in the URI query is not accepted. Baseline also requires the
-`code` or `code id_token` response type, PKCE with S256, and a `nonce` when the `openid` scope is requested or a `state`
-otherwise; a public client may authenticate with `none`. Advanced instead requires a confidential client, a signed
-request object for every authorization request, pushed ones included, carrying `aud`, `nbf` and `exp` with a lifetime of
-at most 60 minutes, the `code id_token` response type or the `code` response type with the `jwt` response mode, PKCE
-with S256 for a pushed authorization request, sender-constrained access tokens with mTLS enabled and the RFC 8705
-handler registered, PS256 or ES256 for every JWT received or issued, and no RSA1_5. A client implementing
-`FAPI1SecurityProfileClient` is held to its profile at each request whatever the options, which
+`redirect_uri` using the `https` scheme and a `nonce` when the `openid` scope is requested or a `state` otherwise, the
+client must authenticate with mutual-TLS, `private_key_jwt` or, under Baseline only, `client_secret_jwt`, and an access
+token in the URI query is not accepted. A client assertion may carry as its `aud` the issuer, or the URL or mutual-TLS
+alias of the endpoint it is presented to, alone or within an array, and at the pushed authorization request endpoint
+also the token endpoint URL, unless the FAPI 2.0 Security Profile also applies. Baseline also requires the `code` or
+`code id_token` response type and PKCE with S256; a public client may authenticate with `none`. Advanced instead
+requires a confidential client, a signed request object for every authorization request, pushed ones included, carrying
+`aud`, `nbf` and `exp` with a lifetime of at most 60 minutes, the `code id_token` response type or the `code` response
+type with the `jwt` response mode, PKCE with S256 for a pushed authorization request, sender-constrained access tokens
+with mTLS enabled and the RFC 8705 handler registered, PS256 or ES256 for every JWT received or issued, and no RSA1_5. A
+client implementing `FAPI1SecurityProfileClient` is held to its profile at each request whatever the options, which
 `compose.ValidateFAPI1SecurityProfileClientSupport` checks the configuration can serve, and
 `compose.ValidateFAPI1SecurityProfileClient` checks a client registration. A server or client held to both FAPI 1.0
 Advanced and the FAPI 2.0 Security Profile is restricted to the JWS algorithms both permit.

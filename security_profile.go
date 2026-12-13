@@ -102,15 +102,25 @@ func IDTokenValidationClientOpts(ctx context.Context, config any, client Client)
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.4
 // See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-6.2.1
 func IsSecurityProfileHeld(ctx context.Context, config any, clients ...Client) (held bool) {
-	if IsFAPI2SecurityProfile(ctx, config) || GetFAPI1SecurityProfile(ctx, config, nil) != FAPI1SecurityProfileNone {
-		return true
+	return heldSecurityProfileName(ctx, config, clients...) != ""
+}
+
+// heldSecurityProfileName names the FAPI 2.0 Security Profile if config or any of the clients is held to it, otherwise
+// the strictest FAPI 1.0 profile held, or returns an empty value when none is held.
+func heldSecurityProfileName(ctx context.Context, config any, clients ...Client) (name string) {
+	if IsFAPI2SecurityProfile(ctx, config) || slices.ContainsFunc(clients, IsFAPI2SecurityProfileClient) {
+		return "the FAPI 2.0 Security Profile"
 	}
+
+	profile := GetFAPI1SecurityProfile(ctx, config, nil)
 
 	for _, client := range clients {
-		if IsFAPI2SecurityProfileClient(client) || GetFAPI1SecurityProfile(ctx, nil, client) != FAPI1SecurityProfileNone {
-			return true
-		}
+		profile = max(profile, GetFAPI1SecurityProfile(ctx, nil, client))
 	}
 
-	return false
+	if profile == FAPI1SecurityProfileNone {
+		return ""
+	}
+
+	return profile.String()
 }

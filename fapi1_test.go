@@ -278,6 +278,7 @@ func TestFAPI1AdvancedPushedPKCE(t *testing.T) {
 
 	request := &AuthorizeRequest{
 		ResponseTypes: Arguments{consts.ResponseTypeAuthorizationCodeFlow},
+		State:         "strong-enough-state",
 		Request: Request{
 			Client: client,
 			Form: url.Values{
@@ -314,5 +315,68 @@ func newFAPI1Client(profile FAPI1SecurityProfile) *DefaultRegisteredClient {
 			ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
 		},
 		FAPI1SecurityProfile: profile,
+	}
+}
+
+// FAPI 1.0 Advanced Section 5.2.2 includes FAPI 1.0 Baseline Sections 5.2.2.2 and 5.2.2.3.
+func TestFAPI1AdvancedNonceAndState(t *testing.T) {
+	jarm := Arguments{consts.ResponseTypeAuthorizationCodeFlow}
+	hybrid := Arguments{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowIDToken}
+
+	testCases := []struct {
+		name          string
+		responseTypes Arguments
+		openid        bool
+		nonce         string
+		state         string
+		pushed        bool
+		err           string
+	}{
+		{name: "ShouldRejectAJARMOpenIDRequestWithoutNonce", responseTypes: jarm, openid: true, state: "strong-enough-state", err: "The 'nonce' parameter is required"},
+		{name: "ShouldAllowAJARMOpenIDRequestWithNonce", responseTypes: jarm, openid: true, nonce: "strong-enough-nonce"},
+		{name: "ShouldRejectAJARMRequestWithoutState", responseTypes: jarm, err: "The 'state' parameter is required"},
+		{name: "ShouldAllowAJARMRequestWithState", responseTypes: jarm, state: "strong-enough-state"},
+		{name: "ShouldRejectAHybridRequestWithoutNonce", responseTypes: hybrid, openid: true, state: "strong-enough-state", err: "The 'nonce' parameter is required"},
+		{name: "ShouldRejectAPushedJARMOpenIDRequestWithoutNonce", responseTypes: jarm, openid: true, pushed: true, err: "The 'nonce' parameter is required"},
+		{name: "ShouldRejectAPushedJARMOpenIDRequestWithNonceWithoutPKCE", responseTypes: jarm, openid: true, nonce: "strong-enough-nonce", pushed: true, err: "must use PKCE"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newFAPI1Client(FAPI1SecurityProfileAdvanced)
+
+			form := url.Values{
+				consts.FormParameterRedirectURI:  {testFAPI1RedirectURI},
+				consts.FormParameterResponseMode: {consts.ResponseModeJWT},
+			}
+
+			var scopes Arguments
+
+			if tc.openid {
+				scopes = Arguments{consts.ScopeOpenID}
+			}
+
+			if tc.nonce != "" {
+				form.Set(consts.FormParameterNonce, tc.nonce)
+			}
+
+			request := &AuthorizeRequest{
+				ResponseTypes: tc.responseTypes,
+				State:         tc.state,
+				Request:       Request{Client: client, Form: form, RequestedScope: scopes},
+			}
+
+			err := validateFAPI1AuthorizeRequest(t.Context(), &Config{}, request, tc.pushed)
+
+			if tc.err == "" {
+				require.NoError(t, ErrorToDebugRFC6749Error(err))
+
+				return
+			}
+
+			require.ErrorIs(t, err, ErrInvalidRequest)
+			assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.err)
+			assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), FAPI1SecurityProfileAdvanced.String())
+		})
 	}
 }

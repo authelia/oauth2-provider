@@ -734,6 +734,8 @@ func TestIntrospectionResponseTokenTypeReflectsTheSubjectBinding(t *testing.T) {
 		session  *DefaultSession
 		use      TokenUse
 		disabled bool
+		accept   bool
+		inactive bool
 		expected string
 	}{
 		{
@@ -743,11 +745,26 @@ func TestIntrospectionResponseTokenTypeReflectsTheSubjectBinding(t *testing.T) {
 			expected: DPoPAccessToken,
 		},
 		{
-			name:     "ShouldReportBearerForABoundSubjectTokenWhenDPoPIsDisabled",
+			name:     "ShouldReportBearerForABoundSubjectTokenWhenDPoPIsDisabledAndBoundTokensAccepted",
 			session:  &DefaultSession{JWKThumbprint: "some-thumbprint"},
 			use:      AccessToken,
 			disabled: true,
+			accept:   true,
 			expected: BearerAccessToken,
+		},
+		{
+			name:     "ShouldReportInactiveForABoundSubjectTokenWhenDPoPIsDisabled",
+			session:  &DefaultSession{JWKThumbprint: "some-thumbprint"},
+			use:      AccessToken,
+			disabled: true,
+			inactive: true,
+		},
+		{
+			name:     "ShouldReportInactiveForACertificateBoundSubjectTokenWhenMTLSIsDisabled",
+			session:  &DefaultSession{ClientCertificateThumbprint: "some-x5t"},
+			use:      AccessToken,
+			disabled: true,
+			inactive: true,
 		},
 		{
 			name:     "ShouldReportBearerForAnUnboundSubjectToken",
@@ -777,7 +794,7 @@ func TestIntrospectionResponseTokenTypeReflectsTheSubjectBinding(t *testing.T) {
 			validator := mock.NewMockTokenIntrospector(ctrl)
 			ctx := gomock.AssignableToTypeOf(context.WithValue(t.Context(), ContextKey("test"), nil))
 
-			config := &Config{RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"), DPoPEnabled: !tc.disabled}
+			config := &Config{RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"), DPoPEnabled: !tc.disabled, MTLSEnabled: !tc.disabled, AcceptBoundTokensWhenBindingDisabled: tc.accept}
 
 			f := compose.ComposeAllEnabled(config, storage.NewExampleStore(), nil).(*Fosite)
 
@@ -796,6 +813,13 @@ func TestIntrospectionResponseTokenTypeReflectsTheSubjectBinding(t *testing.T) {
 			r.Header.Set(consts.HeaderAuthorization, "bearer some-token")
 
 			responder, err := f.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
+
+			if tc.inactive {
+				assert.ErrorIs(t, err, ErrInactiveToken)
+				assert.False(t, responder.IsActive())
+
+				return
+			}
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, responder.GetAccessTokenType())

@@ -22,6 +22,12 @@ type confirmationMethod struct {
 	// name is the member name within the 'cnf' claim, for example 'jkt'.
 	name string
 
+	// binding describes what a credential with this confirmation is bound to, for error hints.
+	binding string
+
+	// method names the binding method, for error hints.
+	method string
+
 	// enabled reports whether the binding method this confirmation describes is turned on. A disabled method is never
 	// asserted, as a binding recorded while it was enabled survives on the session and the handler that would verify it
 	// no longer runs. Only ApplyConfirmation consults this; RestoreConfirmation does not.
@@ -41,7 +47,9 @@ type confirmationMethod struct {
 // recovered from a stateless token; the call sites iterate this table and need no change.
 var confirmationMethods = []confirmationMethod{
 	{
-		name: jwt.ClaimConfirmationJWKThumbprint,
+		name:    jwt.ClaimConfirmationJWKThumbprint,
+		binding: "a DPoP key",
+		method:  "DPoP",
 		enabled: func(ctx context.Context, config ConfirmationConfigProvider) bool {
 			return config.GetDPoPEnabled(ctx)
 		},
@@ -59,7 +67,9 @@ var confirmationMethods = []confirmationMethod{
 		},
 	},
 	{
-		name: jwt.ClaimConfirmationX509SHA256Thumbprint,
+		name:    jwt.ClaimConfirmationX509SHA256Thumbprint,
+		binding: "a client certificate",
+		method:  "mutual-TLS",
 		enabled: func(ctx context.Context, config ConfirmationConfigProvider) bool {
 			return config.GetMTLSEnabled(ctx)
 		},
@@ -76,6 +86,25 @@ var confirmationMethods = []confirmationMethod{
 			}
 		},
 	},
+}
+
+// disabledBinding returns the first confirmation method recorded on session whose binding method is disabled, or nil
+// when there is none or config implements AcceptBoundTokensWhenBindingDisabledProvider and accepts such a binding. A
+// config which implements no ConfirmationConfigProvider enables no method.
+func disabledBinding(ctx context.Context, config any, session Session) (method *confirmationMethod) {
+	if p, ok := config.(AcceptBoundTokensWhenBindingDisabledProvider); ok && p.GetAcceptBoundTokensWhenBindingDisabled(ctx) {
+		return nil
+	}
+
+	provider, _ := config.(ConfirmationConfigProvider)
+
+	for i := range confirmationMethods {
+		if confirmationMethods[i].get(session) != "" && (provider == nil || !confirmationMethods[i].enabled(ctx, provider)) {
+			return &confirmationMethods[i]
+		}
+	}
+
+	return nil
 }
 
 // ApplyConfirmation rebuilds the RFC 7800 'cnf' claim in claims from the bindings recorded on session whose binding

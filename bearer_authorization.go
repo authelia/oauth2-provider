@@ -137,7 +137,8 @@ func resolveBearerClient(ctx context.Context, config any, store ClientGetter, re
 //   - A bound credential always has the binding verified.
 //   - An unbound credential is rejected with ErrInvalidToken, not ErrInvalidDPoPProof, when the method is enforced
 //     or the credential was presented using the DPoP authentication scheme, and is otherwise admitted.
-//   - A method disabled in configuration contributes neither check, whatever its enforcement setting.
+//   - A method disabled in configuration contributes neither check, whatever its enforcement setting, and a credential
+//     bound by it is rejected with ErrInvalidToken unless AcceptBoundTokensWhenBindingDisabledProvider accepts it.
 //
 // A credential bound by neither enabled method is rejected with ErrInvalidToken when
 // IsSenderConstrainedAccessTokenEnforced reports that the configuration, the client recorded with the credential, or
@@ -151,6 +152,11 @@ func validateBearerProofOfPossession(ctx context.Context, config BearerAuthoriza
 	// A nil session, and one whose type cannot record a binding, both leave the thumbprint empty below rather than
 	// returning early, which would bypass enforcement.
 	session := requester.GetSession()
+
+	if method := disabledBinding(ctx, config, session); method != nil {
+		return errorsx.WithStack(ErrInvalidToken.
+			WithHintf("The credential used to authenticate the request is bound to %s but %s is not enabled.", method.binding, method.method))
+	}
 
 	if config.GetDPoPEnabled(ctx) {
 		var jkt string

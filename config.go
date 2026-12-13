@@ -1571,6 +1571,15 @@ type EnforceSenderConstrainedAccessTokensProvider interface {
 	GetEnforceSenderConstrainedAccessTokens(ctx context.Context) (enforce bool)
 }
 
+// AcceptBoundTokensWhenBindingDisabledProvider is the configuration provider which decides whether a grant or token
+// bound to a DPoP key or a client certificate is accepted while that binding method is disabled. A configuration
+// passed to ValidateBearerAuthorization which does not implement it rejects such a grant or token.
+type AcceptBoundTokensWhenBindingDisabledProvider interface {
+	// GetAcceptBoundTokensWhenBindingDisabled returns true if a grant or token bound by a disabled binding method is
+	// accepted as a bearer credential.
+	GetAcceptBoundTokensWhenBindingDisabled(ctx context.Context) (accept bool)
+}
+
 // CrossDeviceSenderConstrainedAccessTokensProvider is optionally implemented by the configuration to require the
 // access tokens of the cross-device grants to be sender-constrained by either RFC 9449 DPoP or RFC 8705 Mutual-TLS. A
 // configuration which does not implement this interface is treated as returning false.

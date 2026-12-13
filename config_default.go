@@ -901,6 +901,11 @@ type Config struct {
 	// MTLSEnforce requires certificate-bound access tokens for all clients regardless of client metadata.
 	MTLSEnforce bool
 
+	// AcceptBoundTokensWhenBindingDisabled accepts a grant or token bound to a DPoP key or a client certificate while
+	// that binding method is disabled, treating it as a bearer credential. Defaults to false, which rejects it, as the
+	// binding it records can no longer be verified.
+	AcceptBoundTokensWhenBindingDisabled bool
+
 	// EnforceSenderConstrainedAccessTokens requires every token request to bind its tokens to a DPoP proof or a
 	// mutual-TLS client certificate, whichever the client presents, as FAPI 2.0 Security Profile Section 5.3.2.1
 	// requires. Unlike DPoPEnforce and MTLSEnforce, either method satisfies it, so each client may use the one it
@@ -2552,6 +2557,12 @@ func (c *Config) GetRFC8628EnforceSenderConstrainedAccessTokens(_ context.Contex
 // request must be bound to a DPoP proof or a mutual-TLS client certificate.
 func (c *Config) GetCIBAEnforceSenderConstrainedAccessTokens(_ context.Context) (enforce bool) {
 	return c.CIBAEnforceSenderConstrainedAccessTokens
+}
+
+// GetAcceptBoundTokensWhenBindingDisabled returns true if a grant or token bound by a disabled binding method is
+// accepted as a bearer credential.
+func (c *Config) GetAcceptBoundTokensWhenBindingDisabled(_ context.Context) (accept bool) {
+	return c.AcceptBoundTokensWhenBindingDisabled
 }
 
 // GetEnforceSenderConstrainedAccessTokens returns true if every token request must bind its tokens to a DPoP proof or a

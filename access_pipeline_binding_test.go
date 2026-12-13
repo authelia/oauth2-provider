@@ -124,6 +124,30 @@ func TestInternalIssuanceBindingHandlers(t *testing.T) {
 			session: &DefaultSession{},
 			err:     ErrInvalidRequest,
 		},
+		{
+			name:    "ShouldRejectDPoPBindingWhenDPoPDisabled",
+			config:  &Config{},
+			session: &DefaultSession{JWKThumbprint: "jkt"},
+			err:     ErrInvalidGrant,
+		},
+		{
+			name:    "ShouldRejectMTLSBindingWhenMTLSDisabled",
+			config:  &Config{DPoPEnabled: true},
+			session: &DefaultSession{ClientCertificateThumbprint: "x5t"},
+			err:     ErrInvalidGrant,
+		},
+		{
+			name:      "ShouldAcceptDPoPBindingWhenDPoPDisabledAndBoundTokensAccepted",
+			config:    &Config{AcceptBoundTokensWhenBindingDisabled: true},
+			session:   &DefaultSession{JWKThumbprint: "jkt"},
+			tokenType: BearerAccessToken,
+		},
+		{
+			name:      "ShouldAcceptMTLSBindingWhenMTLSDisabledAndBoundTokensAccepted",
+			config:    &Config{AcceptBoundTokensWhenBindingDisabled: true},
+			session:   &DefaultSession{ClientCertificateThumbprint: "x5t"},
+			tokenType: BearerAccessToken,
+		},
 	}
 
 	for _, tc := range testCases {

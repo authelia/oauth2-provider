@@ -42,7 +42,7 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 		return nil
 	}
 
-	if !required && !isMutualTLSAuthenticated(client) && (r == nil || !h.requiredInsteadOfDPoP(ctx, client, r)) {
+	if !required && !isMutualTLSAuthenticated(client) && (r == nil || !h.requiredInsteadOfDPoP(ctx, client, oauth2.GrantTypeCIBA, r)) {
 		return nil
 	}
 

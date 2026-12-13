@@ -111,6 +111,49 @@ func TestHandlerIgnoresUnboundRequests(t *testing.T) {
 	assert.Empty(t, session.GetClientCertificateSHA256Thumbprint())
 }
 
+func TestHandlerBindsCertificateWhenCrossDeviceSenderConstraintIsEnforced(t *testing.T) {
+	cert := gen.MustCertificate(gen.CertificateOptions{})
+
+	testCases := []struct {
+		name     string
+		config   *oauth2.Config
+		grant    oauth2.GrantType
+		dpop     bool
+		expected bool
+	}{
+		{name: "ShouldBindADeviceCodeGrant", config: &oauth2.Config{MTLSEnabled: true, RFC8628EnforceSenderConstrainedAccessTokens: true}, grant: oauth2.GrantTypeDeviceCode, expected: true},
+		{name: "ShouldBindACIBAGrant", config: &oauth2.Config{MTLSEnabled: true, CIBAEnforceSenderConstrainedAccessTokens: true}, grant: oauth2.GrantTypeCIBA, expected: true},
+		{name: "ShouldNotBindADeviceCodeGrantWhenOnlyCIBAIsEnforced", config: &oauth2.Config{MTLSEnabled: true, CIBAEnforceSenderConstrainedAccessTokens: true}, grant: oauth2.GrantTypeDeviceCode},
+		{name: "ShouldNotBindAnotherGrant", config: &oauth2.Config{MTLSEnabled: true, RFC8628EnforceSenderConstrainedAccessTokens: true, CIBAEnforceSenderConstrainedAccessTokens: true}, grant: oauth2.GrantTypeAuthorizationCode},
+		{name: "ShouldNotBindWhenADPoPProofIsPresented", config: &oauth2.Config{MTLSEnabled: true, DPoPEnabled: true, RFC8628EnforceSenderConstrainedAccessTokens: true}, grant: oauth2.GrantTypeDeviceCode, dpop: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &oauth2.DefaultSession{}
+			request := oauth2.NewAccessRequest(session)
+			request.Client = &oauth2.DefaultClient{}
+			request.GrantTypes = oauth2.Arguments{string(tc.grant)}
+
+			ctx := ctxWithCertificate(cert)
+
+			if tc.dpop {
+				oauth2.RequestFromContext(ctx).Header.Set(consts.HeaderDPoP, "proof")
+			}
+
+			err := (&Handler{Config: tc.config}).BindAccessRequest(ctx, request)
+
+			require.NoError(t, err)
+
+			if tc.expected {
+				assert.Equal(t, oauth2.X509CertificateSHA256Thumbprint(cert), session.GetClientCertificateSHA256Thumbprint())
+			} else {
+				assert.Empty(t, session.GetClientCertificateSHA256Thumbprint())
+			}
+		})
+	}
+}
+
 func TestHandlerIgnoresAnIncidentalCertificate(t *testing.T) {
 	cert := gen.MustCertificate(gen.CertificateOptions{})
 

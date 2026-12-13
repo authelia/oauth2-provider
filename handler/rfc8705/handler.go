@@ -80,7 +80,7 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 		return nil
 	}
 
-	required = required || h.requiredInsteadOfDPoP(ctx, request.GetClient(), r)
+	required = required || h.requiredInsteadOfDPoP(ctx, request.GetClient(), crossDeviceGrantType(request), r)
 
 	var cert *x509.Certificate
 
@@ -148,10 +148,11 @@ func (h *Handler) rebindable(ctx context.Context, request oauth2.AccessRequester
 	return true
 }
 
-func (h *Handler) requiredInsteadOfDPoP(ctx context.Context, client oauth2.Client, r *http.Request) bool {
+func (h *Handler) requiredInsteadOfDPoP(ctx context.Context, client oauth2.Client, grantType oauth2.GrantType, r *http.Request) bool {
 	provider, _ := h.Config.(oauth2.EnforceSenderConstrainedAccessTokensProvider)
+	crossDevice, _ := h.Config.(oauth2.CrossDeviceSenderConstrainedAccessTokensProvider)
 
-	if !oauth2.IsSenderConstrainedAccessTokenEnforced(ctx, provider, client) {
+	if !oauth2.IsSenderConstrainedAccessTokenEnforced(ctx, provider, client) && !oauth2.IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx, crossDevice, client, grantType) {
 		return false
 	}
 
@@ -162,6 +163,16 @@ func (h *Handler) requiredInsteadOfDPoP(ctx context.Context, client oauth2.Clien
 	}
 
 	return true
+}
+
+func crossDeviceGrantType(request oauth2.AccessRequester) oauth2.GrantType {
+	for _, grantType := range []oauth2.GrantType{oauth2.GrantTypeDeviceCode, oauth2.GrantTypeCIBA} {
+		if request.GetGrantTypes().ExactOne(string(grantType)) {
+			return grantType
+		}
+	}
+
+	return ""
 }
 
 func (h *Handler) required(ctx context.Context, client oauth2.Client) bool {

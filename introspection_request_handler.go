@@ -122,9 +122,7 @@ func (f *Fosite) NewIntrospectionRequest(ctx context.Context, r *http.Request, s
 }
 
 func (f *Fosite) enforcesIntrospectionPermission(ctx context.Context) bool {
-	provider, ok := f.Config.(IntrospectionPermissionProvider)
-
-	return ok && provider.GetEnforceIntrospectionPermission(ctx)
+	return f.Config.GetEnforceIntrospectionPermission(ctx)
 }
 
 func isIntrospectionPermitted(client Client) bool {

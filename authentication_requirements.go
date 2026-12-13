@@ -20,9 +20,7 @@ import (
 // isAuthenticationRequirementsEnforced returns true if the configuration implements
 // AuthenticationRequirementsEnforcementProvider and enables enforcement.
 func (f *Fosite) isAuthenticationRequirementsEnforced(ctx context.Context) (enforced bool) {
-	provider, ok := f.Config.(AuthenticationRequirementsEnforcementProvider)
-
-	return ok && provider.GetEnforceAuthenticationRequirements(ctx)
+	return f.Config.GetEnforceAuthenticationRequirements(ctx)
 }
 
 // GetRequestedACRValues returns the Authentication Context Class References requested for the End-User authentication

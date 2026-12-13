@@ -90,7 +90,8 @@ type AuthorizationDetailsTypeHandlersProvider interface {
 }
 
 // AuthorizationDetailsMaxObjectsProvider returns the provider for configuring the maximum number of RFC 9396
-// authorization details objects accepted in a single 'authorization_details' parameter.
+// authorization details objects accepted in a single 'authorization_details' parameter. It is not part of the Configurator; a configuration
+// which does not implement it accepts the default of 32.
 type AuthorizationDetailsMaxObjectsProvider interface {
 	// GetAuthorizationDetailsMaxObjects returns the maximum number of authorization details objects accepted in a
 	// single 'authorization_details' parameter.
@@ -98,7 +99,8 @@ type AuthorizationDetailsMaxObjectsProvider interface {
 }
 
 // ClaimsParameterMaxLengthProvider returns the provider for configuring the maximum length of the OpenID Connect 1.0
-// 'claims' request parameter.
+// 'claims' request parameter. It is not part of the Configurator; a configuration which does not implement it accepts the
+// default of 8192 bytes.
 type ClaimsParameterMaxLengthProvider interface {
 	// GetClaimsParameterMaxLength returns the maximum length in bytes of the 'claims' request parameter. A value
 	// which is not positive selects the default.
@@ -112,7 +114,8 @@ type ClientCredentialsImplicitProvider interface {
 	GetClientCredentialsFlowImplicitGrantRequested(ctx context.Context) (implicit bool)
 }
 
-// PublicClientIdentityCheckerProvider returns the provider for configuring the public client identity validator.
+// PublicClientIdentityCheckerProvider returns the provider for configuring the public client identity validator. It is not part of the Configurator; a
+// configuration which does not implement it uses IsPublicClientIdentityAssured.
 type PublicClientIdentityCheckerProvider interface {
 	// GetPublicClientIdentityChecker returns the validator which reports whether an authorization request assures the
 	// identity of a public client, as required to process it without user interaction.
@@ -188,7 +191,8 @@ type RefreshTokenMaximumLifespanProvider interface {
 }
 
 // JWTProfileAccessTokenDefaultAudienceProvider is optionally implemented by the configuration to provide the default
-// resource indicators of a JWT profile access token.
+// resource indicators of a JWT profile access token. It is not part of the Configurator; a configuration which does not implement it
+// provides none.
 type JWTProfileAccessTokenDefaultAudienceProvider interface {
 	// GetJWTProfileAccessTokenDefaultAudience returns the 'aud' values of a JWT profile access token whose request
 	// granted no audience or resource.
@@ -417,7 +421,8 @@ type SanitationAllowedProvider interface {
 }
 
 // PostLogoutRedirectWithoutIDTokenHintProvider returns the provider for configuring whether a validated
-// 'post_logout_redirect_uri' is exposed by an RP-Initiated Logout request that carries no 'id_token_hint'.
+// 'post_logout_redirect_uri' is exposed by an RP-Initiated Logout request that carries no 'id_token_hint'. It is not part of the Configurator; a
+// configuration which does not implement it is treated as returning false.
 //
 // See: https://openid.net/specs/openid-connect-rpinitiated-1_0.html#RedirectionAfterLogout
 type PostLogoutRedirectWithoutIDTokenHintProvider interface {
@@ -428,7 +433,8 @@ type PostLogoutRedirectWithoutIDTokenHintProvider interface {
 }
 
 // RedirectFragmentGuardProvider returns the provider for configuring whether an arbitrary fragment is appended to
-// authorization response redirects in the query response modes.
+// authorization response redirects in the query response modes. It is not part of the Configurator; a configuration which does not
+// implement it is treated as returning false.
 type RedirectFragmentGuardProvider interface {
 	// GetEnableRedirectFragmentGuard returns true if the '#_' fragment is appended to the 'Location' of an authorization
 	// response redirect in a query response mode, so a browser does not reattach the fragment of the request URL.
@@ -462,7 +468,8 @@ type AuthenticationRequirementsEnforcementProvider interface {
 }
 
 // ClaimsParameterEnforcementProvider returns the provider for configuring the enforcement of the OpenID Connect 1.0
-// 'claims' request parameter.
+// 'claims' request parameter. It is not part of the Configurator; a configuration which does not implement it is treated as
+// returning false.
 type ClaimsParameterEnforcementProvider interface {
 	// GetEnforceClaimsParameter returns true if the requirements the 'claims' request parameter places on the
 	// authorization server are enforced.
@@ -470,7 +477,8 @@ type ClaimsParameterEnforcementProvider interface {
 }
 
 // FrontChannelLogoutProvider returns the provider for configuring the advertisement of OpenID Connect Front-Channel
-// Logout 1.0 support in the OpenID Connect Discovery 1.0 metadata.
+// Logout 1.0 support in the OpenID Connect Discovery 1.0 metadata. It is not part of the Configurator; a configuration which does
+// not implement it is treated as returning false.
 //
 // See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#OPLogout
 type FrontChannelLogoutProvider interface {
@@ -480,7 +488,8 @@ type FrontChannelLogoutProvider interface {
 }
 
 // SessionStateStrategyProvider returns the provider for configuring the OpenID Connect Session Management 1.0 strategy
-// which the 'session_state' authorization response parameter is calculated with.
+// which the 'session_state' authorization response parameter is calculated with. It is not part of the Configurator; the
+// SessionStateResponseModeParameterHandler requires it.
 //
 // See: https://openid.net/specs/openid-connect-session-1_0.html#CreatingUpdatingSessions
 type SessionStateStrategyProvider interface {
@@ -489,7 +498,8 @@ type SessionStateStrategyProvider interface {
 }
 
 // CheckSessionIFrameHTMLTemplateProvider returns the provider for configuring the HTML template of the OpenID Connect
-// Session Management 1.0 check_session_iframe page.
+// Session Management 1.0 check_session_iframe page. It is not part of the Configurator; a configuration which does not
+// implement it uses DefaultCheckSessionIFrameTemplate.
 type CheckSessionIFrameHTMLTemplateProvider interface {
 	// GetCheckSessionIFrameHTMLTemplate returns the template, rendered with CheckSessionIFrameData. A nil template uses
 	// DefaultCheckSessionIFrameTemplate.
@@ -497,7 +507,8 @@ type CheckSessionIFrameHTMLTemplateProvider interface {
 }
 
 // RFC9470StepUpAuthenticationProvider returns the provider for configuring the advertisement of OAuth 2.0 Step Up
-// Authentication Challenge Protocol support in the OAuth 2.0 Authorization Server Metadata.
+// Authentication Challenge Protocol support in the OAuth 2.0 Authorization Server Metadata. It is not part of the Configurator; a
+// configuration which does not implement it is treated as returning false.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9470#section-7
 type RFC9470StepUpAuthenticationProvider interface {
@@ -650,6 +661,7 @@ type ResponseModeHandlerProvider interface {
 
 // ResponseModeParameterHandlerProvider returns the providers for configuring additional parameters in the response
 // mode phase of an Authorization Request which may not be possible to determine until the final response mode is known.
+// It is not part of the Configurator; ResponseModeHandlerConfigurator requires it.
 type ResponseModeParameterHandlerProvider interface {
 	// GetResponseModeParameterHandlers returns the ResponseModeParameterHandler's to process.
 	GetResponseModeParameterHandlers(ctx context.Context) (handlers ResponseModeParameterHandlers)
@@ -693,9 +705,9 @@ type AllowedJWTAssertionAudiencesProvider interface {
 	GetDisableClientAssertionIssuerAudience(ctx context.Context) (disable bool)
 }
 
-// RequireStringClientAssertionAudienceProvider is optionally implemented by the configuration to require the 'aud' claim
-// of a JWT client authentication assertion to be a JSON string. A configuration which does not implement this interface
-// is treated as returning false.
+// RequireStringClientAssertionAudienceProvider is the configuration provider for requiring the 'aud' claim of a JWT
+// client authentication assertion to be a JSON string. A client authentication strategy configuration which does not
+// implement it is treated as returning false.
 //
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 type RequireStringClientAssertionAudienceProvider interface {
@@ -822,7 +834,7 @@ type RFC8628DeviceAuthorizeConfigProvider interface {
 }
 
 // RFC8628SlowDownLimitProvider is optionally implemented by the configuration to limit the 'slow_down' responses a
-// device code may receive. A configuration which does not implement this interface is treated as returning 0.
+// device code may receive. It is not part of the Configurator; a configuration which does not implement it is treated as returning 0.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8628#section-3.5
 type RFC8628SlowDownLimitProvider interface {
@@ -832,8 +844,8 @@ type RFC8628SlowDownLimitProvider interface {
 }
 
 // RFC8628VerificationURICompleteProvider is optionally implemented by the configuration to include the
-// 'verification_uri_complete' member in the device authorization response. A configuration which does not implement
-// this interface is treated as returning false. When false, a client implementing
+// 'verification_uri_complete' member in the device authorization response. It is not part of the Configurator; a configuration
+// which does not implement it is treated as returning false. When false, a client implementing
 // RFC8628VerificationURICompleteClient decides.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8628#section-3.2
@@ -845,8 +857,8 @@ type RFC8628VerificationURICompleteProvider interface {
 }
 
 // RFC8628UserCodeSubjectBindingProvider is optionally implemented by the configuration to decide whether an undecided
-// user code is bound to the End-User who first presents it, as identified by RFC8628UserCodeBindingSession. A
-// configuration which does not implement this interface is treated as returning true.
+// user code is bound to the End-User who first presents it, as identified by RFC8628UserCodeBindingSession. It is not part of the Configurator; a
+// configuration which does not implement it is treated as returning true.
 //
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.3
 type RFC8628UserCodeSubjectBindingProvider interface {
@@ -868,7 +880,8 @@ type RFC8628UserCodeRateLimiter interface {
 	AllowRFC8628UserCodeAttempt(ctx context.Context, request DeviceAuthorizeRequester) (err error)
 }
 
-// RFC8628UserCodeRateLimiterProvider is optionally implemented by the configuration to limit user code attempts.
+// RFC8628UserCodeRateLimiterProvider is the configuration provider for limiting user code attempts. A nil limiter
+// imposes no limit.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8628#section-5.1
 type RFC8628UserCodeRateLimiterProvider interface {
@@ -1123,7 +1136,7 @@ type RFC8628UserAuthorizeEndpointHandlersProvider interface {
 	GetRFC8628UserAuthorizeEndpointHandlers(ctx context.Context) (handlers RFC8628UserAuthorizeEndpointHandlers)
 }
 
-// RFC8693SubjectTokenExpiryCapProvider is an optional configuration provider for RFC 8693 Token Exchange. A
+// RFC8693SubjectTokenExpiryCapProvider is an optional configuration provider for RFC 8693 Token Exchange. It is not part of the Configurator; a
 // configuration which does not implement it caps the expiry of every token a token exchange issues at the expiry of
 // the 'subject_token', which RFC 8693 Section 2.1 permits by letting the expiration of the input token influence that
 // of the output token.
@@ -1160,7 +1173,8 @@ type RFC8693ConfigProvider interface {
 	GetResourceStrategy(ctx context.Context) (strategy ResourceStrategy)
 }
 
-// IDJAGConfigProvider is the configuration provider for the Identity Assertion JWT Authorization Grant.
+// IDJAGConfigProvider is the configuration provider for the Identity Assertion JWT Authorization Grant. It is not part of the Configurator; the
+// configurations of the handlers in handler/idjag require it.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06
 type IDJAGConfigProvider interface {
@@ -1180,12 +1194,12 @@ type IDJAGConfigProvider interface {
 }
 
 // IDJAGResourceOptionalProvider is optionally implemented by the configuration of an IdP Authorization Server issuing
-// Identity Assertion JWT Authorization Grants.
+// Identity Assertion JWT Authorization Grants. It is not part of the Configurator; a configuration which does not implement it is
+// treated as returning false.
 type IDJAGResourceOptionalProvider interface {
 	// GetIDJAGResourceOptional returns true when a client may omit the 'resource' parameter even though its
-	// relationship lists resources, which issues a grant not restricted to a protected resource. A configuration which
-	// does not implement this interface is treated as returning false, which answers invalid_target. A client
-	// implementing IDJAGResourceOptionalClient can also waive it.
+	// relationship lists resources, which issues a grant not restricted to a protected resource. False answers
+	// invalid_target. A client implementing IDJAGResourceOptionalClient can also waive it.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.3
 	GetIDJAGResourceOptional(ctx context.Context) (optional bool)
@@ -1303,8 +1317,8 @@ type IntrospectionEndpointClientAuthDisabledProvider interface {
 // TokenRequestRedirectURIOptionalProvider is optionally implemented by the configuration to permit the OAuth 2.1
 // authorization code token request, which omits the 'redirect_uri' parameter. When true, a token request may omit
 // it if the authorization code was issued with a verified PKCE 'code_challenge' and without the 'openid' scope; a
-// 'redirect_uri' that is sent must still be identical to the one from the authorization request. A configuration which
-// does not implement this interface is treated as returning false, which enforces RFC 6749 Section 4.1.3. A client
+// 'redirect_uri' that is sent must still be identical to the one from the authorization request. It is not part of the
+// Configurator; a configuration which does not implement it is treated as returning false, which enforces RFC 6749 Section 4.1.3. A client
 // implementing TokenRequestRedirectURIOptionalClient overrides this value.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.2
@@ -1580,9 +1594,8 @@ type AcceptBoundTokensWhenBindingDisabledProvider interface {
 	GetAcceptBoundTokensWhenBindingDisabled(ctx context.Context) (accept bool)
 }
 
-// CrossDeviceSenderConstrainedAccessTokensProvider is optionally implemented by the configuration to require the
-// access tokens of the cross-device grants to be sender-constrained by either RFC 9449 DPoP or RFC 8705 Mutual-TLS. A
-// configuration which does not implement this interface is treated as returning false.
+// CrossDeviceSenderConstrainedAccessTokensProvider is the configuration provider for requiring the access tokens of the
+// cross-device grants to be sender-constrained by either RFC 9449 DPoP or RFC 8705 Mutual-TLS.
 //
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.12
 type CrossDeviceSenderConstrainedAccessTokensProvider interface {

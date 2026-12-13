@@ -75,6 +75,13 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 			err: "aud",
 		},
 		{
+			name: "ShouldRejectARequestObjectWithoutAScope",
+			request: func(t *testing.T) string {
+				return sign(t, jose.PS256, func(claims jwt.MapClaims) { delete(claims, consts.FormParameterScope) })
+			},
+			err: "has no 'scope' claim",
+		},
+		{
 			name: "ShouldRejectARequestObjectValidForOverAnHour",
 			request: func(t *testing.T) string {
 				return sign(t, jose.PS256, func(claims jwt.MapClaims) {
@@ -118,7 +125,7 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 			err := (&Fosite{Config: config}).authorizeRequestParametersFromJAR(context.Background(), request, false)
 
 			if tc.err != "" {
-				require.Error(t, err)
+				require.ErrorIs(t, err, ErrInvalidRequestObject)
 				assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.err)
 
 				return

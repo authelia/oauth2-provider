@@ -129,12 +129,6 @@ var (
 		DescriptionField: "The authorization server does not support obtaining a token using this method.",
 		CodeField:        http.StatusBadRequest,
 	}
-	// ErrUnsupportedResponseMode is returned when the authorization server does not support the response mode (the 'unsupported_response_mode' error).
-	ErrUnsupportedResponseMode = &RFC6749Error{
-		ErrorField:       errUnsupportedResponseModeName,
-		DescriptionField: "The authorization server does not support obtaining a response using this response mode.",
-		CodeField:        http.StatusBadRequest,
-	}
 	// ErrInvalidScope is returned when the requested scope is invalid, unknown, or malformed (the 'invalid_scope' error).
 	ErrInvalidScope = &RFC6749Error{
 		ErrorField:       errInvalidScopeName,
@@ -486,7 +480,6 @@ const (
 	errUnauthorizedClientName          = "unauthorized_client"
 	errAccessDeniedName                = "access_denied"
 	errUnsupportedResponseTypeName     = "unsupported_response_type"
-	errUnsupportedResponseModeName     = "unsupported_response_mode"
 	errInvalidScopeName                = "invalid_scope"
 	errInsufficientScopeName           = "insufficient_scope"
 	errServerErrorName                 = "server_error"

@@ -40,7 +40,7 @@ func TestParseResponseModeRejectsJWTWithoutJARM(t *testing.T) {
 
 			err := f.ParseResponseMode(context.Background(), nil, request)
 			require.Error(t, err)
-			assert.ErrorIs(t, err, ErrUnsupportedResponseMode)
+			assert.ErrorIs(t, err, ErrInvalidRequest)
 		})
 	}
 }
@@ -498,7 +498,7 @@ func TestNewAuthorizeRequest(t *testing.T) {
 			mock: func(store *mock.MockStorage) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(&DefaultClient{RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{"code token"}}, nil)
 			},
-			err: "The authorization server does not support obtaining a response using this response mode. The value of the 'response_mode' parameter is not supported. Request with unsupported response_mode 'unknown'.",
+			err: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The value of the 'response_mode' parameter is not supported. Request with unsupported response_mode 'unknown'.",
 		},
 		{
 			name:   "ShouldFailResponseModeRequestedButClientDoesNotSupportResponseMode",
@@ -514,7 +514,7 @@ func TestNewAuthorizeRequest(t *testing.T) {
 			mock: func(store *mock.MockStorage) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(&DefaultClient{RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{"code token"}}, nil)
 			},
-			err: "The authorization server does not support obtaining a response using this response mode. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '' does not the 'response_mode' type 'form_post', as it's not registered to support any.",
+			err: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '' does not the 'response_mode' type 'form_post', as it's not registered to support any.",
 		},
 		{
 			name:   "ShouldFailRequestedResponseModeNotAllowed",
@@ -537,7 +537,7 @@ func TestNewAuthorizeRequest(t *testing.T) {
 					ResponseModes: []ResponseModeType{ResponseModeQuery},
 				}, nil)
 			},
-			err: "The authorization server does not support obtaining a response using this response mode. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '' does not the 'response_mode' type 'form_post'.",
+			err: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '' does not the 'response_mode' type 'form_post'.",
 		},
 		{
 			name:   "ShouldPassWithResponseModeFormPost",
@@ -975,7 +975,7 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				consts.FormParameterClientID:   {"1234"},
 				consts.FormParameterState:      {"strong-enough-state"},
 			},
-			err: "The authorization server does not support obtaining a response using this response mode. The 'response_mode' requested was 'form_post.jwt', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '1234' does not the 'response_mode' type 'form_post.jwt', as it's not registered to support any.",
+			err: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'response_mode' requested was 'form_post.jwt', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '1234' does not the 'response_mode' type 'form_post.jwt', as it's not registered to support any.",
 			mock: func(store *mock.MockStorage) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(parClient, nil)
 			},
@@ -2020,7 +2020,7 @@ func TestNewAuthorizeRequestOmittedResponseMode(t *testing.T) {
 			_, err := provider.NewAuthorizeRequest(context.Background(), r)
 
 			if tc.err {
-				assert.ErrorIs(t, err, ErrUnsupportedResponseMode)
+				assert.ErrorIs(t, err, ErrInvalidRequest)
 			} else {
 				assert.NoError(t, ErrorToDebugRFC6749Error(err))
 			}
@@ -2073,7 +2073,7 @@ func TestAuthorizeRequestFromPARRevalidatesOmittedResponseMode(t *testing.T) {
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
 	_, err := provider.NewAuthorizeRequest(context.Background(), r)
-	assert.ErrorIs(t, err, ErrUnsupportedResponseMode)
+	assert.ErrorIs(t, err, ErrInvalidRequest)
 }
 
 func TestNewAuthorizeRequestRedirectURIAuthorizationResponseParameter(t *testing.T) {

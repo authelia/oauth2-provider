@@ -15,7 +15,7 @@ import (
 
 // NewAuthorizeResponse dispatches the authorize request to each configured AuthorizeEndpointHandler to produce the
 // response parameters. Returns ErrUnsupportedResponseType when not every requested response_type was handled, or
-// ErrUnsupportedResponseMode if the negotiated response mode would expose tokens via the URL query for a flow that
+// ErrInvalidRequest if the negotiated response mode would expose tokens via the URL query for a flow that
 // defaults to fragment delivery. When grant management is enabled the granted values of the request are restored
 // if an error is returned, so a retry does not take the permissions of a merged grant as approved.
 func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequester, session Session) (responder AuthorizeResponder, err error) {
@@ -70,11 +70,11 @@ func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequ
 	if request.GetDefaultResponseMode() == ResponseModeFragment {
 		switch mode := request.GetResponseMode(); {
 		case mode == ResponseModeQuery:
-			return nil, ErrUnsupportedResponseMode.WithHintf("Insecure response_mode '%s' for the response_type '%s'.", mode, request.GetResponseTypes())
+			return nil, ErrInvalidRequest.WithHintf("Insecure response_mode '%s' for the response_type '%s'.", mode, request.GetResponseTypes())
 		case mode == ResponseModeQueryJWT && !isEncryptedJARMClient(request.GetClient()):
 			// JWT Secured Authorization Response Mode for OAuth 2.0 (JARM) Section 2.3.1: 'query.jwt' MUST NOT be used
 			// with response types containing 'token' or 'id_token' unless the response JWT is encrypted.
-			return nil, ErrUnsupportedResponseMode.WithHintf("Insecure response_mode '%s' for the response_type '%s' unless the authorization response is encrypted.", mode, request.GetResponseTypes())
+			return nil, ErrInvalidRequest.WithHintf("Insecure response_mode '%s' for the response_type '%s' unless the authorization response is encrypted.", mode, request.GetResponseTypes())
 		}
 	}
 

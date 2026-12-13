@@ -37,7 +37,7 @@ func TestNewAuthorizeRequestErrorResponseMode(t *testing.T) {
 			redirect: "com.example.app:/cb",
 			mode:     consts.ResponseModeFormPost,
 			scope:    "foo",
-			err:      ErrUnsupportedResponseMode,
+			err:      ErrInvalidRequest,
 			expected: ResponseModeQuery,
 		},
 		{
@@ -152,6 +152,42 @@ func TestNewAuthorizeRequestErrorResponseMode(t *testing.T) {
 			mode:     consts.ResponseModeFormPost,
 			scope:    "bar",
 			err:      ErrInvalidScope,
+			expected: ResponseModeFragment,
+		},
+		{
+			name: "ShouldDeliverARefusedResponseModeErrorUnencodedInTheQuery",
+			client: &DefaultResponseModeClient{
+				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow}},
+				ResponseModes: []ResponseModeType{ResponseModeJWT},
+			},
+			redirect: "https://client.example.com/cb",
+			mode:     consts.ResponseModeQuery,
+			scope:    "foo",
+			err:      ErrInvalidRequest,
+			expected: ResponseModeQuery,
+		},
+		{
+			name: "ShouldDeliverARefusedDefaultResponseModeErrorUnencodedInTheQuery",
+			client: &DefaultResponseModeClient{
+				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow}},
+				ResponseModes: []ResponseModeType{ResponseModeJWT},
+			},
+			redirect: "https://client.example.com/cb",
+			scope:    "foo",
+			err:      ErrInvalidRequest,
+			expected: ResponseModeQuery,
+		},
+		{
+			name: "ShouldDeliverARefusedResponseModeErrorUnencodedInTheFragmentForAHybridResponseType",
+			client: &DefaultResponseModeClient{
+				DefaultClient: &DefaultClient{ID: "app", RedirectURIs: []string{"https://client.example.com/cb"}, Scopes: []string{"foo"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowIDToken}},
+				ResponseModes: []ResponseModeType{ResponseModeFragmentJWT},
+			},
+			redirect: "https://client.example.com/cb",
+			types:    []string{consts.ResponseTypeHybridFlowIDToken},
+			mode:     consts.ResponseModeQuery,
+			scope:    "foo",
+			err:      ErrInvalidRequest,
 			expected: ResponseModeFragment,
 		},
 		{

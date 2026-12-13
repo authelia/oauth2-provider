@@ -256,6 +256,17 @@ func setAuthorizeErrorClientResponseMode(request *AuthorizeRequest) {
 
 	responseTypes := Arguments(RemoveEmpty(strings.Split(request.Form.Get(consts.FormParameterResponseType), " ")))
 
+	// A refused response mode delivers its error unencoded in the default response mode of the response type, as no
+	// response mode was agreed.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1
+	// See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#ResponseModes
+	if request.responseModeRefused {
+		request.ResponseMode = defaultResponseModeForResponseTypes(responseTypes)
+
+		return
+	}
+
 	if client, ok := request.GetClient().(ResponseModeClient); ok {
 		if modes := client.GetResponseModes(); len(modes) != 0 && !slices.Contains(modes, request.ResponseMode) {
 			if mode := defaultResponseModeForResponseTypes(responseTypes); slices.Contains(modes, mode) {
@@ -615,6 +626,12 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 		}
 	}
 
+	// FAPI 1.0 Advanced Section 5.2.2 and 5.2.3: only the parameters of the request object are used, and it carries all
+	// of them, the scope included.
+	if _, ok := claims.ToMapClaims()[consts.FormParameterScope]; !ok && GetFAPI1SecurityProfile(ctx, f.Config, client) == FAPI1SecurityProfileAdvanced {
+		return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectInvalidAuthorizationClaim, hintRequestObjectPrefix(openid)).WithDebugf("The OAuth 2.0 client with id '%s' is held to %s, which requires the request object to carry every authorization request parameter, but it has no '%s' claim.", client.GetID(), FAPI1SecurityProfileAdvanced, consts.FormParameterScope))
+	}
+
 	if len(issuer) == 0 {
 		return errorsx.WithStack(ErrServerError.WithHintf("%s request could not be processed due to an authorization server configuration issue.", hintRequestObjectPrefix(openid)).WithDebugf("The OAuth 2.0 client with id '%s' provided a request object that was signed but the issuer for this authorization server is not known.", request.GetClient().GetID()))
 	}
@@ -936,7 +953,7 @@ func (f *Fosite) validateResponseTypes(_ context.Context, _ *http.Request, reque
 
 // ParseResponseMode reads the 'response_mode' parameter from the request form and, if a configured
 // ResponseModeHandler supports it, records it on the request. It returns ErrInsufficientEntropy if the form parameter
-// has insufficient entropy and ErrUnsupportedResponseMode for unrecognized values.
+// has insufficient entropy and ErrInvalidRequest for unrecognized values.
 func (f *Fosite) ParseResponseMode(ctx context.Context, _ *http.Request, request *AuthorizeRequest) error {
 	m := request.Form.Get(consts.FormParameterResponseMode)
 
@@ -950,7 +967,9 @@ func (f *Fosite) ParseResponseMode(ctx context.Context, _ *http.Request, request
 		}
 	}
 
-	return errorsx.WithStack(ErrUnsupportedResponseMode.WithHint("The value of the 'response_mode' parameter is not supported.").WithDebugf("Request with unsupported response_mode '%s'.", m))
+	request.responseModeRefused = true
+
+	return errorsx.WithStack(ErrInvalidRequest.WithHint("The value of the 'response_mode' parameter is not supported.").WithDebugf("Request with unsupported response_mode '%s'.", m))
 }
 
 // defaultResponseModeForResponseTypes returns the response mode for the response types when the 'response_mode'
@@ -976,12 +995,16 @@ func (f *Fosite) validateResponseMode(_ context.Context, _ *http.Request, reques
 	//
 	// See: https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html#FormPostResponseMode
 	if (request.ResponseMode == ResponseModeFormPost || request.ResponseMode == ResponseModeFormPostJWT) && !isHTTPRedirectURI(request.RedirectURI) {
-		return errorsx.WithStack(ErrUnsupportedResponseMode.WithHintf("The 'response_mode' requested was '%s', which cannot be used with a redirect URI which is not an HTTP URI.", request.ResponseMode))
+		request.responseModeRefused = true
+
+		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'response_mode' requested was '%s', which cannot be used with a redirect URI which is not an HTTP URI.", request.ResponseMode))
 	}
 
 	client, ok := request.GetClient().(ResponseModeClient)
 	if !ok {
-		return errorsx.WithStack(ErrUnsupportedResponseMode.WithHintf("The 'response_mode' requested was '%s', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode.", request.ResponseMode).WithDebugf("The registered OAuth 2.0 Client with id '%s' does not the 'response_mode' type '%s', as it's not registered to support any.", request.GetClient().GetID(), request.ResponseMode))
+		request.responseModeRefused = true
+
+		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'response_mode' requested was '%s', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode.", request.ResponseMode).WithDebugf("The registered OAuth 2.0 Client with id '%s' does not the 'response_mode' type '%s', as it's not registered to support any.", request.GetClient().GetID(), request.ResponseMode))
 	}
 
 	// FAPI 2.0 Message Signing Section 5.3.3: a client which registered no response modes may use any the server
@@ -991,7 +1014,9 @@ func (f *Fosite) validateResponseMode(_ context.Context, _ *http.Request, reques
 	}
 
 	if !slices.Contains(client.GetResponseModes(), request.ResponseMode) {
-		return errorsx.WithStack(ErrUnsupportedResponseMode.WithHintf("The 'response_mode' requested was '%s', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode.", request.ResponseMode).WithDebugf("The registered OAuth 2.0 Client with id '%s' does not the 'response_mode' type '%s'.", client.GetID(), request.ResponseMode))
+		request.responseModeRefused = true
+
+		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'response_mode' requested was '%s', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode.", request.ResponseMode).WithDebugf("The registered OAuth 2.0 Client with id '%s' does not the 'response_mode' type '%s'.", client.GetID(), request.ResponseMode))
 	}
 
 	return nil
@@ -1014,7 +1039,9 @@ func validateDefaultResponseMode(request *AuthorizeRequest) error {
 	}
 
 	if mode := defaultResponseModeForResponseTypes(request.ResponseTypes); !slices.Contains(modes, mode) {
-		return errorsx.WithStack(ErrUnsupportedResponseMode.WithHintf("The 'response_mode' parameter was omitted, but the OAuth 2.0 Client is not registered for the default response mode '%s' of the 'response_type'.", mode).WithDebugf("The registered OAuth 2.0 Client with id '%s' does not allow the 'response_mode' type '%s'.", client.GetID(), mode))
+		request.responseModeRefused = true
+
+		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'response_mode' parameter was omitted, but the OAuth 2.0 Client is not registered for the default response mode '%s' of the 'response_type'.", mode).WithDebugf("The registered OAuth 2.0 Client with id '%s' does not allow the 'response_mode' type '%s'.", client.GetID(), mode))
 	}
 
 	return nil

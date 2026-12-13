@@ -372,7 +372,7 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 			mock: func(store *mock.MockStorage) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(&DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}, nil).MaxTimes(2)
 			},
-			err: "The authorization server does not support obtaining a response using this response mode. The value of the 'response_mode' parameter is not supported. Request with unsupported response_mode 'unknown'.",
+			err: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The value of the 'response_mode' parameter is not supported. Request with unsupported response_mode 'unknown'.",
 		},
 		{
 			name: "ShouldFailResponseModeRequestedButClientDoesNotSupportResponseMode",
@@ -388,7 +388,7 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 			mock: func(store *mock.MockStorage) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(&DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}, nil).MaxTimes(2)
 			},
-			err: "The authorization server does not support obtaining a response using this response mode. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '1234' does not the 'response_mode' type 'form_post', as it's not registered to support any.",
+			err: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '1234' does not the 'response_mode' type 'form_post', as it's not registered to support any.",
 		},
 		{
 			name: "ShouldFailRequestedResponseModeNotAllowed",
@@ -412,7 +412,7 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 					ResponseModes: []ResponseModeType{ResponseModeQuery},
 				}, nil).MaxTimes(2)
 			},
-			err: "The authorization server does not support obtaining a response using this response mode. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '1234' does not the 'response_mode' type 'form_post'.",
+			err: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode. The registered OAuth 2.0 Client with id '1234' does not the 'response_mode' type 'form_post'.",
 		},
 		{
 			name: "ShouldPassWithResponseModeFormPost",

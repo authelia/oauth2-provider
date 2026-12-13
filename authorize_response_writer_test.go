@@ -105,7 +105,7 @@ func TestNewAuthorizeResponse(t *testing.T) {
 				ar.EXPECT().GetResponseMode().Return(ResponseModeQuery)
 				ar.EXPECT().GetResponseTypes().Return(Arguments{"token", "code"})
 			},
-			expected: "The authorization server does not support obtaining a response using this response mode. Insecure response_mode 'query' for the response_type '[token code]'.",
+			expected: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Insecure response_mode 'query' for the response_type '[token code]'.",
 		},
 		{
 			name:     "ShouldFailWhenUnencryptedQueryJWTModeForFragmentDefault",
@@ -119,7 +119,7 @@ func TestNewAuthorizeResponse(t *testing.T) {
 				ar.EXPECT().GetClient().Return(&DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "client"}, AuthorizationSignedResponseAlg: "RS256"})
 				ar.EXPECT().GetResponseTypes().Return(Arguments{"token", "code"})
 			},
-			expected: "The authorization server does not support obtaining a response using this response mode. Insecure response_mode 'query.jwt' for the response_type '[token code]' unless the authorization response is encrypted.",
+			expected: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Insecure response_mode 'query.jwt' for the response_type '[token code]' unless the authorization response is encrypted.",
 		},
 		{
 			name:     "ShouldFailWhenNoneEncryptedQueryJWTModeForFragmentDefault",
@@ -133,7 +133,7 @@ func TestNewAuthorizeResponse(t *testing.T) {
 				ar.EXPECT().GetClient().Return(&DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "client"}, AuthorizationSignedResponseAlg: "RS256", AuthorizationEncryptedResponseAlg: consts.JSONWebTokenAlgNone})
 				ar.EXPECT().GetResponseTypes().Return(Arguments{"token", "code"})
 			},
-			expected: "The authorization server does not support obtaining a response using this response mode. Insecure response_mode 'query.jwt' for the response_type '[token code]' unless the authorization response is encrypted.",
+			expected: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Insecure response_mode 'query.jwt' for the response_type '[token code]' unless the authorization response is encrypted.",
 		},
 		{
 			name:     "ShouldPassWithEncryptedQueryJWTModeForFragmentDefault",

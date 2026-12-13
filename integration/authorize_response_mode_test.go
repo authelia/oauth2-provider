@@ -73,7 +73,7 @@ func TestAuthorizeResponseModes(t *testing.T) {
 				responseModeClient.ResponseModes = []oauth2.ResponseModeType{oauth2.ResponseModeQuery}
 			},
 			check: func(t *testing.T, stateFromServer string, code string, token xoauth2.Token, iDToken string, err map[string]string) {
-				assert.Equal(t, "unsupported_response_mode", err["ErrorField"])
+				assert.Equal(t, "invalid_request", err["ErrorField"])
 				assert.NotEmpty(t, err["DescriptionField"])
 				assert.Equal(t, "Insecure response_mode 'query' for the response_type '[id_token token]'.", err["HintField"])
 			},
@@ -99,14 +99,14 @@ func TestAuthorizeResponseModes(t *testing.T) {
 			name:         "Should fail because response mode form_post is not allowed by the client",
 			responseType: consts.ResponseTypeImplicitFlowBoth,
 			responseMode: consts.ResponseModeFormPost,
-			delivered:    consts.ResponseModeQuery,
+			delivered:    consts.ResponseModeFragment,
 			setup: func() {
 				state = testState
 				oauthClient.Scopes = []string{consts.ScopeOpenID}
 				responseModeClient.ResponseModes = []oauth2.ResponseModeType{oauth2.ResponseModeQuery}
 			},
 			check: func(t *testing.T, stateFromServer string, code string, token xoauth2.Token, iDToken string, err map[string]string) {
-				assert.Equal(t, "unsupported_response_mode", err["ErrorField"])
+				assert.Equal(t, "invalid_request", err["ErrorField"])
 				assert.NotEmpty(t, err["DescriptionField"])
 				assert.Equal(t, "The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode.", err["HintField"])
 			},
@@ -115,7 +115,7 @@ func TestAuthorizeResponseModes(t *testing.T) {
 			name:         "Should fail because response mode form_post is not allowed by the client without legacy format",
 			responseType: consts.ResponseTypeImplicitFlowBoth,
 			responseMode: consts.ResponseModeFormPost,
-			delivered:    consts.ResponseModeQuery,
+			delivered:    consts.ResponseModeFragment,
 			setup: func() {
 				state = testState
 				oauthClient.Scopes = []string{consts.ScopeOpenID}
@@ -125,8 +125,8 @@ func TestAuthorizeResponseModes(t *testing.T) {
 			check: func(t *testing.T, stateFromServer string, code string, token xoauth2.Token, iDToken string, err map[string]string) {
 				provider.(*oauth2.Fosite).Config.(*oauth2.Config).UseLegacyErrorFormat = true
 
-				assert.Equal(t, "unsupported_response_mode", err["ErrorField"])
-				assert.Equal(t, "The authorization server does not support obtaining a response using this response mode. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode.", err["DescriptionField"])
+				assert.Equal(t, "invalid_request", err["ErrorField"])
+				assert.Equal(t, "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'response_mode' requested was 'form_post', but the Authorization Server or registered OAuth 2.0 client doesn't allow or support this mode.", err["DescriptionField"])
 				assert.Empty(t, err["HintField"])
 			},
 		},
@@ -166,7 +166,7 @@ func TestAuthorizeResponseModes(t *testing.T) {
 				responseModeClient.ResponseModes = []oauth2.ResponseModeType{oauth2.ResponseModeQuery}
 			},
 			check: func(t *testing.T, stateFromServer string, code string, token xoauth2.Token, iDToken string, err map[string]string) {
-				assert.Equal(t, "unsupported_response_mode", err["ErrorField"])
+				assert.Equal(t, "invalid_request", err["ErrorField"])
 				assert.NotEmpty(t, err["DescriptionField"])
 				assert.Equal(t, "Insecure response_mode 'query' for the response_type '[code token]'.", err["HintField"])
 			},
@@ -184,8 +184,8 @@ func TestAuthorizeResponseModes(t *testing.T) {
 			check: func(t *testing.T, stateFromServer string, code string, token xoauth2.Token, iDToken string, err map[string]string) {
 				provider.(*oauth2.Fosite).Config.(*oauth2.Config).UseLegacyErrorFormat = true
 
-				assert.Equal(t, "unsupported_response_mode", err["ErrorField"])
-				assert.Equal(t, "The authorization server does not support obtaining a response using this response mode. Insecure response_mode 'query' for the response_type '[code token]'.", err["DescriptionField"])
+				assert.Equal(t, "invalid_request", err["ErrorField"])
+				assert.Equal(t, "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Insecure response_mode 'query' for the response_type '[code token]'.", err["DescriptionField"])
 				assert.Empty(t, err["HintField"])
 				assert.Empty(t, err["DebugField"])
 			},
@@ -241,7 +241,7 @@ func TestAuthorizeResponseModes(t *testing.T) {
 
 			delivered := tc.responseMode
 
-			// An error raised before the response mode is validated is delivered in a response mode the client registered.
+			// An error refusing the response mode is delivered in the default response mode of the response type.
 			if tc.delivered != "" {
 				delivered = tc.delivered
 			}

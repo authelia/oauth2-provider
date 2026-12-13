@@ -41,6 +41,9 @@ type AuthorizeRequest struct {
 	ResponseMode         ResponseModeType `json:"ResponseModes" gorethink:"ResponseModes"`
 	DefaultResponseMode  ResponseModeType `json:"DefaultResponseMode" gorethink:"DefaultResponseMode"`
 
+	// responseModeRefused is set when the requested or default response mode is refused.
+	responseModeRefused bool
+
 	Request
 }
 

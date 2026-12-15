@@ -22,10 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-func ptr(d time.Duration) *time.Duration {
-	return &d
-}
-
 // RequireEqualDuration fails the test unless the durations differ by less than the precision.
 func RequireEqualDuration(t *testing.T, expected time.Duration, actual time.Duration, precision time.Duration) {
 	delta := expected - actual

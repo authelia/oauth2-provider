@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -30,7 +29,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
-	"authelia.com/provider/oauth2/token/jwt"
 )
 
 func TestNoBindingWorkForAGrantTypeNoHandlerOwns(t *testing.T) {
@@ -45,12 +43,12 @@ func TestNoBindingWorkForAGrantTypeNoHandlerOwns(t *testing.T) {
 		consts.FormParameterClientSecret: []string{"an-incorrect-secret"},
 	}
 
-	r := httptest.NewRequest(http.MethodPost, bothTokenURI, strings.NewReader(form.Encode()))
+	r := httptest.NewRequest(http.MethodPost, testTokenEndpoint, strings.NewReader(form.Encode()))
 	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 	r.Header.Set(consts.HeaderDPoP, bothDPoPProof(t, proofKey, "recursion-poc"))
 	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{gen.MustCertificate(gen.CertificateOptions{})}}
 
-	_, err = provider.NewAccessRequest(context.Background(), r, &oauth2.DefaultSession{})
+	_, err = provider.NewAccessRequest(t.Context(), r, &oauth2.DefaultSession{})
 	require.Error(t, err)
 
 	assert.Equal(t, http.StatusBadRequest, oauth2.ErrorToRFC6749Error(err).CodeField)
@@ -228,25 +226,10 @@ func newBothProviderBindingFirst(t *testing.T) (oauth2.Provider, *storage.Memory
 		GlobalSecret: []byte("some-cool-secret-that-is-32bytes"),
 	}
 
-	key := gen.MustRSAKey()
-
-	keyGetter := func(context.Context) (any, error) {
-		return key, nil
-	}
-
-	strategy := &jwt.DefaultStrategy{
-		Config: config,
-		Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-	}
-
 	provider := Compose(
 		config,
 		store,
-		&CommonStrategy{
-			CoreStrategy:               NewOAuth2HMACStrategy(config),
-			OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(keyGetter, strategy, config),
-			Strategy:                   strategy,
-		},
+		newTestCommonStrategy(config),
 		DPoPAuthorizeFactory,
 		DPoPTokenFactory,
 		RFC8705Factory,
@@ -324,7 +307,7 @@ func bothDPoPProof(t *testing.T, key *ecdsa.PrivateKey, jti string) string {
 	proof, err := josejwt.Signed(signer).Claims(map[string]any{
 		consts.ClaimJWTID:      jti,
 		consts.ClaimHTTPMethod: http.MethodPost,
-		consts.ClaimHTTPURI:    bothTokenURI,
+		consts.ClaimHTTPURI:    testTokenEndpoint,
 		consts.ClaimIssuedAt:   time.Now().Unix(),
 	}).Serialize()
 	require.NoError(t, err)
@@ -338,25 +321,16 @@ func bothTokenRequest(t *testing.T, provider oauth2.Provider, form url.Values, c
 	form.Set(consts.FormParameterClientID, bothClientID)
 	form.Set(consts.FormParameterClientSecret, bothSecret)
 
-	r := httptest.NewRequest(http.MethodPost, bothTokenURI, strings.NewReader(form.Encode()))
-	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	r := testTokenHTTPRequest(form, proof, cert)
 
-	if proof != "" {
-		r.Header.Set(consts.HeaderDPoP, proof)
-	}
-
-	if cert != nil {
-		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
-	} else {
+	if cert == nil {
 		r.TLS = &tls.ConnectionState{}
 	}
 
-	requester, err := provider.NewAccessRequest(context.Background(), r, &oauth2.DefaultSession{})
-	if err != nil {
+	response, requester, err := testAccessResponse(t.Context(), provider, r)
+	if requester == nil {
 		return nil, nil, err
 	}
-
-	response, err = provider.NewAccessResponse(context.Background(), requester)
 
 	return response, requester.GetSession(), err
 }
@@ -364,26 +338,5 @@ func bothTokenRequest(t *testing.T, provider oauth2.Provider, form url.Values, c
 func bothAuthorizeForCode(t *testing.T, provider oauth2.Provider) string {
 	t.Helper()
 
-	form := url.Values{
-		consts.FormParameterClientID:     []string{bothClientID},
-		consts.FormParameterResponseType: []string{consts.ResponseTypeAuthorizationCodeFlow},
-		consts.FormParameterRedirectURI:  []string{bothRedirectURI},
-		consts.FormParameterScope:        []string{consts.ScopeOffline},
-		consts.FormParameterState:        []string{"abcdefghijklmnop"},
-	}
-
-	r := httptest.NewRequest(http.MethodGet, "https://as.example.com/authorize?"+form.Encode(), nil)
-
-	requester, err := provider.NewAuthorizeRequest(context.Background(), r)
-	require.NoError(t, err)
-
-	requester.GrantScope(consts.ScopeOffline)
-
-	responder, err := provider.NewAuthorizeResponse(context.Background(), requester, &oauth2.DefaultSession{Subject: "peter"})
-	require.NoError(t, err)
-
-	code := responder.GetParameters().Get(consts.FormParameterAuthorizationCode)
-	require.NotEmpty(t, code)
-
-	return code
+	return testAuthorizeForCode(t, provider, bothClientID, bothRedirectURI, nil)
 }

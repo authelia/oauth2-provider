@@ -29,11 +29,9 @@ func TestValidateDPoPProofAcceptsConfiguredTokenURL(t *testing.T) {
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
 
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "alt-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://op/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "alt-1", "https://op/token")
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "http://internal:8080/token", raw, false, "", "https://op/token")
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "http://internal:8080/token", raw, false, "", "https://op/token")
 	require.NoError(t, err)
 }
 
@@ -41,11 +39,9 @@ func TestValidateDPoPProofRejectsUnconfiguredURL(t *testing.T) {
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
 
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "alt-2", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://op/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "alt-2", "https://op/token")
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "http://internal:8080/token", raw, false, "")
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "http://internal:8080/token", raw, false, "")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 	assert.Contains(t, oauth2.ErrorToRFC6749Error(err).HintField, "does not match the request URI")
@@ -56,14 +52,12 @@ func TestHandlerBindAccessRequestAcceptsConfiguredTokenURL(t *testing.T) {
 	cfg.urls = oauth2.EndpointURLs{Token: "https://op/token", MutualTLSAliases: oauth2.RFC8705MutualTLSEndpointAliases{Token: "https://mtls.op/token"}}
 
 	for _, htu := range []string{"https://op/token", "https://mtls.op/token"} {
-		raw := signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, map[string]any{
-			jwt.ClaimJWTID: "bind-" + htu, jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: htu, jwt.ClaimIssuedAt: time.Now().Unix(),
-		})
+		raw := signPostProof(t, newTestProofKey(t), "bind-"+htu, htu)
 
 		ar := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
 		ar.Client = &oauth2.DefaultClient{}
 
-		require.NoError(t, h.BindAccessRequest(ctxWithDPoP("http://internal:8080/token", raw), ar), htu)
+		require.NoError(t, h.BindAccessRequest(ctxWithDPoP(t, "http://internal:8080/token", raw), ar), htu)
 	}
 }
 
@@ -71,11 +65,9 @@ func TestStrategyValidateProofAcceptsMatchingMethodURL(t *testing.T) {
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
 
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "j1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "j1", "https://as.example.com/token")
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 	require.NoError(t, err)
 }
 
@@ -117,7 +109,7 @@ func TestStrategyValidateProofIssuedAtWindow(t *testing.T) {
 				jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Add(tc.offset).Unix(),
 			})
 
-			_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+			_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 
 			if tc.pattern == "" {
 				assert.NoError(t, err)
@@ -139,7 +131,7 @@ func TestStrategyValidateProofIssuedAtWindow(t *testing.T) {
 			jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Add(skew + 5*time.Second).Unix(),
 		})
 
-		_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+		_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 
 		require.Error(t, err)
 		assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
@@ -157,10 +149,10 @@ func TestStrategyValidateProofReplayMarkerCoversTheWholeWindow(t *testing.T) {
 		jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Add(25 * time.Second).Unix(),
 	})
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 	require.NoError(t, err)
 
-	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err = s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 
 	require.Error(t, err)
 	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof has already been used.")
@@ -169,14 +161,12 @@ func TestStrategyValidateProofReplayMarkerCoversTheWholeWindow(t *testing.T) {
 func TestStrategyValidateProofReplay(t *testing.T) {
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "replay-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "replay-1", "https://as.example.com/token")
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 	require.NoError(t, err)
 
-	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err = s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 }
 
@@ -187,10 +177,10 @@ func TestStrategyValidateProofReplayWithMemoryStoreIsNotScopedToTheProofKey(t *t
 		jwt.ClaimJWTID: "shared-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
 	}
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, claims), false)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, claims), false)
 	require.NoError(t, err)
 
-	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, claims), false)
+	_, err = s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, claims), false)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 }
 
@@ -198,18 +188,14 @@ func TestStrategyValidateProofReplayIsScopedToTheTargetURI(t *testing.T) {
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
 
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "per-uri-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "per-uri-1", "https://as.example.com/token")
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 	require.NoError(t, err)
 
-	raw = signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "per-uri-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/introspect", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw = signPostProof(t, key, "per-uri-1", "https://as.example.com/introspect")
 
-	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/introspect", raw, false)
+	_, err = s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/introspect", raw, false)
 	require.NoError(t, err)
 }
 
@@ -217,18 +203,16 @@ func TestStrategyValidateProofReplayIsScopedToTheMethod(t *testing.T) {
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
 
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "per-method-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "per-method-1", "https://as.example.com/token")
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 	require.NoError(t, err)
 
 	raw = signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
 		jwt.ClaimJWTID: "per-method-1", jwt.ClaimHTTPMethod: http.MethodGet, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
 	})
 
-	_, err = s.ValidateDPoPProof(context.Background(), http.MethodGet, "https://as.example.com/token", raw, false)
+	_, err = s.ValidateDPoPProof(t.Context(), http.MethodGet, "https://as.example.com/token", raw, false)
 	require.NoError(t, err)
 }
 
@@ -236,10 +220,10 @@ func TestStrategyValidateProofReplayWithMemoryStoreIsNotScopedToTheNonce(t *test
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
 
-	first, err := s.NewDPoPNonce(context.Background())
+	first, err := s.NewDPoPNonce(t.Context())
 	require.NoError(t, err)
 
-	second, err := s.NewDPoPNonce(context.Background())
+	second, err := s.NewDPoPNonce(t.Context())
 	require.NoError(t, err)
 
 	claims := func(nonce string) map[string]any {
@@ -249,16 +233,16 @@ func TestStrategyValidateProofReplayWithMemoryStoreIsNotScopedToTheNonce(t *test
 		}
 	}
 
-	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", signProof(t, key, jwt.JSONWebTokenTypeDPoP, claims(first)), true)
+	_, err = s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", signProof(t, key, jwt.JSONWebTokenTypeDPoP, claims(first)), true)
 	require.NoError(t, err)
 
-	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", signProof(t, key, jwt.JSONWebTokenTypeDPoP, claims(second)), true)
+	_, err = s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", signProof(t, key, jwt.JSONWebTokenTypeDPoP, claims(second)), true)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 
 	fresh := claims(second)
 	fresh[jwt.ClaimJWTID] = "per-nonce-2"
 
-	_, err = s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", signProof(t, key, jwt.JSONWebTokenTypeDPoP, fresh), true)
+	_, err = s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", signProof(t, key, jwt.JSONWebTokenTypeDPoP, fresh), true)
 	require.NoError(t, err)
 }
 
@@ -271,7 +255,7 @@ func TestStrategyReplayMarkerCoversFullIATWindow(t *testing.T) {
 		jwt.ClaimJWTID: "future-iat", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: iat.Unix(),
 	})
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 	require.NoError(t, err)
 
 	exp, ok := store.DPoPProofJTIs[storage.DPoPProofMarker{JTI: "future-iat", Method: http.MethodPost, URL: "https://as.example.com/token"}]
@@ -284,22 +268,20 @@ func TestStrategyReplayMarkerCoversFullIATWindow(t *testing.T) {
 func TestStrategyNonceLifecycle(t *testing.T) {
 	s, _ := newTestStrategy()
 
-	nonce, err := s.NewDPoPNonce(context.Background())
+	nonce, err := s.NewDPoPNonce(t.Context())
 	require.NoError(t, err)
 	assert.NotEmpty(t, nonce)
 
-	require.NoError(t, s.ValidateDPoPNonce(context.Background(), nonce))
-	assert.ErrorIs(t, s.ValidateDPoPNonce(context.Background(), "not-a-nonce"), oauth2.ErrUseDPoPNonce)
+	require.NoError(t, s.ValidateDPoPNonce(t.Context(), nonce))
+	assert.ErrorIs(t, s.ValidateDPoPNonce(t.Context(), "not-a-nonce"), oauth2.ErrUseDPoPNonce)
 }
 
 func TestStrategyRequireNonce(t *testing.T) {
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "nn-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "nn-1", "https://as.example.com/token")
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, true)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, true)
 	assert.ErrorIs(t, err, oauth2.ErrUseDPoPNonce)
 }
 
@@ -387,7 +369,7 @@ func TestStrategyValidateProofRejects(t *testing.T) {
 				jwt.ClaimJWTID: tc.name, jwt.ClaimHTTPMethod: tc.htm, jwt.ClaimHTTPURI: tc.htu, jwt.ClaimIssuedAt: tc.iat,
 			})
 
-			_, err := s.ValidateDPoPProof(context.Background(), tc.method, tc.url, raw, false)
+			_, err := s.ValidateDPoPProof(t.Context(), tc.method, tc.url, raw, false)
 			assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 		})
 	}
@@ -397,11 +379,9 @@ func TestStrategyValidateProofAcceptsDefaultPortEquivalence(t *testing.T) {
 	s, _ := newTestStrategy()
 	key := newTestProofKey(t)
 
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "port-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com:443/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "port-1", "https://as.example.com:443/token")
 
-	_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, "https://as.example.com/token", raw, false)
+	_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, "https://as.example.com/token", raw, false)
 	assert.NoError(t, err)
 }
 
@@ -442,11 +422,9 @@ func TestStrategyValidateProofAcceptsNormalizedEquivalence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := newTestStrategy()
 
-			raw := signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, map[string]any{
-				jwt.ClaimJWTID: tc.name, jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: tc.htu, jwt.ClaimIssuedAt: time.Now().Unix(),
-			})
+			raw := signPostProof(t, newTestProofKey(t), tc.name, tc.htu)
 
-			_, err := s.ValidateDPoPProof(context.Background(), http.MethodPost, tc.url, raw, false)
+			_, err := s.ValidateDPoPProof(t.Context(), http.MethodPost, tc.url, raw, false)
 			assert.NoError(t, err)
 		})
 	}
@@ -464,11 +442,9 @@ func TestStrategyValidateProofAgainstReconstructedRequestURI(t *testing.T) {
 		s, _ := newTestStrategy()
 		r := newRequest(t, "https://as.example.com/token")
 
-		raw := signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, map[string]any{
-			jwt.ClaimJWTID: "req-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-		})
+		raw := signPostProof(t, newTestProofKey(t), "req-1", "https://as.example.com/token")
 
-		_, err := s.ValidateDPoPProof(context.Background(), r.Method, requestURL(r), raw, false)
+		_, err := s.ValidateDPoPProof(t.Context(), r.Method, oauth2.RequestURL(r), raw, false)
 		assert.NoError(t, err)
 	})
 
@@ -476,11 +452,9 @@ func TestStrategyValidateProofAgainstReconstructedRequestURI(t *testing.T) {
 		s, _ := newTestStrategy()
 		r := newRequest(t, "https://as.example.com/token%3Fx=1")
 
-		raw := signProof(t, newTestProofKey(t), jwt.JSONWebTokenTypeDPoP, map[string]any{
-			jwt.ClaimJWTID: "req-2", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-		})
+		raw := signPostProof(t, newTestProofKey(t), "req-2", "https://as.example.com/token")
 
-		_, err := s.ValidateDPoPProof(context.Background(), r.Method, requestURL(r), raw, false)
+		_, err := s.ValidateDPoPProof(t.Context(), r.Method, oauth2.RequestURL(r), raw, false)
 		assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 	})
 }

@@ -174,7 +174,7 @@ func TestWriteIntrospectionError(t *testing.T) {
 			provider := &Fosite{Config: new(Config)}
 			rw := httptest.NewRecorder()
 
-			provider.WriteIntrospectionError(context.Background(), rw, nil, tc.err)
+			provider.WriteIntrospectionError(t.Context(), rw, nil, tc.err)
 
 			if tc.err == nil {
 				assert.Equal(t, http.StatusOK, rw.Code)
@@ -219,7 +219,7 @@ func TestWriteIntrospectionResponse(t *testing.T) {
 			rw.EXPECT().Header().AnyTimes().Return(http.Header{})
 			rw.EXPECT().WriteHeader(http.StatusOK)
 
-			provider.WriteIntrospectionResponse(context.Background(), rw, tc.response)
+			provider.WriteIntrospectionResponse(t.Context(), rw, tc.response)
 		})
 	}
 }
@@ -315,7 +315,7 @@ func TestWriteIntrospectionResponseBody(t *testing.T) {
 			rw := httptest.NewRecorder()
 
 			tc.setup(ires)
-			provider.WriteIntrospectionResponse(context.Background(), rw, ires)
+			provider.WriteIntrospectionResponse(t.Context(), rw, ires)
 
 			var params struct {
 				Active   bool   `json:"active"`
@@ -373,7 +373,7 @@ func TestWriteIntrospectionResponseOmitsTheRegistrationPolicy(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{
+	provider.WriteIntrospectionResponse(t.Context(), rw, &IntrospectionResponse{
 		Active:   true,
 		TokenUse: AccessToken,
 		AccessRequester: NewAccessRequest(&DefaultSession{
@@ -457,7 +457,7 @@ func TestWriteIntrospectionResponseBodyExpiryMatchesTokenUse(t *testing.T) {
 			}
 
 			rw := httptest.NewRecorder()
-			provider.WriteIntrospectionResponse(context.Background(), rw, ires)
+			provider.WriteIntrospectionResponse(t.Context(), rw, ires)
 
 			var params struct {
 				Exp *int64 `json:"exp"`
@@ -485,7 +485,7 @@ func TestWriteIntrospectionResponseBodyRefreshTokenExpiryDeadline(t *testing.T) 
 	}
 
 	rw := httptest.NewRecorder()
-	provider.WriteIntrospectionResponse(context.Background(), rw, ires)
+	provider.WriteIntrospectionResponse(t.Context(), rw, ires)
 
 	var params struct {
 		Exp *int64 `json:"exp"`
@@ -551,7 +551,7 @@ func TestWriteIntrospectionResponseBodyRefreshTokenExpirationMembers(t *testing.
 			}
 
 			rw := httptest.NewRecorder()
-			provider.WriteIntrospectionResponse(context.Background(), rw, ires)
+			provider.WriteIntrospectionResponse(t.Context(), rw, ires)
 
 			var params map[string]any
 
@@ -588,7 +588,7 @@ func TestWriteIntrospectionResponseDoesNotResetTheRefreshTokenExpiry(t *testing.
 	}
 
 	for range 2 {
-		provider.WriteIntrospectionResponse(context.Background(), httptest.NewRecorder(), ires)
+		provider.WriteIntrospectionResponse(t.Context(), httptest.NewRecorder(), ires)
 
 		assert.Equal(t, expiry, session.GetExpiresAt(RefreshToken))
 	}
@@ -778,7 +778,7 @@ func TestWriteIntrospectionResponseBodyPopulatesClaims(t *testing.T) {
 			provider := &Fosite{Config: config}
 			rw := httptest.NewRecorder()
 
-			provider.WriteIntrospectionResponse(context.Background(), rw, tc.setup())
+			provider.WriteIntrospectionResponse(t.Context(), rw, tc.setup())
 
 			assert.Equal(t, http.StatusOK, rw.Code)
 
@@ -820,7 +820,7 @@ func TestWriteIntrospectionResponseAuthorizationDetails(t *testing.T) {
 			provider := &Fosite{Config: &Config{}}
 			rw := httptest.NewRecorder()
 
-			provider.WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{
+			provider.WriteIntrospectionResponse(t.Context(), rw, &IntrospectionResponse{
 				Active:          true,
 				TokenUse:        AccessToken,
 				AccessRequester: ar,
@@ -870,7 +870,7 @@ func TestWriteIntrospectionResponseDisclosesAuthorizationDetails(t *testing.T) {
 			provider := &Fosite{Config: &Config{AuthorizationDetailsTypeHandlers: []AuthorizationDetailsTypeHandler{tc.handler}}}
 			rw := httptest.NewRecorder()
 
-			provider.WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{
+			provider.WriteIntrospectionResponse(t.Context(), rw, &IntrospectionResponse{
 				Client:          tc.caller,
 				Active:          true,
 				TokenUse:        AccessToken,
@@ -1027,7 +1027,7 @@ func TestWriteIntrospectionResponseJWT(t *testing.T) {
 			}
 
 			rw := httptest.NewRecorder()
-			provider.WriteIntrospectionResponse(context.Background(), rw, ires)
+			provider.WriteIntrospectionResponse(t.Context(), rw, ires)
 
 			assert.Equal(t, tc.expectCode, rw.Code)
 			assert.Equal(t, tc.contentType, rw.Header().Get(consts.HeaderContentType))
@@ -1083,7 +1083,7 @@ func TestWriteIntrospectionResponseJWTKeysOffTheCaller(t *testing.T) {
 		provider, ires := newResponse("RS256", "", strategy)
 
 		rw := httptest.NewRecorder()
-		provider.WriteIntrospectionResponse(context.Background(), rw, ires)
+		provider.WriteIntrospectionResponse(t.Context(), rw, ires)
 
 		assert.Equal(t, "application/token-introspection+jwt", rw.Header().Get(consts.HeaderContentType),
 			"the resource server registered 'introspection_signed_response_alg' so it must receive a JWT")
@@ -1095,7 +1095,7 @@ func TestWriteIntrospectionResponseJWTKeysOffTheCaller(t *testing.T) {
 		provider, ires := newResponse("", "RS256", strategy)
 
 		rw := httptest.NewRecorder()
-		provider.WriteIntrospectionResponse(context.Background(), rw, ires)
+		provider.WriteIntrospectionResponse(t.Context(), rw, ires)
 
 		assert.Equal(t, consts.ContentTypeApplicationJSON, rw.Header().Get(consts.HeaderContentType),
 			"the introspected token's client does not decide the format of a response sent to a different party")
@@ -1108,7 +1108,7 @@ func TestWriteIntrospectionResponseHandlesTheErrorResponder(t *testing.T) {
 	rw := httptest.NewRecorder()
 
 	require.NotPanics(t, func() {
-		provider.WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{Active: false})
+		provider.WriteIntrospectionResponse(t.Context(), rw, &IntrospectionResponse{Active: false})
 	}, "the responder NewIntrospectionRequest returns on error carries no AccessRequester")
 
 	assert.Equal(t, http.StatusOK, rw.Code)
@@ -1202,7 +1202,7 @@ func TestWriteIntrospectionResponseTokenType(t *testing.T) {
 			provider := &Fosite{Config: tc.config}
 			rw := httptest.NewRecorder()
 
-			provider.WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{
+			provider.WriteIntrospectionResponse(t.Context(), rw, &IntrospectionResponse{
 				Client:          tc.caller,
 				Active:          true,
 				TokenUse:        tc.use,
@@ -1274,7 +1274,7 @@ func TestWriteIntrospectionResponseSignedResponseAlgValues(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{
+			provider.WriteIntrospectionResponse(t.Context(), rw, &IntrospectionResponse{
 				Client:          &introspectionJWTTestClient{DefaultClient: &DefaultClient{ID: "resource-server"}, alg: tc.alg, kid: tc.kid},
 				Active:          true,
 				TokenUse:        AccessToken,
@@ -1313,7 +1313,7 @@ func TestWriteIntrospectionResponseTokenTypeInJWT(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{
+	provider.WriteIntrospectionResponse(t.Context(), rw, &IntrospectionResponse{
 		Client:          &introspectionJWTTestClient{DefaultClient: &DefaultClient{ID: "resource-server"}, alg: "RS256"},
 		Active:          true,
 		TokenUse:        AccessToken,

@@ -657,7 +657,7 @@ func narrowTxnTokenScope(claims map[string]any, ceiling []string, trustDomain st
 
 	var scopes []string
 
-	for _, scope := range strings.Split(value, " ") {
+	for scope := range strings.SplitSeq(value, " ") {
 		switch {
 		case scope == "", slices.Contains(scopes, scope):
 			continue

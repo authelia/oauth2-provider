@@ -20,15 +20,7 @@ import (
 )
 
 func TestMemoryStoreCIBA(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() cibaTestStore
-	}{
-		{"MemoryStore", func() cibaTestStore { return NewMemoryStore() }},
-		{"HydratingMemoryStore", func() cibaTestStore { return NewHydratingMemoryStore() }},
-	}
-
-	for _, sc := range stores {
+	for _, sc := range testStoreCases[cibaTestStore]() {
 		t.Run(sc.name, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -370,17 +362,9 @@ func TestMemoryStoreCIBA(t *testing.T) {
 }
 
 func TestMemoryStoreCIBAKeepsTheRequestID(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() cibaTestStore
-	}{
-		{"MemoryStore", func() cibaTestStore { return NewMemoryStore() }},
-		{"HydratingMemoryStore", func() cibaTestStore { return NewHydratingMemoryStore() }},
-	}
-
-	for _, sc := range stores {
+	for _, sc := range testStoreCases[cibaTestStore]() {
 		t.Run(sc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			store := sc.new()
 
 			request := newCIBATestRequest()
@@ -429,11 +413,7 @@ func TestHydratingMemoryStoreCIBADecideConcurrently(t *testing.T) {
 	)
 
 	for i := range n {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			subject := "subject-" + strconv.Itoa(i)
 
 			r := newCIBATestRequest()
@@ -454,7 +434,7 @@ func TestHydratingMemoryStoreCIBADecideConcurrently(t *testing.T) {
 			assert.ErrorIs(t, err, oauth2.ErrCIBADecided)
 
 			losers++
-		}()
+		})
 	}
 
 	wg.Wait()

@@ -16,15 +16,7 @@ import (
 )
 
 func TestMemoryStoreDeviceCode(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() deviceCodeTestStore
-	}{
-		{"MemoryStore", func() deviceCodeTestStore { return NewMemoryStore() }},
-		{"HydratingMemoryStore", func() deviceCodeTestStore { return NewHydratingMemoryStore() }},
-	}
-
-	for _, sc := range stores {
+	for _, sc := range testStoreCases[deviceCodeTestStore]() {
 		t.Run(sc.name, func(t *testing.T) {
 			ctx := t.Context()
 

@@ -83,7 +83,7 @@ func TestSpec_5_RebuiltDocumentClientIsResolvedAgain(t *testing.T) {
 				consts.FormParameterSubjectToken:     {createExchangeAccessToken(t, strategy, store, rebuilt, "alice", consts.ScopeOpenID)},
 			})
 
-			err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req)
+			err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req)
 
 			if tc.disabled {
 				assert.Equal(t, 0, resolver.calls)

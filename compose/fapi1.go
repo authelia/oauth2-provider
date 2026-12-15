@@ -80,24 +80,15 @@ func applyFAPI1AdvancedAlgorithms(config *oauth2.Config) {
 	config.RequestObjectSigningAlgValues = fapi2Permitted(config.RequestObjectSigningAlgValues, algs)
 	config.RFC7523AssertionSigningAlgValues = fapi2Permitted(config.RFC7523AssertionSigningAlgValues, algs)
 
-	for _, values := range []*[]string{
+	fapi2PermittedIfSet(algs,
 		&config.RevocationEndpointAuthSigningAlgValues,
 		&config.IntrospectionEndpointAuthSigningAlgValues,
 		&config.AuthorizationSignedResponseAlgValues,
 		&config.IntrospectionSignedResponseAlgValues,
 		&config.CIBARequestSigningAlgValues,
-	} {
-		if len(*values) != 0 {
-			*values = fapi2Permitted(*values, algs)
-		}
-	}
+	)
 
-	config.ClientAssertionEncryptionAlgValues = fapiCIBAWithoutRSA15(config.ClientAssertionEncryptionAlgValues)
-	config.RequestObjectEncryptionAlgValues = fapiCIBAWithoutRSA15(config.RequestObjectEncryptionAlgValues)
-
-	for target, values := range config.ResponseEncryptionAlgValues {
-		config.ResponseEncryptionAlgValues[target] = fapiCIBAWithoutRSA15(values)
-	}
+	applyFAPIWithoutRSA15(config)
 }
 
 // ValidateFAPI1SecurityProfile returns an error joining every way the configuration and the handlers registered with it
@@ -178,13 +169,7 @@ func ValidateFAPI1SecurityProfileClientSupport(ctx context.Context, config oauth
 
 		v.fapi1AdvancedSenderConstrained(ctx, config, false)
 
-		for _, signer := range fapi2Signers(ctx, config, strategies) {
-			if algs := signer.algs(ctx); len(algs) != 0 && !slices.ContainsFunc(algs, func(alg string) bool {
-				return slices.Contains(oauth2.FAPI1AdvancedSigningAlgValues, alg)
-			}) {
-				v.fail(fapi1SectionAlgorithms, "the %s signing algorithms '%s' include none permitted", signer.name, strings.Join(algs, "', '"))
-			}
-		}
+		v.signers(ctx, config, strategies, fapi1SectionAlgorithms, oauth2.FAPI1AdvancedSigningAlgValues, false)
 	}
 
 	return errors.Join(v.errs...)
@@ -264,11 +249,11 @@ func (v *fapi2Violations) fapi1ProhibitedResponseTypes(ctx context.Context, conf
 func (v *fapi2Violations) fapi1Authorization(ctx context.Context, config oauth2.Configurator, profile oauth2.FAPI1SecurityProfile) {
 	handlers := config.GetAuthorizeEndpointHandlers(ctx)
 
-	if !fapi2Registered[*hoauth2.AuthorizeExplicitGrantHandler](handlers) {
+	if !registered[*hoauth2.AuthorizeExplicitGrantHandler](handlers) {
 		v.fail(fapi1SectionAuthorizationServer, "the authorization code grant handler is not registered")
 	}
 
-	pushed := fapi2Registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx))
+	pushed := registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx))
 
 	switch {
 	case profile == oauth2.FAPI1SecurityProfileBaseline:
@@ -283,7 +268,7 @@ func (v *fapi2Violations) fapi1Authorization(ctx context.Context, config oauth2.
 
 	jarm := slices.Contains(oauth2.SupportedResponseModes(ctx, config), string(oauth2.ResponseModeJWT))
 
-	if !jarm && !fapi2Registered[*openid.OpenIDConnectHybridHandler](handlers) {
+	if !jarm && !registered[*openid.OpenIDConnectHybridHandler](handlers) {
 		v.fail(fapi1SectionAuthorizationServer, "the 'code id_token' response type or the 'jwt' response mode must be supported, but neither the OpenID Connect hybrid handler nor a response mode handler supporting 'jwt' is configured")
 	}
 }
@@ -367,7 +352,7 @@ func (v *fapi2Violations) fapi1AdvancedSenderConstrained(ctx context.Context, co
 
 	if !config.GetMTLSEnabled(ctx) {
 		v.fail(fapi1SectionAuthorizationServer, "RFC 8705 must be supported for sender-constrained access tokens, but mTLS is not enabled")
-	} else if !fapi2Registered[*rfc8705.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
+	} else if !registered[*rfc8705.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
 		v.fail(fapi1SectionAuthorizationServer, "RFC 8705 must be supported for sender-constrained access tokens, but the mTLS certificate-bound access token handler is not registered")
 	}
 }
@@ -376,12 +361,8 @@ func (v *fapi2Violations) fapi1AdvancedAlgorithms(ctx context.Context, config oa
 	permitted := oauth2.FAPI1AdvancedSigningAlgValues
 
 	check := func(name string, algs []string, optional bool) {
-		if optional && len(algs) == 0 {
-			return
-		}
-
-		if !fapi2Subset(algs, permitted) {
-			v.fail(fapi1SectionAlgorithms, "the %s algorithms '%s' include one not permitted", name, strings.Join(algs, "', '"))
+		if !optional || len(algs) != 0 {
+			v.permittedAlgs(fapi1SectionAlgorithms, name, algs, permitted)
 		}
 	}
 
@@ -395,33 +376,17 @@ func (v *fapi2Violations) fapi1AdvancedAlgorithms(ctx context.Context, config oa
 		check("introspection endpoint client assertion", oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointIntrospection), false)
 	}
 
-	if p, ok := config.(oauth2.GrantAssertionAlgorithmsProvider); ok && fapi2Registered[*rfc7523.Handler](config.GetTokenEndpointHandlers(ctx)) {
+	if p, ok := config.(oauth2.GrantAssertionAlgorithmsProvider); ok && registered[*rfc7523.Handler](config.GetTokenEndpointHandlers(ctx)) {
 		check("JWT bearer grant assertion", p.GetRFC7523AssertionSigningAlgValues(ctx), false)
 	}
 
-	for _, signer := range fapi2Signers(ctx, config, strategies) {
-		if algs := signer.algs(ctx); len(algs) != 0 && !fapi2Subset(algs, permitted) {
-			v.fail(fapi1SectionAlgorithms, "the %s signing algorithms '%s' include one not permitted", signer.name, strings.Join(algs, "', '"))
-		}
-	}
+	v.signers(ctx, config, strategies, fapi1SectionAlgorithms, permitted, true)
 
 	if jwt.IsKeyAlgorithmPermitted(ctx, config, string(jose.RSA1_5)) {
 		v.fail(fapi1SectionEncryption, "the RSA1_5 algorithm must not be used, but EnableRSA15KeyManagement is set")
 	}
 
-	if algs := config.GetClientAssertionEncryptionAlgValues(ctx); slices.Contains(algs, string(jose.RSA1_5)) {
-		v.fail(fapi1SectionEncryption, "the RSA1_5 algorithm must not be used, but the client assertion encryption algorithms are '%s'", strings.Join(algs, "', '"))
-	}
-
-	if algs := config.GetRequestObjectEncryptionAlgValues(ctx); slices.Contains(algs, string(jose.RSA1_5)) {
-		v.fail(fapi1SectionEncryption, "the RSA1_5 algorithm must not be used, but the request object encryption algorithms are '%s'", strings.Join(algs, "', '"))
-	}
-
-	for _, target := range fapiCIBAResponseEncryptionTargets {
-		if algs := config.GetResponseEncryptionAlgValues(ctx, target); slices.Contains(algs, string(jose.RSA1_5)) {
-			v.fail(fapi1SectionEncryption, "the RSA1_5 algorithm must not be used, but the %s response encryption algorithms are '%s'", target, strings.Join(algs, "', '"))
-		}
-	}
+	v.withoutRSA15(ctx, config, fapi1SectionEncryption)
 }
 
 func fapi1AuthMethods(profile oauth2.FAPI1SecurityProfile) []string {
@@ -437,12 +402,5 @@ func fapi1PermittedIntrospectionAuthMethods(methods, permitted []string) []strin
 		return append(slices.Clone(permitted), consts.AuthSchemeBearer, consts.AuthSchemeDPoP)
 	}
 
-	clients := slices.DeleteFunc(slices.Clone(methods), oauth2.IsAccessTokenTypeAuthMethod)
-	if len(clients) == 0 {
-		return methods
-	}
-
-	tokens := slices.DeleteFunc(slices.Clone(methods), func(method string) bool { return !oauth2.IsAccessTokenTypeAuthMethod(method) })
-
-	return append(fapi2Permitted(clients, permitted), tokens...)
+	return fapi2PermittedIntrospectionAuthMethods(methods, permitted)
 }

@@ -294,15 +294,7 @@ func TestRefreshTokenTypeHandlerAppliesTheRefreshTokenGrantChecks(t *testing.T) 
 					form.Set(consts.FormParameterSubjectToken, presented)
 				}
 
-				request := &oauth2.AccessRequest{
-					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-					Request: oauth2.Request{
-						ID:      uuid.New().String(),
-						Client:  client,
-						Form:    form,
-						Session: newSpecSession(""),
-					},
-				}
+				request := newExchangeRequest(t, client, newSpecSession(""), form)
 
 				err := handler.HandleTokenEndpointRequest(ctx, request)
 

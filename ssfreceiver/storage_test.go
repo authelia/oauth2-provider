@@ -5,7 +5,6 @@
 package ssfreceiver_test
 
 import (
-	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -377,15 +376,11 @@ func TestStreamStorage(t *testing.T) {
 				)
 
 				for range 16 {
-					wg.Add(1)
-
-					go func() {
-						defer wg.Done()
-
-						if s.ConsumeSSFReceiverStreamVerificationState(context.Background(), testIssuer, "s1", "state", verified) == nil {
+					wg.Go(func() {
+						if s.ConsumeSSFReceiverStreamVerificationState(t.Context(), testIssuer, "s1", "state", verified) == nil {
 							succeeded.Add(1)
 						}
-					}()
+					})
 				}
 
 				wg.Wait()

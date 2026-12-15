@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/tls"
@@ -400,12 +399,12 @@ func TestClientCertificateChainVerified(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, ClientCertificateChainVerified(context.TODO(), tc.config, tc.request()))
+			assert.Equal(t, tc.expected, ClientCertificateChainVerified(t.Context(), tc.config, tc.request()))
 		})
 	}
 
 	t.Run("ShouldRejectANilConfig", func(t *testing.T) {
-		assert.False(t, ClientCertificateChainVerified(context.TODO(), nil, direct(true, leaf)()))
+		assert.False(t, ClientCertificateChainVerified(t.Context(), nil, direct(true, leaf)()))
 	})
 }
 

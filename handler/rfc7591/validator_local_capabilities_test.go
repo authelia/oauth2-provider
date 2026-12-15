@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"net/http"
 	"testing"
 
@@ -574,7 +573,7 @@ func TestLocalValidatorCapabilities(t *testing.T) {
 	for storeName, factory := range stores {
 		for _, tc := range testCases {
 			t.Run(storeName+"/Registration/"+tc.name, func(t *testing.T) {
-				ctx := context.Background()
+				ctx := t.Context()
 				registration, _, config, store := newCapabilitiesFixture(t, factory)
 
 				if tc.setup != nil {
@@ -602,7 +601,7 @@ func TestLocalValidatorCapabilities(t *testing.T) {
 			})
 
 			t.Run(storeName+"/Configuration/"+tc.name, func(t *testing.T) {
-				ctx := context.Background()
+				ctx := t.Context()
 				registration, configuration, config, store := newCapabilitiesFixture(t, factory)
 
 				created := registerClient(t, ctx, registration)
@@ -656,8 +655,8 @@ func newCapabilitiesFixture(t *testing.T, factory func() Storage) (*ClientRegist
 	t.Helper()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 		RFC7591ClientRegistrationStrategy:     NewDefaultClientRegistrationStrategy(),
 		TokenEntropy:                          32,

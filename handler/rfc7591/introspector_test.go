@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,7 +20,7 @@ func TestClientRegistrationTokenIntrospectorReportsItsOwnTokenUse(t *testing.T) 
 
 	request := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
 
-	use, err := introspector.IntrospectToken(context.Background(), token, oauth2.AccessToken, request, nil)
+	use, err := introspector.IntrospectToken(t.Context(), token, oauth2.AccessToken, request, nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, oauth2.ClientRegistrationToken, use)
@@ -36,16 +35,16 @@ func TestClientRegistrationTokenIntrospectorIgnoresForeignTokens(t *testing.T) {
 	accessRequest := oauth2.NewRequest()
 	accessRequest.Session = &oauth2.DefaultSession{}
 
-	accessToken, signature, err := strategy.GenerateAccessToken(context.Background(), accessRequest)
+	accessToken, signature, err := strategy.GenerateAccessToken(t.Context(), accessRequest)
 	require.NoError(t, err)
-	require.NoError(t, store.CreateAccessTokenSession(context.Background(), signature, accessRequest))
+	require.NoError(t, store.CreateAccessTokenSession(t.Context(), signature, accessRequest))
 
-	_, err = introspector.IntrospectToken(context.Background(), accessToken, oauth2.AccessToken, oauth2.NewAccessRequest(&oauth2.DefaultSession{}), nil)
+	_, err = introspector.IntrospectToken(t.Context(), accessToken, oauth2.AccessToken, oauth2.NewAccessRequest(&oauth2.DefaultSession{}), nil)
 	assert.ErrorIs(t, err, oauth2.ErrUnknownRequest)
 }
 
 func TestComposedIntrospectionResolvesAClientRegistrationToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	introspector, config, store, _, token := newIntrospectionFixture(t)
 
@@ -66,7 +65,7 @@ func TestComposedIntrospectionResolvesAClientRegistrationToken(t *testing.T) {
 }
 
 func TestComposedIntrospectionRejectsAnUnknownToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	introspector, config, store, _, _ := newIntrospectionFixture(t)
 
@@ -87,8 +86,8 @@ func newIntrospectionFixture(t *testing.T) (*ClientRegistrationTokenIntrospector
 	t.Helper()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 		TokenEntropy:                          32,
 	}
@@ -96,7 +95,7 @@ func newIntrospectionFixture(t *testing.T) (*ClientRegistrationTokenIntrospector
 	store := storage.NewMemoryStore()
 	strategy := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
 
-	token, err := NewClientManagementToken(context.Background(), strategy, store, config, &oauth2.DefaultClient{ID: "onboarding"}, oauth2.Arguments{"openid"}, nil, nil)
+	token, err := NewClientManagementToken(t.Context(), strategy, store, config, &oauth2.DefaultClient{ID: "onboarding"}, oauth2.Arguments{"openid"}, nil, nil)
 	require.NoError(t, err)
 
 	return &ClientRegistrationTokenIntrospector{Store: store, Strategy: strategy, Config: config}, config, store, strategy, token

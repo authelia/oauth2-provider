@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"authelia.com/provider/oauth2/i18n"
@@ -29,16 +28,9 @@ func (f *Fosite) WriteGrantManagementResponse(ctx context.Context, rw http.Respo
 		return
 	}
 
-	data, err := json.Marshal(body)
-	if err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
 	rw.Header().Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
-	rw.WriteHeader(code)
-	_, _ = rw.Write(data)
+
+	f.writeJSON(ctx, rw, code, body)
 }
 
 // WriteGrantManagementError writes a Grant Management API error. A grant which is not found is a 404 without a body,
@@ -83,14 +75,7 @@ func (f *Fosite) WriteGrantManagementError(ctx context.Context, rw http.Response
 		rfc = rfc.WithLocalizer(catalog, i18n.GetLangFromRequest(catalog, r))
 	}
 
-	data, merr := json.Marshal(rfc)
-	if merr != nil {
-		f.writeFallbackJSONError(ctx, rw, merr)
-
-		return
-	}
-
 	rw.Header().Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
-	rw.WriteHeader(rfc.CodeField)
-	_, _ = rw.Write(data)
+
+	f.writeJSON(ctx, rw, rfc.CodeField, rfc)
 }

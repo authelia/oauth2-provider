@@ -75,17 +75,8 @@ func (c *JARMClaims) Valid(opts ...ClaimValidationOption) (err error) {
 func (c *JARMClaims) ToMap() map[string]any {
 	var ret = Copy(c.Extra)
 
-	if c.Issuer != "" {
-		ret[ClaimIssuer] = c.Issuer
-	} else {
-		delete(ret, ClaimIssuer)
-	}
-
-	if c.JTI != "" {
-		ret[ClaimJWTID] = c.JTI
-	} else {
-		ret[ClaimJWTID] = uuid.New().String()
-	}
+	setClaim(ret, ClaimIssuer, c.Issuer)
+	setClaimJTI(ret, c.JTI)
 
 	if len(c.Audience) > 0 {
 		ret[ClaimAudience] = []string(c.Audience)
@@ -93,17 +84,8 @@ func (c *JARMClaims) ToMap() map[string]any {
 		ret[ClaimAudience] = []string{}
 	}
 
-	if c.IssuedAt != nil {
-		ret[ClaimIssuedAt] = c.IssuedAt.Unix()
-	} else {
-		delete(ret, ClaimIssuedAt)
-	}
-
-	if c.ExpirationTime != nil {
-		ret[ClaimExpirationTime] = c.ExpirationTime.Unix()
-	} else {
-		delete(ret, ClaimExpirationTime)
-	}
+	setClaimNumericDate(ret, ClaimIssuedAt, c.IssuedAt)
+	setClaimNumericDate(ret, ClaimExpirationTime, c.ExpirationTime)
 
 	return ret
 }
@@ -120,17 +102,11 @@ func (c *JARMClaims) FromMap(m map[string]any) {
 	for k, v := range m {
 		switch k {
 		case ClaimIssuer:
-			if s, ok := v.(string); ok {
-				c.Issuer = s
-			}
+			fromClaim(&c.Issuer, v)
 		case ClaimJWTID:
-			if s, ok := v.(string); ok {
-				c.JTI = s
-			}
+			fromClaim(&c.JTI, v)
 		case ClaimAudience:
-			if aud, ok := StringSliceFromMap(v); ok {
-				c.Audience = aud
-			}
+			fromClaimStrings(&c.Audience, v)
 		case ClaimIssuedAt:
 			c.IssuedAt, _ = toNumericDate(v)
 		case ClaimExpirationTime:
@@ -148,11 +124,7 @@ func (c *JARMClaims) FromMapClaims(mc MapClaims) {
 
 // Add will add a key-value pair to the extra field.
 func (c *JARMClaims) Add(key string, value any) {
-	if c.Extra == nil {
-		c.Extra = make(map[string]any)
-	}
-
-	c.Extra[key] = value
+	addExtra(&c.Extra, key, value)
 }
 
 // Get will get a value from the extra field based on a given key.

@@ -18,7 +18,7 @@ import (
 )
 
 func TestWriteRFC7591ClientRegistrationErrorChallenge(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	newProvider := func() *Fosite {
 		config := &Config{DPoPEnabled: true, DPoPNonceRequired: true, DPoPAllowedJWSAlgorithms: []string{"ES256"}}
@@ -108,7 +108,7 @@ func TestWriteRFC7592ClientConfigurationErrorKeepsTheBareBearerChallenge(t *test
 
 	rw := httptest.NewRecorder()
 
-	(&Fosite{Config: config}).WriteRFC7592ClientConfigurationError(context.Background(), rw, nil, nil, errorsx.WithStack(ErrRequestUnauthorized))
+	(&Fosite{Config: config}).WriteRFC7592ClientConfigurationError(t.Context(), rw, nil, nil, errorsx.WithStack(ErrRequestUnauthorized))
 
 	require.Equal(t, http.StatusUnauthorized, rw.Code)
 	assert.Equal(t, consts.AuthSchemeBearer, rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -163,7 +163,7 @@ func TestWriteRFC7591ClientRegistrationErrorResourceMetadata(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			(&Fosite{Config: config}).WriteRFC7591ClientRegistrationError(context.Background(), rw, r, nil, errorsx.WithStack(ErrInvalidToken.WithDescription("x")))
+			(&Fosite{Config: config}).WriteRFC7591ClientRegistrationError(t.Context(), rw, r, nil, errorsx.WithStack(ErrInvalidToken.WithDescription("x")))
 
 			require.Equal(t, http.StatusUnauthorized, rw.Code)
 			assert.Equal(t, tc.expected, rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -243,7 +243,7 @@ func TestWriteRFC7592ClientConfigurationErrorResourceMetadata(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			(&Fosite{Config: config}).WriteRFC7592ClientConfigurationError(context.Background(), rw, r, nil, errorsx.WithStack(tc.err))
+			(&Fosite{Config: config}).WriteRFC7592ClientConfigurationError(t.Context(), rw, r, nil, errorsx.WithStack(tc.err))
 
 			require.Equal(t, tc.code, rw.Code)
 			assert.Equal(t, tc.expected, rw.Header().Get(consts.HeaderWWWAuthenticate))

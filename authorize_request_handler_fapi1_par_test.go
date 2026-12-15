@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -80,7 +79,7 @@ func TestAuthorizeRequestFromPARRevalidatesFAPI1SecurityProfile(t *testing.T) {
 				consts.FormParameterClientID:   {"foo"},
 			}
 
-			_, err := provider.NewAuthorizeRequest(context.Background(), &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}})
+			_, err := provider.NewAuthorizeRequest(t.Context(), &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}})
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)

@@ -135,14 +135,8 @@ func (c *OpenIDConnectDeviceAuthorizeHandler) PopulateTokenEndpointResponse(ctx 
 	subject := getSessionSubject(request)
 	approval, tracked := getSessionApprovalID(request.GetSession())
 
-	if ar, err = c.OpenIDConnectRequestStorage.GetOpenIDConnectSession(ctx, signature, request); oauth2.IsOutermostError(err, ErrNoSessionFound) {
-		if request.GetGrantedScopes().Has(consts.ScopeOpenID) {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebug("The 'openid' scope was granted but no OpenID Connect session exists for the device code, so no ID Token can be issued."))
-		}
-
-		return errorsx.WithStack(oauth2.ErrUnknownRequest.WithWrap(err).WithDebugError(err))
-	} else if err != nil {
-		return errorsx.WithStack(oauth2.ServerFailureError(err))
+	if ar, err = getOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, signature, request, "The 'openid' scope was granted but no OpenID Connect session exists for the device code, so no ID Token can be issued."); err != nil {
+		return err
 	}
 
 	if !ar.GetGrantedScopes().Has(consts.ScopeOpenID) {
@@ -167,12 +161,8 @@ func (c *OpenIDConnectDeviceAuthorizeHandler) PopulateTokenEndpointResponse(ctx 
 
 	claims := session.IDTokenClaims()
 
-	if claims.Subject == "" {
-		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because subject is an empty string."))
-	}
-
-	if err = c.OpenIDConnectRequestStorage.DeleteOpenIDConnectSession(ctx, signature); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	if err = deleteOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, signature, claims); err != nil {
+		return err
 	}
 
 	claims.AccessTokenHash = c.GetAccessTokenHash(ctx, request, response)

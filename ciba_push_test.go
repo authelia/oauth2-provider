@@ -69,12 +69,12 @@ func TestPushApproveDeliversTokens(t *testing.T) {
 
 			access, refresh := body[consts.AccessResponseAccessToken].(string), body[consts.AccessResponseRefreshToken].(string)
 
-			claims := decodeCIBAPushTestClaims(t, body[consts.AccessResponseIDToken].(string))
+			claims := testDecodeJWTPayload(t, body[consts.AccessResponseIDToken].(string))
 			assert.Equal(t, body[consts.FormParameterAuthReqID], claims[consts.ClaimCIBAAuthReqID])
 			assert.Equal(t, leftHalfSHA256(access), claims[consts.ClaimAccessTokenHash])
 			assert.Equal(t, leftHalfSHA256(refresh), claims[consts.ClaimRefreshTokenHash])
 
-			_, requester, err := provider.IntrospectToken(context.Background(), access, oauth2.AccessToken, openid.NewDefaultSession())
+			_, requester, err := provider.IntrospectToken(t.Context(), access, oauth2.AccessToken, openid.NewDefaultSession())
 			require.NoError(t, err)
 			assert.Equal(t, cibaPushTestClientID, requester.GetClient().GetID())
 
@@ -421,15 +421,11 @@ func TestPushConcurrentApproveIssuesOnce(t *testing.T) {
 			)
 
 			for i := range requests {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					<-start
 
-					results[i], errs[i] = provider.ApproveBackChannelAuthentication(context.Background(), requests[i], newCIBAPushTestApproval())
-				}()
+					results[i], errs[i] = provider.ApproveBackChannelAuthentication(t.Context(), requests[i], newCIBAPushTestApproval())
+				})
 			}
 
 			close(start)
@@ -1105,21 +1101,6 @@ func decodeCIBAPushTestBody(t *testing.T, notification *oauth2.BackChannelNotifi
 	require.NoError(t, json.Unmarshal(notification.Body, &body))
 
 	return body
-}
-
-func decodeCIBAPushTestClaims(t *testing.T, token string) (claims map[string]any) {
-	t.Helper()
-
-	parts := strings.Split(token, ".")
-	require.Len(t, parts, 3)
-
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	require.NoError(t, err)
-
-	claims = map[string]any{}
-	require.NoError(t, json.Unmarshal(payload, &claims))
-
-	return claims
 }
 
 func leftHalfSHA256(value string) string {

@@ -283,9 +283,7 @@ func intersectArguments(values, allowed Arguments) (both Arguments) {
 
 // backChannelIssuanceFailureCause returns the failure cause recorded for an issuance error.
 func backChannelIssuanceFailureCause(err error) (cause string) {
-	var rfcErr *RFC6749Error
-
-	if errors.As(err, &rfcErr) && rfcErr.Debug() != "" {
+	if rfcErr, ok := errors.AsType[*RFC6749Error](err); ok && rfcErr.Debug() != "" {
 		return rfcErr.Error() + ": " + rfcErr.Debug()
 	}
 

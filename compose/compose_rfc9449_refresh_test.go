@@ -5,14 +5,11 @@
 package compose
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,7 +32,7 @@ func TestDPoPIsEnforcedOnRefreshTokenRequests(t *testing.T) {
 		consts.FormParameterGrantType:         []string{consts.GrantTypeAuthorizationCode},
 		consts.FormParameterAuthorizationCode: []string{code},
 		consts.FormParameterRedirectURI:       []string{rtRedirectURI},
-	}, signPARProof(t, key, "rt-1", rtTokenEndpoint, nil))
+	}, signPARProof(t, key, "rt-1", testTokenEndpoint, nil))
 	require.NoError(t, err)
 
 	assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
@@ -57,7 +54,7 @@ func TestDPoPIsEnforcedOnRefreshTokenRequests(t *testing.T) {
 		response, err := tokenRequest(t, provider, url.Values{
 			consts.FormParameterGrantType:    []string{consts.GrantTypeRefreshToken},
 			consts.FormParameterRefreshToken: []string{refreshToken},
-		}, signPARProof(t, key, "rt-2", rtTokenEndpoint, nil))
+		}, signPARProof(t, key, "rt-2", testTokenEndpoint, nil))
 
 		require.NoError(t, err)
 
@@ -114,7 +111,7 @@ func TestDPoPRefreshRebindsAConfidentialClientToThePresentedKey(t *testing.T) {
 				consts.FormParameterGrantType:         []string{consts.GrantTypeAuthorizationCode},
 				consts.FormParameterAuthorizationCode: []string{authorizeForCode(t, provider, thumbprintOf(t, original))},
 				consts.FormParameterRedirectURI:       []string{rtRedirectURI},
-			}, signPARProof(t, original, "rebind-1", rtTokenEndpoint, nil))
+			}, signPARProof(t, original, "rebind-1", testTokenEndpoint, nil))
 			require.NoError(t, err)
 
 			refreshToken, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
@@ -125,12 +122,12 @@ func TestDPoPRefreshRebindsAConfidentialClientToThePresentedKey(t *testing.T) {
 			response, err = tokenRequest(t, provider, url.Values{
 				consts.FormParameterGrantType:    []string{consts.GrantTypeRefreshToken},
 				consts.FormParameterRefreshToken: []string{refreshToken},
-			}, signPARProof(t, rotated, "rebind-2", rtTokenEndpoint, nil))
+			}, signPARProof(t, rotated, "rebind-2", testTokenEndpoint, nil))
 			require.NoError(t, err)
 
 			assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
 
-			_, requester, err := provider.IntrospectToken(context.Background(), response.GetAccessToken(), oauth2.AccessToken, &oauth2.DefaultSession{})
+			_, requester, err := provider.IntrospectToken(t.Context(), response.GetAccessToken(), oauth2.AccessToken, &oauth2.DefaultSession{})
 			require.NoError(t, err)
 
 			session, ok := requester.GetSession().(oauth2.DPoPBoundSession)
@@ -141,7 +138,7 @@ func TestDPoPRefreshRebindsAConfidentialClientToThePresentedKey(t *testing.T) {
 			refreshToken, _ = response.ToMap()[consts.AccessResponseRefreshToken].(string)
 			require.NotEmpty(t, refreshToken)
 
-			_, requester, err = provider.IntrospectToken(context.Background(), refreshToken, oauth2.RefreshToken, &oauth2.DefaultSession{})
+			_, requester, err = provider.IntrospectToken(t.Context(), refreshToken, oauth2.RefreshToken, &oauth2.DefaultSession{})
 			require.NoError(t, err)
 
 			session, ok = requester.GetSession().(oauth2.DPoPBoundSession)
@@ -198,7 +195,7 @@ func TestDPoPRefreshWithoutRotationRebindsTheRefreshToken(t *testing.T) {
 				consts.FormParameterGrantType:         []string{consts.GrantTypeAuthorizationCode},
 				consts.FormParameterAuthorizationCode: []string{authorizeForCode(t, provider, thumbprintOf(t, original))},
 				consts.FormParameterRedirectURI:       []string{rtRedirectURI},
-			}, signPARProof(t, original, "rebind-norotate-0", rtTokenEndpoint, nil))
+			}, signPARProof(t, original, "rebind-norotate-0", testTokenEndpoint, nil))
 			require.NoError(t, err)
 
 			refreshToken, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
@@ -211,14 +208,14 @@ func TestDPoPRefreshWithoutRotationRebindsTheRefreshToken(t *testing.T) {
 				response, err = tokenRequest(t, provider, url.Values{
 					consts.FormParameterGrantType:    []string{consts.GrantTypeRefreshToken},
 					consts.FormParameterRefreshToken: []string{refreshToken},
-				}, signPARProof(t, rotated, fmt.Sprintf("rebind-norotate-%d", i+1), rtTokenEndpoint, nil))
+				}, signPARProof(t, rotated, fmt.Sprintf("rebind-norotate-%d", i+1), testTokenEndpoint, nil))
 				require.NoError(t, err, "refresh %d", i)
 
 				assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
 				assert.NotContains(t, response.ToMap(), consts.AccessResponseRefreshToken)
 
 				for tokenType, token := range map[oauth2.TokenType]string{oauth2.AccessToken: response.GetAccessToken(), oauth2.RefreshToken: refreshToken} {
-					_, requester, err := provider.IntrospectToken(context.Background(), token, tokenType, &oauth2.DefaultSession{})
+					_, requester, err := provider.IntrospectToken(t.Context(), token, tokenType, &oauth2.DefaultSession{})
 					require.NoError(t, err)
 
 					session, ok := requester.GetSession().(oauth2.DPoPBoundSession)
@@ -277,7 +274,7 @@ func TestDPoPStrictRefreshTokenBindingRejectsAConfidentialClientWithAnotherKey(t
 				consts.FormParameterGrantType:         []string{consts.GrantTypeAuthorizationCode},
 				consts.FormParameterAuthorizationCode: []string{authorizeForCode(t, provider, thumbprintOf(t, original))},
 				consts.FormParameterRedirectURI:       []string{rtRedirectURI},
-			}, signPARProof(t, original, "strict-1", rtTokenEndpoint, nil))
+			}, signPARProof(t, original, "strict-1", testTokenEndpoint, nil))
 			require.NoError(t, err)
 
 			refreshToken, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
@@ -286,7 +283,7 @@ func TestDPoPStrictRefreshTokenBindingRejectsAConfidentialClientWithAnotherKey(t
 			_, err = tokenRequest(t, provider, url.Values{
 				consts.FormParameterGrantType:    []string{consts.GrantTypeRefreshToken},
 				consts.FormParameterRefreshToken: []string{refreshToken},
-			}, signPARProof(t, newPARProofKey(t), "strict-2", rtTokenEndpoint, nil))
+			}, signPARProof(t, newPARProofKey(t), "strict-2", testTokenEndpoint, nil))
 
 			require.Error(t, err)
 			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof key does not match the key the grant is bound to.")
@@ -294,7 +291,7 @@ func TestDPoPStrictRefreshTokenBindingRejectsAConfidentialClientWithAnotherKey(t
 			response, err = tokenRequest(t, provider, url.Values{
 				consts.FormParameterGrantType:    []string{consts.GrantTypeRefreshToken},
 				consts.FormParameterRefreshToken: []string{refreshToken},
-			}, signPARProof(t, original, "strict-3", rtTokenEndpoint, nil))
+			}, signPARProof(t, original, "strict-3", testTokenEndpoint, nil))
 			require.NoError(t, err)
 
 			assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
@@ -323,7 +320,7 @@ func TestTokenEndpointDPoPNonceRoundTrip(t *testing.T) {
 	proofKey := newPARProofKey(t)
 	code := authorizeForCode(t, provider, thumbprintOf(t, proofKey))
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	form := func() url.Values {
 		return url.Values{
@@ -333,7 +330,7 @@ func TestTokenEndpointDPoPNonceRoundTrip(t *testing.T) {
 		}
 	}
 
-	_, err = tokenRequest(t, provider, form(), signPARProof(t, proofKey, "nonce-1", rtTokenEndpoint, nil))
+	_, err = tokenRequest(t, provider, form(), signPARProof(t, proofKey, "nonce-1", testTokenEndpoint, nil))
 	require.Error(t, err)
 
 	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "Authorization server requires nonce in DPoP proof. The DPoP proof is missing the required 'nonce' claim.")
@@ -345,7 +342,7 @@ func TestTokenEndpointDPoPNonceRoundTrip(t *testing.T) {
 	require.NotEmpty(t, nonce)
 
 	response, err := tokenRequest(t, provider, form(),
-		signPARProof(t, proofKey, "nonce-2", rtTokenEndpoint, map[string]any{consts.ClaimNonce: nonce}))
+		signPARProof(t, proofKey, "nonce-2", testTokenEndpoint, map[string]any{consts.ClaimNonce: nonce}))
 	require.NoError(t, err)
 
 	assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
@@ -389,45 +386,13 @@ func tokenRequest(t *testing.T, provider oauth2.Provider, form url.Values, proof
 	form.Set(consts.FormParameterClientID, rtClientID)
 	form.Set(consts.FormParameterClientSecret, rtSecret)
 
-	r := httptest.NewRequest(http.MethodPost, rtTokenEndpoint, strings.NewReader(form.Encode()))
-	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	response, _, err := testAccessResponse(t.Context(), provider, testTokenHTTPRequest(form, proof, nil))
 
-	if proof != "" {
-		r.Header.Set(consts.HeaderDPoP, proof)
-	}
-
-	requester, err := provider.NewAccessRequest(context.Background(), r, &oauth2.DefaultSession{})
-	if err != nil {
-		return nil, err
-	}
-
-	return provider.NewAccessResponse(context.Background(), requester)
+	return response, err
 }
 
 func authorizeForCode(t *testing.T, provider oauth2.Provider, jkt string) string {
 	t.Helper()
 
-	form := url.Values{
-		consts.FormParameterClientID:     []string{rtClientID},
-		consts.FormParameterResponseType: []string{consts.ResponseTypeAuthorizationCodeFlow},
-		consts.FormParameterRedirectURI:  []string{rtRedirectURI},
-		consts.FormParameterScope:        []string{consts.ScopeOffline},
-		consts.FormParameterState:        []string{"abcdefghijklmnop"},
-		consts.FormParameterDPoPJKT:      []string{jkt},
-	}
-
-	r := httptest.NewRequest(http.MethodGet, "https://as.example.com/authorize?"+form.Encode(), nil)
-
-	requester, err := provider.NewAuthorizeRequest(context.Background(), r)
-	require.NoError(t, err)
-
-	requester.GrantScope(consts.ScopeOffline)
-
-	responder, err := provider.NewAuthorizeResponse(context.Background(), requester, &oauth2.DefaultSession{Subject: "peter"})
-	require.NoError(t, err)
-
-	code := responder.GetParameters().Get(consts.FormParameterAuthorizationCode)
-	require.NotEmpty(t, code)
-
-	return code
+	return testAuthorizeForCode(t, provider, rtClientID, rtRedirectURI, url.Values{consts.FormParameterDPoPJKT: []string{jkt}})
 }

@@ -6,6 +6,7 @@ package oauth2
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -115,10 +116,14 @@ func NewSpecialUseAddressGuardedHTTPClient(opts ...SpecialUseAddressGuardOption)
 		opt(guard)
 	}
 
+	return newRetryableBackChannelHTTPClient(guard.control, nil)
+}
+
+func newRetryableBackChannelHTTPClient(control func(network, address string, conn syscall.RawConn) error, config *tls.Config) (client *retryablehttp.Client) {
 	dialer := &net.Dialer{
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
-		Control:   guard.control,
+		Control:   control,
 	}
 
 	return &retryablehttp.Client{
@@ -131,6 +136,7 @@ func NewSpecialUseAddressGuardedHTTPClient(opts ...SpecialUseAddressGuardOption)
 				IdleConnTimeout:       90 * time.Second,
 				TLSHandshakeTimeout:   5 * time.Second,
 				ResponseHeaderTimeout: 5 * time.Second,
+				TLSClientConfig:       config,
 			},
 			Timeout: 10 * time.Second,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {

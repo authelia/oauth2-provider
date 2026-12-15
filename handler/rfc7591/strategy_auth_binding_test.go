@@ -33,7 +33,7 @@ import (
 )
 
 func TestAuthEnforcesDPoPBindingAtTheRegistrationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldAcceptABoundTokenPresentedWithAValidProof", func(t *testing.T) {
 		auth, _, store, access := newBindingFixtures(t)
@@ -129,7 +129,7 @@ func TestAuthEnforcesDPoPBindingAtTheRegistrationEndpoint(t *testing.T) {
 }
 
 func TestAuthEnforcesMTLSBindingAtTheRegistrationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	cert := gen.MustCertificate(gen.CertificateOptions{})
 	other := gen.MustCertificate(gen.CertificateOptions{SerialNumber: 2})
@@ -206,7 +206,7 @@ func TestAuthEnforcesMTLSBindingAtTheRegistrationEndpoint(t *testing.T) {
 }
 
 func TestAuthAcceptsAnUnboundTokenWithBindingEnabled(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, _, store, access := newBindingFixtures(t)
 
@@ -219,7 +219,7 @@ func TestAuthAcceptsAnUnboundTokenWithBindingEnabled(t *testing.T) {
 }
 
 func TestAuthRequiresABoundTokenWhenBindingIsEnforced(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	cert := gen.MustCertificate(gen.CertificateOptions{})
 
@@ -282,7 +282,7 @@ func TestAuthRequiresABoundTokenWhenBindingIsEnforced(t *testing.T) {
 }
 
 func TestAuthRejectsTheDPoPSchemeAtTheConfigurationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, _ := newAuthFixtures(t)
 
@@ -300,7 +300,7 @@ func TestAuthRejectsTheDPoPSchemeAtTheConfigurationEndpoint(t *testing.T) {
 }
 
 func TestAuthEnforcesBothBindingsIndependentlyAtTheRegistrationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	cert := gen.MustCertificate(gen.CertificateOptions{})
 	other := gen.MustCertificate(gen.CertificateOptions{SerialNumber: 2})
@@ -349,7 +349,7 @@ func TestAuthEnforcesBothBindingsIndependentlyAtTheRegistrationEndpoint(t *testi
 }
 
 func TestAuthRejectsAMisdirectedOrSubstitutedDPoPProof(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldRejectAProofWhoseATHNamesAnotherToken", func(t *testing.T) {
 		auth, _, store, access := newBindingFixtures(t)
@@ -413,7 +413,7 @@ func TestAuthRejectsAMisdirectedOrSubstitutedDPoPProof(t *testing.T) {
 }
 
 func TestAuthRejectsAnUnreadableClientCertificateHeader(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	cert := gen.MustCertificate(gen.CertificateOptions{})
 
@@ -432,7 +432,7 @@ func TestAuthRejectsAnUnreadableClientCertificateHeader(t *testing.T) {
 }
 
 func TestAuthRequiresANonceWhenConfigured(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, access := newBindingFixtures(t)
 	config.DPoPNonceRequired = true
@@ -459,8 +459,8 @@ func newBindingFixtures(t *testing.T) (auth *DefaultEndpointAuthStrategy, config
 	t.Helper()
 
 	config = &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 		TokenEntropy:                          32,
 		DPoPEnabled:                           true,
@@ -478,22 +478,11 @@ func newBindingFixtures(t *testing.T) (auth *DefaultEndpointAuthStrategy, config
 func mintBoundAccessToken(t *testing.T, ctx context.Context, store *storage.MemoryStore, strategy hoauth2.AccessTokenStrategy, jkt, x5t string) string {
 	t.Helper()
 
-	request := oauth2.NewRequest()
-	request.Client = &oauth2.DefaultClient{ID: "onboarding"}
-	request.Session = &oauth2.DefaultSession{
+	return mintSessionAccessToken(t, ctx, store, strategy, &oauth2.DefaultSession{
 		ExpiresAt:                   map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
 		JWKThumbprint:               jkt,
 		ClientCertificateThumbprint: x5t,
-	}
-	request.GrantScope("authelia:oauth2:dynamic-client-registration")
-	request.GrantAudience(testEndpoint)
-
-	token, signature, err := strategy.GenerateAccessToken(ctx, request)
-	require.NoError(t, err)
-	require.NoError(t, store.CreateAccessTokenSession(ctx, signature, request))
-	registerTokenClient(t, ctx, store, request.Client)
-
-	return token
+	}, []string{testRegistrationScope}, []string{testEndpoint})
 }
 
 func newProofKey(t *testing.T) *jose.JSONWebKey {

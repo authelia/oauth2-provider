@@ -6,6 +6,7 @@ package oauth2_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -543,9 +544,7 @@ func TestNewBackChannelAuthenticationRequestRepeatedParameters(t *testing.T) {
 
 			form := url.Values{consts.FormParameterScope: {consts.ScopeOpenID}}
 
-			for key, values := range tc.form {
-				form[key] = values
-			}
+			maps.Copy(form, tc.form)
 
 			_, err := provider.NewBackChannelAuthenticationRequest(t.Context(), newRepeatedParametersPostRequest("https://auth.example.com/bc-authorize", form), &DefaultSession{})
 

@@ -67,7 +67,7 @@ func TestIntrospectionCallerAuthenticationFailureIsNotAnInactiveToken(t *testing
 		t.Run(sc.name, func(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
-					ctx := context.Background()
+					ctx := t.Context()
 
 					store, memory := sc.new()
 

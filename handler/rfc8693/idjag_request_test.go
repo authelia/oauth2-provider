@@ -105,13 +105,7 @@ func TestIDJAGRequestIDTokenSubjectAllowsScope(t *testing.T) {
 
 	jwtStrategy := &jwt.DefaultStrategy{Config: cfg, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}
 
-	handler := &IDTokenTypeHandler{
-		Config:             cfg,
-		Strategy:           jwtStrategy,
-		IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-		ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-		Storage:            store,
-	}
+	handler := newIDTokenSubjectHandler(cfg, jwtStrategy, store)
 
 	idToken := createJWT(t.Context(), client, jwtStrategy, jwt.MapClaims{
 		consts.ClaimSubject:        idjagSubject,

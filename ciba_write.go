@@ -25,9 +25,8 @@ func (f *Fosite) WriteBackChannelAuthenticationResponse(ctx context.Context, rw 
 		return
 	}
 
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 
 	f.writeDPoPNonceOnSuccess(ctx, rw, request)
 
@@ -53,19 +52,14 @@ func (f *Fosite) WriteBackChannelAuthenticationError(ctx context.Context, rw htt
 		rfc = rfc.WithLocalizer(f.Config.GetMessageCatalog(ctx), getLangFromRequester(request))
 	}
 
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 
 	// The 'use_dpop_nonce' error carries the nonce to retry with in the DPoP-Nonce header.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9449#section-8
 	if f.isErrUseDPoPNonce(ctx, err) {
-		if strategy := f.Config.GetDPoPStrategy(ctx); strategy != nil {
-			if nonce, nonceErr := strategy.NewDPoPNonce(ctx); nonceErr == nil {
-				rw.Header().Set(consts.HeaderDPoPNonce, nonce)
-			}
-		}
+		f.setDPoPNonceHeader(ctx, rw)
 	}
 
 	rfc = withClientAuthenticationStatus(rw, rfc)

@@ -5,7 +5,6 @@
 package jwt
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -21,8 +20,7 @@ import (
 func TestSearchJWKSOptionalMembers(t *testing.T) {
 	rsaKey := &mustRSAKey(t, 2048).PublicKey
 	ecKey := func(curve elliptic.Curve) *ecdsa.PublicKey {
-		key, err := ecdsa.GenerateKey(curve, rand.Reader)
-		require.NoError(t, err)
+		key := mustECDSAKey(t, curve)
 
 		return &key.PublicKey
 	}
@@ -105,7 +103,7 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 
 		keySig := &jose.JSONWebKey{KeyID: "s", Use: "sig", Algorithm: "RS256", Key: mustRSAKey(t, 2048)}
 
-		_, _, err = EncodeNestedCompactEncrypted(context.Background(), MapClaims{"sub": "peter"}, &Headers{}, &Headers{}, keySig, keyEnc, jose.A128CBC_HS256)
+		_, _, err = EncodeNestedCompactEncrypted(t.Context(), MapClaims{"sub": "peter"}, &Headers{}, &Headers{}, keySig, keyEnc, jose.A128CBC_HS256)
 
 		assert.NoError(t, err)
 	})
@@ -113,10 +111,10 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 	t.Run("ShouldNotUseABareKeyOfTheIssuer", func(t *testing.T) {
 		issuer := NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{KeyID: "a", Key: rsaKey}}})
 
-		_, err := issuer.GetIssuerJWK(context.Background(), "", "RS256", "sig")
+		_, err := issuer.GetIssuerJWK(t.Context(), "", "RS256", "sig")
 		assert.Error(t, err)
 
-		_, err = issuer.GetIssuerStrictJWK(context.Background(), "", "RS256", "sig")
+		_, err = issuer.GetIssuerStrictJWK(t.Context(), "", "RS256", "sig")
 		assert.Error(t, err)
 	})
 }

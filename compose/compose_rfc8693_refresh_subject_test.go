@@ -544,7 +544,7 @@ func newRefreshSubjectFixture(t *testing.T, newStore func() (refreshSubjectStore
 		},
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewOAuth2HMACStrategy(config)
 
 	token, signature, err := strategy.GenerateRefreshToken(ctx, grant)

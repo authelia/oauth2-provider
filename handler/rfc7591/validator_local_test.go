@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -612,7 +611,7 @@ func TestLocalValidator(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validator.ValidateClientRegistrationMetadata(context.Background(), nil, tc.metadata)
+			err := validator.ValidateClientRegistrationMetadata(t.Context(), nil, tc.metadata)
 
 			if tc.expected == "" {
 				require.NoError(t, err)
@@ -1400,7 +1399,7 @@ func TestLocalValidatorRejectsAnAuthMethodWithoutItsCredentials(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := tc.validator.ValidateClientRegistrationMetadata(context.Background(), nil, &oauth2.ClientRegistrationMetadata{
+			err := tc.validator.ValidateClientRegistrationMetadata(t.Context(), nil, &oauth2.ClientRegistrationMetadata{
 				RedirectURIs:            []string{"https://example.com/cb"},
 				TokenEndpointAuthMethod: consts.ClientAuthMethodPrivateKeyJWT,
 			})

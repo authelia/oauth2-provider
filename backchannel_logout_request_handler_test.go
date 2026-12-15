@@ -6,14 +6,11 @@ package oauth2_test
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -83,10 +80,10 @@ func TestSendBackChannelLogout_DeliversAndAcceptsOKAndNoContent(t *testing.T) {
 
 			require.Len(t, *tokens, 1)
 
-			header := decodeLogoutTokenHeader(t, (*tokens)[0])
+			header := testDecodeJWTHeader(t, (*tokens)[0])
 			assert.Equal(t, "logout+jwt", header["typ"])
 
-			claims := decodeLogoutToken(t, (*tokens)[0])
+			claims := testDecodeJWTPayload(t, (*tokens)[0])
 
 			assert.Equal(t, "alice", claims["sub"])
 			assert.Equal(t, "session-1", claims["sid"])
@@ -209,7 +206,7 @@ func TestSendBackChannelLogout_MintsDistinctJTIPerClient(t *testing.T) {
 	require.Len(t, results, 2)
 	require.Len(t, *tokens, 2)
 
-	first, second := decodeLogoutToken(t, (*tokens)[0]), decodeLogoutToken(t, (*tokens)[1])
+	first, second := testDecodeJWTPayload(t, (*tokens)[0]), testDecodeJWTPayload(t, (*tokens)[1])
 
 	assert.NotEqual(t, first["jti"], second["jti"])
 
@@ -252,7 +249,7 @@ func TestSendBackChannelLogout_LogoutTokenLifespan(t *testing.T) {
 			require.NoError(t, results[0].Err)
 			require.Len(t, *tokens, 1)
 
-			claims := decodeLogoutToken(t, (*tokens)[0])
+			claims := testDecodeJWTPayload(t, (*tokens)[0])
 
 			exp, ok := claims["exp"].(float64)
 			require.True(t, ok)
@@ -268,10 +265,10 @@ func TestSendBackChannelLogout_LogoutTokenLifespan(t *testing.T) {
 func TestSendBackChannelLogout_ResultsFollowInputOrder(t *testing.T) {
 	f, _ := newBCLProvider(t)
 
-	var counter int64
+	var counter atomic.Int64
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if atomic.AddInt64(&counter, 1) == 1 {
+		if counter.Add(1) == 1 {
 			time.Sleep(100 * time.Millisecond)
 		}
 
@@ -332,7 +329,7 @@ func TestSendBackChannelLogout_RespectsConcurrencyLimit(t *testing.T) {
 
 	clients := make([]oauth2.Client, 0, 10)
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		clients = append(clients, bclClient("rp-"+strconv.Itoa(i), server.URL, false))
 	}
 
@@ -402,10 +399,10 @@ func TestSendBackChannelLogout_ReportsSigningFailure(t *testing.T) {
 func TestSendBackChannelLogout_DoesNotFollowRedirects(t *testing.T) {
 	f, _ := newBCLProvider(t)
 
-	var secondContacted int32
+	var secondContacted atomic.Int32
 
 	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&secondContacted, 1)
+		secondContacted.Add(1)
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(second.Close)
@@ -426,7 +423,7 @@ func TestSendBackChannelLogout_DoesNotFollowRedirects(t *testing.T) {
 	assert.Equal(t, http.StatusTemporaryRedirect, results[0].Status)
 	assert.Error(t, results[0].Err)
 
-	assert.Zero(t, atomic.LoadInt32(&secondContacted))
+	assert.Zero(t, secondContacted.Load())
 }
 
 func TestSendBackChannelLogout_DocumentClientUsesGuardedClient(t *testing.T) {
@@ -500,7 +497,7 @@ func TestSendBackChannelLogout_SpecialUseAddressGuard(t *testing.T) {
 }
 
 func TestRetryableHTTPClientFieldCount(t *testing.T) {
-	assert.Equal(t, 13, reflect.TypeOf(retryablehttp.Client{}).NumField(),
+	assert.Equal(t, 13, reflect.TypeFor[retryablehttp.Client]().NumField(),
 		"retryablehttp.Client's field count changed: review backChannelLogoutHTTPClient in backchannel_logout_request_handler.go")
 }
 
@@ -513,11 +510,7 @@ func newBCLProvider(t *testing.T) (*oauth2.Fosite, *oauth2.Config) {
 
 	config.BackChannelLogoutTokenStrategy = &openid.DefaultStrategy{Strategy: jwtStrategy, Config: config}
 
-	client := retryablehttp.NewClient()
-	client.RetryMax = 0
-	client.Logger = nil
-
-	config.HTTPClient = client
+	config.HTTPClient = guardTestHTTPClient()
 
 	return &oauth2.Fosite{Store: storage.NewMemoryStore(), Config: config}, config
 }
@@ -555,36 +548,6 @@ func bclServer(t *testing.T, status int) (server *httptest.Server, tokens *[]str
 	t.Cleanup(server.Close)
 
 	return server, &collected
-}
-
-func decodeLogoutToken(t *testing.T, token string) map[string]any {
-	t.Helper()
-
-	parts := strings.Split(token, ".")
-	require.Len(t, parts, 3)
-
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	require.NoError(t, err)
-
-	claims := map[string]any{}
-	require.NoError(t, json.Unmarshal(payload, &claims))
-
-	return claims
-}
-
-func decodeLogoutTokenHeader(t *testing.T, token string) map[string]any {
-	t.Helper()
-
-	parts := strings.Split(token, ".")
-	require.Len(t, parts, 3)
-
-	header, err := base64.RawURLEncoding.DecodeString(parts[0])
-	require.NoError(t, err)
-
-	claims := map[string]any{}
-	require.NoError(t, json.Unmarshal(header, &claims))
-
-	return claims
 }
 
 type bclLifespanClient struct {

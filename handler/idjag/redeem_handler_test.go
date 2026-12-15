@@ -65,7 +65,7 @@ func TestRedeemHandlerGrantTypesSupported(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &idjag.RedeemHandler{Config: tc.config}
 
-			assert.Equal(t, tc.expected, h.GrantTypesSupported(context.Background()))
+			assert.Equal(t, tc.expected, h.GrantTypesSupported(t.Context()))
 		})
 	}
 }
@@ -177,12 +177,7 @@ func TestRedeemHandlerValidation(t *testing.T) {
 		{name: "ShouldRejectUntrustedIssuer", mutate: func(c map[string]any) { c["iss"] = redeemEvil }, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldDenyClientNotPermittedForIssuer", setup: excludeRedeemClient, err: oauth2.ErrAccessDenied},
 		{name: "ShouldRejectExpiredGrantOfClientNotPermittedForIssuer", setup: excludeRedeemClient, mutate: func(c map[string]any) { c["exp"] = time.Now().Add(-time.Minute).Unix() }, err: oauth2.ErrInvalidGrant},
-		{name: "ShouldRejectForgedGrantOfClientNotPermittedForIssuer", setup: excludeRedeemClient, forge: func(t *testing.T, f *redeemFixture, _ string, claims map[string]any) string {
-			other, err := rsa.GenerateKey(rand.Reader, 2048)
-			require.NoError(t, err)
-
-			return (&redeemFixture{private: other}).sign(t, claims, "", "", "")
-		}, err: oauth2.ErrInvalidGrant},
+		{name: "ShouldRejectForgedGrantOfClientNotPermittedForIssuer", setup: excludeRedeemClient, forge: forgeWithAnotherKey, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectSelfIssued", setup: func(store *storage.MemoryStore) {
 			trusted := store.IDJAGTrustedIssuers[redeemIssuer]
 			trusted.Issuer = redeemAudience
@@ -200,33 +195,10 @@ func TestRedeemHandlerValidation(t *testing.T) {
 		{name: "ShouldRejectAuthorizationDetailsClaim", mutate: func(c map[string]any) { c[consts.ClaimAuthorizationDetails] = []any{} }, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectUnlistedAlgorithm", alg: jose.PS256, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectSymmetricAlgorithm", alg: jose.HS256, err: oauth2.ErrInvalidGrant},
-		{name: "ShouldAcceptKeyWithoutUseOrAlg", setup: func(store *storage.MemoryStore) {
-			trusted := store.IDJAGTrustedIssuers[redeemIssuer]
-			key := trusted.JSONWebKeys.Keys[0]
-			key.Use, key.Algorithm = "", ""
-			trusted.JSONWebKeys = &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key}}
-			store.IDJAGTrustedIssuers[redeemIssuer] = trusted
-		}, subject: redeemSubject, scopes: []string{redeemRead, redeemHistory}},
-		{name: "ShouldRejectKeyWithMismatchedAlg", setup: func(store *storage.MemoryStore) {
-			trusted := store.IDJAGTrustedIssuers[redeemIssuer]
-			key := trusted.JSONWebKeys.Keys[0]
-			key.Algorithm = string(jose.ES256)
-			trusted.JSONWebKeys = &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key}}
-			store.IDJAGTrustedIssuers[redeemIssuer] = trusted
-		}, err: oauth2.ErrInvalidGrant},
-		{name: "ShouldRejectKeyForEncryptionUse", setup: func(store *storage.MemoryStore) {
-			trusted := store.IDJAGTrustedIssuers[redeemIssuer]
-			key := trusted.JSONWebKeys.Keys[0]
-			key.Use = "enc"
-			trusted.JSONWebKeys = &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key}}
-			store.IDJAGTrustedIssuers[redeemIssuer] = trusted
-		}, err: oauth2.ErrInvalidGrant},
-		{name: "ShouldRejectSignatureFromAnotherKey", forge: func(t *testing.T, f *redeemFixture, _ string, claims map[string]any) string {
-			other, err := rsa.GenerateKey(rand.Reader, 2048)
-			require.NoError(t, err)
-
-			return (&redeemFixture{private: other}).sign(t, claims, "", "", "")
-		}, err: oauth2.ErrInvalidGrant},
+		{name: "ShouldAcceptKeyWithoutUseOrAlg", setup: withRedeemKey(func(key *jose.JSONWebKey) { key.Use, key.Algorithm = "", "" }), subject: redeemSubject, scopes: []string{redeemRead, redeemHistory}},
+		{name: "ShouldRejectKeyWithMismatchedAlg", setup: withRedeemKey(func(key *jose.JSONWebKey) { key.Algorithm = string(jose.ES256) }), err: oauth2.ErrInvalidGrant},
+		{name: "ShouldRejectKeyForEncryptionUse", setup: withRedeemKey(func(key *jose.JSONWebKey) { key.Use = "enc" }), err: oauth2.ErrInvalidGrant},
+		{name: "ShouldRejectSignatureFromAnotherKey", forge: forgeWithAnotherKey, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectTamperedPayload", forge: func(t *testing.T, _ *redeemFixture, assertion string, claims map[string]any) string {
 			claims[consts.ClaimSubject] = "attacker"
 
@@ -951,15 +923,6 @@ func TestRedeemHandlerRejectsATransientSubjectIdentifier(t *testing.T) {
 	require.ErrorIs(t, fixture.handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrInvalidGrant)
 }
 
-func TestRedeemHandlerSurfacesAccessDeniedFromStorage(t *testing.T) {
-	fixture := newRedeemFixture(t, false)
-	fixture.handler.Storage = deniedSubjectStorage{RedeemStorage: fixture.store}
-
-	request := newRedeemRequest(fixture.store.Clients[redeemClient], fixture.sign(t, fixture.claims(), "", "", ""), nil)
-
-	require.ErrorIs(t, fixture.handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrAccessDenied)
-}
-
 func TestRedeemHandlerPopulateBoundTokenEndpointResponse(t *testing.T) {
 	fixture := newRedeemFixture(t, true)
 
@@ -1066,13 +1029,28 @@ func TestRedeemHandlerAuthorizationDetails(t *testing.T) {
 	}
 }
 
-func TestRedeemHandlerRejectsANilTrustedIssuer(t *testing.T) {
-	fixture := newRedeemFixture(t, false)
-	fixture.handler.Storage = nilTrustedIssuerStorage{RedeemStorage: fixture.store}
+func TestRedeemHandlerStorageOutcomes(t *testing.T) {
+	testCases := []struct {
+		name    string
+		storage func(store idjag.RedeemStorage) idjag.RedeemStorage
+		err     error
+	}{
+		{"ShouldSurfaceAccessDeniedFromStorage", func(store idjag.RedeemStorage) idjag.RedeemStorage { return deniedSubjectStorage{RedeemStorage: store} }, oauth2.ErrAccessDenied},
+		{"ShouldRejectANilTrustedIssuer", func(store idjag.RedeemStorage) idjag.RedeemStorage {
+			return nilTrustedIssuerStorage{RedeemStorage: store}
+		}, oauth2.ErrServerError},
+	}
 
-	request := newRedeemRequest(fixture.store.Clients[redeemClient], fixture.sign(t, fixture.claims(), "", "", ""), nil)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newRedeemFixture(t, false)
+			fixture.handler.Storage = tc.storage(fixture.store)
 
-	require.ErrorIs(t, fixture.handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrServerError)
+			request := newRedeemRequest(fixture.store.Clients[redeemClient], fixture.sign(t, fixture.claims(), "", "", ""), nil)
+
+			require.ErrorIs(t, fixture.handler.HandleTokenEndpointRequest(t.Context(), request), tc.err)
+		})
+	}
 }
 
 type redeemSession struct {
@@ -1280,6 +1258,23 @@ func (f *redeemFixture) signWithoutKeyID(t *testing.T, claims map[string]any) st
 	require.NoError(t, err)
 
 	return raw
+}
+
+func withRedeemKey(mutate func(key *jose.JSONWebKey)) func(store *storage.MemoryStore) {
+	return func(store *storage.MemoryStore) {
+		trusted := store.IDJAGTrustedIssuers[redeemIssuer]
+		key := trusted.JSONWebKeys.Keys[0]
+		mutate(&key)
+		trusted.JSONWebKeys = &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key}}
+		store.IDJAGTrustedIssuers[redeemIssuer] = trusted
+	}
+}
+
+func forgeWithAnotherKey(t *testing.T, _ *redeemFixture, _ string, claims map[string]any) string {
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	return (&redeemFixture{private: other}).sign(t, claims, "", "", "")
 }
 
 func excludeRedeemClient(store *storage.MemoryStore) {

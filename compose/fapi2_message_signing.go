@@ -93,7 +93,7 @@ func (v *fapi2Violations) signedRequests(ctx context.Context, config oauth2.Conf
 		v.fail(section, "signed request objects must be sent to the pushed authorization request endpoint, but RequirePushedAuthorizationRequests is not set")
 	}
 
-	if !fapi2Registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx)) {
+	if !registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx)) {
 		v.fail(section, "signed request objects must be sent to the pushed authorization request endpoint, but the pushed authorization request handler is not registered")
 	}
 
@@ -109,9 +109,7 @@ func (v *fapi2Violations) signedRequests(ctx context.Context, config oauth2.Conf
 		v.fail(section, "the request object lifetime must be bounded to at most %s, but is bounded to %s", fapi2MaximumRequestObjectLifetime, lifetime)
 	}
 
-	if algs := config.GetRequestObjectSigningAlgValues(ctx); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-		v.fail(section, "the request object algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-	}
+	v.permittedAlgs(section, "request object", config.GetRequestObjectSigningAlgValues(ctx), oauth2.FAPI2SecurityProfileSigningAlgValues)
 }
 
 func (v *fapi2Violations) signedResponses(ctx context.Context, config oauth2.Configurator) {

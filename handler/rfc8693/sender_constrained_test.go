@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -160,14 +159,7 @@ func runBindingExchange(t *testing.T, store rfc8693ExchangeStore, subject, actor
 
 	config, coreStrategy := newBindingExchangeConfig()
 
-	handler := &AccessTokenTypeHandler{
-		Config:               config,
-		AccessTokenLifespan:  5 * time.Minute,
-		RefreshTokenLifespan: 5 * time.Minute,
-		CoreStrategy:         coreStrategy,
-		ScopeStrategy:        config.ScopeStrategy,
-		Storage:              store,
-	}
+	handler := newAccessTokenTypeHandler(config, store, coreStrategy)
 
 	client := store.GetClients()["my-client"]
 	subjectToken := createBoundAccessToken(t.Context(), coreStrategy, store, store.GetClients()["custom-lifespan-client"], subject)
@@ -185,22 +177,12 @@ func runBindingExchange(t *testing.T, store rfc8693ExchangeStore, subject, actor
 
 	session = &DefaultSession{DefaultSession: &openid.DefaultSession{}}
 
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  client,
-			Form:    form,
-			Session: session,
-		},
-	}
+	request := newExchangeRequest(t, client, session, form)
 
 	return session, handler.HandleTokenEndpointRequest(t.Context(), request)
 }
 
 func createBoundAccessToken(ctx context.Context, coreStrategy hoauth2.CoreStrategy, store hoauth2.AccessTokenStorage, client oauth2.Client, bind func(session *oauth2.DefaultSession)) string {
-	client = permittingOwner(client)
-
 	session := &oauth2.DefaultSession{
 		Username: "peter",
 		Subject:  "peter",
@@ -217,20 +199,13 @@ func createBoundAccessToken(ctx context.Context, coreStrategy hoauth2.CoreStrate
 		GrantTypes: oauth2.Arguments{"password"},
 		Request: oauth2.Request{
 			Session: session,
-			Client:  client,
+			Client:  permittingOwner(client),
 		},
 	}
 
 	grantFixtureAudience(request)
 
-	token, signature, err := coreStrategy.GenerateAccessToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	} else if err = store.CreateAccessTokenSession(ctx, signature, request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
+	return mustStoreAccessToken(ctx, coreStrategy, store, request)
 }
 
 func newBindingExchangeConfig() (config *oauth2.Config, coreStrategy hoauth2.CoreStrategy) {

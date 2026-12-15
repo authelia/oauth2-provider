@@ -95,15 +95,7 @@ func MustCertificateAndKey(opts CertificateOptions) (*x509.Certificate, *rsa.Pri
 		parent, signer = opts.Issuer, opts.IssuerKey
 	}
 
-	der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
-	if err != nil {
-		panic(err)
-	}
+	der := must(x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer))
 
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		panic(err)
-	}
-
-	return cert, key
+	return must(x509.ParseCertificate(der)), key
 }

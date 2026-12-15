@@ -239,9 +239,9 @@ func TestParseRequestedClaims(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.maximum, oauth2.GetClaimsParameterMaxLength(context.Background(), tc.config))
+			assert.Equal(t, tc.maximum, oauth2.GetClaimsParameterMaxLength(t.Context(), tc.config))
 
-			claims, err := oauth2.ParseRequestedClaims(context.Background(), tc.config, url.Values{"claims": tc.raw})
+			claims, err := oauth2.ParseRequestedClaims(t.Context(), tc.config, url.Values{"claims": tc.raw})
 
 			if tc.rejected {
 				require.Error(t, err)

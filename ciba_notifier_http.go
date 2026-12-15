@@ -11,12 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/hashicorp/go-retryablehttp"
 
@@ -93,33 +91,7 @@ func backChannelNotificationClient(notification *BackChannelNotification) (clien
 }
 
 func newBackChannelBaseHTTPClient() (client *retryablehttp.Client) {
-	dialer := &net.Dialer{
-		Timeout:   5 * time.Second,
-		KeepAlive: 30 * time.Second,
-	}
-
-	return &retryablehttp.Client{
-		HTTPClient: &http.Client{
-			Transport: &http.Transport{
-				DialContext:           dialer.DialContext,
-				ForceAttemptHTTP2:     true,
-				MaxIdleConns:          16,
-				MaxConnsPerHost:       4,
-				IdleConnTimeout:       90 * time.Second,
-				TLSHandshakeTimeout:   5 * time.Second,
-				ResponseHeaderTimeout: 5 * time.Second,
-				TLSClientConfig:       newBackChannelTLSConfig(),
-			},
-			Timeout: 10 * time.Second,
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
-		RetryMax:     0,
-		CheckRetry:   noRetrySpecialUseAddress(retryablehttp.DefaultRetryPolicy),
-		Backoff:      retryablehttp.DefaultBackoff,
-		ErrorHandler: retryablehttp.PassthroughErrorHandler,
-	}
+	return newRetryableBackChannelHTTPClient(nil, newBackChannelTLSConfig())
 }
 
 func newBackChannelTLSConfig() *tls.Config {

@@ -72,7 +72,7 @@ func (f *Fosite) NewIntrospectionRequest(ctx context.Context, r *http.Request, s
 
 	jwtRequested := acceptsIntrospectionJWT(r)
 
-	use, ar, err := f.IntrospectToken(ctx, token, TokenUse(tokenTypeHint), session, RemoveEmpty(strings.Split(r.PostForm.Get(consts.FormParameterScope), " "))...)
+	use, ar, err := f.IntrospectToken(ctx, token, TokenUse(tokenTypeHint), session, splitSpaceDelimited(r.PostForm.Get(consts.FormParameterScope))...)
 	if err != nil {
 		// A failure of the server says nothing about the token, so it is not answered as an inactive token.
 		if failure, ok := IntrospectionServerFailure(err); ok {

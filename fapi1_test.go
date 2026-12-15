@@ -5,7 +5,7 @@
 package oauth2
 
 import (
-	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"testing"
@@ -245,9 +245,7 @@ func TestFAPI1AuthorizeRequest(t *testing.T) {
 				consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow},
 			}
 
-			for k, v := range tc.query {
-				query[k] = v
-			}
+			maps.Copy(query, tc.query)
 
 			if query.Get(consts.FormParameterRedirectURI) == "" {
 				query.Del(consts.FormParameterRedirectURI)
@@ -279,12 +277,10 @@ func TestFAPI1AdvancedPushedPKCE(t *testing.T) {
 	request := &AuthorizeRequest{
 		ResponseTypes: Arguments{consts.ResponseTypeAuthorizationCodeFlow},
 		State:         "strong-enough-state",
-		Request: Request{
-			Client: client,
-			Form: url.Values{
-				consts.FormParameterRedirectURI:  {testFAPI1RedirectURI},
-				consts.FormParameterResponseMode: {consts.ResponseModeJWT},
-			},
+		Client:        client,
+		Form: url.Values{
+			consts.FormParameterRedirectURI:  {testFAPI1RedirectURI},
+			consts.FormParameterResponseMode: {consts.ResponseModeJWT},
 		},
 	}
 
@@ -297,12 +293,12 @@ func TestFAPI1AdvancedPushedPKCE(t *testing.T) {
 }
 
 func TestFAPI1SecurityProfileContext(t *testing.T) {
-	ctx := newSecurityProfileContext(context.Background(), &Config{FAPI1SecurityProfile: FAPI1SecurityProfileAdvanced, FAPI2SecurityProfile: true})
+	ctx := newSecurityProfileContext(t.Context(), &Config{FAPI1SecurityProfile: FAPI1SecurityProfileAdvanced, FAPI2SecurityProfile: true})
 
 	assert.True(t, IsFAPI2SecurityProfile(ctx, nil))
 	assert.Equal(t, []string{"PS256", "ES256"}, SecurityProfileSigningAlgValues(ctx, nil, nil))
 
-	assert.Equal(t, context.Background(), newSecurityProfileContext(context.Background(), &Config{}))
+	assert.Equal(t, t.Context(), newSecurityProfileContext(t.Context(), &Config{}))
 }
 
 func TestFAPI1AdvancedNonceAndState(t *testing.T) {
@@ -347,9 +343,11 @@ func TestFAPI1AdvancedNonceAndState(t *testing.T) {
 			}
 
 			request := &AuthorizeRequest{
-				ResponseTypes: tc.responseTypes,
-				State:         tc.state,
-				Request:       Request{Client: client, Form: form, RequestedScope: scopes},
+				ResponseTypes:  tc.responseTypes,
+				State:          tc.state,
+				Client:         client,
+				Form:           form,
+				RequestedScope: scopes,
 			}
 
 			err := validateFAPI1AuthorizeRequest(t.Context(), &Config{}, request, tc.pushed)

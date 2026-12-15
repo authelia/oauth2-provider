@@ -579,7 +579,7 @@ func newGrantManagementAPIHarness(t *testing.T, stores func() (any, *storage.Mem
 		}
 	}
 
-	return &grantManagementAPIHarness{t: t, ctx: context.Background(), provider: provider, config: config, memory: memory}
+	return &grantManagementAPIHarness{t: t, ctx: t.Context(), provider: provider, config: config, memory: memory}
 }
 
 func (h *grantManagementAPIHarness) exchange(clientID string, form url.Values) (AccessResponder, error) {

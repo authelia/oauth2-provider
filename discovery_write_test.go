@@ -73,13 +73,13 @@ func TestDiscoveryHookRuns(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, hook.calls)
 	assert.Equal(t, "https://auth.example.com/check", marshalMembers(t, metadata)["check_session_iframe"])
 
-	oauth, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	oauth, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, 2, hook.calls)
@@ -87,7 +87,7 @@ func TestDiscoveryHookRuns(t *testing.T) {
 
 	hook.err = errors.New("boom")
 
-	_, err = provider.NewOpenIDConnectProviderMetadata(context.Background())
+	_, err = provider.NewOpenIDConnectProviderMetadata(t.Context())
 	assert.Error(t, err)
 }
 
@@ -100,7 +100,7 @@ func TestDiscoveryHookFAPI2SecurityProfileWithoutRS256(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{string(jose.ES256)}, metadata.IDTokenSigningAlgValuesSupported)
@@ -115,7 +115,7 @@ func TestDiscoveryHookFAPI2SecurityProfileWithoutIDTokenAlgorithms(t *testing.T)
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	_, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	_, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
 	assert.EqualError(t, err, "the discovery metadata hooks produced invalid metadata: the openid provider metadata requires 'id_token_signing_alg_values_supported'")
 }
@@ -152,7 +152,7 @@ func TestDiscoverySigningFAPI2SecurityProfile(t *testing.T) {
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 
@@ -203,9 +203,9 @@ func TestDiscoveryHookInvalidMetadataErrors(t *testing.T) {
 			)
 
 			if tc.openid {
-				metadata, err = provider.NewOpenIDConnectProviderMetadata(context.Background())
+				metadata, err = provider.NewOpenIDConnectProviderMetadata(t.Context())
 			} else {
-				metadata, err = provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+				metadata, err = provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			}
 
 			assert.Nil(t, metadata)
@@ -267,11 +267,11 @@ func TestDiscoverySignedMetadata(t *testing.T) {
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 
-				_, err = provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+				_, err = provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 				assert.EqualError(t, err, tc.err)
 
 				return
@@ -280,27 +280,16 @@ func TestDiscoverySignedMetadata(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEmpty(t, metadata.SignedMetadata)
 
-			oauth, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			oauth, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 			require.NotEmpty(t, oauth.SignedMetadata)
 
 			for _, token := range []string{metadata.SignedMetadata, oauth.SignedMetadata} {
-				parts := strings.Split(token, ".")
-				require.Len(t, parts, 3)
-
-				raw, err := base64.RawURLEncoding.DecodeString(parts[0])
-				require.NoError(t, err)
-
-				header := map[string]any{}
-				require.NoError(t, json.Unmarshal(raw, &header))
+				header := testDecodeJWTHeader(t, token)
 
 				assert.Equal(t, tc.expected, header["alg"])
 
-				raw, err = base64.RawURLEncoding.DecodeString(parts[1])
-				require.NoError(t, err)
-
-				claims := map[string]any{}
-				require.NoError(t, json.Unmarshal(raw, &claims))
+				claims := testDecodeJWTPayload(t, token)
 
 				assert.Equal(t, "https://auth.example.com", claims["iss"])
 				assert.Contains(t, claims, "token_endpoint")
@@ -314,14 +303,14 @@ func TestWriteDiscoveryResponse(t *testing.T) {
 	provider := compose.ComposeAllEnabled(newDiscoveryAllEnabledConfig(), storage.NewMemoryStore(), gen.MustRSAKey())
 
 	rw := httptest.NewRecorder()
-	provider.WriteDiscoveryResponse(context.Background(), rw, map[string]any{"issuer": "https://auth.example.com"})
+	provider.WriteDiscoveryResponse(t.Context(), rw, map[string]any{"issuer": "https://auth.example.com"})
 
 	assert.Equal(t, http.StatusOK, rw.Code)
 	assert.Equal(t, "application/json;charset=UTF-8", rw.Header().Get("Content-Type"))
 	assert.JSONEq(t, `{"issuer":"https://auth.example.com"}`, rw.Body.String())
 
 	rw = httptest.NewRecorder()
-	provider.WriteDiscoveryResponse(context.Background(), rw, map[string]any{"x": make(chan int)})
+	provider.WriteDiscoveryResponse(t.Context(), rw, map[string]any{"x": make(chan int)})
 
 	assert.Equal(t, http.StatusInternalServerError, rw.Code)
 	assert.Empty(t, rw.Body.String())

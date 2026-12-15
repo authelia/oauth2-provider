@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,7 +14,7 @@ import (
 )
 
 func TestBearerAuthorizationParity(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	testCases := []struct {
 		name      string
@@ -101,7 +100,7 @@ func TestBearerAuthorizationParity(t *testing.T) {
 }
 
 func TestBearerAuthorizationIndistinguishableFailures(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 	r := httptest.NewRequest(http.MethodPost, "https://as.example.com/endpoint", nil)
 	auth := BearerAuthorization{Audiences: []string{"urn:aud"}}
@@ -121,7 +120,7 @@ func TestBearerAuthorizationIndistinguishableFailures(t *testing.T) {
 }
 
 func TestBearerAuthorizationScopeDisclosesNothingElse(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := ValidateBearerAuthorization(ctx, &Config{}, nil, httptest.NewRequest(http.MethodPost, "https://as.example.com/endpoint", nil),
 		newBearerRequester([]string{"read"}, []string{"urn:wrong"}), "token",
@@ -132,7 +131,7 @@ func TestBearerAuthorizationScopeDisclosesNothingElse(t *testing.T) {
 }
 
 func TestBearerAuthorizationEnforcementPrecedesScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	r := httptest.NewRequest(http.MethodPost, "https://as.example.com/endpoint", nil)
 	auth := BearerAuthorization{Audiences: []string{"urn:aud"}, Scopes: []string{"urn:need"}}
 

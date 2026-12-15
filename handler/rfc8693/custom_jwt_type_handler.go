@@ -757,10 +757,8 @@ func validateCustomJWTAudience(request oauth2.AccessRequester, validation *JWTVa
 		return nil
 	}
 
-	for _, audience := range validation.ExpectedAudience {
-		if claims.VerifyAudience(audience, true) {
-			return nil
-		}
+	if slices.ContainsFunc(validation.ExpectedAudience, func(audience string) bool { return claims.VerifyAudience(audience, true) }) {
+		return nil
 	}
 
 	return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'aud' from token must include the OAuth 2.0 Client '%s' or an expected audience of the token type.", clientID))

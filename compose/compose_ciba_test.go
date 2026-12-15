@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,15 +23,13 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc8705"
 	"authelia.com/provider/oauth2/handler/rfc9449"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
-	"authelia.com/provider/oauth2/token/jwt"
 )
 
 func TestComposeCIBAFactories(t *testing.T) {
 	config := &oauth2.Config{GlobalSecret: []byte("some-cool-secret-that-is-32bytes")}
 
-	_ = Compose(config, storage.NewMemoryStore(), newCIBATestStrategy(config),
+	_ = Compose(config, storage.NewMemoryStore(), newTestCommonStrategy(config),
 		CIBADecisionFactory,
 		CIBATokenFactory,
 		OpenIDConnectCIBAFactory,
@@ -53,17 +50,17 @@ func TestComposeCIBAFactories(t *testing.T) {
 	require.IsType(t, &openid.OpenIDConnectCIBAHandler{}, config.TokenEndpointHandlers[1])
 	assert.IsType(t, &ciba.TokenHandler{}, config.TokenEndpointHandlers[1].(*openid.OpenIDConnectCIBAHandler).CodeTokenEndpointHandler)
 
-	assert.Nil(t, oauth2.SupportedGrantTypes(context.Background(), config))
+	assert.Nil(t, oauth2.SupportedGrantTypes(t.Context(), config))
 
 	config.EndpointURLs.BackChannelAuthentication = "https://op.example.com/bc-authorize"
 
-	assert.Equal(t, []string{"urn:openid:params:grant-type:ciba"}, oauth2.SupportedGrantTypes(context.Background(), config))
+	assert.Equal(t, []string{"urn:openid:params:grant-type:ciba"}, oauth2.SupportedGrantTypes(t.Context(), config))
 }
 
 func TestComposeBindingFactoriesRegisterBackChannelBindingHandlers(t *testing.T) {
 	config := &oauth2.Config{GlobalSecret: []byte("some-cool-secret-that-is-32bytes")}
 
-	_ = Compose(config, storage.NewMemoryStore(), newCIBATestStrategy(config),
+	_ = Compose(config, storage.NewMemoryStore(), newTestCommonStrategy(config),
 		DPoPTokenFactory,
 		RFC8705Factory,
 		OpenIDConnectKeyBindingFactory,
@@ -186,7 +183,7 @@ func TestComposePanicsWhenTheCIBAEndpointFactoryPrecedesTheOpenIDConnectCIBAFact
 	config := &oauth2.Config{GlobalSecret: []byte("some-cool-secret-that-is-32bytes")}
 
 	assert.Panics(t, func() {
-		_ = Compose(config, storage.NewMemoryStore(), newCIBATestStrategy(config), CIBAEndpointFactory, CIBADecisionFactory, CIBATokenFactory, OpenIDConnectCIBAFactory)
+		_ = Compose(config, storage.NewMemoryStore(), newTestCommonStrategy(config), CIBAEndpointFactory, CIBADecisionFactory, CIBATokenFactory, OpenIDConnectCIBAFactory)
 	})
 }
 
@@ -194,7 +191,7 @@ func TestComposePanicsWhenTheOpenIDConnectCIBAFactoryPrecedesTheCIBATokenFactory
 	config := &oauth2.Config{GlobalSecret: []byte("some-cool-secret-that-is-32bytes")}
 
 	assert.PanicsWithError(t, "oauth2: handlers are registered in an order which does not work: the openid.OpenIDConnectCIBAHandler (OpenIDConnectCIBAFactory) must be registered after the ciba.TokenEndpointHandler (CIBATokenFactory), as it requires the scopes the ciba.TokenEndpointHandler grants and computes the ID Token 'at_hash' claim from the access token it issues", func() {
-		_ = Compose(config, storage.NewMemoryStore(), newCIBATestStrategy(config), CIBADecisionFactory, OpenIDConnectCIBAFactory, CIBAEndpointFactory, CIBATokenFactory)
+		_ = Compose(config, storage.NewMemoryStore(), newTestCommonStrategy(config), CIBADecisionFactory, OpenIDConnectCIBAFactory, CIBAEndpointFactory, CIBATokenFactory)
 	})
 }
 
@@ -217,10 +214,10 @@ func TestComposeCIBAFactoriesServeThePollFlow(t *testing.T) {
 	var provider oauth2.Provider
 
 	require.NotPanics(t, func() {
-		provider = Compose(config, store, newCIBATestStrategy(config), CIBAFactories()...)
+		provider = Compose(config, store, newTestCommonStrategy(config), CIBAFactories()...)
 	})
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	newRequest := func(form url.Values) *http.Request {
 		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/", strings.NewReader(form.Encode()))
@@ -273,14 +270,4 @@ func TestComposeCIBAFactoriesServeThePollFlow(t *testing.T) {
 
 	assert.NotEmpty(t, token.GetAccessToken())
 	assert.NotEmpty(t, token.GetExtra(consts.AccessResponseIDToken))
-}
-
-func newCIBATestStrategy(config *oauth2.Config) *CommonStrategy {
-	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
-
-	return &CommonStrategy{
-		CoreStrategy:               NewOAuth2HMACStrategy(config),
-		OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(nil, strategy, config),
-		Strategy:                   strategy,
-	}
 }

@@ -24,13 +24,7 @@ import (
 )
 
 func TestRevokeTokenVerifiesTheToken(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	forge := func(prefix string) func(token string) string {
 		return func(token string) string {

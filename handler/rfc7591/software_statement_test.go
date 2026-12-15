@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -335,7 +334,7 @@ func TestApplySoftwareStatement(t *testing.T) {
 
 			metadata := &oauth2.ClientRegistrationMetadata{SoftwareStatement: tc.statement(t)}
 
-			err := applySoftwareStatement(context.Background(), config, metadata)
+			err := applySoftwareStatement(t.Context(), config, metadata)
 
 			if tc.err == nil {
 				require.NoError(t, err)
@@ -371,7 +370,7 @@ func TestApplySoftwareStatementMergesClaims(t *testing.T) {
 		Extra:             map[string]any{testStatementLargeNumberName: json.Number(testStatementLargeNumber)},
 	}
 
-	require.NoError(t, applySoftwareStatement(context.Background(), fixture.config(nil), metadata))
+	require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), metadata))
 
 	assert.Equal(t, testStatementClientName, metadata.ClientName)
 	assert.Equal(t, []string{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken}, metadata.GrantTypes)
@@ -433,7 +432,7 @@ func TestApplySoftwareStatementTakesPrecedenceOverCaseVariants(t *testing.T) {
 			metadata := &oauth2.ClientRegistrationMetadata{}
 			require.NoError(t, json.Unmarshal(body, metadata))
 
-			require.NoError(t, applySoftwareStatement(context.Background(), fixture.config(nil), metadata))
+			require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), metadata))
 
 			assert.Equal(t, tc.want, tc.get(metadata))
 			assert.Contains(t, metadata.SoftwareStatementMembers, tc.member)
@@ -451,7 +450,7 @@ func TestApplySoftwareStatementKeepsEmptyArrays(t *testing.T) {
 			SoftwareStatement:         fixture.sign(t, jwt.MapClaims{testMetadataClientName: testStatementClientName}),
 		}
 
-		require.NoError(t, applySoftwareStatement(context.Background(), fixture.config(nil), metadata))
+		require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), metadata))
 
 		assert.NotNil(t, metadata.AuthorizationDetailsTypes)
 		assert.Empty(t, metadata.AuthorizationDetailsTypes)
@@ -464,7 +463,7 @@ func TestApplySoftwareStatementKeepsEmptyArrays(t *testing.T) {
 			SoftwareStatement:         fixture.sign(t, jwt.MapClaims{"authorization_details_types": []any{"payment_initiation"}}),
 		}
 
-		require.NoError(t, applySoftwareStatement(context.Background(), fixture.config(nil), metadata))
+		require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), metadata))
 
 		assert.Equal(t, []string{"payment_initiation"}, metadata.AuthorizationDetailsTypes)
 	})
@@ -473,7 +472,7 @@ func TestApplySoftwareStatementKeepsEmptyArrays(t *testing.T) {
 func TestApplySoftwareStatementWithoutStatement(t *testing.T) {
 	metadata := &oauth2.ClientRegistrationMetadata{ClientName: testStatementUnchanged, SoftwareStatementMembers: []string{testMetadataClientName}}
 
-	require.NoError(t, applySoftwareStatement(context.Background(), &oauth2.Config{}, metadata))
+	require.NoError(t, applySoftwareStatement(t.Context(), &oauth2.Config{}, metadata))
 	assert.Equal(t, &oauth2.ClientRegistrationMetadata{ClientName: testStatementUnchanged}, metadata)
 }
 
@@ -509,7 +508,7 @@ func TestApplySoftwareStatementFAPI2SecurityProfile(t *testing.T) {
 
 			metadata := &oauth2.ClientRegistrationMetadata{SoftwareStatement: signSoftwareStatementWithAlg(t, tc.alg, tc.key, tc.kid, testStatementType, softwareStatementClaims(nil))}
 
-			err := applySoftwareStatement(context.Background(), config, metadata)
+			err := applySoftwareStatement(t.Context(), config, metadata)
 
 			if tc.reason == "" {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -537,14 +536,14 @@ func TestClientRegistrationHandlerSoftwareStatement(t *testing.T) {
 
 				responder := oauth2.NewClientRegistrationResponse()
 
-				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, responder))
+				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, responder))
 				assert.Equal(t, http.StatusCreated, responder.GetStatusCode())
 
 				values := responder.ToMap()
 				assert.Equal(t, testStatementClientName, values[testMetadataClientName])
 				assert.NotContains(t, values, "software_statement_members")
 
-				client, err := store.GetClient(context.Background(), responder.ClientID)
+				client, err := store.GetClient(t.Context(), responder.ClientID)
 				require.NoError(t, err)
 
 				vouched, ok := client.(oauth2.SoftwareStatementClient)
@@ -567,9 +566,9 @@ func TestClientRegistrationHandlerSoftwareStatement(t *testing.T) {
 
 				responder := oauth2.NewClientRegistrationResponse()
 
-				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, responder))
+				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, responder))
 
-				client, err := store.GetClient(context.Background(), responder.ClientID)
+				client, err := store.GetClient(t.Context(), responder.ClientID)
 				require.NoError(t, err)
 
 				vouched, ok := client.(oauth2.SoftwareStatementClient)
@@ -586,7 +585,7 @@ func TestClientRegistrationHandlerSoftwareStatement(t *testing.T) {
 					consts.ClientMetadataGrantTypes: []any{consts.GrantTypeAuthorizationCode, consts.GrantTypeClientCredentials},
 				})
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, oauth2.NewClientRegistrationResponse())
 
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), policyErrorPrefix+"The 'grant_types' value 'client_credentials' is not permitted by the registration policy.")
 				assert.Empty(t, memory.Clients)
@@ -601,7 +600,7 @@ func TestClientRegistrationHandlerSoftwareStatement(t *testing.T) {
 					consts.ClientMetadataRedirectURIs: []any{"http://client.example.com/cb"},
 				})
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, oauth2.NewClientRegistrationResponse())
 
 				require.ErrorIs(t, err, oauth2.ErrInvalidRedirectURI)
 				assert.Empty(t, memory.Clients)
@@ -613,7 +612,7 @@ func TestClientRegistrationHandlerSoftwareStatement(t *testing.T) {
 				requester := policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey)
 				requester.Metadata.SoftwareStatement = fixture.sign(t, nil)
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, oauth2.NewClientRegistrationResponse())
 
 				require.ErrorIs(t, err, oauth2.ErrUnapprovedSoftwareStatement)
 				assert.Empty(t, memory.Clients)
@@ -658,7 +657,7 @@ func TestClientConfigurationHandlerStoredSoftwareStatement(t *testing.T) {
 				require.NoError(t, policy.put(t, policy.token, metadata, responder))
 				assert.Equal(t, testStatementClientName, responder.ToMap()[testMetadataClientName])
 
-				client, err := policy.store.GetClient(context.Background(), policy.id)
+				client, err := policy.store.GetClient(t.Context(), policy.id)
 				require.NoError(t, err)
 
 				vouched, ok := client.(oauth2.SoftwareStatementClient)
@@ -678,13 +677,13 @@ func TestClientConfigurationHandlerStoredSoftwareStatement(t *testing.T) {
 			t.Run("ShouldVerifyAStoredStatementWithNoRecordOfVerification", func(t *testing.T) {
 				policy, statement := setup(t)
 
-				client, err := policy.store.GetClient(context.Background(), policy.id)
+				client, err := policy.store.GetClient(t.Context(), policy.id)
 				require.NoError(t, err)
 
 				legacy := *client.(*oauth2.DefaultRegisteredClient)
 				legacy.SoftwareStatementMembers = nil
 
-				require.NoError(t, policy.store.UpdateClient(context.Background(), policy.id, &legacy))
+				require.NoError(t, policy.store.UpdateClient(t.Context(), policy.id, &legacy))
 
 				metadata := policy.inPolicy("legacy")
 				metadata.SoftwareStatement = statement

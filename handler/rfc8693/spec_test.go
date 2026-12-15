@@ -5,7 +5,6 @@
 package rfc8693_test
 
 import (
-	"context"
 	"net/url"
 	"testing"
 	"time"
@@ -203,7 +202,7 @@ func TestSpec_2_1_CustomJWT_AudienceReplacesSessionAudience(t *testing.T) {
 	}
 
 	resp := oauth2.NewAccessResponse()
-	require.NoError(t, cjt.PopulateTokenEndpointResponse(context.Background(), req, resp))
+	require.NoError(t, cjt.PopulateTokenEndpointResponse(t.Context(), req, resp))
 
 	var rawClaims map[string]any
 
@@ -313,33 +312,17 @@ func TestSpec_2_2_2_Errors_OwnAccessTokenExchangeReturnsInvalidRequest(t *testin
 
 	coreStrategy := &hoauth2.HMACCoreStrategy{Enigma: &hmac.HMACStrategy{Config: cfg}, Config: cfg}
 
-	handler := &AccessTokenTypeHandler{
-		Config:               cfg,
-		AccessTokenLifespan:  5 * time.Minute,
-		RefreshTokenLifespan: 5 * time.Minute,
-		CoreStrategy:         coreStrategy,
-		ScopeStrategy:        cfg.ScopeStrategy,
-		Storage:              store,
-	}
+	handler := newAccessTokenTypeHandler(cfg, store, coreStrategy)
 
 	client := store.Clients["my-client"]
-	subjectToken := createAccessToken(context.Background(), coreStrategy, store, client)
+	subjectToken := createAccessToken(t.Context(), coreStrategy, store, client)
 
-	req := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: client,
-			Form: url.Values{
-				consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693AccessToken},
-				consts.FormParameterSubjectToken:     {subjectToken},
-			},
-			Session: newSpecSession("peter"),
-		},
-	}
+	req := newExchangeRequest(t, client, newSpecSession("peter"), url.Values{
+		consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693AccessToken},
+		consts.FormParameterSubjectToken:     {subjectToken},
+	})
 
-	err := handler.HandleTokenEndpointRequest(context.Background(), req)
+	err := handler.HandleTokenEndpointRequest(t.Context(), req)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 }
@@ -349,13 +332,7 @@ func TestSpec_RefreshTokenExchange_RejectsClientWithoutRefreshTokenGrant(t *test
 	store := storage.NewExampleStore()
 	coreStrategy := &hoauth2.HMACCoreStrategy{Enigma: &hmac.HMACStrategy{Config: cfg}, Config: cfg}
 
-	handler := &RefreshTokenTypeHandler{
-		Config:               cfg,
-		RefreshTokenLifespan: 5 * time.Minute,
-		CoreStrategy:         coreStrategy,
-		ScopeStrategy:        cfg.ScopeStrategy,
-		Storage:              store,
-	}
+	handler := newRefreshTokenTypeHandler(cfg, store, coreStrategy)
 
 	clientWithoutRefresh := &oauth2.DefaultClient{
 		ID:           "no-refresh-client",
@@ -364,22 +341,13 @@ func TestSpec_RefreshTokenExchange_RejectsClientWithoutRefreshTokenGrant(t *test
 		Scopes:       []string{"openid"},
 	}
 
-	req := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: clientWithoutRefresh,
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693RefreshToken},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693RefreshToken},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-			},
-			Session: newValidatedSpecSession("alice"),
-		},
-	}
+	req := newExchangeRequest(t, clientWithoutRefresh, newValidatedSpecSession("alice"), url.Values{
+		consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693RefreshToken},
+		consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693RefreshToken},
+		consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+	})
 
-	err := handler.PopulateTokenEndpointResponse(context.Background(), req, oauth2.NewAccessResponse())
+	err := handler.PopulateTokenEndpointResponse(t.Context(), req, oauth2.NewAccessResponse())
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrUnauthorizedClient)
 }
@@ -398,22 +366,13 @@ func TestSpec_RefreshTokenExchange_RejectsWhenRefreshScopeNotGranted(t *testing.
 		Storage:              store,
 	}
 
-	req := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: permittingOwner(newConfidentialClientWithRefresh()),
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693RefreshToken},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693RefreshToken},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-			},
-			Session: newValidatedSpecSession("alice"),
-		},
-	}
+	req := newExchangeRequest(t, permittingOwner(newConfidentialClientWithRefresh()), newValidatedSpecSession("alice"), url.Values{
+		consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693RefreshToken},
+		consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693RefreshToken},
+		consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+	})
 
-	err := handler.PopulateTokenEndpointResponse(context.Background(), req, oauth2.NewAccessResponse())
+	err := handler.PopulateTokenEndpointResponse(t.Context(), req, oauth2.NewAccessResponse())
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidScope)
 }
@@ -431,22 +390,13 @@ func TestSpec_2_4_Errors_CustomJWTNoSubjectReturnsServerError(t *testing.T) {
 		Extra:          map[string]any{},
 	}
 
-	req := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: store.Clients["my-client"],
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-			},
-			Session: session,
-		},
-	}
+	req := newExchangeRequest(t, store.Clients["my-client"], session, url.Values{
+		consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+		consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+		consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
+	})
 
-	err := cjt.PopulateTokenEndpointResponse(context.Background(), req, oauth2.NewAccessResponse())
+	err := cjt.PopulateTokenEndpointResponse(t.Context(), req, oauth2.NewAccessResponse())
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrServerError, "AS MUST NOT silently substitute requester id as the subject of the issued JWT")
 }
@@ -469,33 +419,17 @@ func TestSpec_2_4_Errors_CustomJWTUndeterminableAudienceReturnsInvalidTarget(t *
 
 	cjt := &CustomJWTTypeHandler{Config: cfg, Strategy: jwtStrategy, Storage: store}
 
-	req := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: store.Clients["my-client"],
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-				consts.FormParameterSubjectToken:       {createAccessToken(context.Background(), coreStrategy, store, store.Clients["custom-lifespan-client"])},
-			},
-			Session: newSpecSession("peter"),
-		},
-	}
+	req := newExchangeRequest(t, store.Clients["my-client"], newSpecSession("peter"), url.Values{
+		consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+		consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
+		consts.FormParameterSubjectToken:       {createAccessToken(t.Context(), coreStrategy, store, store.Clients["custom-lifespan-client"])},
+	})
 
-	access := &AccessTokenTypeHandler{
-		Config:               cfg,
-		AccessTokenLifespan:  5 * time.Minute,
-		RefreshTokenLifespan: 5 * time.Minute,
-		CoreStrategy:         coreStrategy,
-		ScopeStrategy:        cfg.ScopeStrategy,
-		Storage:              store,
-	}
+	access := newAccessTokenTypeHandler(cfg, store, coreStrategy)
 
-	require.NoError(t, access.HandleTokenEndpointRequest(context.Background(), req))
+	require.NoError(t, access.HandleTokenEndpointRequest(t.Context(), req))
 
-	err := cjt.PopulateTokenEndpointResponse(context.Background(), req, oauth2.NewAccessResponse())
+	err := cjt.PopulateTokenEndpointResponse(t.Context(), req, oauth2.NewAccessResponse())
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidTarget, "RFC 8707 §2: AS MUST NOT silently substitute requester id when audience is undeterminable")
 }
@@ -581,22 +515,12 @@ func newValidatedSpecSession(subject string) *DefaultSession {
 func newSpecRequest(t *testing.T, client oauth2.Client, session *DefaultSession, form url.Values) *oauth2.AccessRequest {
 	t.Helper()
 
-	merged := url.Values{
-		consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
-		consts.FormParameterSubjectToken:     {"opaque-subject-token"},
-		consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693AccessToken},
-	}
-
-	for k, vs := range form {
-		merged[k] = vs
-	}
-
 	return &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
 		Request: oauth2.Request{
 			ID:      uuid.New().String(),
 			Client:  client,
-			Form:    merged,
+			Form:    opaqueExchangeForm(form),
 			Session: session,
 		},
 	}
@@ -609,7 +533,7 @@ func runGrantHandler(t *testing.T, cfg *oauth2.Config, req *oauth2.AccessRequest
 		Config:           cfg,
 		ScopeStrategy:    cfg.ScopeStrategy,
 		AudienceStrategy: cfg.AudienceStrategy,
-		ResourceStrategy: cfg.GetResourceStrategy(context.Background()),
+		ResourceStrategy: cfg.GetResourceStrategy(t.Context()),
 	}
 
 	session, _ := req.GetSession().(Session)
@@ -621,7 +545,7 @@ func runGrantHandler(t *testing.T, cfg *oauth2.Config, req *oauth2.AccessRequest
 		actorToken = session.GetActorToken()
 	}
 
-	if err := h.HandleTokenEndpointRequest(context.Background(), req); err != nil {
+	if err := h.HandleTokenEndpointRequest(t.Context(), req); err != nil {
 		return err
 	}
 
@@ -633,7 +557,7 @@ func runGrantHandler(t *testing.T, cfg *oauth2.Config, req *oauth2.AccessRequest
 		session.SetActorToken(actorToken)
 	}
 
-	return h.PopulateTokenEndpointResponse(context.Background(), req, oauth2.NewAccessResponse())
+	return h.PopulateTokenEndpointResponse(t.Context(), req, oauth2.NewAccessResponse())
 }
 
 func runTokenExchange(t *testing.T, requestedType string) *oauth2.AccessResponse {
@@ -649,7 +573,7 @@ func runTokenExchange(t *testing.T, requestedType string) *oauth2.AccessResponse
 		Config:           cfg,
 		ScopeStrategy:    cfg.ScopeStrategy,
 		AudienceStrategy: cfg.AudienceStrategy,
-		ResourceStrategy: cfg.GetResourceStrategy(context.Background()),
+		ResourceStrategy: cfg.GetResourceStrategy(t.Context()),
 	}
 
 	access := &AccessTokenTypeHandler{
@@ -688,32 +612,23 @@ func runTokenExchange(t *testing.T, requestedType string) *oauth2.AccessResponse
 
 	handlers := []oauth2.TokenEndpointHandler{grant, access, refresh, idt, cjt}
 
-	subjectTokenType, subjectToken := consts.TokenTypeRFC8693AccessToken, createAccessToken(context.Background(), coreStrategy, store, store.Clients["custom-lifespan-client"])
+	subjectTokenType, subjectToken := consts.TokenTypeRFC8693AccessToken, createAccessToken(t.Context(), coreStrategy, store, store.Clients["custom-lifespan-client"])
 
 	if requestedType == consts.TokenTypeRFC8693RefreshToken || requestedType == consts.TokenTypeRFC8693IDToken {
-		subjectTokenType, subjectToken = consts.TokenTypeRFC8693RefreshToken, createSessionRefreshToken(context.Background(), coreStrategy, &exchangeMemoryStore{store}, store.Clients["my-client"], time.Now().UTC().Add(10*time.Minute))
+		subjectTokenType, subjectToken = consts.TokenTypeRFC8693RefreshToken, createSessionRefreshToken(t.Context(), coreStrategy, &exchangeMemoryStore{store}, store.Clients["my-client"], time.Now().UTC().Add(10*time.Minute))
 	}
 
 	if requestedType == consts.TokenTypeRFC8693IDToken {
-		subjectToken = mintScopedRefreshToken(context.Background(), coreStrategy, &exchangeMemoryStore{store}, store.Clients["my-client"], oauth2.Arguments{consts.ScopeOpenID})
+		subjectToken = mintScopedRefreshToken(t.Context(), coreStrategy, &exchangeMemoryStore{store}, store.Clients["my-client"], oauth2.Arguments{consts.ScopeOpenID})
 	}
 
-	req := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: permittingOwner(store.Clients["my-client"]),
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterSubjectTokenType:   {subjectTokenType},
-				consts.FormParameterSubjectToken:       {subjectToken},
-				consts.FormParameterRequestedTokenType: {requestedType},
-			},
-			Session: newSpecSession("peter"),
-		},
-	}
+	req := newExchangeRequest(t, permittingOwner(store.Clients["my-client"]), newSpecSession("peter"), url.Values{
+		consts.FormParameterSubjectTokenType:   {subjectTokenType},
+		consts.FormParameterSubjectToken:       {subjectToken},
+		consts.FormParameterRequestedTokenType: {requestedType},
+	})
 
-	ctx := context.Background()
+	ctx := t.Context()
 	resp := oauth2.NewAccessResponse()
 
 	for _, h := range handlers {
@@ -758,7 +673,7 @@ func runCustomJWTExchange(t *testing.T, cfg *oauth2.Config, session *DefaultSess
 		Config:           cfg,
 		ScopeStrategy:    cfg.ScopeStrategy,
 		AudienceStrategy: cfg.AudienceStrategy,
-		ResourceStrategy: cfg.GetResourceStrategy(context.Background()),
+		ResourceStrategy: cfg.GetResourceStrategy(t.Context()),
 	}
 	cjt := &CustomJWTTypeHandler{
 		Config:   cfg,
@@ -766,22 +681,13 @@ func runCustomJWTExchange(t *testing.T, cfg *oauth2.Config, session *DefaultSess
 		Storage:  store,
 	}
 
-	req := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: store.Clients["my-client"],
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-			},
-			Session: session,
-		},
-	}
+	req := newExchangeRequest(t, store.Clients["my-client"], session, url.Values{
+		consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+		consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
+		consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+	})
 
-	ctx := context.Background()
+	ctx := t.Context()
 	resp := oauth2.NewAccessResponse()
 
 	subjectToken, actorToken := session.GetSubjectToken(), session.GetActorToken()

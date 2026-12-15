@@ -59,7 +59,7 @@ func TestHTTPBackChannelNotifierSpecialUseAddressGuard(t *testing.T) {
 
 			notifier := newBackChannelNotifierTestNotifier(server, tc.config)
 
-			err := notifier.NotifyBackChannelClient(context.Background(), &BackChannelNotification{ClientID: tc.clientID, Client: tc.client, Endpoint: server.URL, BearerToken: "token", Body: []byte(`{}`)})
+			err := notifier.NotifyBackChannelClient(t.Context(), &BackChannelNotification{ClientID: tc.clientID, Client: tc.client, Endpoint: server.URL, BearerToken: "token", Body: []byte(`{}`)})
 
 			if tc.delivered {
 				require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestHTTPBackChannelNotifierKeepsTheDeliveryProperties(t *testing.T) {
 		}))
 		defer server.Close()
 
-		err := newBackChannelNotifierTestNotifier(server, config).NotifyBackChannelClient(context.Background(), &BackChannelNotification{Endpoint: server.URL, BearerToken: "token", Body: []byte(`{}`)})
+		err := newBackChannelNotifierTestNotifier(server, config).NotifyBackChannelClient(t.Context(), &BackChannelNotification{Endpoint: server.URL, BearerToken: "token", Body: []byte(`{}`)})
 
 		assert.Error(t, err)
 		assert.Equal(t, int32(1), hits.Load())
@@ -101,7 +101,7 @@ func TestHTTPBackChannelNotifierKeepsTheDeliveryProperties(t *testing.T) {
 
 		defer server.Close()
 
-		err := newBackChannelNotifierTestNotifier(server, config).NotifyBackChannelClient(context.Background(), &BackChannelNotification{Endpoint: server.URL, BearerToken: "token", Body: []byte(`{}`)})
+		err := newBackChannelNotifierTestNotifier(server, config).NotifyBackChannelClient(t.Context(), &BackChannelNotification{Endpoint: server.URL, BearerToken: "token", Body: []byte(`{}`)})
 
 		assert.Error(t, err)
 	})
@@ -126,7 +126,7 @@ func TestConfigGetBackChannelNotifierDefault(t *testing.T) {
 	t.Run("ShouldReadTheGuardSettingsOfTheConfig", func(t *testing.T) {
 		config := &Config{}
 
-		notifier, ok := config.GetBackChannelNotifier(context.Background()).(*HTTPBackChannelNotifier)
+		notifier, ok := config.GetBackChannelNotifier(t.Context()).(*HTTPBackChannelNotifier)
 
 		require.True(t, ok)
 		assert.Nil(t, notifier.Client)
@@ -138,7 +138,7 @@ func TestConfigGetBackChannelNotifierDefault(t *testing.T) {
 
 		config := &Config{BackChannelNotifier: configured}
 
-		assert.Same(t, configured, config.GetBackChannelNotifier(context.Background()))
+		assert.Same(t, configured, config.GetBackChannelNotifier(t.Context()))
 	})
 }
 

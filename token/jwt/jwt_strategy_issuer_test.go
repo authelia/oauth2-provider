@@ -6,8 +6,6 @@ package jwt
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"errors"
 	"net/http"
 	"testing"
@@ -79,8 +77,7 @@ func TestDefaultStrategyWrapsIssuerKeyFailures(t *testing.T) {
 }
 
 func TestDefaultStrategyWithoutAnIssuer(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	key := mustRSAKey(t, 2048)
 
 	signer, err := jose.NewSigner(
 		jose.SigningKey{Algorithm: jose.RS256, Key: &jose.JSONWebKey{Key: key, KeyID: "x"}},

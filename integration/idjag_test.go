@@ -10,12 +10,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -892,7 +890,7 @@ func (env *idjagEnvironment) idTokenWithClaims(t *testing.T, extra jwt.MapClaims
 
 	maps.Copy(claims, extra)
 
-	token, _, err := env.idpJWT.Encode(context.Background(), claims, jwt.WithIDTokenClient(env.idpClient))
+	token, _, err := env.idpJWT.Encode(t.Context(), claims, jwt.WithIDTokenClient(env.idpClient))
 	require.NoError(t, err)
 
 	return token
@@ -913,7 +911,7 @@ func (env *idjagEnvironment) refreshToken(t *testing.T, scopes, audience, resour
 func (env *idjagEnvironment) refreshTokenWithSession(t *testing.T, session oauth2.Session, scopes, audience, resources []string, details ...oauth2.AuthorizationDetail) string {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
@@ -1037,40 +1035,23 @@ func idjagTokenHandler(provider oauth2.Provider, newSession func() oauth2.Sessio
 func postIDJAGTokenWithCertificate(t *testing.T, ts *httptest.Server, clientID string, form url.Values, certificate *x509.Certificate) (status int, token idjagTokenResponse, errBody oidckbErrorResponse) {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+tokenRelativePath, strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	req := newFormRequest(t, ts.URL+tokenRelativePath, form)
 	req.SetBasicAuth(clientID, idjagClientSecret)
 
 	if certificate != nil {
 		req.Header.Set(idjagCertificateHeader, base64.StdEncoding.EncodeToString(certificate.Raw))
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
+	status, body := doRequest(t, req)
+	token, errBody = decodeTokenResponse[idjagTokenResponse](t, status, body)
 
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-
-	if resp.StatusCode >= http.StatusBadRequest {
-		require.NoError(t, json.Unmarshal(body, &errBody), "error response: %s", body)
-	} else {
-		require.NoError(t, json.Unmarshal(body, &token), "token response: %s", body)
-	}
-
-	return resp.StatusCode, token, errBody
+	return status, token, errBody
 }
 
 func postIDJAGToken(t *testing.T, ts *httptest.Server, clientID string, form url.Values, dpopProof string) (status int, token idjagTokenResponse, errBody oidckbErrorResponse) {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+tokenRelativePath, strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	req := newFormRequest(t, ts.URL+tokenRelativePath, form)
 
 	if clientID != "" {
 		req.SetBasicAuth(clientID, idjagClientSecret)
@@ -1080,19 +1061,13 @@ func postIDJAGToken(t *testing.T, ts *httptest.Server, clientID string, form url
 		req.Header.Set(consts.HeaderDPoP, dpopProof)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
+	status, body := doRequest(t, req)
 
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-
-	if resp.StatusCode >= http.StatusBadRequest {
+	if status >= http.StatusBadRequest {
 		require.NoError(t, json.Unmarshal(body, &errBody), "error response: %s", body)
 	}
 
 	require.NoError(t, json.Unmarshal(body, &token), "token response: %s", body)
 
-	return resp.StatusCode, token, errBody
+	return status, token, errBody
 }

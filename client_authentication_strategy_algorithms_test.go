@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -45,7 +44,7 @@ func TestClientAssertionRejectsUnadvertisedAlg(t *testing.T) {
 		consts.FormParameterClientAssertionType: {consts.ClientAssertionTypeJWTBearer},
 	}
 
-	_, _, err := provider.AuthenticateClientWithAuthHandler(context.Background(), new(http.Request), form, config.GetTokenEndpointClientAuthStrategy(context.Background()))
+	_, _, err := provider.AuthenticateClientWithAuthHandler(t.Context(), new(http.Request), form, config.GetTokenEndpointClientAuthStrategy(t.Context()))
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrInvalidClient)
@@ -53,7 +52,7 @@ func TestClientAssertionRejectsUnadvertisedAlg(t *testing.T) {
 
 	config.ClientAssertionSigningAlgValues = []string{"RS256"}
 
-	client, _, err := provider.AuthenticateClientWithAuthHandler(context.Background(), new(http.Request), form, config.GetTokenEndpointClientAuthStrategy(context.Background()))
+	client, _, err := provider.AuthenticateClientWithAuthHandler(t.Context(), new(http.Request), form, config.GetTokenEndpointClientAuthStrategy(t.Context()))
 
 	require.NoError(t, ErrorToDebugRFC6749Error(err))
 	assert.NotNil(t, client)
@@ -92,7 +91,7 @@ func TestClientAssertionRejectsUnadvertisedJWE(t *testing.T) {
 		consts.FormParameterClientAssertionType: {consts.ClientAssertionTypeJWTBearer},
 	}
 
-	_, _, err = provider.AuthenticateClientWithAuthHandler(context.Background(), new(http.Request), form, config.GetTokenEndpointClientAuthStrategy(context.Background()))
+	_, _, err = provider.AuthenticateClientWithAuthHandler(t.Context(), new(http.Request), form, config.GetTokenEndpointClientAuthStrategy(t.Context()))
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrInvalidClient)

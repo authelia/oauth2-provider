@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -80,7 +79,7 @@ func TestGenerateJWTEncryptedForTheClient(t *testing.T) {
 			alg:  jose.A128KW,
 			enc:  jose.A128GCM,
 			decrypt: func(t *testing.T, client oauth2.Client) any {
-				key, err := jwt.NewClientSecretJWKFromClient(context.Background(), jwt.NewJWTProfileAccessTokenClient(client), "", string(jose.A128KW), string(jose.A128GCM), consts.JSONWebTokenUseEncryption)
+				key, err := jwt.NewClientSecretJWKFromClient(t.Context(), jwt.NewJWTProfileAccessTokenClient(client), "", string(jose.A128KW), string(jose.A128GCM), consts.JSONWebTokenUseEncryption)
 				require.NoError(t, err)
 
 				return key

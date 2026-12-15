@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -22,7 +21,7 @@ import (
 )
 
 func TestNewClientManagementToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config, store, tokens, _ := newTokenFixtures(t)
 
 	managed := &oauth2.DefaultClient{ID: "managed-one"}
@@ -46,7 +45,7 @@ func TestNewClientManagementToken(t *testing.T) {
 }
 
 func TestNewClientManagementTokenNeverExpires(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config, store, tokens, _ := newTokenFixtures(t)
 
 	config.AccessTokenLifespan = time.Nanosecond
@@ -64,7 +63,7 @@ func TestNewClientManagementTokenNeverExpires(t *testing.T) {
 }
 
 func TestZeroExpiryRegistrationTokenIsRetired(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config, store, tokens, _ := newTokenFixtures(t)
 
 	config.AccessTokenLifespan = time.Nanosecond
@@ -87,11 +86,11 @@ func TestZeroExpiryRegistrationTokenIsRetired(t *testing.T) {
 }
 
 func TestNewClientManagementTokenNeverExpiresUnderJWTProfile(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: "https://auth.example.com/register"},
 		EnforceJWTProfileAccessTokens:         true,
 		Issuer:                                "https://auth.example.com",
@@ -128,11 +127,11 @@ func TestNewClientManagementTokenNeverExpiresUnderJWTProfile(t *testing.T) {
 }
 
 func TestNewClientManagementTokenUnderJWTProfile(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: "https://auth.example.com/register"},
 		EnforceJWTProfileAccessTokens:         true,
 		Issuer:                                "https://auth.example.com",
@@ -165,7 +164,7 @@ func TestNewClientManagementTokenUnderJWTProfile(t *testing.T) {
 }
 
 func TestRegistrationTokenIsNotIntrospectedAsAnAccessToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config, store, tokens, client := newTokenFixtures(t)
 
 	validator := &hoauth2.CoreValidator{CoreStrategy: tokens, CoreStorage: store, Config: config}
@@ -196,7 +195,7 @@ func TestRegistrationTokenIsNotIntrospectedAsAnAccessToken(t *testing.T) {
 }
 
 func TestManagementTokenIgnoresClientLifespanOverride(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config, store, strategy, _ := newTokenFixtures(t)
 
@@ -214,11 +213,7 @@ func TestManagementTokenIgnoresClientLifespanOverride(t *testing.T) {
 func newTokenFixtures(t *testing.T) (*oauth2.Config, *storage.MemoryStore, *hoauth2.HMACCoreStrategy, oauth2.Client) {
 	t.Helper()
 
-	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-		EndpointURLs:                          oauth2.EndpointURLs{Registration: "https://auth.example.com/register"},
-	}
+	config := newAuthConfig()
 
 	return config, storage.NewMemoryStore(), hoauth2.NewHMACCoreStrategy(config, "authelia_%s_"), &oauth2.DefaultClient{ID: "creator"}
 }

@@ -118,7 +118,7 @@ func TestRefreshTokenGrantHandlerClassifiesLookupFailures(t *testing.T) {
 		{name: "ShouldPassThroughAValidationFailureOfAnInactiveToken", have: oauth2.ErrInactiveToken, validate: oauth2.ErrTemporarilyUnavailable, expected: oauth2.ErrTemporarilyUnavailable},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				f := newFaultRefreshFixture(t, s.new(), false)
@@ -287,7 +287,7 @@ func TestRefreshTokenGrantHandlerClassifiesRotationFailures(t *testing.T) {
 		},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				f := newFaultRefreshFixture(t, s.new(), tc.disabled)
@@ -352,7 +352,7 @@ func TestRefreshTokenGrantHandlerPassesIssuanceFailuresThrough(t *testing.T) {
 		},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				f := newFaultRefreshFixture(t, s.new(), tc.disabled)
@@ -389,7 +389,7 @@ func TestRevokeRefreshTokenFamilyClassifiesFailures(t *testing.T) {
 		{"ShouldReportAnErrorWhichIsNotAnRFC6749Error", func(store *faultStore) { store.revokeAccess = errors.New("connection reset") }, oauth2.ErrServerError},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				f := newFaultRefreshFixture(t, s.new(), false)
@@ -581,7 +581,7 @@ func TestAuthorizeExplicitGrantHandlerDoesNotRevokeOnAFailureWrappingASentinel(t
 		},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := &faultStore{serializationStorage: s.new()}
@@ -675,7 +675,7 @@ func TestAuthorizeExplicitGrantHandlerClassifiesCodeValidationFailures(t *testin
 		{name: "ShouldNotRevokeWhenTheReplayValidationErrorIsNotAnRFC6749Error", replayed: true, from: 1, have: errors.New("secret unavailable"), expected: oauth2.ErrServerError},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := &faultStore{serializationStorage: s.new()}
@@ -742,7 +742,7 @@ func TestAuthorizeExplicitGrantHandlerClassifiesCodeValidationFailures(t *testin
 }
 
 func TestAuthorizeExplicitGrantHandlerReportsAnUnavailableSecretAsAServerError(t *testing.T) {
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		t.Run(s.name, func(t *testing.T) {
 			store := s.new()
 
@@ -833,7 +833,7 @@ func TestGenericCodeTokenEndpointHandlerClassifiesCodeValidationFailures(t *test
 		{name: "ShouldNotRevokeWhenTheReplayValidationErrorIsNotAnRFC6749Error", replayed: true, from: 1, have: errors.New("secret unavailable"), expected: oauth2.ErrServerError},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := &faultStore{serializationStorage: s.new()}
@@ -890,7 +890,7 @@ func TestGenericCodeTokenEndpointHandlerContentionOutermostDecides(t *testing.T)
 		{name: "ShouldNotProbeForAnotherFailure", have: oauth2.ErrTooManyRequests, expected: oauth2.ErrTooManyRequests, reads: 2},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := &faultStore{serializationStorage: s.new()}
@@ -945,7 +945,7 @@ func TestCoreValidatorJWTAccessTokenStoreFailure(t *testing.T) {
 		{"ShouldRejectARevokedJWT", oauth2.ErrInactiveToken, oauth2.ErrRequestUnauthorized},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, hint := range []oauth2.TokenUse{oauth2.AccessToken, oauth2.RefreshToken} {
 			for _, disabled := range []bool{false, true} {
 				for _, tc := range testCases {
@@ -964,7 +964,7 @@ func TestCoreValidatorJWTAccessTokenStoreFailure(t *testing.T) {
 	}
 
 	t.Run("ShouldDeferAnOpaqueTokenWhichIsNotStored", func(t *testing.T) {
-		for _, s := range serializationFailureStores() {
+		for _, s := range memoryStoreCases[serializationStorage]() {
 			validator := &CoreValidator{CoreStrategy: strategy, CoreStorage: s.new(), Config: &oauth2.Config{}}
 
 			_, err := validator.IntrospectToken(t.Context(), "authelia_at_unknown.signature", oauth2.AccessToken, oauth2.NewAccessRequest(&JWTSession{}), nil)
@@ -1064,7 +1064,7 @@ func TestGenericCodeTokenEndpointHandlerDoesNotRevokeOnAFailureWrappingASentinel
 		{name: "ShouldNotRejectWhenAFailureWrapsNotFoundBeforeIssuing", populate: true, have: failure(oauth2.ErrNotFound), expected: oauth2.ErrTemporarilyUnavailable},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := &faultStore{serializationStorage: s.new()}
@@ -1128,7 +1128,7 @@ func TestTokenRevocationHandlerClassifiesLookupFailures(t *testing.T) {
 		{name: "ShouldReportAnErrorWhichIsNotAnRFC6749Error", refresh: errors.New("connection reset"), expected: oauth2.ErrTemporarilyUnavailable},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				f := newFaultRefreshFixture(t, s.new(), false)
@@ -1177,7 +1177,7 @@ func TestCoreValidatorClassifiesLookupFailures(t *testing.T) {
 		{name: "ShouldReportAValidationFailureWrappingADeferralWithoutRefreshTokenValidation", disabled: true, validate: oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrUnknownRequest), expected: oauth2.ErrTemporarilyUnavailable},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := &faultStore{serializationStorage: s.new()}
@@ -1308,7 +1308,7 @@ func TestValidateJWTReportsIssuerKeySourceFailures(t *testing.T) {
 				assert.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
 			})
 
-			for _, s := range serializationFailureStores() {
+			for _, s := range memoryStoreCases[serializationStorage]() {
 				t.Run("ShouldApplyToTheCoreValidator/"+s.name, func(t *testing.T) {
 					store := s.new()
 

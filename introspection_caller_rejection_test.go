@@ -59,7 +59,7 @@ func TestWriteIntrospectionErrorClassification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rw := httptest.NewRecorder()
 
-			(&Fosite{Config: &Config{}}).WriteIntrospectionError(context.Background(), rw, nil, tc.err)
+			(&Fosite{Config: &Config{}}).WriteIntrospectionError(t.Context(), rw, nil, tc.err)
 
 			assert.Equal(t, tc.code, rw.Code)
 			assert.Contains(t, rw.Body.String(), tc.contains)
@@ -125,7 +125,7 @@ func TestIntrospectionBearerCallerRejection(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
-					ctx := context.Background()
+					ctx := t.Context()
 
 					store, memory := sc.new()
 
@@ -256,10 +256,10 @@ func TestIntrospectionBearerCallerIntrospectorFailure(t *testing.T) {
 
 				rw := httptest.NewRecorder()
 
-				_, err := provider.NewIntrospectionRequest(context.Background(), r, &DefaultSession{})
+				_, err := provider.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 				require.Error(t, err)
 
-				provider.WriteIntrospectionError(context.Background(), rw, nil, err)
+				provider.WriteIntrospectionError(t.Context(), rw, nil, err)
 
 				assert.Equal(t, tc.code, rw.Code)
 				assert.Contains(t, rw.Body.String(), tc.contains)
@@ -298,10 +298,10 @@ func TestIntrospectionClientAuthenticationFailure(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			_, err := provider.NewIntrospectionRequest(context.Background(), r, &DefaultSession{})
+			_, err := provider.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 			require.Error(t, err)
 
-			provider.WriteIntrospectionError(context.Background(), rw, nil, err)
+			provider.WriteIntrospectionError(t.Context(), rw, nil, err)
 
 			assert.Equal(t, tc.code, rw.Code)
 			assert.Equal(t, tc.challenge, rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -327,10 +327,10 @@ func TestIntrospectionClientAuthenticationMultipleMethods(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	_, err := provider.NewIntrospectionRequest(context.Background(), r, &DefaultSession{})
+	_, err := provider.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
-	provider.WriteIntrospectionError(context.Background(), rw, nil, err)
+	provider.WriteIntrospectionError(t.Context(), rw, nil, err)
 
 	assert.Equal(t, http.StatusBadRequest, rw.Code)
 	assert.Contains(t, rw.Body.String(), `"error":"invalid_request"`)
@@ -380,7 +380,7 @@ func TestIntrospectionEndpointAuthMethodsFollowTheCredentialTransport(t *testing
 		t.Run(sc.name, func(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
-					ctx := context.Background()
+					ctx := t.Context()
 
 					store, memory := sc.new()
 

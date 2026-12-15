@@ -5,16 +5,13 @@
 package compose
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -61,7 +58,7 @@ func TestRefreshRotatesAnUnboundPublicClientTokenThatTheRequestBinds(t *testing.
 
 				key := newPARProofKey(t)
 
-				response, err := rrbTokenRequest(t, provider, unbound, signPARProof(t, key, "rrb-1", rrbTokenEndpoint, nil), nil)
+				response, err := rrbTokenRequest(t, provider, unbound, signPARProof(t, key, "rrb-1", testTokenEndpoint, nil), nil)
 				require.NoError(t, err)
 
 				assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
@@ -69,12 +66,12 @@ func TestRefreshRotatesAnUnboundPublicClientTokenThatTheRequestBinds(t *testing.
 				bound, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
 				require.NotEmpty(t, bound)
 
-				response, err = rrbTokenRequest(t, provider, bound, signPARProof(t, key, "rrb-2", rrbTokenEndpoint, nil), nil)
+				response, err = rrbTokenRequest(t, provider, bound, signPARProof(t, key, "rrb-2", testTokenEndpoint, nil), nil)
 				require.NoError(t, err)
 
 				assert.NotContains(t, response.ToMap(), consts.AccessResponseRefreshToken)
 
-				_, err = rrbTokenRequest(t, provider, unbound, signPARProof(t, key, "rrb-3", rrbTokenEndpoint, nil), nil)
+				_, err = rrbTokenRequest(t, provider, unbound, signPARProof(t, key, "rrb-3", testTokenEndpoint, nil), nil)
 				require.Error(t, err)
 			})
 
@@ -142,12 +139,12 @@ func rrbExchange(t *testing.T, provider oauth2.Provider) string {
 		consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
 	}
 
-	requester, err := provider.NewAuthorizeRequest(context.Background(), httptest.NewRequest(http.MethodGet, "https://as.example.com/authorize?"+form.Encode(), nil))
+	requester, err := provider.NewAuthorizeRequest(t.Context(), httptest.NewRequest(http.MethodGet, "https://as.example.com/authorize?"+form.Encode(), nil))
 	require.NoError(t, err)
 
 	requester.GrantScope(consts.ScopeOffline)
 
-	responder, err := provider.NewAuthorizeResponse(context.Background(), requester, &oauth2.DefaultSession{Subject: "peter"})
+	responder, err := provider.NewAuthorizeResponse(t.Context(), requester, &oauth2.DefaultSession{Subject: "peter"})
 	require.NoError(t, err)
 
 	code := responder.GetParameters().Get(consts.FormParameterAuthorizationCode)
@@ -160,10 +157,10 @@ func rrbExchange(t *testing.T, provider oauth2.Provider) string {
 		consts.FormParameterCodeVerifier:      []string{verifier},
 	}, "", nil)
 
-	ar, err := provider.NewAccessRequest(context.Background(), r, &oauth2.DefaultSession{})
+	ar, err := provider.NewAccessRequest(t.Context(), r, &oauth2.DefaultSession{})
 	require.NoError(t, err)
 
-	response, err := provider.NewAccessResponse(context.Background(), ar)
+	response, err := provider.NewAccessResponse(t.Context(), ar)
 	require.NoError(t, err)
 
 	assert.Equal(t, oauth2.BearerAccessToken, response.GetTokenType())
@@ -182,27 +179,13 @@ func rrbTokenRequest(t *testing.T, provider oauth2.Provider, refreshToken, proof
 		consts.FormParameterRefreshToken: []string{refreshToken},
 	}, proof, cert)
 
-	requester, err := provider.NewAccessRequest(context.Background(), r, &oauth2.DefaultSession{})
-	if err != nil {
-		return nil, err
-	}
+	response, _, err := testAccessResponse(t.Context(), provider, r)
 
-	return provider.NewAccessResponse(context.Background(), requester)
+	return response, err
 }
 
 func rrbHTTPRequest(form url.Values, proof string, cert *x509.Certificate) *http.Request {
 	form.Set(consts.FormParameterClientID, rrbClientID)
 
-	r := httptest.NewRequest(http.MethodPost, rrbTokenEndpoint, strings.NewReader(form.Encode()))
-	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
-
-	if proof != "" {
-		r.Header.Set(consts.HeaderDPoP, proof)
-	}
-
-	if cert != nil {
-		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
-	}
-
-	return r
+	return testTokenHTTPRequest(form, proof, cert)
 }

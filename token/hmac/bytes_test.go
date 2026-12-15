@@ -55,7 +55,7 @@ func TestRandomBytesPseudoRandomness(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			results := make(map[string]bool, tc.runs)
-			for i := 0; i < tc.runs; i++ {
+			for i := range tc.runs {
 				bytes, err := RandomBytes(tc.size)
 				require.NoError(t, err)
 

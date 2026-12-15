@@ -135,7 +135,7 @@ func parseCertificateList(value string) (certs []*x509.Certificate, err error) {
 		parsed []*x509.Certificate
 	)
 
-	for _, item := range strings.Split(value, ",") {
+	for item := range strings.SplitSeq(value, ",") {
 		if der, err = decodeCertificateBase64(item); err != nil {
 			return nil, err
 		}
@@ -608,7 +608,7 @@ func splitXFCC(value string, separator byte) (parts []string) {
 		start           int
 	)
 
-	for i := 0; i < len(value); i++ {
+	for i := range len(value) {
 		switch c := value[i]; {
 		case escaped:
 			escaped = false

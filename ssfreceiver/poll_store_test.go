@@ -94,11 +94,11 @@ func TestReceiverPollOverStore(t *testing.T) {
 				p.respond(false, "jti-1", p.sessionRevoked(t, "jti-1"))
 
 				p.hook = func(_ http.ResponseWriter, _ *http.Request, _ int) bool {
-					record, err := p.store.GetSSFReceiverStream(context.Background(), p.server.URL, testStreamID)
+					record, err := p.store.GetSSFReceiverStream(t.Context(), p.server.URL, testStreamID)
 					if assert.NoError(t, err) {
 						record.EventsDelivered = []string{jwt.SecurityEventTypeCAEPSessionRevoked}
 
-						assert.NoError(t, p.store.UpdateSSFReceiverStream(context.Background(), p.server.URL, testStreamID, record))
+						assert.NoError(t, p.store.UpdateSSFReceiverStream(t.Context(), p.server.URL, testStreamID, record))
 					}
 
 					return false
@@ -118,7 +118,7 @@ func TestReceiverPollOverStore(t *testing.T) {
 				p.respond(false, "jti-1", p.sessionRevoked(t, "jti-1"))
 
 				p.hook = func(_ http.ResponseWriter, _ *http.Request, _ int) bool {
-					assert.NoError(t, p.store.DeleteSSFReceiverStream(context.Background(), p.server.URL, testStreamID))
+					assert.NoError(t, p.store.DeleteSSFReceiverStream(t.Context(), p.server.URL, testStreamID))
 
 					return false
 				}

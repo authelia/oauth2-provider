@@ -44,8 +44,8 @@ func TestConfigReturnsBindingHandlers(t *testing.T) {
 	config.AuthorizeEndpointBindingHandlers.Append(authorize)
 	config.TokenEndpointBindingHandlers.Append(token)
 
-	assert.Equal(t, oauth2.AuthorizeEndpointBindingHandlers{authorize}, config.GetAuthorizeEndpointBindingHandlers(context.Background()))
-	assert.Equal(t, oauth2.TokenEndpointBindingHandlers{token}, config.GetTokenEndpointBindingHandlers(context.Background()))
+	assert.Equal(t, oauth2.AuthorizeEndpointBindingHandlers{authorize}, config.GetAuthorizeEndpointBindingHandlers(t.Context()))
+	assert.Equal(t, oauth2.TokenEndpointBindingHandlers{token}, config.GetTokenEndpointBindingHandlers(t.Context()))
 }
 
 func TestAuthorizeBindingHandlersRunBeforeTheAuthorizeHandlers(t *testing.T) {
@@ -60,7 +60,7 @@ func TestAuthorizeBindingHandlersRunBeforeTheAuthorizeHandlers(t *testing.T) {
 	request := oauth2.NewAuthorizeRequest()
 	request.ResponseTypes = oauth2.Arguments{"code"}
 
-	_, err := provider.NewAuthorizeResponse(context.Background(), request, &oauth2.DefaultSession{})
+	_, err := provider.NewAuthorizeResponse(t.Context(), request, &oauth2.DefaultSession{})
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, recorder.calls)
@@ -79,7 +79,7 @@ func TestAuthorizeBindingHandlerErrorAbortsTheRequest(t *testing.T) {
 	request := oauth2.NewAuthorizeRequest()
 	request.ResponseTypes = oauth2.Arguments{"code"}
 
-	responder, err := provider.NewAuthorizeResponse(context.Background(), request, &oauth2.DefaultSession{})
+	responder, err := provider.NewAuthorizeResponse(t.Context(), request, &oauth2.DefaultSession{})
 
 	require.Error(t, err)
 	assert.Nil(t, responder)
@@ -97,7 +97,7 @@ func TestTokenBindingHandlerRunsOnlyForAnAcceptedGrant(t *testing.T) {
 
 		provider := oauth2.New(storage.NewMemoryStore(), config)
 
-		_, err := provider.NewAccessRequest(context.Background(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
+		_, err := provider.NewAccessRequest(t.Context(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
 
 		require.NoError(t, err)
 		assert.Equal(t, 1, binder.calls)
@@ -112,7 +112,7 @@ func TestTokenBindingHandlerRunsOnlyForAnAcceptedGrant(t *testing.T) {
 
 		provider := oauth2.New(storage.NewMemoryStore(), config)
 
-		_, err := provider.NewAccessRequest(context.Background(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
+		_, err := provider.NewAccessRequest(t.Context(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
 
 		require.Error(t, err)
 		assert.ErrorIs(t, err, oauth2.ErrUnsupportedGrantType)
@@ -127,7 +127,7 @@ func TestTokenBindingHandlerErrorAbortsTheRequest(t *testing.T) {
 
 	provider := oauth2.New(storage.NewMemoryStore(), config)
 
-	_, err := provider.NewAccessRequest(context.Background(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
+	_, err := provider.NewAccessRequest(t.Context(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidGrant)
@@ -143,7 +143,7 @@ func TestTokenBindingPopulateRunsAfterTheGrantHandlers(t *testing.T) {
 	request := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
 	request.Client = &oauth2.DefaultClient{}
 
-	response, err := provider.NewAccessResponse(context.Background(), request)
+	response, err := provider.NewAccessResponse(t.Context(), request)
 	require.NoError(t, err)
 
 	assert.Equal(t, "OverriddenType", response.GetTokenType())
@@ -159,7 +159,7 @@ func TestTokenBindingPopulateErrorAbortsTheResponse(t *testing.T) {
 	request := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
 	request.Client = &oauth2.DefaultClient{}
 
-	response, err := provider.NewAccessResponse(context.Background(), request)
+	response, err := provider.NewAccessResponse(t.Context(), request)
 
 	require.Error(t, err)
 	assert.Nil(t, response)
@@ -176,7 +176,7 @@ func TestTokenBindingHandlersShareAPublishedDPoPProof(t *testing.T) {
 
 	provider := oauth2.New(storage.NewMemoryStore(), config)
 
-	_, err := provider.NewAccessRequest(context.Background(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
+	_, err := provider.NewAccessRequest(t.Context(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
 	require.NoError(t, err)
 
 	assert.Equal(t, "published", reader.saw)
@@ -213,7 +213,7 @@ func TestTokenBindingCommitHandler(t *testing.T) {
 
 			provider := oauth2.New(storage.NewMemoryStore(), config)
 
-			_, err := provider.NewAccessRequest(context.Background(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
+			_, err := provider.NewAccessRequest(t.Context(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
 
 			if tc.err == nil {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -234,7 +234,7 @@ func TestTokenBindingCommitHandlerOnlyRunsForHandlersWhichBoundTheRequest(t *tes
 	config := &changingTokenBinderConfig{Config: &oauth2.Config{}, lists: []oauth2.TokenEndpointBindingHandlers{{first}, {first, second}}}
 	config.TokenEndpointHandlers.Append(&grantHandler{handles: true})
 
-	_, err := oauth2.New(storage.NewMemoryStore(), config).NewAccessRequest(context.Background(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
+	_, err := oauth2.New(storage.NewMemoryStore(), config).NewAccessRequest(t.Context(), newBindingAccessRequest(t), &oauth2.DefaultSession{})
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
 	assert.Equal(t, []string{"bind first", "commit first"}, calls)

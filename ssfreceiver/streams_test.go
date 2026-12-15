@@ -130,7 +130,7 @@ func TestReceiverCreateStream(t *testing.T) {
 				)
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-					pending, pendingErr = receiver.Store.GetSSFReceiverStream(context.Background(), tx.URL, "")
+					pending, pendingErr = receiver.Store.GetSSFReceiverStream(t.Context(), tx.URL, "")
 
 					writeTestStream(w, http.StatusCreated, tx.configuration(map[string]any{"min_verification_interval": 60, "inactivity_timeout": 3600, "description": "truncated"}))
 				})
@@ -582,7 +582,7 @@ func TestReceiverCreateStreamFailure(t *testing.T) {
 						respond := tc.respond(tx)
 
 						tx.on(func(w http.ResponseWriter, call testStreamCall) {
-							_, pendingErr = receiver.Store.GetSSFReceiverStream(context.Background(), tx.URL, "")
+							_, pendingErr = receiver.Store.GetSSFReceiverStream(t.Context(), tx.URL, "")
 
 							respond(w, call)
 						})
@@ -1298,6 +1298,16 @@ func (tx *testStreamTransmitter) receiver(st testStore) *ssfreceiver.Receiver {
 			}},
 		},
 	}
+}
+
+func newTestStoredStream(t *testing.T, st testStore) (tx *testStreamTransmitter, receiver *ssfreceiver.Receiver, record *ssfreceiver.StreamRecord) {
+	tx = newTestStreamTransmitter(t)
+	receiver = tx.receiver(st)
+	record = newTestStreamRecord(tx.URL)
+
+	require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+
+	return tx, receiver, record
 }
 
 func (tx *testStreamTransmitter) configuration(extra map[string]any) map[string]any {

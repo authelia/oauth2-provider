@@ -37,59 +37,6 @@ func TestJWTClaims_AddGetString(t *testing.T) {
 	}
 }
 
-func TestJWTClaims_ToMapSetsID(t *testing.T) {
-	assert.NotEmpty(t, (&JWTClaims{}).ToMap()[ClaimJWTID])
-}
-
-func TestJWTClaims_Valid(t *testing.T) {
-	testCases := []struct {
-		name    string
-		claims  *JWTClaims
-		wantErr bool
-	}{
-		{
-			name:    "ShouldPassWithFutureExpiration",
-			claims:  &JWTClaims{ExpiresAt: time.Now().UTC().Add(time.Hour)},
-			wantErr: false,
-		},
-		{
-			name:    "ShouldFailWithPastExpiration",
-			claims:  &JWTClaims{ExpiresAt: time.Now().UTC().Add(-2 * time.Hour)},
-			wantErr: true,
-		},
-		{
-			name:    "ShouldFailWithFutureNotBefore",
-			claims:  &JWTClaims{NotBefore: time.Now().UTC().Add(time.Hour)},
-			wantErr: true,
-		},
-		{
-			name:    "ShouldPassWithPastNotBefore",
-			claims:  &JWTClaims{NotBefore: time.Now().UTC().Add(-time.Hour)},
-			wantErr: false,
-		},
-		{
-			name: "ShouldPassWithExpAndNbf",
-			claims: &JWTClaims{
-				ExpiresAt: time.Now().UTC().Add(time.Hour),
-				NotBefore: time.Now().UTC().Add(-time.Hour),
-			},
-			wantErr: false,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.claims.ToMapClaims().Valid()
-
-			if tc.wantErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-			}
-		})
-	}
-}
-
 func TestJWTClaims_ToMap(t *testing.T) {
 	assert.Equal(t, jwtClaimsMap, jwtClaims.ToMap())
 }

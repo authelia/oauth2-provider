@@ -20,14 +20,7 @@ import (
 )
 
 func TestMemoryStoreGrant(t *testing.T) {
-	stores := []struct {
-		name  string
-		store func() oauth2.GrantManagementStorage
-	}{
-		{name: "MemoryStore", store: func() oauth2.GrantManagementStorage { return NewMemoryStore() }},
-		{name: "HydratingMemoryStore", store: func() oauth2.GrantManagementStorage { return NewHydratingMemoryStore() }},
-		{name: "ZeroValueMemoryStore", store: func() oauth2.GrantManagementStorage { return &MemoryStore{} }},
-	}
+	stores := append(testStoreCases[oauth2.GrantManagementStorage](), testStoreCase[oauth2.GrantManagementStorage]{"ZeroValueMemoryStore", func() oauth2.GrantManagementStorage { return &MemoryStore{} }})
 
 	testCases := []struct {
 		name  string
@@ -211,7 +204,7 @@ func TestMemoryStoreGrant(t *testing.T) {
 		t.Run(store.name, func(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
-					tc.check(t, store.store())
+					tc.check(t, store.new())
 				})
 			}
 		})

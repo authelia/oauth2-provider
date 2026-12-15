@@ -612,7 +612,7 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 				tc.setup(t, s, tc.r, tc.ar)
 			}
 
-			err := handle.HandleTokenEndpointRequest(context.Background(), tc.r)
+			err := handle.HandleTokenEndpointRequest(t.Context(), tc.r)
 			if tc.expected != "" {
 				require.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.expected)
 			} else {
@@ -892,7 +892,7 @@ func TestAuthorizeCodeTransactional_HandleTokenEndpointRequest(t *testing.T) {
 	require.NoError(t, err)
 
 	request.Form = url.Values{consts.FormParameterAuthorizationCode: {token}}
-	propagatedContext := context.Background()
+	propagatedContext := t.Context()
 
 	type transactionalStore struct {
 		storage.Transactional
@@ -1750,13 +1750,7 @@ func TestAuthorizeCode_SanitationWhiteListRetainsRedirectURI(t *testing.T) {
 		mismatch  = "The 'redirect_uri' from this request does not match the one from the authorize request."
 	)
 
-	stores := []struct {
-		name string
-		new  func() CoreStorage
-	}{
-		{"MemoryStore", func() CoreStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() CoreStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[CoreStorage]()
 
 	testCases := []struct {
 		name      string
@@ -1890,13 +1884,7 @@ func TestAuthorizeCode_CarriesClaimsRequest(t *testing.T) {
 		UserInfo: map[string]*oauth2.ClaimRequest{"email": nil},
 	}
 
-	stores := []struct {
-		name string
-		new  func() CoreStorage
-	}{
-		{"MemoryStore", func() CoreStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() CoreStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[CoreStorage]()
 
 	testCases := []struct {
 		name   string

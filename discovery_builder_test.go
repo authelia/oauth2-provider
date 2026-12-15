@@ -37,7 +37,7 @@ func TestOAuth2MetadataComposeAllEnabled(t *testing.T) {
 	config := newDiscoveryAllEnabledConfig()
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assertGolden(t, filepath.Join("testdata", "discovery", "oauth2_all_enabled.json"), metadata)
@@ -65,7 +65,7 @@ func TestOAuth2MetadataMinimal(t *testing.T) {
 		compose.OAuth2RefreshTokenGrantFactory,
 	)
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	members := marshalMembers(t, metadata)
@@ -173,7 +173,7 @@ func TestOAuth2MetadataMutualTLS(t *testing.T) {
 				config.TokenEndpointBindingHandlers.Append(&rfc8705.Handler{Config: config})
 			}
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 
 			assert.Equal(t, tc.expected, metadata.RFC8705MutualTLSMetadata)
@@ -187,7 +187,7 @@ func TestOAuth2MetadataDPoPDisabled(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Nil(t, metadata.RFC9449DPoPMetadata)
@@ -246,7 +246,7 @@ func TestOAuth2MetadataIdentityChainingRequiresTokenExchange(t *testing.T) {
 			config.TokenEndpointHandlers.Append(&rfc8693.AccessTokenTypeHandler{Config: config})
 			config.TokenEndpointHandlers.Append(&rfc8693.CustomJWTTypeHandler{Config: config})
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 
 			assert.Equal(t, tc.expected, metadata.DraftIdentityChainingMetadata)
@@ -301,7 +301,7 @@ func TestOAuth2MetadataRefreshTokenExpirationTypesSupported(t *testing.T) {
 
 			provider := compose.Compose(tc.config, storage.NewMemoryStore(), &compose.CommonStrategy{CoreStrategy: compose.NewOAuth2HMACStrategy(tc.config)}, factories...)
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 
 			if tc.expected == nil {
@@ -351,7 +351,7 @@ func TestOAuth2MetadataIDJAGSigningAlgValuesRequireRS256(t *testing.T) {
 				Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{tc.key}}),
 			}})
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 
 			require.NotNil(t, metadata.DraftIDJAGMetadata)
@@ -377,7 +377,7 @@ func TestOAuth2MetadataAuthorizationServerIdentification(t *testing.T) {
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 
 			if tc.expected {
@@ -415,12 +415,12 @@ func TestOAuth2MetadataIssuerErrors(t *testing.T) {
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 
 			assert.Nil(t, metadata)
 			assert.EqualError(t, err, tc.err)
 
-			oidc, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			oidc, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
 			assert.Nil(t, oidc)
 			assert.EqualError(t, err, tc.err)
@@ -434,7 +434,7 @@ func TestOAuth2MetadataJWTAuthWithoutAlgsErrors(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 
 	assert.Nil(t, metadata)
 	assert.EqualError(t, err, "the authorization server metadata lists a JWT client authentication method in 'token_endpoint_auth_methods_supported' but no 'token_endpoint_auth_signing_alg_values_supported'")
@@ -454,14 +454,14 @@ func TestOAuth2MetadataRegistrationIntrospectorIgnored(t *testing.T) {
 
 	config.TokenIntrospectionHandlers.Append(&rfc7591.ClientRegistrationTokenIntrospector{})
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Empty(t, metadata.IntrospectionEndpoint)
 
 	config.TokenIntrospectionHandlers.Append(compose.OAuth2TokenIntrospectionFactory(config, storage.NewMemoryStore(), compose.NewOAuth2HMACStrategy(config)).(oauth2.TokenIntrospector))
 
-	metadata, err = provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err = provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, "https://auth.example.com/introspect", metadata.IntrospectionEndpoint)
@@ -485,7 +485,7 @@ func TestOAuth2MetadataECOnlyKeys(t *testing.T) {
 
 	provider := compose.Compose(config, storage.NewMemoryStore(), &compose.CommonStrategy{CoreStrategy: compose.NewOAuth2HMACStrategy(config)}, compose.OAuth2AuthorizeExplicitFactory)
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	require.NotNil(t, metadata.OpenIDConnectJARMMetadata)
@@ -531,7 +531,7 @@ func TestOAuth2MetadataRequiredMembers(t *testing.T) {
 
 			provider := compose.Compose(config, storage.NewMemoryStore(), &compose.CommonStrategy{CoreStrategy: compose.NewOAuth2HMACStrategy(config)}, tc.factories...)
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 
 			if tc.expected == "" {
 				require.NoError(t, err)
@@ -555,14 +555,14 @@ func TestOAuth2MetadataRevocationAuthSigningFallback(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"ES256", "RS256"}, metadata.RevocationEndpointAuthSigningAlgValuesSupported)
 
 	config.RevocationEndpointAuthSigningAlgValues = []string{consts.JSONWebTokenAlgNone, "PS256"}
 
-	metadata, err = provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err = provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"PS256"}, metadata.RevocationEndpointAuthSigningAlgValuesSupported)
@@ -577,7 +577,7 @@ func TestOAuth2MetadataRevocationAuthWithoutConfiguredMethods(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{consts.ClientAuthMethodClientSecretBasic, consts.ClientAuthMethodClientSecretPost, consts.ClientAuthMethodClientSecretJWT, consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodNone, consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth}, metadata.RevocationEndpointAuthMethodsSupported)
@@ -592,7 +592,7 @@ func TestOAuth2MetadataIntrospectionAuthSigningFallback(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"HS256"}, metadata.IntrospectionEndpointAuthSigningAlgValuesSupported)
@@ -600,7 +600,7 @@ func TestOAuth2MetadataIntrospectionAuthSigningFallback(t *testing.T) {
 	config.IntrospectionEndpointAuthMethods = nil
 	config.IntrospectionEndpointAuthSigningAlgValues = []string{consts.JSONWebTokenAlgNone, "ES256"}
 
-	metadata, err = provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err = provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"ES256"}, metadata.IntrospectionEndpointAuthSigningAlgValuesSupported)
@@ -656,7 +656,7 @@ func TestOAuth2MetadataConfiguredEndpointAuthMethodsMustBeSupported(t *testing.T
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 
 			if tc.err == "" {
 				require.NoError(t, err)
@@ -681,7 +681,7 @@ func TestOAuth2MetadataEndpointAuthOmittedWithoutEndpoint(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Empty(t, metadata.RevocationEndpoint)
@@ -723,7 +723,7 @@ func TestOAuth2MetadataEndpointAuthSigningEmptyErrors(t *testing.T) {
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 
 			assert.Nil(t, metadata)
 			assert.EqualError(t, err, tc.expected)
@@ -737,14 +737,14 @@ func TestOAuth2MetadataRequestObjectSigningAlgNone(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"RS256"}, metadata.RequestObjectSigningAlgValuesSupported)
 
 	config.RequireSignedRequestObject = false
 
-	metadata, err = provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err = provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"RS256", consts.JSONWebTokenAlgNone}, metadata.RequestObjectSigningAlgValuesSupported)
@@ -770,7 +770,7 @@ func TestOAuth2MetadataACRValuesSupported(t *testing.T) {
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 
 			members := marshalMembers(t, metadata)
@@ -792,7 +792,7 @@ func TestOpenIDMetadataACRValuesSupportedWithoutRFC9470(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []any{testDiscoveryACRValue}, marshalMembers(t, metadata)[consts.DiscoveryACRValuesSupported])
@@ -802,7 +802,7 @@ func TestOpenIDMetadataComposeAllEnabled(t *testing.T) {
 	config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	assertGolden(t, filepath.Join("testdata", "discovery", "openid_all_enabled.json"), metadata)
@@ -822,7 +822,7 @@ func TestOpenIDMetadataRSA15KeyManagement(t *testing.T) {
 
 		provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-		value, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+		value, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 		require.NoError(t, err)
 
 		return marshalMembers(t, value)
@@ -856,7 +856,7 @@ func TestOpenIDMetadataMutualTLSAliases(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	expected := advertised
@@ -865,7 +865,7 @@ func TestOpenIDMetadataMutualTLSAliases(t *testing.T) {
 
 	assert.Equal(t, &expected, metadata.MutualTLSEndpointAliases)
 
-	oauth, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	oauth, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, &advertised, oauth.MutualTLSEndpointAliases)
@@ -879,7 +879,7 @@ func TestOpenIDMetadataNotRegistered(t *testing.T) {
 		compose.OAuth2RefreshTokenGrantFactory,
 	)
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
 	assert.Nil(t, metadata)
 	assert.ErrorIs(t, err, oauth2.ErrDiscoveryOpenIDConnectNotRegistered)
@@ -891,7 +891,7 @@ func TestOpenIDMetadataNoJWKSURIErrors(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
 	assert.Nil(t, metadata)
 	assert.EqualError(t, err, "the openid provider metadata requires a 'jwks_uri'")
@@ -903,7 +903,7 @@ func TestOpenIDMetadataNoSigningAlgsErrors(t *testing.T) {
 
 	provider := composeDiscoveryOpenID(config, &jwt.DefaultStrategy{Config: config})
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
 	assert.Nil(t, metadata)
 	assert.EqualError(t, err, "the openid provider metadata requires 'id_token_signing_alg_values_supported' but the id token issuer has no signing keys")
@@ -921,7 +921,7 @@ func TestOpenIDMetadataRequiresRS256(t *testing.T) {
 		}}),
 	})
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
 	assert.Nil(t, metadata)
 	assert.EqualError(t, err, "the openid provider metadata requires 'id_token_signing_alg_values_supported' to include 'RS256' but the id token issuer has no 'RS256' signing key")
@@ -939,7 +939,7 @@ func TestOpenIDMetadataFAPI2SecurityProfile(t *testing.T) {
 		}}),
 	})
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{string(jose.ES256), string(jose.PS256)}, metadata.IDTokenSigningAlgValuesSupported)
@@ -958,7 +958,7 @@ func TestOpenIDMetadataFAPI1AdvancedSecurityProfile(t *testing.T) {
 		}}),
 	})
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{string(jose.ES256), string(jose.PS256)}, metadata.IDTokenSigningAlgValuesSupported)
@@ -976,7 +976,7 @@ func TestOpenIDMetadataFAPI1BaselineSecurityProfileRequiresRS256(t *testing.T) {
 		}}),
 	})
 
-	_, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	_, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	assert.EqualError(t, err, "the openid provider metadata requires 'id_token_signing_alg_values_supported' to include 'RS256' but the id token issuer has no 'RS256' signing key")
 }
 
@@ -986,7 +986,7 @@ func TestOpenIDMetadataNoSubjectTypesErrors(t *testing.T) {
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey()).(*oauth2.Fosite)
 	provider.Config = &noSubjectTypesConfig{Config: config}
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
 	assert.Nil(t, metadata)
 	assert.EqualError(t, err, "the openid provider metadata requires 'subject_types_supported' but none are configured")
@@ -998,7 +998,7 @@ func TestOpenIDMetadataComposeWithoutJWTStrategy(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"HS256", "HS384", "HS512", "RS256"}, metadata.IDTokenSigningAlgValuesSupported)
@@ -1011,7 +1011,7 @@ func TestOpenIDMetadataClaimsParameterRequiresEnforcement(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.False(t, metadata.ClaimsParameterSupported)
@@ -1025,7 +1025,7 @@ func TestOpenIDMetadataNoBackChannelStrategy(t *testing.T) {
 
 	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	members := marshalMembers(t, metadata)
@@ -1046,13 +1046,13 @@ func TestDiscoveryMetadataHookDoesNotAlterConfiguration(t *testing.T) {
 		{
 			name: "ShouldKeepTheConfigurationForTheOAuth2Document",
 			build: func(provider oauth2.Provider) (*oauth2.OAuth2AuthorizationServerMetadata, error) {
-				return provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+				return provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			},
 		},
 		{
 			name: "ShouldKeepTheConfigurationForTheOpenIDDocument",
 			build: func(provider oauth2.Provider) (*oauth2.OAuth2AuthorizationServerMetadata, error) {
-				metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+				metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 				if err != nil {
 					return nil, err
 				}
@@ -1064,7 +1064,7 @@ func TestDiscoveryMetadataHookDoesNotAlterConfiguration(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
 			config.RequireSignedRequestObject = false
@@ -1112,13 +1112,13 @@ func TestDiscoveryMetadataDoesNotShareConfigurationValues(t *testing.T) {
 		{
 			name: "ShouldOwnEveryValueOfTheOAuth2Document",
 			build: func(provider oauth2.Provider) (any, error) {
-				return provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+				return provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			},
 		},
 		{
 			name: "ShouldOwnEveryValueOfTheOpenIDDocument",
 			build: func(provider oauth2.Provider) (any, error) {
-				return provider.NewOpenIDConnectProviderMetadata(context.Background())
+				return provider.NewOpenIDConnectProviderMetadata(t.Context())
 			},
 		},
 	}
@@ -1178,8 +1178,8 @@ func TestDiscoveryCIBA(t *testing.T) {
 
 				assert.Equal(t, endpoint, members[consts.DiscoveryBackChannelAuthenticationEndpoint])
 				assert.Equal(t, []any{consts.CIBAModePoll, consts.CIBAModePing, consts.CIBAModePush}, members[consts.DiscoveryBackChannelTokenDeliveryModesSupported])
-				assert.NotEmpty(t, config.GetCIBARequestSigningAlgValues(context.Background()))
-				assert.Equal(t, config.GetCIBARequestSigningAlgValues(context.Background()), metadata.BackChannelAuthenticationRequestSigningAlgValuesSupported)
+				assert.NotEmpty(t, config.GetCIBARequestSigningAlgValues(t.Context()))
+				assert.Equal(t, config.GetCIBARequestSigningAlgValues(t.Context()), metadata.BackChannelAuthenticationRequestSigningAlgValuesSupported)
 				assert.NotContains(t, members, consts.DiscoveryBackChannelUserCodeParameterSupported)
 				assert.NotContains(t, members, consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported)
 				assert.Contains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
@@ -1284,7 +1284,7 @@ func TestDiscoveryCIBA(t *testing.T) {
 				factories...,
 			)
 
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 			require.NoError(t, err)
 
 			tc.expected(t, config, metadata)
@@ -1333,7 +1333,7 @@ func TestDiscoveryLoginHintTokenTypes(t *testing.T) {
 				factories...,
 			)
 
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 			require.NoError(t, err)
 
 			members := marshalMembers(t, metadata)
@@ -1457,10 +1457,10 @@ func TestDiscoveryGrantManagement(t *testing.T) {
 			provider := composeDiscoveryOpenID(config, strategy)
 			provider.(*oauth2.Fosite).Config = tc.setup(config)
 
-			server, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			server, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 
-			openid, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			openid, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 			require.NoError(t, err)
 
 			documents := map[string]map[string]any{
@@ -1496,7 +1496,7 @@ func TestComposeAllEnabledExcludesCIBA(t *testing.T) {
 		provider = compose.ComposeAllEnabled(config, store, gen.MustRSAKey())
 	})
 
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
 
 	members := marshalMembers(t, metadata)
@@ -1524,7 +1524,7 @@ func TestOpenIDMetadataFrontChannelLogout(t *testing.T) {
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 			require.NoError(t, err)
 
 			members := marshalMembers(t, metadata)
@@ -1566,7 +1566,7 @@ func TestOpenIDMetadataCheckSessionIFrame(t *testing.T) {
 
 			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
@@ -1854,8 +1854,8 @@ func overwriteStringSlices(value reflect.Value) (n int) {
 			n += overwriteStringSlices(value.Elem())
 		}
 	case reflect.Struct:
-		for i := range value.NumField() {
-			n += overwriteStringSlices(value.Field(i))
+		for _, field := range value.Fields() {
+			n += overwriteStringSlices(field)
 		}
 	case reflect.Slice:
 		if value.Type().Elem().Kind() != reflect.String {

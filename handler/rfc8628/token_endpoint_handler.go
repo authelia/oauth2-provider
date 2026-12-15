@@ -133,7 +133,7 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 			WithHint("The user code for this device code is associated with another device authorization request."))
 	}
 
-	if status := userAuthReq.GetStatus(); status == oauth2.DeviceAuthorizeStatusNew || status == oauth2.DeviceAuthorizeStatusClaimed {
+	if isUndecided(userAuthReq.GetStatus()) {
 		if err = c.UpdateLastChecked(ctx, request, deviceAuthReq); err != nil {
 			return "", "", nil, errorsx.WithStack(oauth2.ServerFailureError(err))
 		}

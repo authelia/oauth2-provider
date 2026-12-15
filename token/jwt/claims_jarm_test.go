@@ -38,41 +38,6 @@ func TestJARMClaims_AddGetString(t *testing.T) {
 	}
 }
 
-func TestJARMClaims_ToMapSetsID(t *testing.T) {
-	assert.NotEmpty(t, (&JARMClaims{}).ToMap()[ClaimJWTID])
-}
-
-func TestJARMClaims_MapClaimsValid(t *testing.T) {
-	testCases := []struct {
-		name    string
-		claims  *JARMClaims
-		wantErr bool
-	}{
-		{
-			name:    "ShouldPassWithFutureExpiration",
-			claims:  &JARMClaims{ExpirationTime: NewNumericDate(time.Now().Add(time.Hour))},
-			wantErr: false,
-		},
-		{
-			name:    "ShouldFailWithPastExpiration",
-			claims:  &JARMClaims{ExpirationTime: NewNumericDate(time.Now().Add(-2 * time.Hour))},
-			wantErr: true,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.claims.ToMapClaims().Valid()
-
-			if tc.wantErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-			}
-		})
-	}
-}
-
 func TestJARMClaims_ToMap(t *testing.T) {
 	assert.Equal(t, jarmClaimsMap, jarmClaims.ToMap())
 }

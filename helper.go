@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-retryablehttp"
+
+	"authelia.com/provider/oauth2/internal/consts"
 )
 
 // StringInSlice returns true if needle exists in haystack.
@@ -45,6 +47,29 @@ func RemoveEmpty(args []string) (ret []string) {
 	}
 
 	return
+}
+
+func splitSpaceDelimited(value string) Arguments {
+	return RemoveEmpty(strings.Split(value, " "))
+}
+
+func positiveOr[T ~int | ~int64](value, fallback T) T {
+	if value <= 0 {
+		return fallback
+	}
+
+	return value
+}
+
+func setNoStoreHeaders(header http.Header) {
+	header.Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
+	header.Set(consts.HeaderPragma, consts.PragmaNoCache)
+}
+
+func setHeaders(dst, src http.Header) {
+	for key := range src {
+		dst.Set(key, src.Get(key))
+	}
 }
 
 // EscapeJSONString does a poor man's JSON encoding. Useful when we do not want to use full JSON encoding

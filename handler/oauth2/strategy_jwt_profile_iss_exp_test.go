@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -70,7 +69,7 @@ func TestJWTProfileAccessTokenRequiresIssuerAndExpiry(t *testing.T) {
 			request.Client = &oauth2.DefaultClient{ID: "jwt-client"}
 			request.GrantAudience("https://api.example.com")
 
-			token, _, err := strategy.GenerateAccessToken(context.Background(), request)
+			token, _, err := strategy.GenerateAccessToken(t.Context(), request)
 
 			if tc.err != "" {
 				assert.ErrorIs(t, err, oauth2.ErrServerError)

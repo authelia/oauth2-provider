@@ -183,9 +183,7 @@ func TestNewAccessRequest(t *testing.T) {
 			expect: func(client *DefaultClient) *AccessRequest {
 				return &AccessRequest{
 					GrantTypes: Arguments{"foo"},
-					Request: Request{
-						Client: client,
-					},
+					Client:     client,
 				}
 			},
 			authMethod: consts.ClientAuthMethodClientSecretBasic,
@@ -211,9 +209,7 @@ func TestNewAccessRequest(t *testing.T) {
 			expect: func(client *DefaultClient) *AccessRequest {
 				return &AccessRequest{
 					GrantTypes: Arguments{"foo"},
-					Request: Request{
-						Client: client,
-					},
+					Client:     client,
 				}
 			},
 			authMethod: consts.ClientAuthMethodNone,
@@ -405,9 +401,7 @@ func TestNewAccessRequestWithoutClientAuth(t *testing.T) {
 			method: http.MethodPost,
 			expect: &AccessRequest{
 				GrantTypes: Arguments{"foo"},
-				Request: Request{
-					Client: client,
-				},
+				Client:     client,
 			},
 		},
 		{
@@ -421,9 +415,7 @@ func TestNewAccessRequestWithoutClientAuth(t *testing.T) {
 			method: http.MethodPost,
 			expect: &AccessRequest{
 				GrantTypes: Arguments{"foo"},
-				Request: Request{
-					Client: client,
-				},
+				Client:     client,
 			},
 		},
 		{
@@ -441,9 +433,7 @@ func TestNewAccessRequestWithoutClientAuth(t *testing.T) {
 			method: http.MethodPost,
 			expect: &AccessRequest{
 				GrantTypes: Arguments{"foo"},
-				Request: Request{
-					Client: anotherClient,
-				},
+				Client:     anotherClient,
 			},
 		},
 	}
@@ -630,9 +620,7 @@ func TestNewAccessRequestWithMixedClientAuth(t *testing.T) {
 			method: http.MethodPost,
 			expect: &AccessRequest{
 				GrantTypes: Arguments{"foo"},
-				Request: Request{
-					Client: client,
-				},
+				Client:     client,
 			},
 		},
 		{

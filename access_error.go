@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -31,11 +30,7 @@ func (f *Fosite) WriteAccessError(ctx context.Context, rw http.ResponseWriter, r
 	case f.isErrUseDPoPNonce(ctx, err):
 		f.writeErrorDPoPJSON(ctx, rw, request, err)
 	case rfc.dpopNonce && f.Config.GetDPoPEnabled(ctx):
-		if strategy := f.Config.GetDPoPStrategy(ctx); strategy != nil {
-			if nonce, nonceErr := strategy.NewDPoPNonce(ctx); nonceErr == nil {
-				rw.Header().Set(consts.HeaderDPoPNonce, nonce)
-			}
-		}
+		f.setDPoPNonceHeader(ctx, rw)
 
 		f.writeErrorJSON(ctx, rw, request, err)
 	default:
@@ -45,6 +40,14 @@ func (f *Fosite) WriteAccessError(ctx context.Context, rw http.ResponseWriter, r
 
 func (f *Fosite) isErrUseDPoPNonce(ctx context.Context, err error) (is bool) {
 	return f.Config.GetDPoPEnabled(ctx) && ErrorToRFC6749Error(err).ErrorField == errUseDPoPNonceName
+}
+
+func (f *Fosite) setDPoPNonceHeader(ctx context.Context, rw http.ResponseWriter) {
+	if strategy := f.Config.GetDPoPStrategy(ctx); strategy != nil {
+		if nonce, err := strategy.NewDPoPNonce(ctx); err == nil {
+			rw.Header().Set(consts.HeaderDPoPNonce, nonce)
+		}
+	}
 }
 
 func (f *Fosite) writeErrorDPoPJSON(ctx context.Context, rw http.ResponseWriter, request AccessRequester, err error) {
@@ -78,9 +81,8 @@ func (f *Fosite) writeErrorJSON(ctx context.Context, rw http.ResponseWriter, req
 }
 
 func (f *Fosite) writeErrorJSONRFC(ctx context.Context, rw http.ResponseWriter, rfc *RFC6749Error) {
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 
 	rfc = withClientAuthenticationStatus(rw, rfc)
 
@@ -90,13 +92,5 @@ func (f *Fosite) writeErrorJSONRFC(ctx context.Context, rw http.ResponseWriter, 
 
 	rfc = rfc.WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx))
 
-	data, err := json.Marshal(rfc)
-	if err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
-	rw.WriteHeader(rfc.CodeField)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, rfc.CodeField, rfc)
 }

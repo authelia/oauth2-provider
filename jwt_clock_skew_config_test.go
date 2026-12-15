@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -29,7 +28,7 @@ func TestConfigGetJWTClockSkew(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &Config{JWTClockSkew: tc.have}
 
-			assert.Equal(t, tc.expected, c.GetJWTClockSkew(context.Background()))
+			assert.Equal(t, tc.expected, c.GetJWTClockSkew(t.Context()))
 			assert.Equal(t, tc.have, c.JWTClockSkew)
 		})
 	}

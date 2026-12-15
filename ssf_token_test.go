@@ -12,6 +12,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -273,9 +274,7 @@ func TestGenerateSecurityEventTokenEncrypted(t *testing.T) {
 	with := func(key string, value any) map[string]any {
 		out := map[string]any{}
 
-		for k, v := range good {
-			out[k] = v
-		}
+		maps.Copy(out, good)
 
 		if value == nil {
 			delete(out, key)
@@ -755,7 +754,7 @@ func TestDefaultSecurityEventTokenStrategy(t *testing.T) {
 
 	stream := &oauth2.SSFStream{ClientID: "rx-client", Issuer: "https://tx.example.com", Audience: []string{"rx"}}
 
-	token, jti, err := f.GenerateSecurityEventToken(t.Context(), stream, subject, jwt.CAEPSessionRevoked{SecurityEventCommon: jwt.SecurityEventCommon{InitiatingEntity: jwt.SecurityEventInitiatingEntityAdmin}}, "", "txn-1")
+	token, jti, err := f.GenerateSecurityEventToken(t.Context(), stream, subject, jwt.CAEPSessionRevoked{InitiatingEntity: jwt.SecurityEventInitiatingEntityAdmin}, "", "txn-1")
 	require.NoError(t, err)
 
 	decoded, err := jwt.Parse(token, func(*jwt.Token) (any, error) { return key.Public(), nil })

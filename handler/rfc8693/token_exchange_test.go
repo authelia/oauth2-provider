@@ -116,7 +116,7 @@ func TestAccessTokenExchangeImpersonation(t *testing.T) {
 					Client: store.Clients["my-client"],
 					Form: url.Values{
 						"subject_token_type": []string{consts.TokenTypeRFC8693AccessToken},
-						"subject_token": []string{createAccessToken(context.Background(), coreStrategy, store,
+						"subject_token": []string{createAccessToken(t.Context(), coreStrategy, store,
 							store.Clients["custom-lifespan-client"])},
 					},
 					Session: &DefaultSession{
@@ -129,7 +129,7 @@ func TestAccessTokenExchangeImpersonation(t *testing.T) {
 				assert.NotEmpty(t, aresp.AccessToken, "Access token is empty; %+v", aresp)
 				assert.Equal(t, consts.TokenTypeRFC8693AccessToken, aresp.GetExtra(consts.FormParameterIssuedTokenType),
 					"RFC 8693 §2.2 requires 'issued_token_type' in the response")
-				req, err := introspectAccessToken(context.Background(), aresp.AccessToken, coreStrategy, store)
+				req, err := introspectAccessToken(t.Context(), aresp.AccessToken, coreStrategy, store)
 				require.NoError(t, err)
 
 				assert.EqualValues(t, "peter", req.GetSession().GetSubject())
@@ -144,7 +144,7 @@ func TestAccessTokenExchangeImpersonation(t *testing.T) {
 					Client: store.Clients["my-client"],
 					Form: url.Values{
 						"subject_token_type": []string{jwtName},
-						"subject_token": []string{createJWT(context.Background(), store.Clients["my-client"], strategy, jwt.MapClaims{
+						"subject_token": []string{createJWT(t.Context(), store.Clients["my-client"], strategy, jwt.MapClaims{
 							"jti":               uuid.New(),
 							"iss":               "https://customory.com",
 							consts.ClaimSubject: "peter_for_jwt",
@@ -161,7 +161,7 @@ func TestAccessTokenExchangeImpersonation(t *testing.T) {
 				assert.NotEmpty(t, aresp.AccessToken, "Access token is empty; %+v", aresp)
 				assert.Equal(t, consts.TokenTypeRFC8693AccessToken, aresp.GetExtra(consts.FormParameterIssuedTokenType),
 					"RFC 8693 §2.2 requires 'issued_token_type' in the response")
-				req, err := introspectAccessToken(context.Background(), aresp.AccessToken, coreStrategy, store)
+				req, err := introspectAccessToken(t.Context(), aresp.AccessToken, coreStrategy, store)
 				require.NoError(t, err)
 
 				assert.EqualValues(t, "peter_for_jwt", req.GetSession().GetSubject())
@@ -171,7 +171,7 @@ func TestAccessTokenExchangeImpersonation(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			aresp := oauth2.NewAccessResponse()
 			found := false
 
@@ -236,28 +236,29 @@ func TestAccessTokenExchangeImpersonation(t *testing.T) {
 }
 
 func createAccessToken(ctx context.Context, coreStrategy hoauth2.CoreStrategy, storage hoauth2.AccessTokenStorage, client oauth2.Client) string {
-	client = permittingOwner(client)
+	return createSessionAccessToken(ctx, coreStrategy, storage, client, &oauth2.DefaultSession{Username: "peter", Subject: "peter"})
+}
 
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{"password"},
-		Request: oauth2.Request{
-			Session: &oauth2.DefaultSession{
-				Username: "peter",
-				Subject:  "peter",
-				ExpiresAt: map[oauth2.TokenType]time.Time{
-					oauth2.AccessToken: time.Now().UTC().Add(10 * time.Minute),
-				},
-			},
-			Client: client,
-		},
-	}
-
-	grantFixtureAudience(request)
-
-	token, signature, err := coreStrategy.GenerateAccessToken(ctx, request)
+func mustStoreAccessToken(ctx context.Context, strategy hoauth2.CoreStrategy, store hoauth2.AccessTokenStorage, request *oauth2.AccessRequest) string {
+	token, signature, err := strategy.GenerateAccessToken(ctx, request)
 	if err != nil {
 		panic(err.Error())
-	} else if err := storage.CreateAccessTokenSession(ctx, signature, request.Sanitize([]string{})); err != nil {
+	}
+
+	if err = store.CreateAccessTokenSession(ctx, signature, request.Sanitize(nil)); err != nil {
+		panic(err.Error())
+	}
+
+	return token
+}
+
+func mustStoreRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, store hoauth2.TokenRevocationStorage, request *oauth2.AccessRequest) string {
+	token, signature, err := strategy.GenerateRefreshToken(ctx, request)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	if err = store.CreateRefreshTokenSession(ctx, signature, "", request.Sanitize(nil)); err != nil {
 		panic(err.Error())
 	}
 

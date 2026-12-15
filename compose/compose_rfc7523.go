@@ -6,7 +6,6 @@ package compose
 
 import (
 	"authelia.com/provider/oauth2"
-	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/rfc7523"
 )
 
@@ -14,12 +13,8 @@ import (
 // and registers an access token, refresh token and authorize code validator.
 func RFC7523AssertionGrantFactory(config oauth2.Configurator, storage any, strategy any) any {
 	return &rfc7523.Handler{
-		Storage: storage.(rfc7523.Storage),
-		HandleHelper: &hoauth2.HandleHelper{
-			AccessTokenStrategy: strategy.(hoauth2.AccessTokenStrategy),
-			AccessTokenStorage:  storage.(hoauth2.AccessTokenStorage),
-			Config:              config,
-		},
-		Config: config,
+		Storage:      storage.(rfc7523.Storage),
+		HandleHelper: newHandleHelper(config, storage, strategy),
+		Config:       config,
 	}
 }

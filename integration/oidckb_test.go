@@ -342,31 +342,17 @@ func signDPoPProof(t *testing.T, key *jose.JSONWebKey, url string, extra map[str
 func postOIDCKBToken(t *testing.T, ts *httptest.Server, clientID string, form url.Values, dpopProof string) (status int, token oidckbTokenResponse, errBody oidckbErrorResponse) {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+tokenRelativePath, strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	req := newFormRequest(t, ts.URL+tokenRelativePath, form)
 	req.SetBasicAuth(clientID, oidckbClientSecret)
 
 	if dpopProof != "" {
 		req.Header.Set(consts.HeaderDPoP, dpopProof)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
+	status, body := doRequest(t, req)
+	token, errBody = decodeTokenResponse[oidckbTokenResponse](t, status, body)
 
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-
-	if resp.StatusCode >= http.StatusBadRequest {
-		require.NoError(t, json.Unmarshal(body, &errBody), "error response: %s", body)
-	} else {
-		require.NoError(t, json.Unmarshal(body, &token), "token response: %s", body)
-	}
-
-	return resp.StatusCode, token, errBody
+	return status, token, errBody
 }
 
 func decodeOIDCKBIDToken(t *testing.T, raw string, pub *rsa.PublicKey) oidckbIDToken {

@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/handler/openid"
 	. "authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
@@ -31,12 +30,12 @@ func TestCustomJWTUsesTheLifespanOfTheClient(t *testing.T) {
 		expected time.Duration
 	}{
 		{name: "ShouldUseTheConfiguredLifespanWithoutOneForTheClient", expected: 30 * time.Minute},
-		{name: "ShouldUseTheLifespanOfTheClient", client: durationPointer(5 * time.Minute), expected: 5 * time.Minute},
-		{name: "ShouldPermitALongerLifespanForTheClient", client: durationPointer(2 * time.Hour), expected: 2 * time.Hour},
-		{name: "ShouldPreferTheExpiryOfTheTokenType", expiry: 10 * time.Minute, client: durationPointer(5 * time.Minute), expected: 10 * time.Minute},
-		{name: "ShouldNotOutliveTheSubjectToken", client: durationPointer(2 * time.Hour), subject: time.Minute, expected: time.Minute},
-		{name: "ShouldUseTheLifespanOfTheClientForAGrant", grant: true, client: durationPointer(5 * time.Minute), expected: 5 * time.Minute},
-		{name: "ShouldPreferTheExpiryOfTheTokenTypeForAGrant", grant: true, expiry: 10 * time.Minute, client: durationPointer(5 * time.Minute), expected: 10 * time.Minute},
+		{name: "ShouldUseTheLifespanOfTheClient", client: new(5 * time.Minute), expected: 5 * time.Minute},
+		{name: "ShouldPermitALongerLifespanForTheClient", client: new(2 * time.Hour), expected: 2 * time.Hour},
+		{name: "ShouldPreferTheExpiryOfTheTokenType", expiry: 10 * time.Minute, client: new(5 * time.Minute), expected: 10 * time.Minute},
+		{name: "ShouldNotOutliveTheSubjectToken", client: new(2 * time.Hour), subject: time.Minute, expected: time.Minute},
+		{name: "ShouldUseTheLifespanOfTheClientForAGrant", grant: true, client: new(5 * time.Minute), expected: 5 * time.Minute},
+		{name: "ShouldPreferTheExpiryOfTheTokenTypeForAGrant", grant: true, expiry: 10 * time.Minute, client: new(5 * time.Minute), expected: 10 * time.Minute},
 	}
 
 	for _, tc := range testCases {
@@ -88,10 +87,10 @@ func TestIDTokenUsesTheLifespanOfTheClient(t *testing.T) {
 		expected time.Duration
 	}{
 		{name: "ShouldUseTheConfiguredLifespanWithoutOneForTheClient", expected: 30 * time.Minute},
-		{name: "ShouldUseTheLifespanOfTheClient", client: durationPointer(5 * time.Minute), expected: 5 * time.Minute},
-		{name: "ShouldPermitALongerLifespanForTheClient", client: durationPointer(2 * time.Hour), expected: 2 * time.Hour},
-		{name: "ShouldNotUseTheAccessTokenLifespanOfTheClient", access: durationPointer(5 * time.Minute), expected: 30 * time.Minute},
-		{name: "ShouldNotOutliveTheSubjectToken", client: durationPointer(2 * time.Hour), subject: time.Minute, expected: time.Minute},
+		{name: "ShouldUseTheLifespanOfTheClient", client: new(5 * time.Minute), expected: 5 * time.Minute},
+		{name: "ShouldPermitALongerLifespanForTheClient", client: new(2 * time.Hour), expected: 2 * time.Hour},
+		{name: "ShouldNotUseTheAccessTokenLifespanOfTheClient", access: new(5 * time.Minute), expected: 30 * time.Minute},
+		{name: "ShouldNotOutliveTheSubjectToken", client: new(2 * time.Hour), subject: time.Minute, expected: time.Minute},
 	}
 
 	for _, tc := range testCases {
@@ -102,13 +101,7 @@ func TestIDTokenUsesTheLifespanOfTheClient(t *testing.T) {
 			store := storage.NewExampleStore()
 			strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}
 
-			handler := &IDTokenTypeHandler{
-				Config:             config,
-				Strategy:           strategy,
-				IssueStrategy:      &openid.DefaultStrategy{Strategy: strategy, Config: config},
-				ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: strategy},
-				Storage:            store,
-			}
+			handler := newIDTokenSubjectHandler(config, strategy, store)
 
 			session := newValidatedSpecSession("alice")
 			session.IDTokenClaims().AuthTime = jwt.Now()
@@ -163,8 +156,4 @@ func newClientLifespanRequest(client oauth2.Client, session oauth2.Session, requ
 			},
 		},
 	}
-}
-
-func durationPointer(d time.Duration) *time.Duration {
-	return &d
 }

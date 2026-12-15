@@ -32,7 +32,7 @@ func TestClientRegistrationTokenIntrospectorStorageFailure(t *testing.T) {
 
 			introspector.Store = &failingRegistrationTokenStore{Storage: store, failure: tc.failure}
 
-			_, err := introspector.IntrospectToken(context.Background(), token, oauth2.AccessToken, oauth2.NewAccessRequest(&oauth2.DefaultSession{}), nil)
+			_, err := introspector.IntrospectToken(t.Context(), token, oauth2.AccessToken, oauth2.NewAccessRequest(&oauth2.DefaultSession{}), nil)
 
 			assert.ErrorIs(t, err, tc.expected)
 		})

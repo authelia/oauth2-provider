@@ -49,7 +49,7 @@ func TestPushDPoPBinding(t *testing.T) {
 			assert.Equal(t, id, body[consts.FormParameterAuthReqID])
 			assert.Equal(t, oauth2.DPoPAccessToken, body[consts.AccessResponseTokenType])
 
-			_, requester, err := flow.provider.IntrospectToken(context.Background(), body[consts.AccessResponseAccessToken].(string), oauth2.AccessToken, openid.NewDefaultSession())
+			_, requester, err := flow.provider.IntrospectToken(t.Context(), body[consts.AccessResponseAccessToken].(string), oauth2.AccessToken, openid.NewDefaultSession())
 			require.NoError(t, err)
 
 			session, ok := requester.GetSession().(oauth2.DPoPBoundSession)
@@ -74,7 +74,7 @@ func TestPushMTLSBinding(t *testing.T) {
 			assert.Equal(t, id, body[consts.FormParameterAuthReqID])
 			assert.Equal(t, "bearer", strings.ToLower(body[consts.AccessResponseTokenType].(string)))
 
-			_, requester, err := flow.provider.IntrospectToken(context.Background(), body[consts.AccessResponseAccessToken].(string), oauth2.AccessToken, openid.NewDefaultSession())
+			_, requester, err := flow.provider.IntrospectToken(t.Context(), body[consts.AccessResponseAccessToken].(string), oauth2.AccessToken, openid.NewDefaultSession())
 			require.NoError(t, err)
 
 			session, ok := requester.GetSession().(oauth2.MTLSBoundSession)
@@ -178,7 +178,7 @@ func TestCIBAPushFlow(t *testing.T) {
 			requestID := flow.pending
 			flow.mu.Unlock()
 
-			loaded, err := flow.provider.NewBackChannelAuthenticationDecisionRequest(context.Background(), requestID, openid.NewDefaultSession())
+			loaded, err := flow.provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), requestID, openid.NewDefaultSession())
 			require.NoError(t, err)
 
 			flow.approve(t)
@@ -225,7 +225,7 @@ func TestCIBAPushFlow(t *testing.T) {
 			require.Equal(t, http.StatusOK, status, "refresh error: %+v", refreshed)
 			assert.NotEmpty(t, refreshed["access_token"])
 
-			_, err = flow.provider.NewBackChannelAuthenticationDecisionRequest(context.Background(), requestID, openid.NewDefaultSession())
+			_, err = flow.provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), requestID, openid.NewDefaultSession())
 			require.Error(t, err)
 			assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "already decided")
 
@@ -237,7 +237,7 @@ func TestCIBAPushFlow(t *testing.T) {
 			again.Subject = testSubject
 			again.Claims.Subject = testSubject
 
-			_, err = flow.provider.ApproveBackChannelAuthentication(context.Background(), loaded, again)
+			_, err = flow.provider.ApproveBackChannelAuthentication(t.Context(), loaded, again)
 			require.Error(t, err)
 			assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "already decided")
 

@@ -10,8 +10,6 @@ import (
 	"math/big"
 )
 
-// random function.
-
 // RuneSequence returns a random sequence using the defined allowed runes.
 func RuneSequence(l int, allowedRunes []rune) (seq []rune, err error) {
 	c := big.NewInt(int64(len(allowedRunes)))
@@ -19,7 +17,7 @@ func RuneSequence(l int, allowedRunes []rune) (seq []rune, err error) {
 
 	var r *big.Int
 
-	for i := 0; i < l; i++ {
+	for i := range l {
 		if r, err = rand.Int(rander, c); err != nil {
 			return seq, err
 		}

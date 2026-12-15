@@ -11,7 +11,6 @@ import (
 	"authelia.com/provider/oauth2/handler/ciba"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
-	"authelia.com/provider/oauth2/token/jwt"
 )
 
 // The OpenID Connect CIBA factories are not part of ComposeAllEnabled, as each requires a storage implementing
@@ -72,12 +71,10 @@ func CIBATokenFactory(config oauth2.Configurator, storage any, strategy any) any
 func OpenIDConnectCIBAFactory(config oauth2.Configurator, storage any, strategy any) any {
 	return &openid.OpenIDConnectCIBAHandler{
 		OpenIDConnectRequestStorage:   storage.(openid.OpenIDConnectRequestStorage),
-		OpenIDConnectRequestValidator: openid.NewOpenIDConnectRequestValidator(strategy.(jwt.Strategy), config),
+		OpenIDConnectRequestValidator: newOpenIDConnectRequestValidator(config, strategy),
 		CodeTokenEndpointHandler:      newCIBATokenHandler(config, storage, strategy),
 		Config:                        config,
-		IDTokenHandleHelper: &openid.IDTokenHandleHelper{
-			IDTokenStrategy: strategy.(openid.OpenIDConnectTokenStrategy),
-		},
+		IDTokenHandleHelper:           newIDTokenHandleHelper(strategy),
 	}
 }
 

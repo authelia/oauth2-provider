@@ -201,7 +201,7 @@ func TestParseRequestedAuthorizationDetails(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			actual, err := oauth2.ParseRequestedAuthorizationDetails(context.Background(), tc.config, tc.client, url.Values{"authorization_details": {tc.raw}})
+			actual, err := oauth2.ParseRequestedAuthorizationDetails(t.Context(), tc.config, tc.client, url.Values{"authorization_details": {tc.raw}})
 
 			if tc.hint != "" {
 				require.Error(t, err)
@@ -229,7 +229,7 @@ func TestParseRequestedAuthorizationDetailsRejectsRepeatedParameter(t *testing.T
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			actual, err := oauth2.ParseRequestedAuthorizationDetails(context.Background(), newRARConfig(), &oauth2.DefaultClient{}, url.Values{"authorization_details": tc.values})
+			actual, err := oauth2.ParseRequestedAuthorizationDetails(t.Context(), newRARConfig(), &oauth2.DefaultClient{}, url.Values{"authorization_details": tc.values})
 
 			require.Error(t, err)
 			assert.Nil(t, actual)
@@ -239,7 +239,7 @@ func TestParseRequestedAuthorizationDetailsRejectsRepeatedParameter(t *testing.T
 	}
 
 	t.Run("ShouldIgnoreWhenNoHandlers", func(t *testing.T) {
-		actual, err := oauth2.ParseRequestedAuthorizationDetails(context.Background(), &oauth2.Config{}, &oauth2.DefaultClient{}, url.Values{"authorization_details": {"", testRARDetailsJSON}})
+		actual, err := oauth2.ParseRequestedAuthorizationDetails(t.Context(), &oauth2.Config{}, &oauth2.DefaultClient{}, url.Values{"authorization_details": {"", testRARDetailsJSON}})
 
 		require.NoError(t, err)
 		assert.Nil(t, actual)
@@ -261,7 +261,7 @@ func TestGetAuthorizationDetailsMaxObjects(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, oauth2.GetAuthorizationDetailsMaxObjects(context.Background(), tc.config))
+			assert.Equal(t, tc.expected, oauth2.GetAuthorizationDetailsMaxObjects(t.Context(), tc.config))
 		})
 	}
 }
@@ -285,7 +285,7 @@ func TestValidateAuthorizationDetails(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := oauth2.ValidateAuthorizationDetails(context.Background(), tc.config, &oauth2.Request{Client: tc.client}, tc.details)
+			err := oauth2.ValidateAuthorizationDetails(t.Context(), tc.config, &oauth2.Request{Client: tc.client}, tc.details)
 
 			if tc.hint == "" {
 				assert.NoError(t, err)
@@ -323,7 +323,7 @@ func TestValidateAuthorizationDetailsTypes(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := oauth2.ValidateAuthorizationDetailsTypes(context.Background(), tc.config, tc.client, tc.details)
+			err := oauth2.ValidateAuthorizationDetailsTypes(t.Context(), tc.config, tc.client, tc.details)
 
 			if tc.hint == "" {
 				assert.NoError(t, err)
@@ -400,9 +400,9 @@ func TestAssignAuthorizationDetails(t *testing.T) {
 				client = tc.client
 			}
 
-			request := &oauth2.AccessRequest{Request: oauth2.Request{Client: client, RequestedAuthorizationDetails: tc.requested}}
+			request := &oauth2.AccessRequest{Client: client, RequestedAuthorizationDetails: tc.requested}
 
-			actual, err := oauth2.AssignAuthorizationDetails(context.Background(), config, request, g)
+			actual, err := oauth2.AssignAuthorizationDetails(t.Context(), config, request, g)
 
 			if tc.hint == "" {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -422,7 +422,7 @@ func TestAssignAuthorizationDetails(t *testing.T) {
 func TestAssignAuthorizationDetailsRejectsAssignedTypeMismatch(t *testing.T) {
 	config := &oauth2.Config{AuthorizationDetailsTypeHandlers: []oauth2.AuthorizationDetailsTypeHandler{assigningTypeHandler{assigned: oauth2.AuthorizationDetails{{Type: testRARTypeOther}}}}}
 
-	_, err := oauth2.AssignAuthorizationDetails(context.Background(), config, &oauth2.AccessRequest{Request: oauth2.Request{Client: &oauth2.DefaultClient{}}}, newRARDetails(1))
+	_, err := oauth2.AssignAuthorizationDetails(t.Context(), config, &oauth2.AccessRequest{Client: &oauth2.DefaultClient{}}, newRARDetails(1))
 
 	assert.ErrorIs(t, err, oauth2.ErrServerError)
 }
@@ -448,9 +448,9 @@ func TestAssignAuthorizationDetailsRejectsWidenedMembers(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			request := &oauth2.AccessRequest{Request: oauth2.Request{Client: &oauth2.DefaultClient{}, RequestedAuthorizationDetails: oauth2.AuthorizationDetails{tc.requested}}}
+			request := &oauth2.AccessRequest{Client: &oauth2.DefaultClient{}, RequestedAuthorizationDetails: oauth2.AuthorizationDetails{tc.requested}}
 
-			actual, err := oauth2.AssignAuthorizationDetails(context.Background(), newRARConfig(), request, granted)
+			actual, err := oauth2.AssignAuthorizationDetails(t.Context(), newRARConfig(), request, granted)
 
 			if tc.contained {
 				require.NoError(t, err)
@@ -495,7 +495,7 @@ func TestDiscloseAuthorizationDetails(t *testing.T) {
 			request := &oauth2.Request{Client: &oauth2.DefaultClient{}}
 			request.SetGrantedAuthorizationDetails(tc.granted)
 
-			actual, err := oauth2.DiscloseAuthorizationDetails(context.Background(), &oauth2.Config{AuthorizationDetailsTypeHandlers: tc.handlers}, request, tc.recipient)
+			actual, err := oauth2.DiscloseAuthorizationDetails(t.Context(), &oauth2.Config{AuthorizationDetailsTypeHandlers: tc.handlers}, request, tc.recipient)
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)

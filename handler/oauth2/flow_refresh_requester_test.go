@@ -141,7 +141,7 @@ func TestRefreshGrantKeepsTheOriginalGrant(t *testing.T) {
 		{name: "ShouldKeepTheGrantOnAnUnrotatedRefreshToken", disable: true},
 	}
 
-	for _, s := range onlineRefreshTokenStores() {
+	for _, s := range memoryStoreCases[deadlineStore]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := s.new()

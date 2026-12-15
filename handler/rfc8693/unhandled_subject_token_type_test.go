@@ -7,9 +7,7 @@ package rfc8693_test
 import (
 	"net/url"
 	"testing"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,223 +25,85 @@ import (
 func TestExchangeRejectsUnclaimedSubjectTokenType(t *testing.T) {
 	const unclaimed = "urn:ietf:params:oauth:token-type:saml2"
 
-	store := storage.NewExampleStore()
-
-	config := &oauth2.Config{
-		ScopeStrategy:    oauth2.HierarchicScopeStrategy,
-		AudienceStrategy: oauth2.DefaultAudienceStrategy,
-		GlobalSecret:     []byte("some-secret-thats-random-some-secret-thats-random-"),
-		RFC8693TokenTypes: map[string]oauth2.RFC8693TokenType{
-			consts.TokenTypeRFC8693AccessToken: &DefaultTokenType{Name: consts.TokenTypeRFC8693AccessToken},
-			unclaimed:                          &DefaultTokenType{Name: unclaimed},
-		},
-		DefaultRequestedTokenType: consts.TokenTypeRFC8693AccessToken,
-	}
-
-	coreStrategy := &hoauth2.HMACCoreStrategy{
-		Enigma: &hmac.HMACStrategy{Config: config},
-		Config: config,
-	}
-
-	handlers := []oauth2.TokenEndpointHandler{
-		&TokenExchangeGrantHandler{
-			Config:           config,
-			ScopeStrategy:    config.ScopeStrategy,
-			AudienceStrategy: config.AudienceStrategy,
-			ResourceStrategy: config.GetResourceStrategy(t.Context()),
-		},
-		&AccessTokenTypeHandler{
-			Config:               config,
-			AccessTokenLifespan:  5 * time.Minute,
-			RefreshTokenLifespan: 5 * time.Minute,
-			RefreshTokenScopes:   []string{"offline"},
-			CoreStrategy:         coreStrategy,
-			ScopeStrategy:        config.ScopeStrategy,
-			Storage:              store,
-		},
-		&ActorTokenValidationHandler{},
-	}
-
-	areq := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: store.Clients["my-client"],
-			Form: url.Values{
-				consts.FormParameterGrantType:        []string{consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterSubjectTokenType: []string{unclaimed},
-				consts.FormParameterSubjectToken:     []string{"not-a-token-at-all"},
+	testCases := []struct {
+		name    string
+		actor   bool
+		session func() *DefaultSession
+	}{
+		{
+			name:  "ShouldRejectWithActorTokenValidation",
+			actor: true,
+			session: func() *DefaultSession {
+				return &DefaultSession{DefaultSession: &openid.DefaultSession{}, Extra: map[string]any{}}
 			},
-			Session: &DefaultSession{
-				DefaultSession: &openid.DefaultSession{},
-				Extra:          map[string]any{},
+		},
+		{
+			name:    "ShouldRejectWithoutActorTokenValidation",
+			session: NewDefaultSession,
+		},
+		{
+			name: "ShouldRejectWithAStaleSubjectToken",
+			session: func() *DefaultSession {
+				session := NewDefaultSession()
+				session.SetSubjectToken(map[string]any{consts.ClaimSubject: "stale"})
+
+				return session
 			},
 		},
 	}
 
-	ctx := t.Context()
-	aresp := oauth2.NewAccessResponse()
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := storage.NewExampleStore()
 
-	var err error
-
-	for _, handler := range handlers {
-		if !handler.CanHandleTokenEndpointRequest(ctx, areq) {
-			continue
-		}
-
-		if err = handler.HandleTokenEndpointRequest(ctx, areq); errors.Is(err, oauth2.ErrUnknownRequest) {
-			err = nil
-
-			continue
-		} else if err != nil {
-			break
-		}
-	}
-
-	if err == nil {
-		for _, handler := range handlers {
-			if !handler.CanHandleTokenEndpointRequest(ctx, areq) {
-				continue
+			config := &oauth2.Config{
+				ScopeStrategy:    oauth2.HierarchicScopeStrategy,
+				AudienceStrategy: oauth2.DefaultAudienceStrategy,
+				GlobalSecret:     []byte("some-secret-thats-random-some-secret-thats-random-"),
+				RFC8693TokenTypes: map[string]oauth2.RFC8693TokenType{
+					consts.TokenTypeRFC8693AccessToken: &DefaultTokenType{Name: consts.TokenTypeRFC8693AccessToken},
+					unclaimed:                          &DefaultTokenType{Name: unclaimed},
+				},
+				DefaultRequestedTokenType: consts.TokenTypeRFC8693AccessToken,
 			}
 
-			if err = handler.PopulateTokenEndpointResponse(ctx, areq, aresp); errors.Is(err, oauth2.ErrUnknownRequest) {
-				err = nil
-
-				continue
-			} else if err != nil {
-				break
+			coreStrategy := &hoauth2.HMACCoreStrategy{
+				Enigma: &hmac.HMACStrategy{Config: config},
+				Config: config,
 			}
-		}
-	}
 
-	require.Error(t, err)
-	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'urn:ietf:params:oauth:token-type:saml2' token type is not supported as a 'subject_token_type'. The 'subject_token_type' value 'urn:ietf:params:oauth:token-type:saml2' is registered in the token types configuration but no token type handler validated a subject token for it, so the 'subject_token' was never read. A registered type must be claimed by one of the token type handlers, being one of the three built-in types, a '*rfc8693.JWTType', or on a request for a Transaction Token a '*rfc8693.SelfSignedTokenType' or '*rfc8693.UnsignedJSONTokenType'.")
-	assert.Empty(t, aresp.AccessToken)
-}
+			access := newAccessTokenTypeHandler(config, store, coreStrategy)
 
-func TestExchangeWithoutActorTokenValidationRejectsUnclaimedSubjectTokenType(t *testing.T) {
-	const unclaimed = "urn:ietf:params:oauth:token-type:saml2"
+			handlers := []oauth2.TokenEndpointHandler{
+				&TokenExchangeGrantHandler{
+					Config:           config,
+					ScopeStrategy:    config.ScopeStrategy,
+					AudienceStrategy: config.AudienceStrategy,
+					ResourceStrategy: config.GetResourceStrategy(t.Context()),
+				},
+				access,
+			}
 
-	store := storage.NewExampleStore()
+			if tc.actor {
+				access.RefreshTokenScopes = []string{"offline"}
 
-	config := &oauth2.Config{
-		ScopeStrategy:    oauth2.HierarchicScopeStrategy,
-		AudienceStrategy: oauth2.DefaultAudienceStrategy,
-		GlobalSecret:     []byte("some-secret-thats-random-some-secret-thats-random-"),
-		RFC8693TokenTypes: map[string]oauth2.RFC8693TokenType{
-			consts.TokenTypeRFC8693AccessToken: &DefaultTokenType{Name: consts.TokenTypeRFC8693AccessToken},
-			unclaimed:                          &DefaultTokenType{Name: unclaimed},
-		},
-		DefaultRequestedTokenType: consts.TokenTypeRFC8693AccessToken,
-	}
+				handlers = append(handlers, &ActorTokenValidationHandler{})
+			}
 
-	coreStrategy := &hoauth2.HMACCoreStrategy{
-		Enigma: &hmac.HMACStrategy{Config: config},
-		Config: config,
-	}
-
-	handlers := []oauth2.TokenEndpointHandler{
-		&TokenExchangeGrantHandler{
-			Config:           config,
-			ScopeStrategy:    config.ScopeStrategy,
-			AudienceStrategy: config.AudienceStrategy,
-			ResourceStrategy: config.GetResourceStrategy(t.Context()),
-		},
-		&AccessTokenTypeHandler{
-			Config:               config,
-			AccessTokenLifespan:  5 * time.Minute,
-			RefreshTokenLifespan: 5 * time.Minute,
-			CoreStrategy:         coreStrategy,
-			ScopeStrategy:        config.ScopeStrategy,
-			Storage:              store,
-		},
-	}
-
-	areq := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: store.Clients["my-client"],
-			Form: url.Values{
-				consts.FormParameterGrantType:        []string{consts.GrantTypeOAuthTokenExchange},
+			areq := newExchangeRequest(t, store.Clients["my-client"], tc.session(), url.Values{
 				consts.FormParameterSubjectTokenType: []string{unclaimed},
 				consts.FormParameterSubjectToken:     []string{"not-a-token-at-all"},
-			},
-			Session: NewDefaultSession(),
-		},
+			})
+
+			aresp := oauth2.NewAccessResponse()
+
+			err := runExchangeHandlers(t, handlers, areq, aresp)
+
+			require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
+			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'urn:ietf:params:oauth:token-type:saml2' token type is not supported as a 'subject_token_type'. The 'subject_token_type' value 'urn:ietf:params:oauth:token-type:saml2' is registered in the token types configuration but no token type handler validated a subject token for it, so the 'subject_token' was never read. A registered type must be claimed by one of the token type handlers, being one of the three built-in types, a '*rfc8693.JWTType', or on a request for a Transaction Token a '*rfc8693.SelfSignedTokenType' or '*rfc8693.UnsignedJSONTokenType'.")
+			assert.Empty(t, aresp.AccessToken)
+		})
 	}
-
-	aresp := oauth2.NewAccessResponse()
-
-	err := runExchangeHandlers(t, handlers, areq, aresp)
-
-	require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'urn:ietf:params:oauth:token-type:saml2' token type is not supported as a 'subject_token_type'. The 'subject_token_type' value 'urn:ietf:params:oauth:token-type:saml2' is registered in the token types configuration but no token type handler validated a subject token for it, so the 'subject_token' was never read. A registered type must be claimed by one of the token type handlers, being one of the three built-in types, a '*rfc8693.JWTType', or on a request for a Transaction Token a '*rfc8693.SelfSignedTokenType' or '*rfc8693.UnsignedJSONTokenType'.")
-	assert.Empty(t, aresp.AccessToken)
-}
-
-func TestExchangeRejectsUnclaimedSubjectTokenTypeWithAStaleSubjectToken(t *testing.T) {
-	const unclaimed = "urn:ietf:params:oauth:token-type:saml2"
-
-	store := storage.NewExampleStore()
-
-	config := &oauth2.Config{
-		ScopeStrategy:    oauth2.HierarchicScopeStrategy,
-		AudienceStrategy: oauth2.DefaultAudienceStrategy,
-		GlobalSecret:     []byte("some-secret-thats-random-some-secret-thats-random-"),
-		RFC8693TokenTypes: map[string]oauth2.RFC8693TokenType{
-			consts.TokenTypeRFC8693AccessToken: &DefaultTokenType{Name: consts.TokenTypeRFC8693AccessToken},
-			unclaimed:                          &DefaultTokenType{Name: unclaimed},
-		},
-		DefaultRequestedTokenType: consts.TokenTypeRFC8693AccessToken,
-	}
-
-	coreStrategy := &hoauth2.HMACCoreStrategy{
-		Enigma: &hmac.HMACStrategy{Config: config},
-		Config: config,
-	}
-
-	handlers := []oauth2.TokenEndpointHandler{
-		&TokenExchangeGrantHandler{
-			Config:           config,
-			ScopeStrategy:    config.ScopeStrategy,
-			AudienceStrategy: config.AudienceStrategy,
-			ResourceStrategy: config.GetResourceStrategy(t.Context()),
-		},
-		&AccessTokenTypeHandler{
-			Config:               config,
-			AccessTokenLifespan:  5 * time.Minute,
-			RefreshTokenLifespan: 5 * time.Minute,
-			CoreStrategy:         coreStrategy,
-			ScopeStrategy:        config.ScopeStrategy,
-			Storage:              store,
-		},
-	}
-
-	session := NewDefaultSession()
-	session.SetSubjectToken(map[string]any{consts.ClaimSubject: "stale"})
-
-	areq := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: store.Clients["my-client"],
-			Form: url.Values{
-				consts.FormParameterGrantType:        []string{consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterSubjectTokenType: []string{unclaimed},
-				consts.FormParameterSubjectToken:     []string{"not-a-token-at-all"},
-			},
-			Session: session,
-		},
-	}
-
-	aresp := oauth2.NewAccessResponse()
-
-	err := runExchangeHandlers(t, handlers, areq, aresp)
-
-	require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'urn:ietf:params:oauth:token-type:saml2' token type is not supported as a 'subject_token_type'. The 'subject_token_type' value 'urn:ietf:params:oauth:token-type:saml2' is registered in the token types configuration but no token type handler validated a subject token for it, so the 'subject_token' was never read. A registered type must be claimed by one of the token type handlers, being one of the three built-in types, a '*rfc8693.JWTType', or on a request for a Transaction Token a '*rfc8693.SelfSignedTokenType' or '*rfc8693.UnsignedJSONTokenType'.")
-	assert.Empty(t, aresp.AccessToken)
 }
 
 func TestTypeHandlersRejectAnUnvalidatedSubjectToken(t *testing.T) {
@@ -260,12 +120,12 @@ func TestTypeHandlersRejectAnUnvalidatedSubjectToken(t *testing.T) {
 	}{
 		{
 			name:      "ShouldRejectAnAccessToken",
-			handler:   &AccessTokenTypeHandler{Config: cfg, AccessTokenLifespan: 5 * time.Minute, RefreshTokenLifespan: 5 * time.Minute, CoreStrategy: coreStrategy, ScopeStrategy: cfg.ScopeStrategy, Storage: store},
+			handler:   newAccessTokenTypeHandler(cfg, store, coreStrategy),
 			requested: consts.TokenTypeRFC8693AccessToken,
 		},
 		{
 			name:      "ShouldRejectARefreshToken",
-			handler:   &RefreshTokenTypeHandler{Config: cfg, RefreshTokenLifespan: 5 * time.Minute, CoreStrategy: coreStrategy, ScopeStrategy: cfg.ScopeStrategy, Storage: store},
+			handler:   newRefreshTokenTypeHandler(cfg, store, coreStrategy),
 			requested: consts.TokenTypeRFC8693RefreshToken,
 		},
 		{
@@ -282,20 +142,11 @@ func TestTypeHandlersRejectAnUnvalidatedSubjectToken(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			areq := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:     uuid.New().String(),
-					Client: store.Clients["my-client"],
-					Form: url.Values{
-						consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterSubjectTokenType:   {"urn:ietf:params:oauth:token-type:saml2"},
-						consts.FormParameterSubjectToken:       {"not-a-token-at-all"},
-						consts.FormParameterRequestedTokenType: {tc.requested},
-					},
-					Session: newSpecSession("peter"),
-				},
-			}
+			areq := newExchangeRequest(t, store.Clients["my-client"], newSpecSession("peter"), url.Values{
+				consts.FormParameterSubjectTokenType:   {"urn:ietf:params:oauth:token-type:saml2"},
+				consts.FormParameterSubjectToken:       {"not-a-token-at-all"},
+				consts.FormParameterRequestedTokenType: {tc.requested},
+			})
 
 			aresp := oauth2.NewAccessResponse()
 
@@ -413,13 +264,13 @@ func TestTypeHandlersRejectAnUnvalidatedActorToken(t *testing.T) {
 	}{
 		{
 			name:      "ShouldRejectAnAccessToken",
-			handler:   &AccessTokenTypeHandler{Config: cfg, AccessTokenLifespan: 5 * time.Minute, RefreshTokenLifespan: 5 * time.Minute, CoreStrategy: coreStrategy, ScopeStrategy: cfg.ScopeStrategy, Storage: store},
+			handler:   newAccessTokenTypeHandler(cfg, store, coreStrategy),
 			subject:   consts.TokenTypeRFC8693AccessToken,
 			requested: consts.TokenTypeRFC8693AccessToken,
 		},
 		{
 			name:      "ShouldRejectARefreshToken",
-			handler:   &RefreshTokenTypeHandler{Config: cfg, RefreshTokenLifespan: 5 * time.Minute, CoreStrategy: coreStrategy, ScopeStrategy: cfg.ScopeStrategy, Storage: store},
+			handler:   newRefreshTokenTypeHandler(cfg, store, coreStrategy),
 			subject:   consts.TokenTypeRFC8693RefreshToken,
 			requested: consts.TokenTypeRFC8693RefreshToken,
 		},
@@ -439,22 +290,13 @@ func TestTypeHandlersRejectAnUnvalidatedActorToken(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			areq := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:     uuid.New().String(),
-					Client: store.Clients["my-client"],
-					Form: url.Values{
-						consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterSubjectTokenType:   {tc.subject},
-						consts.FormParameterSubjectToken:       {"validated-subject-token"},
-						consts.FormParameterActorTokenType:     {consts.TokenTypeRFC8693AccessToken},
-						consts.FormParameterActorToken:         {"not-a-token-at-all"},
-						consts.FormParameterRequestedTokenType: {tc.requested},
-					},
-					Session: newValidatedSpecSession("peter"),
-				},
-			}
+			areq := newExchangeRequest(t, store.Clients["my-client"], newValidatedSpecSession("peter"), url.Values{
+				consts.FormParameterSubjectTokenType:   {tc.subject},
+				consts.FormParameterSubjectToken:       {"validated-subject-token"},
+				consts.FormParameterActorTokenType:     {consts.TokenTypeRFC8693AccessToken},
+				consts.FormParameterActorToken:         {"not-a-token-at-all"},
+				consts.FormParameterRequestedTokenType: {tc.requested},
+			})
 
 			aresp := oauth2.NewAccessResponse()
 

@@ -6,8 +6,6 @@ package jwt
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -75,8 +73,7 @@ func TestClientJWKSFetcherStrategy(t *testing.T) {
 func TestStrategyFetchesTheJWKSURIOfADocumentClientOnlyWithItsOwnFetcher(t *testing.T) {
 	const location = "https://client.example.com/jwks.json"
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	key := mustRSAKey(t, 2048)
 
 	jwks := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
 		{Key: &key.PublicKey, KeyID: "sig", Algorithm: "RS256", Use: JSONWebTokenUseSignature},

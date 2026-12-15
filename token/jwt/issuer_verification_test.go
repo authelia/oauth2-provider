@@ -6,9 +6,7 @@ package jwt
 
 import (
 	"context"
-	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -447,8 +445,7 @@ func TestDefaultStrategyIssuerSigningJWK(t *testing.T) {
 func newRotationIssuer(t *testing.T) *DefaultIssuer {
 	t.Helper()
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
+	key := mustECDSAKey(t, elliptic.P256())
 
 	issuer := NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
 		{Key: mustRSAKey(t, 2048), KeyID: "sig-new", Use: JSONWebTokenUseSignature, Algorithm: string(jose.RS256)},

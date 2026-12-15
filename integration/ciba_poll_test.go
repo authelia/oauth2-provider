@@ -109,7 +109,7 @@ func TestCIBAPollFlow(t *testing.T) {
 				require.Equal(t, http.StatusOK, status, "token error: %+v", body)
 				assert.NotEmpty(t, body["id_token"])
 
-				_, requester, err := flow.provider.IntrospectToken(context.Background(), body["access_token"].(string), oauth2.AccessToken, openid.NewDefaultSession())
+				_, requester, err := flow.provider.IntrospectToken(t.Context(), body["access_token"].(string), oauth2.AccessToken, openid.NewDefaultSession())
 				require.NoError(t, err)
 
 				session, ok := requester.GetSession().(oauth2.MTLSBoundSession)
@@ -375,7 +375,7 @@ func (f *cibaFlow) approveScopes(t *testing.T, withheld []string) {
 	requestID := f.pending
 	f.mu.Unlock()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	request, err := f.provider.NewBackChannelAuthenticationDecisionRequest(ctx, requestID, openid.NewDefaultSession())
 	require.NoError(t, err)
@@ -420,10 +420,7 @@ func (f *cibaFlow) post(t *testing.T, path, clientID string, form url.Values, op
 		form.Set(consts.FormParameterClientID, clientID)
 	}
 
-	req, err := http.NewRequest(http.MethodPost, f.ts.URL+path, strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	req := newFormRequest(t, f.ts.URL+path, form)
 
 	if mtls {
 		req.Header.Set(cibaCertificateHdr, base64.StdEncoding.EncodeToString(opts.certificate.Raw))
@@ -435,15 +432,12 @@ func (f *cibaFlow) post(t *testing.T, path, clientID string, form url.Values, op
 		req.Header.Set(consts.HeaderDPoP, opts.dpop)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	defer resp.Body.Close()
+	status, data := doRequest(t, req)
 
 	body = map[string]any{}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.NoError(t, json.Unmarshal(data, &body))
 
-	return resp.StatusCode, body
+	return status, body
 }
 
 func cibaDecodeClaims(t *testing.T, token string) (claims map[string]any) {

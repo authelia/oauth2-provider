@@ -120,8 +120,8 @@ func TestProtectedResourceMetadataMarshalJSONExtraCollisions(t *testing.T) {
 
 	n := 0
 
-	for i := range typ.NumField() {
-		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+	for field := range typ.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name == "-" {
 			continue
 		}
@@ -274,10 +274,10 @@ func TestOAuth2AuthorizationServerMetadataProtectedResources(t *testing.T) {
 
 			provider := composeDiscoveryOpenID(config, &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)})
 
-			as, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			as, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			require.NoError(t, err)
 
-			op, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			op, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 			require.NoError(t, err)
 
 			for _, metadata := range []any{as, op} {
@@ -309,7 +309,7 @@ func TestOAuth2AuthorizationServerMetadataProtectedResourcesNotProvided(t *testi
 	_, ok = any(config).(oauth2.ProtectedResourcesProvider)
 	require.False(t, ok)
 
-	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+	metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 	require.NoError(t, err)
 
 	assert.NotContains(t, marshalMembers(t, metadata), consts.DiscoveryProtectedResources)
@@ -318,8 +318,8 @@ func TestOAuth2AuthorizationServerMetadataProtectedResourcesNotProvided(t *testi
 func TestConfigGetProtectedResources(t *testing.T) {
 	var provider oauth2.ProtectedResourcesProvider = &oauth2.Config{ProtectedResources: []string{"https://rs.example.com"}}
 
-	assert.Equal(t, []string{"https://rs.example.com"}, provider.GetProtectedResources(context.Background()))
-	assert.Nil(t, (&oauth2.Config{}).GetProtectedResources(context.Background()))
+	assert.Equal(t, []string{"https://rs.example.com"}, provider.GetProtectedResources(t.Context()))
+	assert.Nil(t, (&oauth2.Config{}).GetProtectedResources(t.Context()))
 }
 
 func TestNewProtectedResourceMetadata(t *testing.T) {
@@ -459,7 +459,7 @@ func TestNewProtectedResourceMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := &oauth2.Fosite{Config: tc.config}
 
-			actual, err := provider.NewProtectedResourceMetadata(context.Background(), tc.resource)
+			actual, err := provider.NewProtectedResourceMetadata(t.Context(), tc.resource)
 
 			if tc.err != "" {
 				assert.ErrorContains(t, err, tc.err)
@@ -615,7 +615,7 @@ func TestSignProtectedResourceMetadata(t *testing.T) {
 				Extra:                map[string]any{"resource_name#en": "Example"},
 			}
 
-			err := provider.SignProtectedResourceMetadata(context.Background(), metadata)
+			err := provider.SignProtectedResourceMetadata(t.Context(), metadata)
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
 				assert.Empty(t, metadata.SignedMetadata)
@@ -630,19 +630,14 @@ func TestSignProtectedResourceMetadata(t *testing.T) {
 			parts := strings.Split(metadata.SignedMetadata, ".")
 			require.Len(t, parts, 3)
 
-			raw, err := base64.RawURLEncoding.DecodeString(parts[0])
-			require.NoError(t, err)
-
-			header := map[string]any{}
-			require.NoError(t, json.Unmarshal(raw, &header))
+			header := testDecodeJWTHeader(t, metadata.SignedMetadata)
 
 			assert.Equal(t, tc.expected, header["alg"])
 
-			raw, err = base64.RawURLEncoding.DecodeString(parts[1])
+			raw, err := base64.RawURLEncoding.DecodeString(parts[1])
 			require.NoError(t, err)
 
-			claims := map[string]any{}
-			require.NoError(t, json.Unmarshal(raw, &claims))
+			claims := testDecodeJWTPayload(t, metadata.SignedMetadata)
 
 			assert.Equal(t, "https://auth.example.com", claims["iss"])
 			assert.Equal(t, "https://rs.example.com", claims["resource"])
@@ -652,12 +647,12 @@ func TestSignProtectedResourceMetadata(t *testing.T) {
 
 			strategy := config.DiscoveryMetadataSigningStrategy
 
-			_, err = strategy.Decode(context.Background(), metadata.SignedMetadata)
+			_, err = strategy.Decode(t.Context(), metadata.SignedMetadata)
 			require.NoError(t, err)
 
 			forged := base64.RawURLEncoding.EncodeToString([]byte(strings.Replace(string(raw), "https://rs.example.com", "https://rs.example.org", 1)))
 
-			_, err = strategy.Decode(context.Background(), parts[0]+"."+forged+"."+parts[2])
+			_, err = strategy.Decode(t.Context(), parts[0]+"."+forged+"."+parts[2])
 			assert.Error(t, err)
 		})
 	}
@@ -666,7 +661,7 @@ func TestSignProtectedResourceMetadata(t *testing.T) {
 func TestSignProtectedResourceMetadataNil(t *testing.T) {
 	provider := &oauth2.Fosite{Config: &oauth2.Config{Issuer: "https://auth.example.com"}}
 
-	assert.EqualError(t, provider.SignProtectedResourceMetadata(context.Background(), nil), "unable to sign the protected resource metadata: the metadata is nil")
+	assert.EqualError(t, provider.SignProtectedResourceMetadata(t.Context(), nil), "unable to sign the protected resource metadata: the metadata is nil")
 }
 
 func TestSignProtectedResourceMetadataExtraCollision(t *testing.T) {
@@ -681,7 +676,7 @@ func TestSignProtectedResourceMetadataExtraCollision(t *testing.T) {
 		Extra:          map[string]any{"resource": "https://other.example.com"},
 	}
 
-	err := provider.SignProtectedResourceMetadata(context.Background(), metadata)
+	err := provider.SignProtectedResourceMetadata(t.Context(), metadata)
 
 	assert.ErrorContains(t, err, "unable to marshal the protected resource metadata for signing: ")
 	assert.ErrorContains(t, err, "the protected resource metadata extra parameter 'resource' collides with a defined parameter")
@@ -700,7 +695,7 @@ func TestWriteProtectedResourceMetadata(t *testing.T) {
 	}
 
 	rw := httptest.NewRecorder()
-	provider.WriteProtectedResourceMetadata(context.Background(), rw, have)
+	provider.WriteProtectedResourceMetadata(t.Context(), rw, have)
 
 	assert.Equal(t, http.StatusOK, rw.Code)
 	assert.Equal(t, "application/json;charset=UTF-8", rw.Header().Get("Content-Type"))
@@ -711,13 +706,13 @@ func TestWriteProtectedResourceMetadata(t *testing.T) {
 	assert.Equal(t, have, actual)
 
 	rw = httptest.NewRecorder()
-	provider.WriteProtectedResourceMetadata(context.Background(), rw, &oauth2.ProtectedResourceMetadata{Extra: map[string]any{"resource": "https://other.example.com"}})
+	provider.WriteProtectedResourceMetadata(t.Context(), rw, &oauth2.ProtectedResourceMetadata{Extra: map[string]any{"resource": "https://other.example.com"}})
 
 	assert.Equal(t, http.StatusInternalServerError, rw.Code)
 	assert.Empty(t, rw.Body.String())
 
 	rw = httptest.NewRecorder()
-	provider.WriteProtectedResourceMetadata(context.Background(), rw, nil)
+	provider.WriteProtectedResourceMetadata(t.Context(), rw, nil)
 
 	assert.Equal(t, http.StatusInternalServerError, rw.Code)
 	assert.Empty(t, rw.Body.String())

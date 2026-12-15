@@ -9,13 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/handler/openid"
-	. "authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -30,13 +27,7 @@ func TestIDTokenSubjectTokenIsBoundToTheRequestingClient(t *testing.T) {
 	requesting := ownIDTokenClient(store.Clients["my-client"])
 	other := store.Clients["custom-lifespan-client"]
 
-	handler := &IDTokenTypeHandler{
-		Config:             cfg,
-		Strategy:           jwtStrategy,
-		IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-		ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-		Storage:            store,
-	}
+	handler := newIDTokenSubjectHandler(cfg, jwtStrategy, store)
 
 	newRequest := func(audience, azp string) *oauth2.AccessRequest {
 		claims := jwt.MapClaims{
@@ -50,19 +41,10 @@ func TestIDTokenSubjectTokenIsBoundToTheRequestingClient(t *testing.T) {
 			claims[consts.ClaimAuthorizedParty] = azp
 		}
 
-		return &oauth2.AccessRequest{
-			GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-			Request: oauth2.Request{
-				ID:     uuid.New().String(),
-				Client: requesting,
-				Form: url.Values{
-					consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
-					consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693IDToken},
-					consts.FormParameterSubjectToken:     {createJWT(t.Context(), requesting, jwtStrategy, claims)},
-				},
-				Session: newSpecSession("peter"),
-			},
-		}
+		return newExchangeRequest(t, requesting, newSpecSession("peter"), url.Values{
+			consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693IDToken},
+			consts.FormParameterSubjectToken:     {createJWT(t.Context(), requesting, jwtStrategy, claims)},
+		})
 	}
 
 	t.Run("ShouldRejectAnIDTokenIssuedToAnotherClient", func(t *testing.T) {
@@ -96,13 +78,7 @@ func TestIDTokenTypeHandlerRejectsOtherJWTTypes(t *testing.T) {
 
 	client := ownIDTokenClient(store.Clients["my-client"])
 
-	handler := &IDTokenTypeHandler{
-		Config:             cfg,
-		Strategy:           jwtStrategy,
-		IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-		ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-		Storage:            store,
-	}
+	handler := newIDTokenSubjectHandler(cfg, jwtStrategy, store)
 
 	newToken := func(t *testing.T, typ string) string {
 		claims := jwt.MapClaims{
@@ -120,19 +96,10 @@ func TestIDTokenTypeHandlerRejectsOtherJWTTypes(t *testing.T) {
 	}
 
 	newRequest := func(tokenTypeParameter, tokenParameter, token string) *oauth2.AccessRequest {
-		return &oauth2.AccessRequest{
-			GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-			Request: oauth2.Request{
-				ID:     uuid.New().String(),
-				Client: client,
-				Form: url.Values{
-					consts.FormParameterGrantType: {consts.GrantTypeOAuthTokenExchange},
-					tokenTypeParameter:            {consts.TokenTypeRFC8693IDToken},
-					tokenParameter:                {token},
-				},
-				Session: newSpecSession("peter"),
-			},
-		}
+		return newExchangeRequest(t, client, newSpecSession("peter"), url.Values{
+			tokenTypeParameter: {consts.TokenTypeRFC8693IDToken},
+			tokenParameter:     {token},
+		})
 	}
 
 	roles := []struct {

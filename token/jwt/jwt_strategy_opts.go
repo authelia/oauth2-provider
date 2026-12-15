@@ -94,8 +94,8 @@ func WithClient(client Client) StrategyOpt {
 // client is not an IDTokenClient.
 func WithIDTokenClient(client any) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
-		if c, ok := client.(IDTokenClient); ok {
-			opts.client = &decoratedIDTokenClient{IDTokenClient: c}
+		if c := NewIDTokenClient(client); c != nil {
+			opts.client = c
 		}
 
 		return nil
@@ -108,8 +108,8 @@ func WithIDTokenClient(client any) StrategyOpt {
 // it may only be used for a value which is a hint and never to establish the identity of an End-User.
 func WithIDTokenHintClient(client any) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
-		if c, ok := client.(IDTokenClient); ok {
-			opts.client = &decoratedIDTokenClient{IDTokenClient: c}
+		if c := NewIDTokenClient(client); c != nil {
+			opts.client = c
 			opts.idTokenHint = true
 		}
 
@@ -121,8 +121,8 @@ func WithIDTokenHintClient(client any) StrategyOpt {
 // client is not a UserInfoClient.
 func WithUserInfoClient(client any) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
-		if c, ok := client.(UserInfoClient); ok {
-			opts.client = &decoratedUserInfoClient{UserInfoClient: c}
+		if c := NewUserInfoClient(client); c != nil {
+			opts.client = c
 		}
 
 		return nil
@@ -133,8 +133,8 @@ func WithUserInfoClient(client any) StrategyOpt {
 // effect when the client is not an IntrospectionClient.
 func WithIntrospectionClient(client any) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
-		if c, ok := client.(IntrospectionClient); ok {
-			opts.client = &decoratedIntrospectionClient{IntrospectionClient: c}
+		if c := NewIntrospectionClient(client); c != nil {
+			opts.client = c
 		}
 
 		return nil
@@ -145,8 +145,8 @@ func WithIntrospectionClient(client any) StrategyOpt {
 // is not a JARMClient.
 func WithJARMClient(client any) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
-		if c, ok := client.(JARMClient); ok {
-			opts.client = &decoratedJARMClient{JARMClient: c}
+		if c := NewJARMClient(client); c != nil {
+			opts.client = c
 		}
 
 		return nil
@@ -157,8 +157,8 @@ func WithJARMClient(client any) StrategyOpt {
 // not a JARClient.
 func WithJARClient(client any) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
-		if c, ok := client.(JARClient); ok {
-			opts.client = &decoratedJARClient{JARClient: c}
+		if c := NewJARClient(client); c != nil {
+			opts.client = c
 		}
 
 		return nil
@@ -169,8 +169,8 @@ func WithJARClient(client any) StrategyOpt {
 // configuration. It has no effect when the client is not a JWTProfileAccessTokenClient.
 func WithJWTProfileAccessTokenClient(client any) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
-		if c, ok := client.(JWTProfileAccessTokenClient); ok {
-			opts.client = &decoratedJWTProfileAccessTokenClient{JWTProfileAccessTokenClient: c}
+		if c := NewJWTProfileAccessTokenClient(client); c != nil {
+			opts.client = c
 		}
 
 		return nil
@@ -182,10 +182,8 @@ func WithJWTProfileAccessTokenClient(client any) StrategyOpt {
 // JWTProfileAccessTokenClient. It has no effect when the client is neither.
 func WithStatelessJWTProfileIntrospectionClient(client any) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
-		if c, ok := client.(IntrospectionClient); ok {
-			opts.client = &decoratedIntrospectionClient{IntrospectionClient: c}
-		} else if c, ok := client.(JWTProfileAccessTokenClient); ok {
-			opts.client = &decoratedJWTProfileAccessTokenClient{JWTProfileAccessTokenClient: c}
+		if c := NewStatelessJWTProfileIntrospectionClient(client); c != nil {
+			opts.client = c
 		}
 
 		return nil

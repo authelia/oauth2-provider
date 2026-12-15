@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	. "authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -27,7 +25,7 @@ func TestSSFStreamStatus(t *testing.T) {
 	id := h.createStream(t, "a", `{"events_requested":["`+ssfEventSessionRev+`"]}`)
 
 	roID := "ro-stream"
-	require.NoError(t, h.store.CreateSSFStream(context.Background(), &SSFStream{StreamID: roID, ClientID: "r-ro", Status: SSFStreamStatusPaused, StatusReason: "held"}))
+	require.NoError(t, h.store.CreateSSFStream(t.Context(), &SSFStream{StreamID: roID, ClientID: "r-ro", Status: SSFStreamStatusPaused, StatusReason: "held"}))
 
 	notFound := h.doStatus(t, "b", http.MethodGet, ssfStatusURL+"?stream_id="+id, "", "")
 	unknown := h.doStatus(t, "b", http.MethodGet, ssfStatusURL+"?stream_id=nope", "", "")
@@ -162,7 +160,7 @@ func TestSSFStreamStatusPolicyDeferral(t *testing.T) {
 			h := newSSFHandlerHarness(t, nil)
 			id := h.createStream(t, "a", `{}`)
 
-			require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, SSFStreamStatusPaused, "held"))
+			require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, SSFStreamStatusPaused, "held"))
 
 			h.config.Policy = ssfHandlerPolicy{err: tc.err}
 
@@ -220,7 +218,7 @@ func TestSSFStreamPolicyErrors(t *testing.T) {
 		do   func(t *testing.T, h *ssfHandlerHarness, id string) *httptest.ResponseRecorder
 	}{
 		{name: "Create", do: func(t *testing.T, h *ssfHandlerHarness, _ string) *httptest.ResponseRecorder {
-			require.NoError(t, h.store.DeleteSSFStream(context.Background(), "a", h.onlyStream(t, "a")))
+			require.NoError(t, h.store.DeleteSSFStream(t.Context(), "a", h.onlyStream(t, "a")))
 
 			return h.do(t, "a", http.MethodPost, ssfHandlerURL, "application/json", `{}`)
 		}},
@@ -268,7 +266,7 @@ func TestSSFStreamStatusStoredEndpoint(t *testing.T) {
 	h := newSSFHandlerHarness(t, nil)
 	id := h.createStream(t, "a", `{"delivery":{"method":"`+SSFDeliveryMethodPush+`","endpoint_url":"https://rx.example.com/events"}}`)
 
-	require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, SSFStreamStatusPaused, ""))
+	require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, SSFStreamStatusPaused, ""))
 
 	h.config.EndpointValidator = ssfHandlerValidator{err: errors.New("private address")}
 
@@ -355,11 +353,11 @@ func TestSSFStreamStatusUnauthorized(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, ssfStatusURL+"?stream_id=x", nil)
 
-	_, err := h.provider.NewSSFStreamStatusRequest(context.Background(), r, &DefaultSession{})
+	_, err := h.provider.NewSSFStreamStatusRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
 	rw := httptest.NewRecorder()
-	h.provider.WriteSSFError(context.Background(), rw, r, err)
+	h.provider.WriteSSFError(t.Context(), rw, r, err)
 
 	assert.Equal(t, http.StatusUnauthorized, rw.Code)
 	assert.NotEmpty(t, rw.Header().Get("WWW-Authenticate"))
@@ -397,14 +395,9 @@ func TestNewSSFStreamUpdatedEvent(t *testing.T) {
 func (h *ssfHandlerHarness) doStatus(t *testing.T, client, method, target, contentType, body string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	r := httptest.NewRequest(method, target, strings.NewReader(body))
-	r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
+	r := h.newRequest(client, method, target, contentType, body)
 
-	if contentType != "" {
-		r.Header.Set(consts.HeaderContentType, contentType)
-	}
-
-	ctx := context.Background()
+	ctx := t.Context()
 	rw := httptest.NewRecorder()
 
 	requester, err := h.provider.NewSSFStreamStatusRequest(ctx, r, &DefaultSession{})
@@ -429,7 +422,7 @@ func (h *ssfHandlerHarness) doStatus(t *testing.T, client, method, target, conte
 func (h *ssfHandlerHarness) onlyStream(t *testing.T, client string) (id string) {
 	t.Helper()
 
-	streams, err := h.store.ListSSFStreams(context.Background(), client)
+	streams, err := h.store.ListSSFStreams(t.Context(), client)
 	require.NoError(t, err)
 	require.Len(t, streams, 1)
 

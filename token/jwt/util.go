@@ -705,7 +705,7 @@ func toMap(obj any) (result map[string]any) {
 		v = v.Elem()
 	}
 
-	for i := 0; i < v.NumField(); i++ {
+	for i := range v.NumField() {
 		tag, opts := parseTag(v.Field(i).Tag.Get("json"))
 
 		field := reflectValue.Field(i).Interface()
@@ -733,17 +733,8 @@ func parseTag(tag string) (string, tagOptionsJSON) {
 }
 
 func (o tagOptionsJSON) Contains(optionName string) bool {
-	if len(o) == 0 {
-		return false
-	}
-
-	s := string(o)
-
-	for s != "" {
-		var name string
-
-		name, s, _ = strings.Cut(s, ",")
-		if name == optionName {
+	for name := range strings.SplitSeq(string(o), ",") {
+		if name != "" && name == optionName {
 			return true
 		}
 	}

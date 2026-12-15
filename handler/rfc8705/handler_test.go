@@ -20,95 +20,64 @@ import (
 	"authelia.com/provider/oauth2/internal/gen"
 )
 
-func TestHandlerBindsCertificate(t *testing.T) {
+func TestHandlerBindAccessRequest(t *testing.T) {
 	cert := gen.MustCertificate(gen.CertificateOptions{})
+	x5t := oauth2.X509CertificateSHA256Thumbprint(cert)
 
-	session := &oauth2.DefaultSession{}
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}
+	testCases := []struct {
+		name     string
+		disabled bool
+		enforce  bool
+		client   *oauth2.DefaultClient
+		session  oauth2.Session
+		bound    string
+		cert     *x509.Certificate
+		expected string
+		err      error
+	}{
+		{name: "ShouldBindTheCertificate", client: &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}, cert: cert, expected: x5t},
+		{name: "ShouldBindTheCertificateWhenEnforced", enforce: true, client: &oauth2.DefaultClient{}, cert: cert, expected: x5t},
+		{name: "ShouldBindTheCertificateForAPublicClient", client: &oauth2.DefaultClient{Public: true, TLSClientCertificateBoundAccessTokens: true}, cert: cert, expected: x5t},
+		{name: "ShouldBindTheCertificateToAnOpenIDSession", client: &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}, session: openid.NewDefaultSession(), cert: cert, expected: x5t},
+		{name: "ShouldRejectAMissingRequiredCertificate", client: &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}, err: oauth2.ErrInvalidRequest},
+		{name: "ShouldRejectAnotherCertificateForABoundSession", client: &oauth2.DefaultClient{}, bound: x5t, cert: gen.MustCertificate(gen.CertificateOptions{SerialNumber: 2}), expected: x5t, err: oauth2.ErrInvalidGrant},
+		{name: "ShouldRejectAMissingCertificateForABoundSession", client: &oauth2.DefaultClient{}, bound: x5t, expected: x5t, err: oauth2.ErrInvalidRequest},
+		{name: "ShouldIgnoreAnUnboundRequest", client: &oauth2.DefaultClient{}},
+		{name: "ShouldIgnoreAnIncidentalCertificate", client: &oauth2.DefaultClient{}, cert: cert},
+		{name: "ShouldSkipWhenDisabled", disabled: true, client: &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}, cert: cert},
+		{name: "ShouldRejectASessionWithoutBindingSupport", client: &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}, session: &unboundSession{}, cert: cert, err: oauth2.ErrServerError},
+		{name: "ShouldRejectASessionWithoutBindingSupportWhenEnforced", enforce: true, client: &oauth2.DefaultClient{}, session: &unboundSession{}, cert: cert, err: oauth2.ErrServerError},
+		{name: "ShouldIgnoreAnIncidentalCertificateForASessionWithoutBindingSupport", client: &oauth2.DefaultClient{}, session: &unboundSession{}, cert: cert},
+	}
 
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(cert), request)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			session := tc.session
+			if session == nil {
+				session = &oauth2.DefaultSession{}
+			}
 
-	require.NoError(t, err)
-	assert.Equal(t, oauth2.X509CertificateSHA256Thumbprint(cert), session.GetClientCertificateSHA256Thumbprint())
-}
+			bindable, ok := session.(oauth2.MTLSBoundSession)
+			if ok && tc.bound != "" {
+				bindable.SetClientCertificateSHA256Thumbprint(tc.bound)
+			}
 
-func TestHandlerBindsCertificateWhenEnforced(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{})
+			request := oauth2.NewAccessRequest(session)
+			request.Client = tc.client
 
-	session := &oauth2.DefaultSession{}
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{}
+			err := newTestHandler(!tc.disabled, tc.enforce).BindAccessRequest(ctxWithCertificate(t, tc.cert), request)
 
-	err := newTestHandler(true, true).BindAccessRequest(ctxWithCertificate(cert), request)
+			if tc.err != nil {
+				assert.ErrorIs(t, err, tc.err)
+			} else {
+				require.NoError(t, err)
+			}
 
-	require.NoError(t, err)
-	assert.Equal(t, oauth2.X509CertificateSHA256Thumbprint(cert), session.GetClientCertificateSHA256Thumbprint())
-}
-
-func TestHandlerBindsCertificateForAPublicClient(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{})
-
-	session := &oauth2.DefaultSession{}
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{Public: true, TLSClientCertificateBoundAccessTokens: true}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(cert), request)
-
-	require.NoError(t, err)
-	assert.Equal(t, oauth2.X509CertificateSHA256Thumbprint(cert), session.GetClientCertificateSHA256Thumbprint())
-}
-
-func TestHandlerRequiredButMissing(t *testing.T) {
-	session := &oauth2.DefaultSession{}
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(nil), request)
-
-	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	assert.Empty(t, session.GetClientCertificateSHA256Thumbprint())
-}
-
-func TestHandlerRefreshThumbprintMismatch(t *testing.T) {
-	bound := gen.MustCertificate(gen.CertificateOptions{})
-	presented := gen.MustCertificate(gen.CertificateOptions{SerialNumber: 2})
-
-	session := &oauth2.DefaultSession{}
-	session.SetClientCertificateSHA256Thumbprint(oauth2.X509CertificateSHA256Thumbprint(bound))
-
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(presented), request)
-
-	assert.ErrorIs(t, err, oauth2.ErrInvalidGrant)
-	assert.Equal(t, oauth2.X509CertificateSHA256Thumbprint(bound), session.GetClientCertificateSHA256Thumbprint())
-}
-
-func TestHandlerRefreshRequiresTheBoundCertificate(t *testing.T) {
-	bound := gen.MustCertificate(gen.CertificateOptions{})
-
-	session := &oauth2.DefaultSession{}
-	session.SetClientCertificateSHA256Thumbprint(oauth2.X509CertificateSHA256Thumbprint(bound))
-
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(nil), request)
-
-	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-}
-
-func TestHandlerIgnoresUnboundRequests(t *testing.T) {
-	session := &oauth2.DefaultSession{}
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(nil), request)
-
-	require.NoError(t, err)
-	assert.Empty(t, session.GetClientCertificateSHA256Thumbprint())
+			if ok {
+				assert.Equal(t, tc.expected, bindable.GetClientCertificateSHA256Thumbprint())
+			}
+		})
+	}
 }
 
 func TestHandlerBindsCertificateWhenCrossDeviceSenderConstraintIsEnforced(t *testing.T) {
@@ -135,7 +104,7 @@ func TestHandlerBindsCertificateWhenCrossDeviceSenderConstraintIsEnforced(t *tes
 			request.Client = &oauth2.DefaultClient{}
 			request.GrantTypes = oauth2.Arguments{string(tc.grant)}
 
-			ctx := ctxWithCertificate(cert)
+			ctx := ctxWithCertificate(t, cert)
 
 			if tc.dpop {
 				oauth2.RequestFromContext(ctx).Header.Set(consts.HeaderDPoP, "proof")
@@ -154,78 +123,6 @@ func TestHandlerBindsCertificateWhenCrossDeviceSenderConstraintIsEnforced(t *tes
 	}
 }
 
-func TestHandlerIgnoresAnIncidentalCertificate(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{})
-
-	session := &oauth2.DefaultSession{}
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(cert), request)
-
-	require.NoError(t, err)
-	assert.Empty(t, session.GetClientCertificateSHA256Thumbprint())
-}
-
-func TestHandlerDisabled(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{})
-
-	session := &oauth2.DefaultSession{}
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}
-
-	err := newTestHandler(false, false).BindAccessRequest(ctxWithCertificate(cert), request)
-
-	require.NoError(t, err)
-	assert.Empty(t, session.GetClientCertificateSHA256Thumbprint())
-}
-
-func TestHandlerSessionDoesNotSupportBinding(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{})
-
-	request := oauth2.NewAccessRequest(&unboundSession{})
-	request.Client = &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(cert), request)
-
-	assert.ErrorIs(t, err, oauth2.ErrServerError)
-}
-
-func TestHandlerIgnoresIncidentalCertificateOnUnbindableSession(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{})
-
-	request := oauth2.NewAccessRequest(&unboundSession{})
-	request.Client = &oauth2.DefaultClient{}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(cert), request)
-
-	require.NoError(t, err)
-}
-
-func TestHandlerSessionDoesNotSupportBindingWhenEnforced(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{})
-
-	request := oauth2.NewAccessRequest(&unboundSession{})
-	request.Client = &oauth2.DefaultClient{}
-
-	err := newTestHandler(true, true).BindAccessRequest(ctxWithCertificate(cert), request)
-
-	assert.ErrorIs(t, err, oauth2.ErrServerError)
-}
-
-func TestHandlerBindsOpenIDSession(t *testing.T) {
-	cert := gen.MustCertificate(gen.CertificateOptions{})
-
-	session := openid.NewDefaultSession()
-	request := oauth2.NewAccessRequest(session)
-	request.Client = &oauth2.DefaultClient{TLSClientCertificateBoundAccessTokens: true}
-
-	err := newTestHandler(true, false).BindAccessRequest(ctxWithCertificate(cert), request)
-
-	require.NoError(t, err)
-	assert.Equal(t, oauth2.X509CertificateSHA256Thumbprint(cert), session.GetClientCertificateSHA256Thumbprint())
-}
-
 func TestHandlerPopulateBoundTokenEndpointResponseLeavesTokenTypeAlone(t *testing.T) {
 	session := &oauth2.DefaultSession{}
 	session.SetClientCertificateSHA256Thumbprint("test-x5t")
@@ -236,7 +133,7 @@ func TestHandlerPopulateBoundTokenEndpointResponseLeavesTokenTypeAlone(t *testin
 	response := oauth2.NewAccessResponse()
 	response.SetTokenType(oauth2.BearerAccessToken)
 
-	require.NoError(t, newTestHandler(true, false).PopulateBoundTokenEndpointResponse(context.Background(), request, response))
+	require.NoError(t, newTestHandler(true, false).PopulateBoundTokenEndpointResponse(t.Context(), request, response))
 
 	assert.Equal(t, oauth2.BearerAccessToken, response.GetTokenType())
 }
@@ -247,7 +144,7 @@ func TestHandlerBindAccessRequestWithoutAnHTTPRequest(t *testing.T) {
 		request := oauth2.NewAccessRequest(session)
 		request.Client = &oauth2.DefaultClient{}
 
-		require.NoError(t, newTestHandler(true, false).BindAccessRequest(context.Background(), request))
+		require.NoError(t, newTestHandler(true, false).BindAccessRequest(t.Context(), request))
 		assert.Empty(t, session.GetClientCertificateSHA256Thumbprint())
 	})
 
@@ -258,7 +155,7 @@ func TestHandlerBindAccessRequestWithoutAnHTTPRequest(t *testing.T) {
 		request := oauth2.NewAccessRequest(session)
 		request.Client = &oauth2.DefaultClient{}
 
-		err := newTestHandler(true, false).BindAccessRequest(context.Background(), request)
+		err := newTestHandler(true, false).BindAccessRequest(t.Context(), request)
 
 		assert.ErrorIs(t, err, oauth2.ErrServerError)
 	})
@@ -267,7 +164,7 @@ func TestHandlerBindAccessRequestWithoutAnHTTPRequest(t *testing.T) {
 		request := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
 		request.Client = &oauth2.DefaultClient{}
 
-		err := newTestHandler(true, true).BindAccessRequest(context.Background(), request)
+		err := newTestHandler(true, true).BindAccessRequest(t.Context(), request)
 
 		assert.ErrorIs(t, err, oauth2.ErrServerError)
 	})
@@ -312,7 +209,7 @@ func TestHandlerRefreshBinding(t *testing.T) {
 
 			h := &Handler{Config: &oauth2.Config{MTLSEnabled: true, MTLSStrictRefreshTokenBinding: tc.strict, DisableRefreshTokenRotation: tc.noRotation}}
 
-			err := h.BindAccessRequest(ctxWithCertificate(presented), request)
+			err := h.BindAccessRequest(ctxWithCertificate(t, presented), request)
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
@@ -331,14 +228,14 @@ func newTestHandler(enabled, enforce bool) *Handler {
 	return &Handler{Config: &oauth2.Config{MTLSEnabled: enabled, MTLSEnforce: enforce}}
 }
 
-func ctxWithCertificate(cert *x509.Certificate) context.Context {
+func ctxWithCertificate(t *testing.T, cert *x509.Certificate) context.Context {
 	r := &http.Request{Method: http.MethodPost, Header: http.Header{}}
 
 	if cert != nil {
 		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
 	}
 
-	return context.WithValue(context.Background(), oauth2.RequestContextKey, r)
+	return context.WithValue(t.Context(), oauth2.RequestContextKey, r)
 }
 
 type strictRefreshTokenBindingClient struct {

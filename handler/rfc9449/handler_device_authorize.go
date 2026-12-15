@@ -37,8 +37,8 @@ func (h *DeviceAuthorizeHandler) BindRFC8628DeviceAuthorizeRequest(ctx context.C
 		return nil
 	}
 
-	if !oauth2.IsValidDPoPJWKThumbprint(jkt) {
-		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is %d characters long.", oauth2.DPoPJWKThumbprintLength))
+	if err = validateDPoPJKT(jkt); err != nil {
+		return err
 	}
 
 	session, ok := request.GetSession().(oauth2.DPoPBoundSession)

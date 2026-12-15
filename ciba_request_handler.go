@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -243,7 +242,7 @@ func isCIBARSA15Encrypted(token string) (encrypted bool) {
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
 func (f *Fosite) validateCIBAScope(ctx context.Context, r *http.Request, request *BackChannelAuthenticationRequest) (err error) {
-	scopes := Arguments(RemoveEmpty(strings.Split(request.Form.Get(consts.FormParameterScope), " ")))
+	scopes := splitSpaceDelimited(request.Form.Get(consts.FormParameterScope))
 
 	if len(scopes) == 0 {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'scope' parameter is required."))

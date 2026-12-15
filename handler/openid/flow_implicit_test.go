@@ -5,7 +5,6 @@
 package openid
 
 import (
-	"context"
 	"net/url"
 	"testing"
 	"time"
@@ -25,8 +24,8 @@ import (
 func TestOpenIDConnectImplicitHandlerSupported(t *testing.T) {
 	h := &OpenIDConnectImplicitHandler{}
 
-	assert.Equal(t, []string{consts.ResponseTypeImplicitFlowIDToken, consts.ResponseTypeImplicitFlowBoth}, h.ResponseTypesSupported(context.Background()))
-	assert.Equal(t, []string{consts.GrantTypeImplicit}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.ResponseTypeImplicitFlowIDToken, consts.ResponseTypeImplicitFlowBoth}, h.ResponseTypesSupported(t.Context()))
+	assert.Equal(t, []string{consts.GrantTypeImplicit}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestImplicit_HandleAuthorizeEndpointRequest(t *testing.T) {
@@ -377,21 +376,7 @@ func makeOpenIDConnectImplicitHandler(minParameterEntropy int) OpenIDConnectImpl
 		ScopeStrategy:       oauth2.HierarchicScopeStrategy,
 	}
 
-	var idStrategy = &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
-
-	var j = &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
+	idStrategy := newRS256IDTokenStrategy(config)
 
 	return OpenIDConnectImplicitHandler{
 		AuthorizeImplicitGrantTypeHandler: &hoauth2.AuthorizeImplicitGrantTypeHandler{
@@ -403,7 +388,7 @@ func makeOpenIDConnectImplicitHandler(minParameterEntropy int) OpenIDConnectImpl
 			IDTokenStrategy: idStrategy,
 		},
 		OpenIDConnectRequestStorage:   storage.NewMemoryStore(),
-		OpenIDConnectRequestValidator: NewOpenIDConnectRequestValidator(j.Strategy, config),
+		OpenIDConnectRequestValidator: NewOpenIDConnectRequestValidator(idStrategy.Strategy, config),
 		Config:                        config,
 	}
 }

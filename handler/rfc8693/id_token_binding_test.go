@@ -16,14 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/handler/openid"
 	. "authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/handler/rfc9449"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -151,13 +149,7 @@ func runIDTokenBindingExchange(t *testing.T, subject, actor any) (session *Defau
 
 	client := ownIDTokenClient(store.Clients["my-client"])
 
-	handler := &IDTokenTypeHandler{
-		Config:             config,
-		Strategy:           jwtStrategy,
-		IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: config},
-		ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-		Storage:            store,
-	}
+	handler := newIDTokenSubjectHandler(config, jwtStrategy, store)
 
 	idToken := func(cnf any) string {
 		claims := jwt.MapClaims{
@@ -187,15 +179,7 @@ func runIDTokenBindingExchange(t *testing.T, subject, actor any) (session *Defau
 
 	session = newSpecSession("peter")
 
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  client,
-			Form:    form,
-			Session: session,
-		},
-	}
+	request := newExchangeRequest(t, client, session, form)
 
 	return session, handler.HandleTokenEndpointRequest(t.Context(), request)
 }

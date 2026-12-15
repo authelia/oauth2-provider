@@ -28,7 +28,7 @@ import (
 )
 
 func TestAllowedIntrospectionAudiencesReturnsTheConfiguredList(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assert.Nil(t, (&Config{EndpointURLs: EndpointURLs{Introspection: "https://op/introspect"}}).GetAllowedIntrospectionAudiences(ctx))
 	assert.Equal(t, []string{"https://rs"}, (&Config{AllowedIntrospectionAudiences: []string{"https://rs"}, EndpointURLs: EndpointURLs{Introspection: "https://op/introspect"}}).GetAllowedIntrospectionAudiences(ctx))
@@ -623,12 +623,10 @@ func TestIntrospectionResponseToMap(t *testing.T) {
 			have: &IntrospectionResponse{
 				Active: true,
 				AccessRequester: &AccessRequest{
-					Request: Request{
-						RequestedAt:     time.Unix(100000, 0).UTC(),
-						GrantedScope:    Arguments{consts.ScopeOpenID, "profile"},
-						GrantedAudience: Arguments{"https://example.com", "aclient"},
-						Client:          &DefaultClient{ID: "aclient"},
-					},
+					RequestedAt:     time.Unix(100000, 0).UTC(),
+					GrantedScope:    Arguments{consts.ScopeOpenID, "profile"},
+					GrantedAudience: Arguments{"https://example.com", "aclient"},
+					Client:          &DefaultClient{ID: "aclient"},
 				},
 			},
 			expectedaud: nil,
@@ -645,21 +643,19 @@ func TestIntrospectionResponseToMap(t *testing.T) {
 			have: &IntrospectionResponse{
 				Active: true,
 				AccessRequester: &AccessRequest{
-					Request: Request{
-						RequestedAt:     time.Unix(100000, 0).UTC(),
-						GrantedScope:    Arguments{consts.ScopeOpenID, "profile"},
-						GrantedAudience: Arguments{"https://example.com", "aclient"},
-						Client:          &DefaultClient{ID: "aclient"},
-						Session: &openid.DefaultSession{
-							ExpiresAt: map[TokenType]time.Time{
-								AccessToken: time.Unix(1000000, 0).UTC(),
-							},
-							Subject: "asubj",
-							Claims: &jwt.IDTokenClaims{
-								Extra: map[string]any{
-									"aclaim":                   1,
-									consts.ClaimExpirationTime: 0,
-								},
+					RequestedAt:     time.Unix(100000, 0).UTC(),
+					GrantedScope:    Arguments{consts.ScopeOpenID, "profile"},
+					GrantedAudience: Arguments{"https://example.com", "aclient"},
+					Client:          &DefaultClient{ID: "aclient"},
+					Session: &openid.DefaultSession{
+						ExpiresAt: map[TokenType]time.Time{
+							AccessToken: time.Unix(1000000, 0).UTC(),
+						},
+						Subject: "asubj",
+						Claims: &jwt.IDTokenClaims{
+							Extra: map[string]any{
+								"aclaim":                   1,
+								consts.ClaimExpirationTime: 0,
 							},
 						},
 					},
@@ -683,22 +679,20 @@ func TestIntrospectionResponseToMap(t *testing.T) {
 				},
 				Active: true,
 				AccessRequester: &AccessRequest{
-					Request: Request{
-						RequestedAt:     time.Unix(100000, 0).UTC(),
-						GrantedScope:    Arguments{consts.ScopeOpenID, "profile"},
-						GrantedAudience: Arguments{"https://example.com", "aclient"},
-						Client:          &DefaultClient{ID: "aclient"},
-						Session: &openid.DefaultSession{
-							ExpiresAt: map[TokenType]time.Time{
-								AccessToken: time.Unix(1000000, 0).UTC(),
-							},
-							Username: "auser",
-							Claims: &jwt.IDTokenClaims{
-								Subject: "asubj",
-								Extra: map[string]any{
-									"aclaim":                   1,
-									consts.ClaimExpirationTime: 0,
-								},
+					RequestedAt:     time.Unix(100000, 0).UTC(),
+					GrantedScope:    Arguments{consts.ScopeOpenID, "profile"},
+					GrantedAudience: Arguments{"https://example.com", "aclient"},
+					Client:          &DefaultClient{ID: "aclient"},
+					Session: &openid.DefaultSession{
+						ExpiresAt: map[TokenType]time.Time{
+							AccessToken: time.Unix(1000000, 0).UTC(),
+						},
+						Username: "auser",
+						Claims: &jwt.IDTokenClaims{
+							Subject: "asubj",
+							Extra: map[string]any{
+								"aclaim":                   1,
+								consts.ClaimExpirationTime: 0,
 							},
 						},
 					},

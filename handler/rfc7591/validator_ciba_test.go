@@ -130,7 +130,7 @@ func TestValidateCIBARegistration(t *testing.T) {
 	}
 
 	t.Run("ShouldApplyOnUpdate", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		handler, registrar, config, _ := newConfigurationHandler(t)
 		config.TokenEndpointHandlers.Append(cibaGrantHandler{})
 
@@ -148,7 +148,7 @@ func TestValidateCIBARegistration(t *testing.T) {
 	})
 
 	t.Run("ShouldEchoUserCodeWhenUnsupported", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		_, registrar, config, _ := newConfigurationHandler(t)
 		config.TokenEndpointHandlers.Append(cibaGrantHandler{})
 		config.RFC7591ClientRegistrationGrantTypes = []string{consts.GrantTypeOpenIDCIBA}
@@ -216,7 +216,7 @@ func TestValidateCIBARegistrationPermitted(t *testing.T) {
 }
 
 func TestSectorDocumentMustListCIBAURIs(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "application/json")

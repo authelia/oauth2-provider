@@ -573,22 +573,25 @@ func TestResolverBoundsTheDocumentsPerDomain(t *testing.T) {
 	})
 }
 
-func TestResolverAcceptsSuffixedJSONContentType(t *testing.T) {
-	env := newResolverEnv(t, nil)
+func TestResolverAcceptsEdgeCaseDocuments(t *testing.T) {
+	testCases := []struct {
+		name string
+		path string
+	}{
+		{"ShouldAcceptSuffixedJSONContentType", "/suffix"},
+		{"ShouldAcceptBodyAtTheLimit", "/limit"},
+	}
 
-	client, err := env.resolver.ResolveClientIDMetadataDocumentClient(t.Context(), env.server.URL+"/suffix")
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newResolverEnv(t, nil)
 
-	require.NoError(t, err)
-	assert.Equal(t, env.server.URL+"/suffix", client.GetID())
-}
+			client, err := env.resolver.ResolveClientIDMetadataDocumentClient(t.Context(), env.server.URL+tc.path)
 
-func TestResolverAcceptsBodyAtTheLimit(t *testing.T) {
-	env := newResolverEnv(t, nil)
-
-	client, err := env.resolver.ResolveClientIDMetadataDocumentClient(t.Context(), env.server.URL+"/limit")
-
-	require.NoError(t, err)
-	assert.Equal(t, env.server.URL+"/limit", client.GetID())
+			require.NoError(t, err)
+			assert.Equal(t, env.server.URL+tc.path, client.GetID())
+		})
+	}
 }
 
 func TestResolverFailedRefetchDeletesTheRecordAndIsNotServed(t *testing.T) {
@@ -1737,15 +1740,11 @@ func TestResolverSharesConcurrentFetches(t *testing.T) {
 	)
 
 	for i := range callers {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			<-start
 
 			client[i], errs[i] = env.resolver.ResolveClientIDMetadataDocumentClient(t.Context(), id)
-		}()
+		})
 	}
 
 	close(start)

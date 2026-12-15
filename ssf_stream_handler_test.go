@@ -50,7 +50,7 @@ func TestSSFStreamHandlerCreate(t *testing.T) {
 		assert.Equal(t, map[string]any{"method": SSFDeliveryMethodPoll, "endpoint_url": "https://ssf.example.com/ssf/poll/" + id}, got["delivery"])
 		assert.Equal(t, "d", got["description"])
 
-		stored, err := h.store.GetSSFStream(context.Background(), "a", id)
+		stored, err := h.store.GetSSFStream(t.Context(), "a", id)
 		require.NoError(t, err)
 		assert.Equal(t, SSFStreamStatusEnabled, stored.Status)
 		assert.Equal(t, "a", stored.ClientID)
@@ -94,7 +94,7 @@ func TestSSFStreamHandlerCreate(t *testing.T) {
 		assert.NotContains(t, rw.Body.String(), ssfHandlerSecret)
 		assert.NotContains(t, rw.Body.String(), "authorization_header")
 
-		list, err := h.store.ListSSFStreams(context.Background(), "a")
+		list, err := h.store.ListSSFStreams(t.Context(), "a")
 		require.NoError(t, err)
 		require.Len(t, list, 1)
 		assert.Equal(t, ssfHandlerSecret, list[0].Delivery.AuthorizationHeader)
@@ -110,7 +110,7 @@ func TestSSFStreamHandlerCreate(t *testing.T) {
 		require.Equal(t, http.StatusCreated, rw.Code, rw.Body.String())
 		assert.NotContains(t, rw.Body.String(), "evil.example.com")
 
-		list, err := h.store.ListSSFStreams(context.Background(), "a")
+		list, err := h.store.ListSSFStreams(t.Context(), "a")
 		require.NoError(t, err)
 		require.Len(t, list, 1)
 		assert.Empty(t, list[0].Delivery.AuthorizationHeader)
@@ -336,7 +336,7 @@ func TestSSFStreamUpdatePolicyChange(t *testing.T) {
 func TestReconcileSSFStream(t *testing.T) {
 	const pushURL = "https://rx.example.com/push"
 
-	ctx := context.Background()
+	ctx := t.Context()
 	client := &DefaultClient{ID: "a"}
 	created := []string{ssfEventSessionRev, ssfEventCredChange}
 
@@ -487,7 +487,7 @@ func TestSSFStreamInvalidStoredIssuer(t *testing.T) {
 		stream := h.stored(t, "a", id).Clone()
 		stream.Issuer = bad
 
-		require.NoError(t, h.store.UpdateSSFStream(context.Background(), stream))
+		require.NoError(t, h.store.UpdateSSFStream(t.Context(), stream))
 
 		return id
 	}
@@ -749,7 +749,7 @@ func TestSSFStreamHandlerCreateRejects(t *testing.T) {
 
 			assert.EqualValues(t, tc.creates, h.store.creates.Load())
 
-			list, err := h.store.ListSSFStreams(context.Background(), "a")
+			list, err := h.store.ListSSFStreams(t.Context(), "a")
 			require.NoError(t, err)
 			assert.Empty(t, list)
 		})
@@ -807,7 +807,7 @@ func TestSSFStreamHandlerReadAndDelete(t *testing.T) {
 			assert.Contains(t, owned.Body.String(), "not_found")
 		}
 
-		_, err := h.store.GetSSFStream(context.Background(), "a", id)
+		_, err := h.store.GetSSFStream(t.Context(), "a", id)
 		require.NoError(t, err)
 	})
 
@@ -823,7 +823,7 @@ func TestSSFStreamHandlerReadAndDelete(t *testing.T) {
 		assert.Equal(t, "no-store", rw.Header().Get("Cache-Control"))
 		assert.Empty(t, rw.Body.String())
 
-		_, err := h.store.GetSSFStream(context.Background(), "a", id)
+		_, err := h.store.GetSSFStream(t.Context(), "a", id)
 		assert.Error(t, err)
 	})
 }
@@ -846,11 +846,11 @@ func TestSSFStreamHandlerUnauthorized(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, ssfHandlerURL, nil)
 
-	_, err := h.provider.NewSSFStreamRequest(context.Background(), r, &DefaultSession{})
+	_, err := h.provider.NewSSFStreamRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
 	rw := httptest.NewRecorder()
-	h.provider.WriteSSFError(context.Background(), rw, r, err)
+	h.provider.WriteSSFError(t.Context(), rw, r, err)
 
 	assert.Equal(t, http.StatusUnauthorized, rw.Code)
 	assert.NotEmpty(t, rw.Header().Get("WWW-Authenticate"))
@@ -874,7 +874,7 @@ func TestWriteSSFErrorDPoP(t *testing.T) {
 			r.Header.Set(consts.HeaderAuthorization, "DPoP abc")
 
 			rw := httptest.NewRecorder()
-			provider.WriteSSFError(context.Background(), rw, r, tc.err.WithHint("x"))
+			provider.WriteSSFError(t.Context(), rw, r, tc.err.WithHint("x"))
 
 			assert.Equal(t, http.StatusUnauthorized, rw.Code)
 			assert.Contains(t, rw.Header().Get("WWW-Authenticate"), tc.code)
@@ -889,7 +889,7 @@ func TestWriteSSFErrorDPoP(t *testing.T) {
 		r.Header.Set(consts.HeaderAuthorization, "DPoP abc")
 
 		rw := httptest.NewRecorder()
-		provider.WriteSSFError(context.Background(), rw, r, ErrInsufficientUserAuthentication.WithDescription("x").WithExtra("acr_values", "gold").WithExtra("max_age", 5))
+		provider.WriteSSFError(t.Context(), rw, r, ErrInsufficientUserAuthentication.WithDescription("x").WithExtra("acr_values", "gold").WithExtra("max_age", 5))
 
 		assert.Equal(t, http.StatusUnauthorized, rw.Code)
 		assert.Equal(t, `Bearer, DPoP error="insufficient_user_authentication", error_description="x", acr_values="gold", max_age="5", algs="ES256"`, rw.Header().Get("WWW-Authenticate"))
@@ -900,7 +900,7 @@ func TestWriteSSFErrorDPoP(t *testing.T) {
 
 	t.Run("ShouldWriteStatusForOtherErrors", func(t *testing.T) {
 		rw := httptest.NewRecorder()
-		provider.WriteSSFError(context.Background(), rw, httptest.NewRequest(http.MethodGet, ssfHandlerURL, nil), ErrNotFound)
+		provider.WriteSSFError(t.Context(), rw, httptest.NewRequest(http.MethodGet, ssfHandlerURL, nil), ErrNotFound)
 
 		assert.Equal(t, http.StatusNotFound, rw.Code)
 		assert.Empty(t, rw.Header().Get("WWW-Authenticate"))
@@ -935,7 +935,7 @@ func TestSSFStreamHandlerReadOnlyScope(t *testing.T) {
 		assert.Contains(t, rw.Body.String(), "insufficient_scope", tc.method)
 	}
 
-	require.NoError(t, h.store.CreateSSFStream(context.Background(), &SSFStream{StreamID: "ro-stream", ClientID: "a-ro", Issuer: "https://ssf.example.com"}))
+	require.NoError(t, h.store.CreateSSFStream(t.Context(), &SSFStream{StreamID: "ro-stream", ClientID: "a-ro", Issuer: "https://ssf.example.com"}))
 
 	rw := h.do(t, "a-ro", http.MethodGet, ssfHandlerURL+"?stream_id=ro-stream", "", "")
 	require.Equal(t, http.StatusOK, rw.Code, rw.Body.String())
@@ -1004,8 +1004,8 @@ func TestSSFStreamUpdate(t *testing.T) {
 		before := h.stored(t, "a", id)
 		before.Status, before.StatusReason = SSFStreamStatusPaused, "maintenance"
 		before.LastVerificationAt = time.Unix(1700000000, 0).UTC()
-		require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, before.Status, before.StatusReason))
-		require.NoError(t, h.store.UpdateSSFStreamLastVerification(context.Background(), "a", id, before.LastVerificationAt))
+		require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, before.Status, before.StatusReason))
+		require.NoError(t, h.store.UpdateSSFStreamLastVerification(t.Context(), "a", id, before.LastVerificationAt))
 
 		h.config.Policy = ssfHandlerPolicy{policy: &SSFClientPolicy{
 			Audience:        []string{"https://rx.example.com"},
@@ -1116,8 +1116,8 @@ func TestSSFStreamUpdate(t *testing.T) {
 			id := h.createStream(t, "a", `{}`)
 			at := time.Unix(1700000000, 0).UTC()
 
-			require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, SSFStreamStatusDisabled, "stopped"))
-			require.NoError(t, h.store.UpdateSSFStreamLastVerification(context.Background(), "a", id, at))
+			require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, SSFStreamStatusDisabled, "stopped"))
+			require.NoError(t, h.store.UpdateSSFStreamLastVerification(t.Context(), "a", id, at))
 
 			rw := h.do(t, "a", method, ssfHandlerURL, "application/json", `{"stream_id":"`+id+`","description":"x","delivery":{"method":"`+SSFDeliveryMethodPoll+`"}}`)
 			require.Equal(t, http.StatusOK, rw.Code, rw.Body.String())
@@ -1441,17 +1441,26 @@ func newSSFHandlerHarness(t *testing.T, mutate func(c *SSFConfig)) *ssfHandlerHa
 	}
 }
 
-func (h *ssfHandlerHarness) do(t *testing.T, client, method, target, contentType, body string) *httptest.ResponseRecorder {
-	t.Helper()
-
+func (h *ssfHandlerHarness) newRequest(client, method, target, contentType, body string) *http.Request {
 	r := httptest.NewRequest(method, target, strings.NewReader(body))
-	r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
+
+	if client != "" {
+		r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
+	}
 
 	if contentType != "" {
 		r.Header.Set(consts.HeaderContentType, contentType)
 	}
 
-	ctx := context.Background()
+	return r
+}
+
+func (h *ssfHandlerHarness) do(t *testing.T, client, method, target, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	r := h.newRequest(client, method, target, contentType, body)
+
+	ctx := t.Context()
 	rw := httptest.NewRecorder()
 
 	requester, err := h.provider.NewSSFStreamRequest(ctx, r, &DefaultSession{})
@@ -1529,7 +1538,7 @@ func (h *ssfHandlerHarness) createStream(t *testing.T, client, body string) (id 
 func (h *ssfHandlerHarness) stored(t *testing.T, client, id string) *SSFStream {
 	t.Helper()
 
-	stream, err := h.store.GetSSFStream(context.Background(), client, id)
+	stream, err := h.store.GetSSFStream(t.Context(), client, id)
 	require.NoError(t, err)
 
 	return stream

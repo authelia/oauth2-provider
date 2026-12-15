@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -59,7 +58,7 @@ func TestAuthenticateClientRegistrationJWTDiscovery(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			auth, config, _, _ := newJWTAuthFixtures(t)
 
@@ -118,7 +117,7 @@ func TestTrustedIssuerDiscoveryFallsBackToAppendForm(t *testing.T) {
 
 	t.Cleanup(server.Close)
 
-	uri, err := discoverJWKSURI(context.Background(), &oauth2.Config{}, server.URL+"/tenant")
+	uri, err := discoverJWKSURI(t.Context(), &oauth2.Config{}, server.URL+"/tenant")
 	require.NoError(t, err)
 
 	assert.Equal(t, server.URL+"/jwks", uri)
@@ -167,7 +166,7 @@ func TestTrustedIssuerDiscoveryFallsBackPastAnUnusableInsertedDocument(t *testin
 
 			t.Cleanup(server.Close)
 
-			uri, err := discoverJWKSURI(context.Background(), &oauth2.Config{}, server.URL+"/tenant")
+			uri, err := discoverJWKSURI(t.Context(), &oauth2.Config{}, server.URL+"/tenant")
 			require.NoError(t, err)
 
 			assert.Equal(t, server.URL+"/jwks", uri)
@@ -182,7 +181,7 @@ func TestTrustedIssuerDiscoveryReportsBothLocations(t *testing.T) {
 
 	t.Cleanup(server.Close)
 
-	_, err := discoverJWKSURI(context.Background(), &oauth2.Config{}, server.URL+"/tenant")
+	_, err := discoverJWKSURI(t.Context(), &oauth2.Config{}, server.URL+"/tenant")
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "'"+server.URL+"/.well-known/openid-configuration/tenant' returned the status code 404")
@@ -202,14 +201,14 @@ func TestAuthenticateClientRegistrationJWTReportsAnUnreachableKeySetAsTemporaril
 
 	token := signJWTAuthToken(t, signer, jwt.JSONWebTokenTypeAccessToken, jwt.MapClaims{jwt.ClaimIssuer: testJWTTrustedIssuer})
 
-	_, err := auth.AuthenticateClientRegistrationRequest(context.Background(), bindingRequest(oauth2.BearerAccessToken, token, "", nil), "")
+	_, err := auth.AuthenticateClientRegistrationRequest(t.Context(), bindingRequest(oauth2.BearerAccessToken, token, "", nil), "")
 
 	require.True(t, oauth2.IsOutermostError(err, oauth2.ErrTemporarilyUnavailable), "%v", err)
 	assert.Equal(t, "The keys of the access token issuer could not be retrieved.", oauth2.ErrorToRFC6749Error(err).HintField)
 }
 
 func TestAuthenticateClientRegistrationJWTPrefersTheConfiguredKeySet(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, _, _ := newJWTAuthFixtures(t)
 
@@ -228,7 +227,7 @@ func TestAuthenticateClientRegistrationJWTPrefersTheConfiguredKeySet(t *testing.
 }
 
 func TestAuthenticateClientRegistrationJWTTrustsOnlyItselfByDefault(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, _, _ := newJWTAuthFixtures(t)
 

@@ -17,24 +17,23 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
+const testTokenEndpoint = "https://as.example.com/token"
+
 const (
-	rrbTokenEndpoint = "https://as.example.com/token"
-	rrbClientID      = "rotation-binding-client"
-	rrbRedirectURI   = "https://rp.example.com/cb"
+	rrbClientID    = "rotation-binding-client"
+	rrbRedirectURI = "https://rp.example.com/cb"
 )
 
 const (
 	bothClientID    = "both-client"
 	bothSecret      = "both-client-secret"
 	bothRedirectURI = "https://rp.example.com/cb"
-	bothTokenURI    = "https://as.example.com/token"
 )
 
 const (
-	mtTokenEndpoint = "https://as.example.com/token"
-	mtClientID      = "mtls-client"
-	mtSecret        = "mtls-client-secret"
-	mtRedirectURI   = "https://rp.example.com/cb"
+	mtClientID    = "mtls-client"
+	mtSecret      = "mtls-client-secret"
+	mtRedirectURI = "https://rp.example.com/cb"
 )
 
 const (
@@ -51,10 +50,9 @@ const (
 )
 
 const (
-	rtTokenEndpoint = "https://as.example.com/token"
-	rtClientID      = "refresh-client"
-	rtSecret        = "refresh-client-secret"
-	rtRedirectURI   = "https://rp.example.com/cb"
+	rtClientID    = "refresh-client"
+	rtSecret      = "refresh-client-secret"
+	rtRedirectURI = "https://rp.example.com/cb"
 )
 
 const (

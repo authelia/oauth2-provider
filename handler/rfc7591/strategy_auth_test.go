@@ -24,15 +24,11 @@ import (
 )
 
 func TestAuthenticateClientRegistrationSurfacesPolicy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for name, factory := range policyTestStores() {
 		t.Run(name, func(t *testing.T) {
-			config := &oauth2.Config{
-				GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-				RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-				EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
-			}
+			config := newAuthConfig()
 
 			claim := config.GetRFC7591ClientRegistrationPolicyClaim(ctx)
 			tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
@@ -89,15 +85,11 @@ func TestAuthenticateClientRegistrationSurfacesPolicy(t *testing.T) {
 }
 
 func TestAuthenticateClientRegistrationOmitsCounterKeyWithoutRequestID(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for name, factory := range policyTestStores() {
 		t.Run(name, func(t *testing.T) {
-			config := &oauth2.Config{
-				GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-				RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-				EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
-			}
+			config := newAuthConfig()
 
 			tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
 			store := factory()
@@ -129,7 +121,7 @@ func TestAuthenticateClientRegistrationOmitsCounterKeyWithoutRequestID(t *testin
 }
 
 func TestAuthenticateClientRegistrationDoesNotChangeTheStoredSession(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	expiry := func() map[oauth2.TokenType]time.Time {
 		return map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)}
@@ -143,15 +135,8 @@ func TestAuthenticateClientRegistrationDoesNotChangeTheStoredSession(t *testing.
 	for storeName, factory := range policyTestStores() {
 		for sessionName, newSession := range sessions {
 			t.Run(storeName+"/"+sessionName, func(t *testing.T) {
-				config := &oauth2.Config{
-					GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-					RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-					EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
-				}
-
-				tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
 				store := factory()
-				auth := NewDefaultEndpointAuthStrategy(config, store, tokens, tokens)
+				auth, _, tokens := newAuthStrategy(store)
 
 				request := oauth2.NewRequest()
 				request.Client = &oauth2.DefaultClient{ID: testOnboardingClientID}
@@ -204,19 +189,12 @@ func TestAuthenticateClientRegistrationDoesNotChangeTheStoredSession(t *testing.
 }
 
 func TestAuthenticateClientConfigurationDoesNotChangeTheStoredRequest(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for name, factory := range policyTestStores() {
 		t.Run(name, func(t *testing.T) {
-			config := &oauth2.Config{
-				GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-				RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-				EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
-			}
-
-			tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
 			store := factory()
-			auth := NewDefaultEndpointAuthStrategy(config, store, tokens, tokens)
+			auth, _, tokens := newAuthStrategy(store)
 
 			token, err := newClientRegistrationToken(ctx, tokens, store, &oauth2.DefaultClient{ID: testManagedClientID}, &oauth2.DefaultSession{}, ClientConfigurationURL(testEndpoint, testManagedClientID), 0, nil, nil, nil)
 			require.NoError(t, err)
@@ -258,15 +236,11 @@ func TestAuthenticateClientConfigurationDoesNotChangeTheStoredRequest(t *testing
 }
 
 func TestAuthenticateClientConfigurationSurfacesPolicy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for name, factory := range policyTestStores() {
 		t.Run(name, func(t *testing.T) {
-			config := &oauth2.Config{
-				GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-				RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-				EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
-			}
+			config := newAuthConfig()
 
 			tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
 
@@ -314,22 +288,22 @@ func TestAuthenticateClientConfigurationSurfacesPolicy(t *testing.T) {
 }
 
 func TestDefaultEndpointAuthStrategy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldRejectMissingHeader", func(t *testing.T) {
-		auth, _, _ := newTestAuthStrategy(t)
+		auth, _, _, _ := newAuthFixtures(t)
 
-		_, err := auth.AuthenticateClientRegistrationRequest(ctx, request(http.MethodPost, testEndpoint, ""), "")
+		_, err := auth.AuthenticateClientRegistrationRequest(ctx, authRequest(t, http.MethodPost, testEndpoint, ""), "")
 		require.Error(t, err)
 		assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
 	})
 
 	t.Run("ShouldRejectDuplicateHeader", func(t *testing.T) {
-		auth, store, tokens := newTestAuthStrategy(t)
+		auth, _, store, tokens := newAuthFixtures(t)
 
 		token := mintToken(t, ctx, tokens, store, testEndpoint, "", time.Time{})
 
-		r := request(http.MethodPost, testEndpoint, token)
+		r := authRequest(t, http.MethodPost, testEndpoint, token)
 		r.Header.Add("Authorization", "Bearer "+token)
 
 		_, err := auth.AuthenticateClientRegistrationRequest(ctx, r, "")
@@ -338,11 +312,11 @@ func TestDefaultEndpointAuthStrategy(t *testing.T) {
 	})
 
 	t.Run("ShouldRejectNonBearerScheme", func(t *testing.T) {
-		auth, store, tokens := newTestAuthStrategy(t)
+		auth, _, store, tokens := newAuthFixtures(t)
 
 		token := mintToken(t, ctx, tokens, store, testEndpoint, "", time.Time{})
 
-		r := request(http.MethodPost, testEndpoint, "")
+		r := authRequest(t, http.MethodPost, testEndpoint, "")
 		r.Header.Set("Authorization", "Basic "+token)
 
 		_, err := auth.AuthenticateClientRegistrationRequest(ctx, r, "")
@@ -352,7 +326,7 @@ func TestDefaultEndpointAuthStrategy(t *testing.T) {
 }
 
 func TestAuthRejectsAnAccessTokenAtTheConfigurationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth, config, store, _ := newAuthFixtures(t)
 	access := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
 
@@ -363,7 +337,7 @@ func TestAuthRejectsAnAccessTokenAtTheConfigurationEndpoint(t *testing.T) {
 }
 
 func TestAuthRejectsManagementTokenForAnotherClient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth, config, store, tokens := newAuthFixtures(t)
 
 	token, err := NewClientManagementToken(ctx, tokens, store, config, &oauth2.DefaultClient{ID: "client-a"}, nil, nil, nil)
@@ -374,7 +348,7 @@ func TestAuthRejectsManagementTokenForAnotherClient(t *testing.T) {
 }
 
 func TestAuthAcceptsManagementTokenForItsOwnClient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth, config, store, tokens := newAuthFixtures(t)
 
 	token, err := NewClientManagementToken(ctx, tokens, store, config, &oauth2.DefaultClient{ID: "client-a"}, oauth2.Arguments{"openid"}, nil, nil)
@@ -387,7 +361,7 @@ func TestAuthAcceptsManagementTokenForItsOwnClient(t *testing.T) {
 }
 
 func TestAuthRejectsMintedAudienceMismatchingClientID(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth, _, store, tokens := newAuthFixtures(t)
 
 	session := &oauth2.DefaultSession{}
@@ -409,7 +383,7 @@ func TestAuthRejectsMintedAudienceMismatchingClientID(t *testing.T) {
 }
 
 func TestAuthRejectsUnknownToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth, _, _, _ := newAuthFixtures(t)
 
 	_, err := auth.AuthenticateClientRegistrationRequest(ctx, authRequest(t, http.MethodPost, "https://auth.example.com/register", "authelia_at_notreal.notreal"), "")
@@ -417,7 +391,7 @@ func TestAuthRejectsUnknownToken(t *testing.T) {
 }
 
 func TestAuthRejectsAnExpiredAccessToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, _ := newAuthFixtures(t)
 	access := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
@@ -441,7 +415,7 @@ func TestAuthRejectsAnExpiredAccessToken(t *testing.T) {
 }
 
 func TestAuthAcceptsAnAccessTokenWithTheAudienceAndScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	handler, config, store, _ := newAuthFixtures(t)
 	access := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
@@ -455,7 +429,7 @@ func TestAuthAcceptsAnAccessTokenWithTheAudienceAndScope(t *testing.T) {
 }
 
 func TestAuthRejectsAnAccessTokenOfAClientIDMetadataDocumentClient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	testCases := []struct {
 		name       string
@@ -508,7 +482,7 @@ func TestAuthRejectsAnAccessTokenOfAClientIDMetadataDocumentClient(t *testing.T)
 }
 
 func TestAuthRejectsAnAccessTokenMissingTheScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	handler, config, store, _ := newAuthFixtures(t)
 	access := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
@@ -522,7 +496,7 @@ func TestAuthRejectsAnAccessTokenMissingTheScope(t *testing.T) {
 }
 
 func TestAuthRejectsAnAccessTokenMissingTheAudience(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	handler, config, store, _ := newAuthFixtures(t)
 	access := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
@@ -536,7 +510,7 @@ func TestAuthRejectsAnAccessTokenMissingTheAudience(t *testing.T) {
 }
 
 func TestAuthRejectsAManagementTokenAtTheRegistrationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	handler, config, store, strategy := newAuthFixtures(t)
 
@@ -602,7 +576,7 @@ func TestDefaultEndpointAuthStrategyRegistrationAudience(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			var audiences []string
 
@@ -611,8 +585,8 @@ func TestDefaultEndpointAuthStrategyRegistrationAudience(t *testing.T) {
 			}
 
 			config := &oauth2.Config{
-				GlobalSecret:                               []byte("super-duper-secret-that-is-at-least-32-bytes"),
-				RFC7591ClientRegistrationGlobalSecret:      []byte("a-completely-different-secret-at-least-32b"),
+				GlobalSecret:                               []byte(testGlobalSecret),
+				RFC7591ClientRegistrationGlobalSecret:      []byte(testRegistrationGlobalSecret),
 				RFC7591ClientRegistrationEndpointAudiences: audiences,
 				EndpointURLs:                               oauth2.EndpointURLs{Registration: testEndpoint, MutualTLSAliases: oauth2.RFC8705MutualTLSEndpointAliases{Registration: tc.alias}},
 				TokenEntropy:                               32,
@@ -641,11 +615,11 @@ func TestDefaultEndpointAuthStrategyRegistrationAudience(t *testing.T) {
 }
 
 func TestAuthHydratesTheAccessTokenSession(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 		TokenEntropy:                          32,
 	}
@@ -665,7 +639,7 @@ func TestAuthHydratesTheAccessTokenSession(t *testing.T) {
 }
 
 func TestAuthRejectsAWildcardScopeAtTheRegistrationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, _ := newAuthFixtures(t)
 	require.Nil(t, config.ScopeStrategy, "the fixture must leave the scope strategy at its WildcardScopeStrategy default for this test to mean anything")
@@ -682,7 +656,7 @@ func TestAuthRejectsAWildcardScopeAtTheRegistrationEndpoint(t *testing.T) {
 }
 
 func TestAuthRejectsALooseServerAudienceStrategyAtTheRegistrationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, _ := newAuthFixtures(t)
 	config.AudienceStrategy = func(haystack, needle []string) error { return nil }
@@ -699,7 +673,7 @@ func TestAuthRejectsALooseServerAudienceStrategyAtTheRegistrationEndpoint(t *tes
 }
 
 func TestAuthIgnoresClientAudienceStrategyAtTheRegistrationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, _ := newAuthFixtures(t)
 	access := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
@@ -725,7 +699,7 @@ func TestAuthIgnoresClientAudienceStrategyAtTheRegistrationEndpoint(t *testing.T
 }
 
 func TestAuthIgnoresClientScopeStrategyAtTheRegistrationEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, _ := newAuthFixtures(t)
 	access := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
@@ -751,7 +725,7 @@ func TestAuthIgnoresClientScopeStrategyAtTheRegistrationEndpoint(t *testing.T) {
 }
 
 func TestAuthAcceptsAManagementTokenBehindAProxy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth, config, store, tokens := newAuthFixtures(t)
 
 	token, err := NewClientManagementToken(ctx, tokens, store, config, &oauth2.DefaultClient{ID: "client-a"}, nil, nil, nil)
@@ -763,11 +737,11 @@ func TestAuthAcceptsAManagementTokenBehindAProxy(t *testing.T) {
 }
 
 func TestAuthFallsBackToTheRequestURLWithoutAConfiguredEndpoint(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 	}
 
 	store := storage.NewMemoryStore()
@@ -794,7 +768,7 @@ func TestAuthFallsBackToTheRequestURLWithoutAConfiguredEndpoint(t *testing.T) {
 }
 
 func TestAuthRejectsASessionWithoutAClient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth, config, store, tokens := newAuthFixtures(t)
 
 	session := &oauth2.DefaultSession{}
@@ -819,7 +793,7 @@ func TestAuthRejectsASessionWithoutAClient(t *testing.T) {
 }
 
 func TestAuthAcceptsExtraSpacesAfterTheScheme(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth, config, store, tokens := newAuthFixtures(t)
 
 	token, err := NewClientManagementToken(ctx, tokens, store, config, &oauth2.DefaultClient{ID: "client-a"}, nil, nil, nil)
@@ -835,7 +809,7 @@ func TestAuthAcceptsExtraSpacesAfterTheScheme(t *testing.T) {
 }
 
 func TestAuthenticateClientRegistrationErrorCodes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldReportInsufficientScopeAt403", func(t *testing.T) {
 		auth, config, store, _ := newAuthFixtures(t)
@@ -901,21 +875,6 @@ func TestAuthenticateClientRegistrationErrorCodes(t *testing.T) {
 	})
 }
 
-func newTestAuthStrategy(t *testing.T) (*DefaultEndpointAuthStrategy, *storage.MemoryStore, *hoauth2.HMACCoreStrategy) {
-	t.Helper()
-
-	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
-	}
-
-	tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
-	store := storage.NewMemoryStore()
-
-	return NewDefaultEndpointAuthStrategy(config, store, tokens, tokens), store, tokens
-}
-
 func mintToken(t *testing.T, ctx context.Context, tokens ClientRegistrationTokenStrategy, store Storage, audience, subject string, exp time.Time) string {
 	t.Helper()
 
@@ -937,29 +896,28 @@ func mintToken(t *testing.T, ctx context.Context, tokens ClientRegistrationToken
 	return token
 }
 
-func request(method, url, token string) *http.Request {
-	r := httptest.NewRequest(method, url, nil)
-
-	if token != "" {
-		r.Header.Set("Authorization", "Bearer "+token)
+func newAuthConfig() *oauth2.Config {
+	return &oauth2.Config{
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
+		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 	}
+}
 
-	return r
+func newAuthStrategy(store Storage) (*DefaultEndpointAuthStrategy, *oauth2.Config, *hoauth2.HMACCoreStrategy) {
+	config := newAuthConfig()
+	tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
+
+	return NewDefaultEndpointAuthStrategy(config, store, tokens, tokens), config, tokens
 }
 
 func newAuthFixtures(t *testing.T) (*DefaultEndpointAuthStrategy, *oauth2.Config, *storage.MemoryStore, *hoauth2.HMACCoreStrategy) {
 	t.Helper()
 
-	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-		EndpointURLs:                          oauth2.EndpointURLs{Registration: "https://auth.example.com/register"},
-	}
-
 	store := storage.NewMemoryStore()
-	tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
+	auth, config, tokens := newAuthStrategy(store)
 
-	return NewDefaultEndpointAuthStrategy(config, store, tokens, tokens), config, store, tokens
+	return auth, config, store, tokens
 }
 
 func registerTokenClient(t *testing.T, ctx context.Context, store oauth2.ClientManager, client oauth2.Client) {
@@ -976,19 +934,28 @@ func authRequest(t *testing.T, method, url, token string) *http.Request {
 	t.Helper()
 
 	r := httptest.NewRequest(method, url, nil)
-	r.Header.Set("Authorization", "Bearer "+token)
+
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
 
 	return r
 }
 
-func mintAccessToken(t *testing.T, ctx context.Context, store *storage.MemoryStore, strategy hoauth2.AccessTokenStrategy, scopes, audience []string) string {
+func mintAccessToken(t *testing.T, ctx context.Context, store Storage, strategy hoauth2.AccessTokenStrategy, scopes, audience []string) string {
+	t.Helper()
+
+	return mintSessionAccessToken(t, ctx, store, strategy, &oauth2.DefaultSession{
+		ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
+	}, scopes, audience)
+}
+
+func mintSessionAccessToken(t *testing.T, ctx context.Context, store Storage, strategy hoauth2.AccessTokenStrategy, session *oauth2.DefaultSession, scopes, audience []string) string {
 	t.Helper()
 
 	request := oauth2.NewRequest()
-	request.Client = &oauth2.DefaultClient{ID: "onboarding"}
-	request.Session = &oauth2.DefaultSession{
-		ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
-	}
+	request.Client = &oauth2.DefaultClient{ID: testOnboardingClientID}
+	request.Session = session
 
 	for _, scope := range scopes {
 		request.GrantScope(scope)

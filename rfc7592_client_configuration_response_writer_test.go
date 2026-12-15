@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,7 +26,7 @@ func TestFositeWriteRFC7592ClientConfigurationResponse(t *testing.T) {
 
 		rw := httptest.NewRecorder()
 
-		provider.WriteRFC7592ClientConfigurationResponse(context.Background(), rw, NewClientConfigurationRequest(), response)
+		provider.WriteRFC7592ClientConfigurationResponse(t.Context(), rw, NewClientConfigurationRequest(), response)
 
 		assert.Equal(t, http.StatusNoContent, rw.Code)
 		assert.Empty(t, rw.Body.Bytes())
@@ -43,7 +42,7 @@ func TestFositeWriteRFC7592ClientConfigurationResponse(t *testing.T) {
 
 		rw := httptest.NewRecorder()
 
-		provider.WriteRFC7592ClientConfigurationResponse(context.Background(), rw, NewClientConfigurationRequest(), response)
+		provider.WriteRFC7592ClientConfigurationResponse(t.Context(), rw, NewClientConfigurationRequest(), response)
 
 		assert.Equal(t, http.StatusOK, rw.Code)
 		assert.Equal(t, consts.ContentTypeApplicationJSON, rw.Header().Get(consts.HeaderContentType))
@@ -88,7 +87,7 @@ func TestFositeWriteRFC7592ClientConfigurationError(t *testing.T) {
 			provider := &Fosite{Config: new(Config)}
 			rw := httptest.NewRecorder()
 
-			provider.WriteRFC7592ClientConfigurationError(context.Background(), rw, nil, NewClientConfigurationRequest(), tc.err)
+			provider.WriteRFC7592ClientConfigurationError(t.Context(), rw, nil, NewClientConfigurationRequest(), tc.err)
 
 			assert.Equal(t, tc.code, rw.Code)
 			assert.Equal(t, tc.wwwAuth, rw.Header().Get(consts.HeaderWWWAuthenticate))

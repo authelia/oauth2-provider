@@ -112,7 +112,7 @@ func frontChannelLogoutSessionURI(raw string, uri *url.URL, issuer, sid string) 
 // See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#OPLogout
 // See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A.1
 func isFrontChannelLogoutSessionID(sid string) bool {
-	for i := 0; i < len(sid); i++ {
+	for i := range len(sid) {
 		if sid[i] < 0x20 || sid[i] > 0x7E {
 			return false
 		}

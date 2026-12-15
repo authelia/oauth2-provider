@@ -28,7 +28,7 @@ func newCachePolicy(header http.Header, now time.Time, maximum, fallback time.Du
 	policy.store = true
 
 	for _, value := range header.Values("Cache-Control") {
-		for _, directive := range strings.Split(value, ",") {
+		for directive := range strings.SplitSeq(value, ",") {
 			name, argument, qualified := strings.Cut(strings.TrimSpace(directive), "=")
 
 			if name = strings.ToLower(strings.TrimSpace(name)); seen[name] {

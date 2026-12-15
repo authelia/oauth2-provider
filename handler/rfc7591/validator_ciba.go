@@ -99,7 +99,7 @@ func validateCIBANotificationEndpoint(mode string, metadata *oauth2.ClientRegist
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' requires the '%s' to be registered.", consts.ClientMetadataBackChannelTokenDeliveryMode, mode, consts.ClientMetadataBackChannelClientNotificationEndpoint))
 		}
 
-		if err = validateURI(consts.ClientMetadataBackChannelClientNotificationEndpoint, metadata.BackChannelClientNotificationEndpoint, true); err != nil {
+		if err = validateURI(consts.ClientMetadataBackChannelClientNotificationEndpoint, metadata.BackChannelClientNotificationEndpoint); err != nil {
 			return err
 		}
 	}

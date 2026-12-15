@@ -288,15 +288,11 @@ func TestUserAuthorizeHandlerConcurrentClaimsKeepTheFirst(t *testing.T) {
 			)
 
 			for i, subject := range subjects {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					<-start
 
 					errs[i] = handler.HandleRFC8628UserAuthorizeEndpointRequest(t.Context(), newUserCodeRequest(grant.userCode, subject))
-				}()
+				})
 			}
 
 			close(start)

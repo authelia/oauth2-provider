@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -20,11 +19,11 @@ import (
 )
 
 func TestClientRegistrationTokensAreNotAccessTokens(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 		TokenEntropy:                          32,
 	}
@@ -50,7 +49,7 @@ func TestClientRegistrationTokensAreNotAccessTokens(t *testing.T) {
 }
 
 func TestRegistrationScopeDoesNotAuthorizeOtherEndpoints(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldRejectAnIntrospectionScopedTokenAtTheRegistrationEndpoint", func(t *testing.T) {
 		auth, config, store, _ := newAuthFixtures(t)

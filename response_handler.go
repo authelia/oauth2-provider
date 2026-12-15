@@ -61,14 +61,9 @@ func (h *DefaultResponseModeHandler) ResponseModesSupported(ctx context.Context)
 func (h *DefaultResponseModeHandler) WriteAuthorizeResponse(ctx context.Context, rw http.ResponseWriter, request AuthorizeRequester, response AuthorizeResponder) {
 	header := rw.Header()
 
-	header.Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	header.Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(header)
 
-	rheader := response.GetHeader()
-
-	for k := range rheader {
-		header.Set(k, rheader.Get(k))
-	}
+	setHeaders(header, response.GetHeader())
 
 	h.handleWriteAuthorizeResponse(ctx, rw, request, response.GetParameters())
 }

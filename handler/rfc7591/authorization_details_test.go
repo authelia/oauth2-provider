@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,7 +36,7 @@ func TestCheckAuthorizationDetailsTypes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			metadata := &oauth2.ClientRegistrationMetadata{AuthorizationDetailsTypes: tc.types}
 
-			err := CheckAuthorizationDetailsTypes(context.Background(), tc.config, metadata)
+			err := CheckAuthorizationDetailsTypes(t.Context(), tc.config, metadata)
 
 			if !tc.err {
 				assert.NoError(t, err)

@@ -1242,10 +1242,10 @@ func TestAuthenticateClient(t *testing.T) {
 
 			strategy := tc.strategy
 			if strategy == nil {
-				strategy = config.GetTokenEndpointClientAuthStrategy(context.Background())
+				strategy = config.GetTokenEndpointClientAuthStrategy(t.Context())
 			}
 
-			actual, _, err := provider.AuthenticateClientWithAuthHandler(context.Background(), tc.r, tc.form, strategy)
+			actual, _, err := provider.AuthenticateClientWithAuthHandler(t.Context(), tc.r, tc.form, strategy)
 
 			if len(tc.err) == 0 && tc.expectErr == nil && tc.errRegexp == nil {
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
@@ -1418,13 +1418,9 @@ func TestAuthenticateClientTwice(t *testing.T) {
 				)
 
 				for i := range errs {
-					wg.Add(1)
-
-					go func() {
-						defer wg.Done()
-
+					wg.Go(func() {
 						clients[i], _, errs[i] = provider.AuthenticateClient(t.Context(), new(http.Request), formValues)
-					}()
+					})
 				}
 
 				wg.Wait()

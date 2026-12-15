@@ -6,6 +6,7 @@ package oauth2_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -73,9 +74,7 @@ func TestRequestObjectResourceAndAudienceClaims(t *testing.T) {
 
 			claims := map[string]any{consts.FormParameterClientID: "foo", consts.FormParameterResponseType: consts.ResponseTypeAuthorizationCodeFlow}
 
-			for k, v := range tc.claims {
-				claims[k] = v
-			}
+			maps.Copy(claims, tc.claims)
 
 			payload, err := json.Marshal(claims)
 			require.NoError(t, err)

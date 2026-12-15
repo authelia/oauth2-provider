@@ -100,7 +100,7 @@ func (e *ReceivedEvent) handed() (event *ReceivedEvent) {
 //
 // See: https://www.rfc-editor.org/rfc/rfc8935#section-2.3
 func handlerFault(cause error) (err error) {
-	if serr := new(SetError); errors.As(cause, &serr) && (serr == nil || serr.Code == "") {
+	if serr, ok := errors.AsType[*SetError](cause); ok && (serr == nil || serr.Code == "") {
 		return errHandlerSetError
 	}
 

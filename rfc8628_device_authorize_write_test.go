@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -128,7 +127,7 @@ func TestWriteRFC862DeviceAuthorizeResponse(t *testing.T) {
 			ar := &DeviceAuthorizeRequest{}
 			resp := tc.setup(provider)
 
-			provider.WriteRFC862DeviceAuthorizeResponse(context.Background(), rw, ar, resp)
+			provider.WriteRFC862DeviceAuthorizeResponse(t.Context(), rw, ar, resp)
 
 			assert.Equal(t, http.StatusOK, rw.Code)
 			assert.Equal(t, tc.headers, rw.Header())
@@ -172,7 +171,7 @@ func TestWriteRFC862DeviceAuthorizeResponseMarshalError(t *testing.T) {
 			rw := httptest.NewRecorder()
 			ar := &DeviceAuthorizeRequest{}
 
-			provider.WriteRFC862DeviceAuthorizeResponse(context.Background(), rw, ar, tc.setup())
+			provider.WriteRFC862DeviceAuthorizeResponse(t.Context(), rw, ar, tc.setup())
 
 			assert.Equal(t, http.StatusInternalServerError, rw.Code)
 			assert.Contains(t, rw.Body.String(), tc.contains)
@@ -260,7 +259,7 @@ func TestWriteRFC862DeviceAuthorizeResponseBody(t *testing.T) {
 			rw := httptest.NewRecorder()
 			ar := &DeviceAuthorizeRequest{}
 
-			provider.WriteRFC862DeviceAuthorizeResponse(context.Background(), rw, ar, tc.setup())
+			provider.WriteRFC862DeviceAuthorizeResponse(t.Context(), rw, ar, tc.setup())
 
 			actual := map[string]any{}
 			require.NoError(t, json.NewDecoder(rw.Body).Decode(&actual))

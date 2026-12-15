@@ -20,7 +20,6 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -206,7 +205,7 @@ func TestOpenIDConnectDeviceAuthorizeRequestValidation(t *testing.T) {
 						form[key] = values
 					}
 
-					_, err := provider.NewRFC862DeviceAuthorizeRequest(context.Background(), newDeviceOrderTestRequest(form))
+					_, err := provider.NewRFC862DeviceAuthorizeRequest(t.Context(), newDeviceOrderTestRequest(form))
 
 					assert.Equal(t, tc.code, deviceOrderTestErrorCode(err))
 					assert.Empty(t, memory.DeviceCodes)
@@ -270,7 +269,7 @@ func TestOpenIDConnectDeviceAuthorizeUserAgentParameters(t *testing.T) {
 
 				r := newDeviceOrderTestRequest(form)
 
-				request, err := provider.NewRFC8628UserAuthorizeRequest(context.Background(), r, newSessionValidationTestSession(deviceOrderTestSubject, nil))
+				request, err := provider.NewRFC8628UserAuthorizeRequest(t.Context(), r, newSessionValidationTestSession(deviceOrderTestSubject, nil))
 
 				require.NoError(t, err)
 
@@ -544,8 +543,6 @@ func newSessionValidationTestProvider(store any, notifier oauth2.BackChannelNoti
 		config.BackChannelNotifier = notifier
 	}
 
-	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
-
 	factories := append([]Factory{
 		RFC8628DeviceAuthorizeFactory,
 		RFC8628DeviceAuthorizeTokenFactory,
@@ -556,11 +553,7 @@ func newSessionValidationTestProvider(store any, notifier oauth2.BackChannelNoti
 	return Compose(
 		config,
 		store,
-		&CommonStrategy{
-			CoreStrategy:               NewOAuth2HMACStrategy(config),
-			OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(nil, strategy, config),
-			Strategy:                   strategy,
-		},
+		newTestCommonStrategy(config),
 		factories...,
 	)
 }
@@ -586,7 +579,7 @@ func newSessionValidationTestDeviceGrant(t *testing.T, provider oauth2.Provider,
 		form[key] = values
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	request, err := provider.NewRFC862DeviceAuthorizeRequest(ctx, newDeviceOrderTestRequest(form))
 
@@ -628,7 +621,7 @@ func (g sessionValidationTestDeviceGrant) approve(t *testing.T, provider oauth2.
 func (g sessionValidationTestDeviceGrant) approveWith(t *testing.T, provider oauth2.Provider, parameters url.Values, session *openid.DefaultSession) (err error) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	form := url.Values{consts.FormParameterUserCode: {g.userCode}}
 
@@ -654,7 +647,7 @@ func (g sessionValidationTestDeviceGrant) approveWith(t *testing.T, provider oau
 func (g sessionValidationTestDeviceGrant) poll(t *testing.T, provider oauth2.Provider) (response oauth2.AccessResponder, err error) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	form := url.Values{
 		consts.FormParameterClientID:   {deviceOrderTestClientID},
@@ -701,7 +694,7 @@ func newSessionValidationTestCIBARequest(form url.Values) (r *http.Request) {
 func newSessionValidationTestCIBAFlow(t *testing.T, provider oauth2.Provider, mode string) (flow sessionValidationTestCIBAFlow) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	form := url.Values{
 		consts.FormParameterScope:          {consts.ScopeOpenID},
@@ -733,7 +726,7 @@ func newSessionValidationTestCIBAFlow(t *testing.T, provider oauth2.Provider, mo
 func (f sessionValidationTestCIBAFlow) approve(t *testing.T, provider oauth2.Provider, authTime time.Time) (result *oauth2.BackChannelAuthenticationDecisionResult, err error) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	decision, err := provider.NewBackChannelAuthenticationDecisionRequest(ctx, f.requestID, openid.NewDefaultSession())
 
@@ -754,7 +747,7 @@ func (f sessionValidationTestCIBAFlow) requireIDToken(t *testing.T, provider oau
 		return
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	form := url.Values{
 		consts.FormParameterGrantType: {consts.GrantTypeOpenIDCIBA},

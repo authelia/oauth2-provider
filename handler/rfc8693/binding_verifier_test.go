@@ -237,16 +237,7 @@ func createBoundRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy,
 		Request:    oauth2.Request{ID: uuid.New().String(), Session: session, Client: client},
 	}
 
-	token, signature, err := strategy.GenerateRefreshToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	}
-
-	if err = store.(hoauth2.TokenRevocationStorage).CreateRefreshTokenSession(ctx, signature, "", request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
+	return mustStoreRefreshToken(ctx, strategy, store, request)
 }
 
 type baseSession = oauth2.Session

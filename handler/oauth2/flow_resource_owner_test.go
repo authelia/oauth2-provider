@@ -25,7 +25,7 @@ import (
 func TestResourceOwnerPasswordCredentialsGrantHandlerSupported(t *testing.T) {
 	h := &ResourceOwnerPasswordCredentialsGrantHandler{}
 
-	assert.Equal(t, []string{consts.GrantTypeResourceOwnerPasswordCredentials}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.GrantTypeResourceOwnerPasswordCredentials}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestResourceOwnerFlow_HandleTokenEndpointRequest(t *testing.T) {

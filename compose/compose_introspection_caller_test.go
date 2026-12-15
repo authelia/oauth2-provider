@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -79,14 +78,14 @@ func TestIntrospectionCallerAuthorization(t *testing.T) {
 			r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 			r.SetBasicAuth(testIntrospectingClientID, "rs-secret")
 
-			responder, err := provider.NewIntrospectionRequest(context.Background(), r, &oauth2.DefaultSession{})
+			responder, err := provider.NewIntrospectionRequest(t.Context(), r, &oauth2.DefaultSession{})
 
 			switch {
 			case tc.unauthorized:
 				assert.ErrorIs(t, err, oauth2.ErrAccessDenied)
 
 				rw := httptest.NewRecorder()
-				provider.WriteIntrospectionError(context.Background(), rw, nil, err)
+				provider.WriteIntrospectionError(t.Context(), rw, nil, err)
 
 				assert.Equal(t, http.StatusForbidden, rw.Code)
 				assert.Empty(t, rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -100,7 +99,7 @@ func TestIntrospectionCallerAuthorization(t *testing.T) {
 				assert.False(t, responder.IsActive())
 
 				rw := httptest.NewRecorder()
-				provider.WriteIntrospectionError(context.Background(), rw, nil, err)
+				provider.WriteIntrospectionError(t.Context(), rw, nil, err)
 
 				assert.Equal(t, http.StatusOK, rw.Code)
 				assert.JSONEq(t, `{"active":false}`, rw.Body.String())
@@ -154,7 +153,7 @@ func TestIntrospectionCallerAuthorizationUsesTheCurrentRegistration(t *testing.T
 			r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 			r.Header.Set(consts.HeaderAuthorization, "Bearer "+credential)
 
-			responder, err := provider.NewIntrospectionRequest(context.Background(), r, &oauth2.DefaultSession{})
+			responder, err := provider.NewIntrospectionRequest(t.Context(), r, &oauth2.DefaultSession{})
 
 			switch {
 			case tc.unauthorized:
@@ -189,7 +188,7 @@ func TestIntrospectionCallerAuthorizationWithoutAClient(t *testing.T) {
 		r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 		r.Header.Set(consts.HeaderAuthorization, "Bearer "+credential)
 
-		responder, err := provider.NewIntrospectionRequest(context.Background(), r, &oauth2.DefaultSession{})
+		responder, err := provider.NewIntrospectionRequest(t.Context(), r, &oauth2.DefaultSession{})
 
 		if enforce {
 			assert.ErrorIs(t, err, oauth2.ErrInvalidToken)

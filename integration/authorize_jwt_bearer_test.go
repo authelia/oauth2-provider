@@ -5,7 +5,6 @@
 package integration_test
 
 import (
-	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -68,7 +67,7 @@ type authorizeJWTBearerSuite struct {
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponseWithRequiredParamsOnly() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -79,11 +78,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseWithRequiredParamsOnly() {
 		},
 	}, []string{"oauth2"})
 
-	s.assertSuccessResponse(s.T(), token, err)
+	assertJWTBearerSuccessResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponseWithMultipleAudienceInAssertion() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -95,11 +94,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseWithMultipleAudienceInAsser
 		},
 	}, []string{"oauth2"})
 
-	s.assertSuccessResponse(s.T(), token, err)
+	assertJWTBearerSuccessResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponseWithMultipleScopesInRequest() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -111,11 +110,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseWithMultipleScopesInRequest
 		},
 	}, []string{"oauth2", "gitlab"})
 
-	s.assertSuccessResponse(s.T(), token, err)
+	assertJWTBearerSuccessResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponseWithoutScopes() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -127,11 +126,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseWithoutScopes() {
 		},
 	}, nil)
 
-	s.assertSuccessResponse(s.T(), token, err)
+	assertJWTBearerSuccessResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponseWithExtraClaim() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -144,11 +143,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseWithExtraClaim() {
 		PrivateClaims: map[string]any{"extraClaim": "extraClaimValue"},
 	}, []string{"oauth2"})
 
-	s.assertSuccessResponse(s.T(), token, err)
+	assertJWTBearerSuccessResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponseWithNotBeforeClaim() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -161,11 +160,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseWithNotBeforeClaim() {
 		},
 	}, []string{"oauth2"})
 
-	s.assertSuccessResponse(s.T(), token, err)
+	assertJWTBearerSuccessResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponseWithJTIClaim() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -178,11 +177,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseWithJTIClaim() {
 		},
 	}, []string{"oauth2"})
 
-	s.assertSuccessResponse(s.T(), token, err)
+	assertJWTBearerSuccessResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponse() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -197,11 +196,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponse() {
 		PrivateClaims: map[string]any{"random": "random"},
 	}, nil)
 
-	s.assertSuccessResponse(s.T(), token, err)
+	assertJWTBearerSuccessResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithExpiredJWT() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -213,11 +212,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithExpiredJWT() {
 		},
 	}, []string{"oauth2"})
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithExpiryMaxDuration() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -229,11 +228,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithExpiryMaxDuration() {
 		},
 	}, []string{"oauth2"})
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithInvalidPrivateKey() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	wrongPrivateKey := secondPrivateKey
 
@@ -251,11 +250,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithInvalidPrivateKey() {
 		},
 	}, nil)
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithInvalidKeyID() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 
 	if err := client.SetPrivateKey("wrongKeyID", firstPrivateKey); err != nil {
@@ -272,11 +271,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithInvalidKeyID() {
 		},
 	}, nil)
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithInvalidAudience() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -288,11 +287,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithInvalidAudience() {
 		},
 	}, nil)
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseForSecondRequestWithSameJTI() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	config := &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -311,11 +310,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseForSecondRequestWithSameJTI() {
 
 	token2, err := client.GetToken(ctx, config, nil)
 
-	s.assertBadResponse(s.T(), token2, err)
+	assertJWTBearerBadResponse(s.T(), token2, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestSuccessResponseForSecondRequestWithSameJTIAfterFirstExpired() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	config := &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -338,11 +337,11 @@ func (s *authorizeJWTBearerSuite) TestSuccessResponseForSecondRequestWithSameJTI
 
 	token2, err := client.GetToken(ctx, config, nil)
 
-	s.assertSuccessResponse(s.T(), token2, err)
+	assertJWTBearerSuccessResponse(s.T(), token2, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithNotBeforeLaterThenIssueAt() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -355,11 +354,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithNotBeforeLaterThenIssueAt()
 		},
 	}, nil)
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithoutSubject() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -371,11 +370,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithoutSubject() {
 		},
 	}, nil)
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithWrongSubject() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -387,11 +386,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithWrongSubject() {
 		},
 	}, nil)
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithWrongIssuer() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -403,11 +402,11 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithWrongIssuer() {
 		},
 	}, nil)
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) TestBadResponseWithWrongScope() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	client := s.getClient()
 	token, err := client.GetToken(ctx, &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
@@ -419,7 +418,7 @@ func (s *authorizeJWTBearerSuite) TestBadResponseWithWrongScope() {
 		},
 	}, []string{"oauth2", "permission"})
 
-	s.assertBadResponse(s.T(), token, err)
+	assertJWTBearerBadResponse(s.T(), token, err)
 }
 
 func (s *authorizeJWTBearerSuite) getClient() *clients.JWTBearer {
@@ -428,8 +427,8 @@ func (s *authorizeJWTBearerSuite) getClient() *clients.JWTBearer {
 	return &client
 }
 
-func (s *authorizeJWTBearerSuite) assertSuccessResponse(t *testing.T, token *clients.Token, err error) {
-	assert.Nil(t, err)
+func assertJWTBearerSuccessResponse(t *testing.T, token *clients.Token, err error) {
+	require.NoError(t, err)
 	require.NotNil(t, token)
 
 	assert.Equal(t, "bearer", token.TokenType)
@@ -438,7 +437,7 @@ func (s *authorizeJWTBearerSuite) assertSuccessResponse(t *testing.T, token *cli
 	assert.NotEmpty(t, token.AccessToken)
 }
 
-func (s *authorizeJWTBearerSuite) assertBadResponse(t *testing.T, token *clients.Token, err error) {
+func assertJWTBearerBadResponse(t *testing.T, token *clients.Token, err error) {
 	assert.Nil(t, token)
 	assert.NotNil(t, err)
 

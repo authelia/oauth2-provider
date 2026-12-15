@@ -316,15 +316,11 @@ func TestUserAuthorizeHandlerConcurrentDecisionsKeepTheFirst(t *testing.T) {
 			)
 
 			for i, submission := range submissions {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					<-start
 
 					errs[i] = handler.PopulateRFC8628UserAuthorizeEndpointResponse(t.Context(), submission, oauth2.NewRFC8628UserAuthorizeResponse())
-				}()
+				})
 			}
 
 			close(start)

@@ -18,7 +18,7 @@ import (
 )
 
 func TestWriteBearerAuthorizationChallenge(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	testCases := []struct {
 		name         string
@@ -219,7 +219,7 @@ func TestWriteBearerAuthorizationChallengeTokenTransmission(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			rfc := f.WriteBearerAuthorizationChallenge(context.Background(), rw, r, errorsx.WithStack(ErrInvalidToken))
+			rfc := f.WriteBearerAuthorizationChallenge(t.Context(), rw, r, errorsx.WithStack(ErrInvalidToken))
 
 			assert.Equal(t, tc.expected, rw.Header().Get("WWW-Authenticate"))
 			assert.Equal(t, http.StatusUnauthorized, rfc.CodeField)
@@ -240,7 +240,7 @@ func TestWriteBearerAuthorizationChallengeMultipleAuthorizationHeaders(t *testin
 
 	rw := httptest.NewRecorder()
 
-	rfc := f.WriteBearerAuthorizationChallenge(context.Background(), rw, r, errorsx.WithStack(ErrInvalidRequest.WithDescription("x")))
+	rfc := f.WriteBearerAuthorizationChallenge(t.Context(), rw, r, errorsx.WithStack(ErrInvalidRequest.WithDescription("x")))
 
 	assert.Equal(t, http.StatusBadRequest, rfc.CodeField)
 
@@ -351,7 +351,7 @@ func TestBearerAuthorizationChallenge(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := &Config{DPoPEnabled: tc.dpop, DPoPAllowedJWSAlgorithms: []string{"ES256"}}
 
-			assert.Equal(t, tc.expected, BearerAuthorizationChallenge(context.Background(), config, tc.realm, errorsx.WithStack(tc.err), tc.schemes...))
+			assert.Equal(t, tc.expected, BearerAuthorizationChallenge(t.Context(), config, tc.realm, errorsx.WithStack(tc.err), tc.schemes...))
 		})
 	}
 }
@@ -372,7 +372,7 @@ func TestWriteBearerAuthorizationChallengeResourceMetadataRequest(t *testing.T) 
 	r := httptest.NewRequest(http.MethodGet, "https://other.example.com/api/resource", nil)
 	rw := httptest.NewRecorder()
 
-	_ = f.WriteBearerAuthorizationChallenge(context.Background(), rw, r, errorsx.WithStack(ErrInvalidToken))
+	_ = f.WriteBearerAuthorizationChallenge(t.Context(), rw, r, errorsx.WithStack(ErrInvalidToken))
 
 	assert.Same(t, r, actual)
 	assert.Equal(t, `Bearer resource_metadata="`+location+`"`, rw.Header().Get("WWW-Authenticate"))
@@ -459,19 +459,19 @@ func TestBearerAuthorizationChallengeWithResourceMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := &Config{DPoPEnabled: tc.dpop, DPoPAllowedJWSAlgorithms: []string{"ES256"}}
 
-			actual := BearerAuthorizationChallengeWithResourceMetadata(context.Background(), config, tc.realm, tc.location, errorsx.WithStack(tc.err), tc.schemes...)
+			actual := BearerAuthorizationChallengeWithResourceMetadata(t.Context(), config, tc.realm, tc.location, errorsx.WithStack(tc.err), tc.schemes...)
 
 			assert.Equal(t, tc.expected, actual)
 
 			if tc.location == "" {
-				assert.Equal(t, BearerAuthorizationChallenge(context.Background(), config, tc.realm, errorsx.WithStack(tc.err), tc.schemes...), actual)
+				assert.Equal(t, BearerAuthorizationChallenge(t.Context(), config, tc.realm, errorsx.WithStack(tc.err), tc.schemes...), actual)
 			}
 		})
 	}
 }
 
 func TestWriteBearerAuthorizationChallengeIncludesScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{DPoPAllowedJWSAlgorithms: []string{"ES256"}}
 	f := &Fosite{Config: config}
 
@@ -490,7 +490,7 @@ func TestWriteBearerAuthorizationChallengeIncludesScope(t *testing.T) {
 }
 
 func TestWriteBearerAuthorizationChallengeIncludesAuthenticationRequirements(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	testCases := []struct {
 		name     string
@@ -536,7 +536,7 @@ func TestWriteBearerAuthorizationChallengeIncludesAuthenticationRequirements(t *
 }
 
 func TestWriteBearerAuthorizationChallengePromotesResourceStatuses(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{DPoPEnabled: true, DPoPAllowedJWSAlgorithms: []string{"ES256"}}
 	f := &Fosite{Config: config}
 
@@ -552,7 +552,7 @@ func TestWriteBearerAuthorizationChallengePromotesResourceStatuses(t *testing.T)
 }
 
 func TestWriteBearerAuthorizationChallengeNonce(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{DPoPEnabled: true, DPoPNonceRequired: true, DPoPAllowedJWSAlgorithms: []string{"ES256"}}
 	config.DPoPStrategy = testNonceStrategy{}
 	f := &Fosite{Config: config}

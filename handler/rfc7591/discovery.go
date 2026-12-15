@@ -118,8 +118,8 @@ func discoverJWKSURI(ctx context.Context, config oauth2.HTTPClientProvider, issu
 
 	errs := make([]error, 0, count)
 
-	for i := 0; i < count; i++ {
-		if uri, err = discoverJWKSURIAt(ctx, config, issuer, locations[i]); err == nil {
+	for _, location := range locations[:count] {
+		if uri, err = discoverJWKSURIAt(ctx, config, issuer, location); err == nil {
 			return uri, nil
 		}
 

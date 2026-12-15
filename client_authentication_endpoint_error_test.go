@@ -7,6 +7,8 @@ package oauth2_test
 import (
 	"context"
 	"errors"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -153,10 +155,10 @@ func clientAuthenticationEndpointErrorTestToken(t *testing.T, provider *Fosite, 
 
 	rw := httptest.NewRecorder()
 
-	request, err := provider.NewAccessRequest(context.Background(), r, &DefaultSession{})
+	request, err := provider.NewAccessRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
-	provider.WriteAccessError(context.Background(), rw, request, err)
+	provider.WriteAccessError(t.Context(), rw, request, err)
 
 	return rw
 }
@@ -168,10 +170,10 @@ func clientAuthenticationEndpointErrorTestRevocation(t *testing.T, provider *Fos
 
 	rw := httptest.NewRecorder()
 
-	err := provider.NewRevocationRequest(context.Background(), r)
+	err := provider.NewRevocationRequest(t.Context(), r)
 	require.Error(t, err)
 
-	provider.WriteRevocationResponse(context.Background(), rw, err)
+	provider.WriteRevocationResponse(t.Context(), rw, err)
 
 	return rw
 }
@@ -183,10 +185,10 @@ func clientAuthenticationEndpointErrorTestIntrospection(t *testing.T, provider *
 
 	rw := httptest.NewRecorder()
 
-	_, err := provider.NewIntrospectionRequest(context.Background(), r, &DefaultSession{})
+	_, err := provider.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
-	provider.WriteIntrospectionError(context.Background(), rw, r, err)
+	provider.WriteIntrospectionError(t.Context(), rw, r, err)
 
 	return rw
 }
@@ -198,10 +200,10 @@ func clientAuthenticationEndpointErrorTestPAR(t *testing.T, provider *Fosite, r 
 
 	rw := httptest.NewRecorder()
 
-	request, err := provider.NewPushedAuthorizeRequest(context.Background(), r)
+	request, err := provider.NewPushedAuthorizeRequest(t.Context(), r)
 	require.Error(t, err)
 
-	provider.WritePushedAuthorizeError(context.Background(), rw, request, err)
+	provider.WritePushedAuthorizeError(t.Context(), rw, request, err)
 
 	return rw
 }
@@ -211,10 +213,10 @@ func clientAuthenticationEndpointErrorTestDevice(t *testing.T, provider *Fosite,
 
 	rw := httptest.NewRecorder()
 
-	_, err := provider.NewRFC862DeviceAuthorizeRequest(context.Background(), r)
+	_, err := provider.NewRFC862DeviceAuthorizeRequest(t.Context(), r)
 	require.Error(t, err)
 
-	provider.WriteAccessError(context.Background(), rw, NewAccessRequest(&DefaultSession{}), err)
+	provider.WriteAccessError(t.Context(), rw, NewAccessRequest(&DefaultSession{}), err)
 
 	return rw
 }
@@ -226,10 +228,10 @@ func clientAuthenticationEndpointErrorTestCIBA(t *testing.T, provider *Fosite, r
 
 	rw := httptest.NewRecorder()
 
-	request, err := provider.NewBackChannelAuthenticationRequest(context.Background(), r, &DefaultSession{})
+	request, err := provider.NewBackChannelAuthenticationRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
-	provider.WriteBackChannelAuthenticationError(context.Background(), rw, request, err)
+	provider.WriteBackChannelAuthenticationError(t.Context(), rw, request, err)
 
 	return rw
 }
@@ -241,26 +243,11 @@ func clientAuthenticationEndpointErrorTestForm(t *testing.T, r *http.Request, ex
 
 	form := r.PostForm
 
-	for key, values := range extra {
-		form[key] = values
-	}
+	maps.Copy(form, extra)
 
 	body := form.Encode()
 
-	r.Body = http.NoBody
 	r.PostForm, r.Form = nil, nil
-	r.Body = newClientAuthenticationEndpointErrorBody(body)
+	r.Body = io.NopCloser(strings.NewReader(body))
 	r.ContentLength = int64(len(body))
-}
-
-func newClientAuthenticationEndpointErrorBody(body string) *clientAuthenticationEndpointErrorReader {
-	return &clientAuthenticationEndpointErrorReader{Reader: strings.NewReader(body)}
-}
-
-type clientAuthenticationEndpointErrorReader struct {
-	*strings.Reader
-}
-
-func (r *clientAuthenticationEndpointErrorReader) Close() error {
-	return nil
 }

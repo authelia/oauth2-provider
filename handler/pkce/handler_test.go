@@ -32,11 +32,11 @@ func TestHandlerCodeChallengeMethodsSupported(t *testing.T) {
 	config := &oauth2.Config{}
 	h := &Handler{Config: config}
 
-	assert.Equal(t, []string{consts.PKCEChallengeMethodSHA256}, h.CodeChallengeMethodsSupported(context.Background()))
+	assert.Equal(t, []string{consts.PKCEChallengeMethodSHA256}, h.CodeChallengeMethodsSupported(t.Context()))
 
 	config.EnablePKCEPlainChallengeMethod = true
 
-	assert.Equal(t, []string{consts.PKCEChallengeMethodSHA256, consts.PKCEChallengeMethodPlain}, h.CodeChallengeMethodsSupported(context.Background()))
+	assert.Equal(t, []string{consts.PKCEChallengeMethodSHA256, consts.PKCEChallengeMethodPlain}, h.CodeChallengeMethodsSupported(t.Context()))
 }
 
 func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {

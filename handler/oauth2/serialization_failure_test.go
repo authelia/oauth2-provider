@@ -16,7 +16,6 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/storage"
 )
 
 func TestAuthorizeCodeSerializationFailure(t *testing.T) {
@@ -31,7 +30,7 @@ func TestAuthorizeCodeSerializationFailure(t *testing.T) {
 		{name: "ShouldAnswerAServerErrorForContention", expected: oauth2.ErrServerError},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := &serializationFailureStore{serializationStorage: s.new(), commit: tc.commit}
@@ -135,7 +134,7 @@ func TestRefreshTokenSerializationFailure(t *testing.T) {
 		{name: "ShouldAnswerInvalidRequestForContention", expected: oauth2.ErrInvalidRequest},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := &serializationFailureStore{serializationStorage: s.new(), commit: tc.commit}
@@ -236,7 +235,7 @@ func TestSerializationFailureRereadsAfterRollback(t *testing.T) {
 		{name: "Contention"},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, stage := range stages {
 			for _, outcome := range outcomes {
 				t.Run(s.name+"/AuthorizeCode/"+stage.name+"/"+outcome.name, func(t *testing.T) {
@@ -434,7 +433,7 @@ func TestRefreshTokenDeletedBetweenHandleAndPopulate(t *testing.T) {
 		},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := s.new()
@@ -481,19 +480,6 @@ func TestRefreshTokenDeletedBetweenHandleAndPopulate(t *testing.T) {
 				assert.NotErrorIs(t, err, oauth2.ErrInvalidRequest)
 			})
 		}
-	}
-}
-
-func serializationFailureStores() []struct {
-	name string
-	new  func() serializationStorage
-} {
-	return []struct {
-		name string
-		new  func() serializationStorage
-	}{
-		{"MemoryStore", func() serializationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() serializationStorage { return storage.NewHydratingMemoryStore() }},
 	}
 }
 

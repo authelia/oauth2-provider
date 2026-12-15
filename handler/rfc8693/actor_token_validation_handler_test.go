@@ -5,7 +5,6 @@
 package rfc8693_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,7 +23,7 @@ func TestActorTokenValidationHandler_Impersonation(t *testing.T) {
 		consts.ClaimSubject: "alice",
 	}, nil)
 
-	require.NoError(t, h.HandleTokenEndpointRequest(context.Background(), req))
+	require.NoError(t, h.HandleTokenEndpointRequest(t.Context(), req))
 }
 
 func TestActorTokenValidationHandler_DelegationWithMayActMatchingActor(t *testing.T) {
@@ -40,7 +39,7 @@ func TestActorTokenValidationHandler_DelegationWithMayActMatchingActor(t *testin
 		map[string]any{consts.ClaimSubject: "bob"},
 	)
 
-	require.NoError(t, h.HandleTokenEndpointRequest(context.Background(), req))
+	require.NoError(t, h.HandleTokenEndpointRequest(t.Context(), req))
 }
 
 func TestActorTokenValidationHandler_DelegationWithMayActMismatchedActor(t *testing.T) {
@@ -56,7 +55,7 @@ func TestActorTokenValidationHandler_DelegationWithMayActMismatchedActor(t *test
 		map[string]any{consts.ClaimSubject: "eve"},
 	)
 
-	err := h.HandleTokenEndpointRequest(context.Background(), req)
+	err := h.HandleTokenEndpointRequest(t.Context(), req)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 }
@@ -77,7 +76,7 @@ func TestActorTokenValidationHandler_MayActWithoutActorTokenIsRejected(t *testin
 		nil,
 	)
 
-	err := h.HandleTokenEndpointRequest(context.Background(), req)
+	err := h.HandleTokenEndpointRequest(t.Context(), req)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), "so an 'actor_token' is required")
 }
@@ -101,7 +100,7 @@ func TestActorTokenValidationHandler_HandlesNonScalarMayActWithoutPanic(t *testi
 		)
 
 		require.NotPanics(t, func() {
-			require.NoError(t, h.HandleTokenEndpointRequest(context.Background(), req))
+			require.NoError(t, h.HandleTokenEndpointRequest(t.Context(), req))
 		})
 	})
 
@@ -123,7 +122,7 @@ func TestActorTokenValidationHandler_HandlesNonScalarMayActWithoutPanic(t *testi
 		var err error
 
 		require.NotPanics(t, func() {
-			err = h.HandleTokenEndpointRequest(context.Background(), reqMismatch)
+			err = h.HandleTokenEndpointRequest(t.Context(), reqMismatch)
 		})
 
 		require.Error(t, err)
@@ -139,7 +138,7 @@ func TestActorTokenValidationHandler_RejectsActorTokenWithoutMayAct(t *testing.T
 		map[string]any{consts.ClaimSubject: "bob"},
 	)
 
-	err := h.HandleTokenEndpointRequest(context.Background(), req)
+	err := h.HandleTokenEndpointRequest(t.Context(), req)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The subject token does not authorize delegation: no 'may_act' claim is present. The OAuth 2.0 client supplied an 'actor_token' but the subject token does not contain a 'may_act' claim authorizing the actor to act on behalf of the subject. Either set the 'may_act' claim on the subject token, or configure the client to use an out-of-band authorization policy by implementing the ActorTokenPolicyClient interface.")
@@ -155,7 +154,7 @@ func TestActorTokenValidationHandler_AllowsActorTokenWithoutMayActWhenPolicyOpts
 		map[string]any{consts.ClaimSubject: "bob"},
 	)
 
-	require.NoError(t, h.HandleTokenEndpointRequest(context.Background(), req))
+	require.NoError(t, h.HandleTokenEndpointRequest(t.Context(), req))
 }
 
 func TestActorTokenValidationHandler_RejectsWhenPolicyClientReturnsFalse(t *testing.T) {
@@ -168,7 +167,7 @@ func TestActorTokenValidationHandler_RejectsWhenPolicyClientReturnsFalse(t *test
 		map[string]any{consts.ClaimSubject: "bob"},
 	)
 
-	err := h.HandleTokenEndpointRequest(context.Background(), req)
+	err := h.HandleTokenEndpointRequest(t.Context(), req)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 }
@@ -201,7 +200,7 @@ func TestActorTokenValidationHandler_MayActFormat(t *testing.T) {
 				consts.ClaimAuthorizedActor: tc.mayAct,
 			}, tc.actor)
 
-			err := h.HandleTokenEndpointRequest(context.Background(), req)
+			err := h.HandleTokenEndpointRequest(t.Context(), req)
 
 			if !tc.err {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))

@@ -718,16 +718,13 @@ func TestSingleUseActorIsConsumedOnceAcrossSubjectRefreshTokens(t *testing.T) {
 					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handle(t, request)))
 
 					ready.Add(1)
-					done.Add(1)
 
-					go func() {
-						defer done.Done()
-
+					done.Go(func() {
 						ready.Done()
 						<-start
 
 						errs[i] = f.populate(t, request, oauth2.NewAccessResponse())
-					}()
+					})
 				}
 
 				ready.Wait()
@@ -808,16 +805,13 @@ func TestCustomJWTIsConsumedOnceByConcurrentRequests(t *testing.T) {
 					responses[i] = oauth2.NewAccessResponse()
 
 					ready.Add(1)
-					done.Add(1)
 
-					go func() {
-						defer done.Done()
-
+					done.Go(func() {
 						ready.Done()
 						<-start
 
 						errs[i] = f.populate(t, request, responses[i])
-					}()
+					})
 				}
 
 				ready.Wait()

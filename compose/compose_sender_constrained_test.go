@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -25,7 +24,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
-	"authelia.com/provider/oauth2/token/jwt"
 )
 
 func TestEnforceSenderConstrainedAccessTokens(t *testing.T) {
@@ -255,17 +253,6 @@ func newSenderConstrainedProvider(t *testing.T, bindingFirst, mtlsFirst, enforce
 		GlobalSecret:                         []byte("some-cool-secret-that-is-32bytes"),
 	}
 
-	key := gen.MustRSAKey()
-
-	keyGetter := func(context.Context) (any, error) {
-		return key, nil
-	}
-
-	strategy := &jwt.DefaultStrategy{
-		Config: config,
-		Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-	}
-
 	bindings := []Factory{DPoPAuthorizeFactory, DPoPTokenFactory, RFC8705Factory}
 	if mtlsFirst {
 		bindings = []Factory{RFC8705Factory, DPoPAuthorizeFactory, DPoPTokenFactory}
@@ -281,11 +268,7 @@ func newSenderConstrainedProvider(t *testing.T, bindingFirst, mtlsFirst, enforce
 	provider := Compose(
 		config,
 		store,
-		&CommonStrategy{
-			CoreStrategy:               NewOAuth2HMACStrategy(config),
-			OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(keyGetter, strategy, config),
-			Strategy:                   strategy,
-		},
+		newTestCommonStrategy(config),
 		factories...,
 	)
 

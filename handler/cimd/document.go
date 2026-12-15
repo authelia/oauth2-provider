@@ -96,7 +96,7 @@ func buildKnownMembers() (members []string) {
 
 	t := reflect.TypeOf(oauth2.ClientRegistrationMetadata{})
 
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
 
 		if name == "" || name == "-" {
@@ -404,7 +404,7 @@ func isPrivateUseURIScheme(scheme string) bool {
 		return false
 	}
 
-	for _, label := range strings.Split(scheme, ".") {
+	for label := range strings.SplitSeq(scheme, ".") {
 		if len(label) == 0 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}

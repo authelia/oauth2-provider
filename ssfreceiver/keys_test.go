@@ -5,7 +5,6 @@
 package ssfreceiver
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -310,7 +309,7 @@ func TestReceiverKeyFunc(t *testing.T) {
 
 		receiver := testReceiver(server.Server)
 
-		key, err := receiver.keyFunc(&StreamRecord{Issuer: server.URL})(context.Background(), testToken("k1", es256), nil)
+		key, err := receiver.keyFunc(&StreamRecord{Issuer: server.URL})(t.Context(), testToken("k1", es256), nil)
 		require.NoError(t, err)
 
 		assert.Equal(t, public, key.Key)

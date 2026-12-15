@@ -78,7 +78,7 @@ func TestOutboundFetches(t *testing.T) {
 			t.Run("ShouldApplyTheFetchTimeout", func(t *testing.T) {
 				transport := &outboundTransport{status: http.StatusOK}
 
-				tc.fetch(context.Background(), t, newOutboundClient(transport))
+				tc.fetch(t.Context(), t, newOutboundClient(transport))
 
 				require.NotEmpty(t, transport.remaining)
 
@@ -91,7 +91,7 @@ func TestOutboundFetches(t *testing.T) {
 			t.Run("ShouldKeepAShorterCallerDeadline", func(t *testing.T) {
 				transport := &outboundTransport{status: http.StatusOK}
 
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 
 				tc.fetch(ctx, t, newOutboundClient(transport))
@@ -103,7 +103,7 @@ func TestOutboundFetches(t *testing.T) {
 			t.Run("ShouldNotWaitForAnUnboundedRetryAfter", func(t *testing.T) {
 				transport := &outboundTransport{status: http.StatusServiceUnavailable, retryAfter: "86400"}
 
-				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 				defer cancel()
 
 				start := time.Now()
@@ -145,7 +145,7 @@ func TestHTTPClientWithoutRedirectsCapsTheRetryWait(t *testing.T) {
 func TestConfigGetHTTPClientSharesTheDefaultClient(t *testing.T) {
 	config := &Config{}
 
-	assert.Same(t, config.GetHTTPClient(context.Background()), config.GetHTTPClient(context.Background()))
+	assert.Same(t, config.GetHTTPClient(t.Context()), config.GetHTTPClient(t.Context()))
 }
 
 func newOutboundClient(transport http.RoundTripper) *retryablehttp.Client {

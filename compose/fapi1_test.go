@@ -108,8 +108,8 @@ func TestApplyFAPI1SecurityProfile(t *testing.T) {
 		ApplyFAPI1SecurityProfile(config, oauth2.FAPI1SecurityProfileNone)
 
 		assert.True(t, config.AccessTokenURIQueryParameterEnabled)
-		assert.NoError(t, ValidateFAPI1SecurityProfile(context.Background(), config, oauth2.FAPI1SecurityProfileNone))
-		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(context.Background(), config, oauth2.FAPI1SecurityProfileNone))
+		assert.NoError(t, ValidateFAPI1SecurityProfile(t.Context(), config, oauth2.FAPI1SecurityProfileNone))
+		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(t.Context(), config, oauth2.FAPI1SecurityProfileNone))
 		assert.NoError(t, ValidateFAPI1SecurityProfileClient(&oauth2.DefaultClient{}, oauth2.FAPI1SecurityProfileNone))
 	})
 }
@@ -289,7 +289,7 @@ func TestValidateFAPI1SecurityProfile(t *testing.T) {
 				strategies = tc.strategies(config)
 			}
 
-			err := ValidateFAPI1SecurityProfile(context.Background(), config, tc.profile, strategies...)
+			err := ValidateFAPI1SecurityProfile(t.Context(), config, tc.profile, strategies...)
 
 			if len(tc.expected) == 0 {
 				assert.NoError(t, err)
@@ -313,7 +313,7 @@ func TestValidateFAPI1SecurityProfileMissingHandlers(t *testing.T) {
 
 	Compose(config, storage.NewMemoryStore(), NewOAuth2HMACStrategy(config), PushedAuthorizeHandlerFactory)
 
-	err := ValidateFAPI1SecurityProfile(context.Background(), config, oauth2.FAPI1SecurityProfileAdvanced)
+	err := ValidateFAPI1SecurityProfile(t.Context(), config, oauth2.FAPI1SecurityProfileAdvanced)
 	require.Error(t, err)
 
 	for _, expected := range []string{
@@ -353,7 +353,7 @@ func TestValidateFAPI1SecurityProfileJARM(t *testing.T) {
 
 			Compose(config, storage.NewMemoryStore(), NewOAuth2HMACStrategy(config), OAuth2AuthorizeExplicitFactory, RFC8705Factory)
 
-			err := ValidateFAPI1SecurityProfile(context.Background(), config, oauth2.FAPI1SecurityProfileAdvanced)
+			err := ValidateFAPI1SecurityProfile(t.Context(), config, oauth2.FAPI1SecurityProfileAdvanced)
 
 			if !tc.rejected {
 				assert.NoError(t, err)
@@ -373,7 +373,7 @@ func TestValidateFAPI1SecurityProfileWithoutTheProfile(t *testing.T) {
 
 	ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	err := ValidateFAPI1SecurityProfile(context.Background(), config, oauth2.FAPI1SecurityProfileBaseline)
+	err := ValidateFAPI1SecurityProfile(t.Context(), config, oauth2.FAPI1SecurityProfileBaseline)
 	require.Error(t, err)
 
 	for _, expected := range []string{
@@ -391,8 +391,8 @@ func TestValidateFAPI1SecurityProfileClientSupport(t *testing.T) {
 
 		composeFAPI1(t, config)
 
-		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(context.Background(), config, oauth2.FAPI1SecurityProfileBaseline))
-		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(context.Background(), config, oauth2.FAPI1SecurityProfileAdvanced, newFAPI2TestSigner(config, jose.ES256)))
+		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(t.Context(), config, oauth2.FAPI1SecurityProfileBaseline))
+		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(t.Context(), config, oauth2.FAPI1SecurityProfileAdvanced, newFAPI2TestSigner(config, jose.ES256)))
 	})
 
 	t.Run("ShouldPassATokenEndpointOnlyForPublicBaselineClients", func(t *testing.T) {
@@ -401,7 +401,7 @@ func TestValidateFAPI1SecurityProfileClientSupport(t *testing.T) {
 
 		composeFAPI1(t, config)
 
-		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(context.Background(), config, oauth2.FAPI1SecurityProfileBaseline))
+		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(t.Context(), config, oauth2.FAPI1SecurityProfileBaseline))
 	})
 
 	t.Run("ShouldPassWithHandlersOnlyUnprofiledClientsUse", func(t *testing.T) {
@@ -409,7 +409,7 @@ func TestValidateFAPI1SecurityProfileClientSupport(t *testing.T) {
 
 		composeFAPI1(t, config, OAuth2AuthorizeImplicitFactory)
 
-		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(context.Background(), config, oauth2.FAPI1SecurityProfileBaseline))
+		assert.NoError(t, ValidateFAPI1SecurityProfileClientSupport(t.Context(), config, oauth2.FAPI1SecurityProfileBaseline))
 	})
 
 	t.Run("ShouldReportWhatClientsRelyOn", func(t *testing.T) {
@@ -420,7 +420,7 @@ func TestValidateFAPI1SecurityProfileClientSupport(t *testing.T) {
 
 		composeFAPI1(t, config, OAuth2StatelessJWTIntrospectionFactory)
 
-		err := ValidateFAPI1SecurityProfileClientSupport(context.Background(), config, oauth2.FAPI1SecurityProfileAdvanced, newFAPI2TestSigner(config, jose.RS256))
+		err := ValidateFAPI1SecurityProfileClientSupport(t.Context(), config, oauth2.FAPI1SecurityProfileAdvanced, newFAPI2TestSigner(config, jose.RS256))
 		require.Error(t, err)
 
 		for _, expected := range []string{
@@ -574,17 +574,6 @@ func newFAPI1Config() *oauth2.Config {
 func composeFAPI1(t *testing.T, config *oauth2.Config, extra ...Factory) {
 	t.Helper()
 
-	key := gen.MustRSAKey()
-
-	keyGetter := func(context.Context) (any, error) {
-		return key, nil
-	}
-
-	strategy := &jwt.DefaultStrategy{
-		Config: config,
-		Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-	}
-
 	factories := append([]Factory{
 		OAuth2AuthorizeExplicitFactory,
 		OAuth2RefreshTokenGrantFactory,
@@ -599,11 +588,7 @@ func composeFAPI1(t *testing.T, config *oauth2.Config, extra ...Factory) {
 	Compose(
 		config,
 		storage.NewMemoryStore(),
-		&CommonStrategy{
-			CoreStrategy:               NewOAuth2HMACStrategy(config),
-			OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(keyGetter, strategy, config),
-			Strategy:                   strategy,
-		},
+		newTestCommonStrategy(config),
 		factories...,
 	)
 }

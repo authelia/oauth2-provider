@@ -104,10 +104,10 @@ func TestEncryptedJWTProfileAccessTokenStorage(t *testing.T) {
 		assert.Equal(t, signature, request.GetSession().(EncryptedAccessTokenSession).GetAccessTokenDigest())
 	})
 
-	for name, store := range map[string]interface {
-		CoreStorage
-	}{"MemoryStore": storage.NewMemoryStore(), "HydratingMemoryStore": storage.NewHydratingMemoryStore()} {
-		t.Run("ShouldIntrospectFromStorage/"+name, func(t *testing.T) {
+	for _, s := range memoryStoreCases[CoreStorage]() {
+		t.Run("ShouldIntrospectFromStorage/"+s.name, func(t *testing.T) {
+			store := s.new()
+
 			request, token, signature := newRequest(t)
 
 			require.NoError(t, store.CreateAccessTokenSession(ctx, signature, request))

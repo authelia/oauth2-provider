@@ -218,9 +218,7 @@ func (s *DefaultSession) AccessTokenClaimsMap() map[string]any {
 		consts.ClaimUsername: s.GetUsername(),
 	}
 
-	for k, v := range s.Extra {
-		tokenObject[k] = v
-	}
+	maps.Copy(tokenObject, s.Extra)
 
 	return tokenObject
 }

@@ -84,11 +84,7 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 	sem := make(chan struct{}, concurrency)
 
 	for i, c := range clients {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			sem <- struct{}{}
 
 			defer func() { <-sem }()
@@ -113,7 +109,7 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 			}
 
 			results[i] = f.sendBackChannelLogout(ctx, strategy, httpClient, c, subject, sid, extra)
-		}()
+		})
 	}
 
 	wg.Wait()

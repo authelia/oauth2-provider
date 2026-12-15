@@ -5,7 +5,6 @@
 package integration_test
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -91,7 +90,7 @@ func TestPollDPoPJKTEnforcedAtTokenEndpoint(t *testing.T) {
 				require.Equal(t, http.StatusOK, status, "token error: %+v", body)
 				assert.Equal(t, oauth2.DPoPAccessToken, body["token_type"])
 
-				_, requester, err := flow.provider.IntrospectToken(context.Background(), body["access_token"].(string), oauth2.AccessToken, openid.NewDefaultSession())
+				_, requester, err := flow.provider.IntrospectToken(t.Context(), body["access_token"].(string), oauth2.AccessToken, openid.NewDefaultSession())
 				require.NoError(t, err)
 
 				session, ok := requester.GetSession().(oauth2.DPoPBoundSession)
@@ -125,7 +124,7 @@ func TestPollDPoPJKTEnforcedAtTokenEndpoint(t *testing.T) {
 				status, body := flow.poll(t, cibaMTLSClientID, id, &cibaRequestOptions{certificate: rotated})
 				require.Equal(t, http.StatusOK, status, "token error: %+v", body)
 
-				_, requester, err := flow.provider.IntrospectToken(context.Background(), body["access_token"].(string), oauth2.AccessToken, openid.NewDefaultSession())
+				_, requester, err := flow.provider.IntrospectToken(t.Context(), body["access_token"].(string), oauth2.AccessToken, openid.NewDefaultSession())
 				require.NoError(t, err)
 
 				session, ok := requester.GetSession().(oauth2.MTLSBoundSession)

@@ -6,6 +6,7 @@ package rfc8693
 
 import (
 	"context"
+	stderrors "errors"
 	"maps"
 	"slices"
 	"strings"
@@ -415,8 +416,7 @@ func (c *RefreshTokenTypeHandler) ownAudience(ctx context.Context, request oauth
 	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return nil, nil
 	case err != nil:
-		var rfc *oauth2.RFC6749Error
-		if errors.As(err, &rfc) {
+		if _, ok := stderrors.AsType[*oauth2.RFC6749Error](err); ok {
 			return nil, errorsx.WithStack(err)
 		}
 

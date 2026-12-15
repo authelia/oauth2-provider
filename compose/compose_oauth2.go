@@ -26,12 +26,8 @@ func OAuth2AuthorizeExplicitFactory(config oauth2.Configurator, storage any, str
 // an access token, refresh token and authorize code validator.
 func OAuth2ClientCredentialsGrantFactory(config oauth2.Configurator, storage any, strategy any) any {
 	return &hoauth2.ClientCredentialsGrantHandler{
-		HandleHelper: &hoauth2.HandleHelper{
-			AccessTokenStrategy: strategy.(hoauth2.AccessTokenStrategy),
-			AccessTokenStorage:  storage.(hoauth2.AccessTokenStorage),
-			Config:              config,
-		},
-		Config: config,
+		HandleHelper: newHandleHelper(config, storage, strategy),
+		Config:       config,
 	}
 }
 
@@ -49,11 +45,7 @@ func OAuth2RefreshTokenGrantFactory(config oauth2.Configurator, storage any, str
 // OAuth2AuthorizeImplicitFactory creates an OAuth2 implicit grant ("authorize implicit flow") handler and registers
 // an access token, refresh token and authorize code validator.
 func OAuth2AuthorizeImplicitFactory(config oauth2.Configurator, storage any, strategy any) any {
-	return &hoauth2.AuthorizeImplicitGrantTypeHandler{
-		AccessTokenStrategy: strategy.(hoauth2.AccessTokenStrategy),
-		AccessTokenStorage:  storage.(hoauth2.AccessTokenStorage),
-		Config:              config,
-	}
+	return newAuthorizeImplicitGrantTypeHandler(config, storage, strategy)
 }
 
 // OAuth2AuthorizeNoneFactory creates an OAuth2 handler which handles the "none" response type.
@@ -72,11 +64,7 @@ func OAuth2AuthorizeNoneFactory(config oauth2.Configurator, storage any, strateg
 func OAuth2ResourceOwnerPasswordCredentialsFactory(config oauth2.Configurator, storage any, strategy any) any {
 	return &hoauth2.ResourceOwnerPasswordCredentialsGrantHandler{
 		ResourceOwnerPasswordCredentialsGrantStorage: storage.(hoauth2.ResourceOwnerPasswordCredentialsGrantStorage),
-		HandleHelper: &hoauth2.HandleHelper{
-			AccessTokenStrategy: strategy.(hoauth2.AccessTokenStrategy),
-			AccessTokenStorage:  storage.(hoauth2.AccessTokenStorage),
-			Config:              config,
-		},
+		HandleHelper:         newHandleHelper(config, storage, strategy),
 		RefreshTokenStrategy: strategy.(hoauth2.RefreshTokenStrategy),
 		Config:               config,
 	}

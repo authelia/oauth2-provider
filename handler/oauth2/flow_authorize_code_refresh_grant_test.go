@@ -18,7 +18,6 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
-	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -38,22 +37,12 @@ func TestAuthorizeCodeRefreshTokenKeepsTheFullGrant(t *testing.T) {
 		Resource:   []string{calendar, contacts},
 	}
 
-	type grantStore interface {
-		CoreStorage
-		TokenRevocationStorage
-	}
-
-	stores := map[string]func() grantStore{
-		"MemoryStore":          func() grantStore { return storage.NewMemoryStore() },
-		"HydratingMemoryStore": func() grantStore { return storage.NewHydratingMemoryStore() },
-	}
-
-	for name, newStore := range stores {
-		t.Run(name, func(t *testing.T) {
+	for _, s := range memoryStoreCases[serializationStorage]() {
+		t.Run(s.name, func(t *testing.T) {
 			setup := func(t *testing.T) (string, *RefreshTokenGrantHandler) {
 				t.Helper()
 
-				store := newStore()
+				store := s.new()
 				strategy := &hmacshaStrategy
 
 				config := &oauth2.Config{
@@ -199,16 +188,6 @@ func TestTokenRequestRestrictsTheAudienceToTheNamedTargets(t *testing.T) {
 		Resource:   []string{first, second},
 	}
 
-	type grantStore interface {
-		CoreStorage
-		TokenRevocationStorage
-	}
-
-	stores := map[string]func() grantStore{
-		"MemoryStore":          func() grantStore { return storage.NewMemoryStore() },
-		"HydratingMemoryStore": func() grantStore { return storage.NewHydratingMemoryStore() },
-	}
-
 	testCases := []struct {
 		name     string
 		audience oauth2.Arguments
@@ -237,11 +216,11 @@ func TestTokenRequestRestrictsTheAudienceToTheNamedTargets(t *testing.T) {
 		},
 	}
 
-	for name, newStore := range stores {
-		t.Run(name, func(t *testing.T) {
+	for _, s := range memoryStoreCases[serializationStorage]() {
+		t.Run(s.name, func(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
-					store := newStore()
+					store := s.new()
 
 					config := &oauth2.Config{
 						EnforceJWTProfileAccessTokens: true,

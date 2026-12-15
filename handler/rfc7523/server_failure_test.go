@@ -16,7 +16,6 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/internal/consts"
 )
 
 func TestHandlerKeySetFetchFailureDoesNotSayWhatFailed(t *testing.T) {
@@ -47,8 +46,7 @@ func TestHandlerKeySetFetchFailureDoesNotSayWhatFailed(t *testing.T) {
 						trusted.JSONWebKeysURI = location
 					})
 
-					f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
-					f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(f.createStandardClaim(), keyID))
+					f.addAssertion(f.createStandardClaim())
 
 					err := f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)
 

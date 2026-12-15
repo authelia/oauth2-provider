@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -28,7 +27,7 @@ func TestConfigGetRequestObjectMaximumLifetime(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &Config{RequestObjectMaximumLifetime: tc.have}
 
-			assert.Equal(t, tc.expected, c.GetRequestObjectMaximumLifetime(context.Background()))
+			assert.Equal(t, tc.expected, c.GetRequestObjectMaximumLifetime(t.Context()))
 			assert.Equal(t, tc.have, c.RequestObjectMaximumLifetime)
 		})
 	}

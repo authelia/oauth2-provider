@@ -912,9 +912,9 @@ func TestReceiverDeduplicate(t *testing.T) {
 		assert.ErrorIs(t, err, failure)
 		assert.Equal(t, 1, dispatched)
 
-		var serr *SetError
+		_, ok := errors.AsType[*SetError](err)
 
-		assert.False(t, errors.As(err, &serr))
+		assert.False(t, ok)
 	})
 
 	t.Run("ShouldReturnErrorWithoutStoreOrEvent", func(t *testing.T) {

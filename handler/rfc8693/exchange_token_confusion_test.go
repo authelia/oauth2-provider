@@ -16,7 +16,6 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/handler/openid"
 	. "authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
@@ -38,13 +37,7 @@ func TestIDTokenIsOnlyIssuedForAnAuthenticatedSubject(t *testing.T) {
 			store := storage.NewExampleStore()
 			strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}
 
-			handler := &IDTokenTypeHandler{
-				Config:             config,
-				Strategy:           strategy,
-				IssueStrategy:      &openid.DefaultStrategy{Strategy: strategy, Config: config},
-				ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: strategy},
-				Storage:            store,
-			}
+			handler := newIDTokenSubjectHandler(config, strategy, store)
 
 			request := newExchangeRequest(t, store.Clients["my-client"], newSpecSession("peter"), url.Values{
 				consts.FormParameterSubjectToken:       {"subject-token"},

@@ -25,11 +25,11 @@ func TestComposeRegistersBindingHandlersWithoutRegisteringThemAsEndpointHandlers
 		func(oauth2.Configurator, any, any) any { return &composeTokenBinder{} },
 	)
 
-	assert.Len(t, config.GetAuthorizeEndpointBindingHandlers(context.Background()), 1)
-	assert.Len(t, config.GetTokenEndpointBindingHandlers(context.Background()), 1)
+	assert.Len(t, config.GetAuthorizeEndpointBindingHandlers(t.Context()), 1)
+	assert.Len(t, config.GetTokenEndpointBindingHandlers(t.Context()), 1)
 
-	assert.Empty(t, config.GetAuthorizeEndpointHandlers(context.Background()))
-	assert.Empty(t, config.GetTokenEndpointHandlers(context.Background()))
+	assert.Empty(t, config.GetAuthorizeEndpointHandlers(t.Context()))
+	assert.Empty(t, config.GetTokenEndpointHandlers(t.Context()))
 }
 
 type composeAuthorizeBinder struct{}

@@ -354,7 +354,7 @@ func TestPollerRun(t *testing.T) {
 				run := newTestPollerRun(p)
 
 				run.onResult = func(int) {
-					assert.NoError(t, p.store.DeleteSSFReceiverStream(context.Background(), p.server.URL, testStreamID))
+					assert.NoError(t, p.store.DeleteSSFReceiverStream(t.Context(), p.server.URL, testStreamID))
 				}
 
 				assert.ErrorIs(t, run.run(t), oauth2.ErrNotFound)

@@ -398,12 +398,12 @@ func isDottedObjectIdentifier(s string) (ok bool) {
 		return false
 	}
 
-	for _, arc := range strings.Split(s, ".") {
+	for arc := range strings.SplitSeq(s, ".") {
 		if arc == "" || (len(arc) > 1 && arc[0] == '0') {
 			return false
 		}
 
-		for i := 0; i < len(arc); i++ {
+		for i := range len(arc) {
 			if arc[i] < '0' || arc[i] > '9' {
 				return false
 			}

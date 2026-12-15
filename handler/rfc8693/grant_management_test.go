@@ -1021,7 +1021,7 @@ func newGrantExchangeFlow(t *testing.T, stores func() (any, *storage.MemoryStore
 	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
 
 	return &grantExchangeFlow{
-		ctx:    context.Background(),
+		ctx:    t.Context(),
 		memory: memory,
 		provider: compose.Compose(config, store,
 			&compose.CommonStrategy{

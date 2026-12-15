@@ -20,7 +20,7 @@ import (
 func TestHandler(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("CorrectScopes", func(t *testing.T) {
 		t.Parallel()

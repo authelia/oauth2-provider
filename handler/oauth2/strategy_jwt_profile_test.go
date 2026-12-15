@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -130,7 +129,7 @@ func TestAccessToken(t *testing.T) {
 				assert.WithinRange(t, anyInt64ToTime(claims[consts.ClaimIssuedAt]), before, after)
 				assert.WithinRange(t, anyInt64ToTime(claims[consts.ClaimNotBefore]), before, after)
 
-				err = strategy.ValidateAccessToken(context.Background(), tc.r, token)
+				err = strategy.ValidateAccessToken(t.Context(), tc.r, token)
 				if tc.pass {
 					assert.NoError(t, err)
 				} else {

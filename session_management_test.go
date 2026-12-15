@@ -243,7 +243,7 @@ func TestWriteCheckSessionIFrame(t *testing.T) {
 
 		rw := httptest.NewRecorder()
 
-		provider.WriteCheckSessionIFrame(context.Background(), rw, oauth2.CheckSessionIFrameData{})
+		provider.WriteCheckSessionIFrame(t.Context(), rw, oauth2.CheckSessionIFrameData{})
 
 		assert.Equal(t, http.StatusInternalServerError, rw.Code)
 	})

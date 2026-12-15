@@ -15,17 +15,10 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/storage"
 )
 
 func TestRefreshTokenPastItsReadCannotRotateAfterTheGrantIsRevoked(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	for _, s := range stores {
 		t.Run(s.name, func(t *testing.T) {

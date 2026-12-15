@@ -95,21 +95,23 @@ func (s *HydratingMemoryStore) hydrate(key string, request oauth2.Requester, ses
 
 	switch req := request.(type) {
 	case *oauth2.AccessRequest:
-		clone := *req
-		clone.Session = session
-
-		return &clone, nil
+		return cloneWithSession(req, session), nil
 	case *oauth2.AuthorizeRequest:
-		clone := *req
-		clone.Session = session
-
-		return &clone, nil
+		return cloneWithSession(req, session), nil
 	default:
-		clone := *req.(*oauth2.Request)
-		clone.Session = session
-
-		return &clone, nil
+		return cloneWithSession(req.(*oauth2.Request), session), nil
 	}
+}
+
+func cloneWithSession[T any, P interface {
+	*T
+	oauth2.Requester
+}](request P, session oauth2.Session) oauth2.Requester {
+	clone := *request
+
+	P(&clone).SetSession(session)
+
+	return P(&clone)
 }
 
 // CreateAuthorizeCodeSession marshals the session of the request and stores the request against the authorization
@@ -206,12 +208,9 @@ func (s *HydratingMemoryStore) CreateRefreshTokenSession(ctx context.Context, si
 // UpdateRefreshTokenSession replaces the request stored against the refresh token signature and, when the request has a
 // session, the marshaled session stored with it.
 func (s *HydratingMemoryStore) UpdateRefreshTokenSession(ctx context.Context, signature string, request oauth2.Requester) (err error) {
-	var data []byte
-
-	if session := request.GetSession(); session != nil {
-		if data, err = json.Marshal(session); err != nil {
-			return err
-		}
+	data, err := marshalSession(request.GetSession())
+	if err != nil {
+		return err
 	}
 
 	if err = s.MemoryStore.UpdateRefreshTokenSession(ctx, signature, request); err != nil {
@@ -296,21 +295,12 @@ func (s *HydratingMemoryStore) GetDeviceCodeSessionByUserCode(ctx context.Contex
 }
 
 func (s *HydratingMemoryStore) writeDeviceCodeSession(signature string, request oauth2.DeviceAuthorizeRequester, write func(stored oauth2.DeviceAuthorizeRequester) error) (err error) {
-	var data []byte
-
-	if request.GetSession() != nil {
-		if data, err = json.Marshal(request.GetSession()); err != nil {
-			return err
-		}
+	data, err := marshalSession(request.GetSession())
+	if err != nil {
+		return err
 	}
 
-	stored := request
-
-	if req, ok := request.(*oauth2.DeviceAuthorizeRequest); ok {
-		clone := *req
-
-		stored = &clone
-	}
+	stored := copyDeviceCodeSession(request)
 
 	s.sessionsMutex.Lock()
 	defer s.sessionsMutex.Unlock()
@@ -369,26 +359,9 @@ func (s *HydratingMemoryStore) hydrateDeviceCodeSession(request oauth2.DeviceAut
 // CreateCIBASession stores a copy of the request against the 'auth_req_id' signature. The marshaled session is
 // published under the same lock as the write and only once it succeeds, so a failed write leaves no session behind.
 func (s *HydratingMemoryStore) CreateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error) {
-	var data []byte
-
-	if request.GetSession() != nil {
-		if data, err = json.Marshal(request.GetSession()); err != nil {
-			return err
-		}
-	}
-
-	s.sessionsMutex.Lock()
-	defer s.sessionsMutex.Unlock()
-
-	if err = s.MemoryStore.CreateCIBASession(ctx, signature, request); err != nil {
-		return err
-	}
-
-	if data != nil {
-		s.sessions["ciba:"+signature] = data
-	}
-
-	return nil
+	return s.writeCIBASession(signature, request, func() error {
+		return s.MemoryStore.CreateCIBASession(ctx, signature, request)
+	})
 }
 
 // UpdateCIBASession writes the polling state of the request onto the stored request, as MemoryStore does. The
@@ -401,18 +374,21 @@ func (s *HydratingMemoryStore) UpdateCIBASession(ctx context.Context, signature 
 // under the same lock as the decision and only once it succeeds, so a reader never sees a decided request with another
 // decider's session and a rejected decision never overwrites the blob.
 func (s *HydratingMemoryStore) DecideCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error) {
-	var data []byte
+	return s.writeCIBASession(signature, request, func() error {
+		return s.MemoryStore.DecideCIBASession(ctx, signature, request)
+	})
+}
 
-	if request.GetSession() != nil {
-		if data, err = json.Marshal(request.GetSession()); err != nil {
-			return err
-		}
+func (s *HydratingMemoryStore) writeCIBASession(signature string, request oauth2.BackChannelAuthenticationRequester, write func() error) (err error) {
+	data, err := marshalSession(request.GetSession())
+	if err != nil {
+		return err
 	}
 
 	s.sessionsMutex.Lock()
 	defer s.sessionsMutex.Unlock()
 
-	if err = s.MemoryStore.DecideCIBASession(ctx, signature, request); err != nil {
+	if err = write(); err != nil {
 		return err
 	}
 
@@ -421,6 +397,14 @@ func (s *HydratingMemoryStore) DecideCIBASession(ctx context.Context, signature 
 	}
 
 	return nil
+}
+
+func marshalSession(session oauth2.Session) (data []byte, err error) {
+	if session == nil {
+		return nil, nil
+	}
+
+	return json.Marshal(session)
 }
 
 // GetCIBASession returns the request stored against the 'auth_req_id' signature, carrying the caller-supplied session

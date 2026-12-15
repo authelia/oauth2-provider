@@ -6,6 +6,7 @@ package oauth2_test
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -108,15 +109,13 @@ func TestNewAuthorizeRequestRunsAuthorizeRequestValidators(t *testing.T) {
 				consts.FormParameterState:        {"strong-enough-state"},
 			}
 
-			for key, values := range tc.params {
-				query[key] = values
-			}
+			maps.Copy(query, tc.params)
 
 			provider := &Fosite{Store: store, Config: newAuthorizeRequestValidatorsConfig()}
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			requester, err := provider.NewAuthorizeRequest(context.Background(), r)
+			requester, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 			if tc.expected == nil {
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
@@ -129,7 +128,7 @@ func TestNewAuthorizeRequestRunsAuthorizeRequestValidators(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteAuthorizeError(context.Background(), rw, requester, err)
+			provider.WriteAuthorizeError(t.Context(), rw, requester, err)
 
 			require.Equal(t, http.StatusSeeOther, rw.Code)
 
@@ -214,7 +213,7 @@ func TestNewAuthorizeRequestRunsBindingHandlerValidators(t *testing.T) {
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			_, err := provider.NewAuthorizeRequest(context.Background(), r)
+			_, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 			assert.Equal(t, 1, tc.binding.validated)
 			assert.Zero(t, tc.binding.handled)
@@ -295,7 +294,7 @@ func TestAuthorizeRequestFromPARRunsAuthorizeRequestValidators(t *testing.T) {
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			_, err := provider.NewAuthorizeRequest(context.Background(), r)
+			_, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 			if tc.expected == nil {
 				require.NoError(t, ErrorToDebugRFC6749Error(err))

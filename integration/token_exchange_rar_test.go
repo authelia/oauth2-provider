@@ -359,7 +359,7 @@ func newExchangeRAREnvironment(t *testing.T, newStore func() (hoauth2.CoreStorag
 func (env *exchangeRAREnvironment) subjectToken(t *testing.T, tokenType string, details oauth2.AuthorizationDetails) (token string) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	session := rfc8693.NewDefaultSession()
 	session.SetSubject(testSubject)

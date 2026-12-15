@@ -242,7 +242,7 @@ func clientRegistrationMetadataFieldNames() []string {
 	clientRegistrationMetadataNamesOnce.Do(func() {
 		t := reflect.TypeOf(ClientRegistrationMetadata{})
 
-		for i := 0; i < t.NumField(); i++ {
+		for i := range t.NumField() {
 			name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
 
 			if name == "" || name == "-" {

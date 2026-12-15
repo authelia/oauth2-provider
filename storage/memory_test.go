@@ -106,11 +106,7 @@ func TestMemoryStoreClientRegistrationCounter(t *testing.T) {
 			)
 
 			for range 50 {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					if s.ReserveClientRegistration(ctx, "session:a", 1) == nil {
 						mu.Lock()
 
@@ -118,7 +114,7 @@ func TestMemoryStoreClientRegistrationCounter(t *testing.T) {
 
 						mu.Unlock()
 					}
-				}()
+				})
 			}
 
 			wg.Wait()
@@ -129,7 +125,7 @@ func TestMemoryStoreClientRegistrationCounter(t *testing.T) {
 }
 
 func TestMemoryStoreDPoP(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	s := NewMemoryStore()
 
 	const htu, other = "https://as.example.com/token", "https://as.example.com/introspect"
@@ -267,7 +263,7 @@ func TestMemoryStoreRotateRefreshTokenReportsAMissingToken(t *testing.T) {
 }
 
 func TestMemoryStore_RotateRefreshToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	s := NewMemoryStore()
 
 	request := &oauth2.Request{ID: "req-id", Session: &oauth2.DefaultSession{}}
@@ -341,7 +337,7 @@ func TestMemoryStoreDecideDeviceCodeSession(t *testing.T) {
 func TestMemoryStoreUpdateRefreshTokenSession(t *testing.T) {
 	const issued, rebound = "issued-subject", "rebound-subject"
 
-	ctx := context.Background()
+	ctx := t.Context()
 	s := NewMemoryStore()
 
 	assert.ErrorIs(t, s.UpdateRefreshTokenSession(ctx, "rt-sig", &oauth2.Request{ID: "req-id"}), oauth2.ErrNotFound)
@@ -363,7 +359,7 @@ func TestMemoryStoreUpdateRefreshTokenSession(t *testing.T) {
 }
 
 func TestMemoryStoreClientRegistrationManager(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store := NewMemoryStore()
 
 	client := &oauth2.DefaultClient{ID: "new-client", Scopes: []string{"openid"}}
@@ -416,7 +412,7 @@ func TestMemoryStoreClientRegistrationManager(t *testing.T) {
 }
 
 func TestExampleStoreCustomLifespanClient(t *testing.T) {
-	client, err := NewExampleStore().GetClient(context.Background(), "custom-lifespan-client")
+	client, err := NewExampleStore().GetClient(t.Context(), "custom-lifespan-client")
 	require.NoError(t, err)
 
 	c, ok := client.(*oauth2.DefaultClientWithCustomTokenLifespans)
@@ -425,7 +421,7 @@ func TestExampleStoreCustomLifespanClient(t *testing.T) {
 }
 
 func TestExampleStoreSupportsDPoP(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	s := NewExampleStore()
 
 	used, err := s.CheckAndSetDPoPProofUsed(ctx, "jti-1", "jkt-1", "", "POST", "https://as.example.com/token", time.Now().Add(time.Minute))
@@ -440,7 +436,7 @@ func TestExampleStoreSupportsDPoP(t *testing.T) {
 }
 
 func TestMemoryStoreClientRegistrationTokenSessions(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store := NewMemoryStore()
 
 	request := &oauth2.Request{ID: "req-id", Session: &oauth2.DefaultSession{Subject: "abc"}}
@@ -461,12 +457,12 @@ func TestMemoryStoreClientRegistrationTokenSessions(t *testing.T) {
 }
 
 func TestMemoryStore_RevokeRefreshTokenSynchronizesRefreshTokens(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	s := NewMemoryStore()
 
 	const n = 64
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		id := strconv.Itoa(i)
 		request := &oauth2.Request{ID: "req-" + id, Session: &oauth2.DefaultSession{}}
 
@@ -476,22 +472,16 @@ func TestMemoryStore_RevokeRefreshTokenSynchronizesRefreshTokens(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	wg.Add(2 * n)
-
-	for i := 0; i < n; i++ {
+	for i := range n {
 		id := strconv.Itoa(i)
 
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			_ = s.RevokeRefreshToken(ctx, "req-"+id)
-		}()
+		})
 
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			_, _ = s.GetRefreshTokenSession(ctx, "rt-"+id, nil)
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -585,28 +575,22 @@ func TestMemoryStore_SetTokenLifespans(t *testing.T) {
 
 		var wg sync.WaitGroup
 
-		wg.Add(2)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			for range 100 {
-				client, err := store.GetClient(context.Background(), "custom-lifespan-client")
+				client, err := store.GetClient(t.Context(), "custom-lifespan-client")
 				if err != nil {
 					continue
 				}
 
 				oauth2.GetEffectiveLifespan(client, oauth2.GrantTypeClientCredentials, oauth2.AccessToken, time.Minute)
 			}
-		}()
+		})
 
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			for range 100 {
 				_ = store.SetTokenLifespans("custom-lifespan-client", lifespans)
 			}
-		}()
+		})
 
 		wg.Wait()
 	})
@@ -1032,4 +1016,16 @@ type accessTokenStore interface {
 	CreateAccessTokenSession(ctx context.Context, signature string, request oauth2.Requester) error
 	GetAccessTokenSession(ctx context.Context, signature string, session oauth2.Session) (oauth2.Requester, error)
 	RevokeAccessToken(ctx context.Context, requestID string) error
+}
+
+type testStoreCase[T any] struct {
+	name string
+	new  func() T
+}
+
+func testStoreCases[T any]() []testStoreCase[T] {
+	return []testStoreCase[T]{
+		{"MemoryStore", func() T { return any(NewMemoryStore()).(T) }},
+		{"HydratingMemoryStore", func() T { return any(NewHydratingMemoryStore()).(T) }},
+	}
 }

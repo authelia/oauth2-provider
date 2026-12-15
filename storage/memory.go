@@ -334,18 +334,12 @@ type StoreAuthorizeCode struct {
 
 // GetClaims returns the claims request of the stored request.
 func (s StoreAuthorizeCode) GetClaims() *oauth2.ClaimsRequest {
-	if requester, ok := s.Requester.(oauth2.ClaimsRequester); ok {
-		return requester.GetClaims()
-	}
-
-	return nil
+	return getRequesterClaims(s.Requester)
 }
 
 // SetClaims sets the claims request of the stored request.
 func (s StoreAuthorizeCode) SetClaims(claims *oauth2.ClaimsRequest) {
-	if requester, ok := s.Requester.(oauth2.ClaimsRequester); ok {
-		requester.SetClaims(claims)
-	}
+	setRequesterClaims(s.Requester, claims)
 }
 
 // StoreRefreshToken is a stored refresh token request and whether it is active.
@@ -362,16 +356,24 @@ func (s StoreRefreshToken) isActive(now time.Time) bool {
 
 // GetClaims returns the claims request of the stored request.
 func (s StoreRefreshToken) GetClaims() *oauth2.ClaimsRequest {
-	if requester, ok := s.Requester.(oauth2.ClaimsRequester); ok {
+	return getRequesterClaims(s.Requester)
+}
+
+// SetClaims sets the claims request of the stored request.
+func (s StoreRefreshToken) SetClaims(claims *oauth2.ClaimsRequest) {
+	setRequesterClaims(s.Requester, claims)
+}
+
+func getRequesterClaims(request oauth2.Requester) *oauth2.ClaimsRequest {
+	if requester, ok := request.(oauth2.ClaimsRequester); ok {
 		return requester.GetClaims()
 	}
 
 	return nil
 }
 
-// SetClaims sets the claims request of the stored request.
-func (s StoreRefreshToken) SetClaims(claims *oauth2.ClaimsRequest) {
-	if requester, ok := s.Requester.(oauth2.ClaimsRequester); ok {
+func setRequesterClaims(request oauth2.Requester, claims *oauth2.ClaimsRequest) {
+	if requester, ok := request.(oauth2.ClaimsRequester); ok {
 		requester.SetClaims(claims)
 	}
 }
@@ -422,34 +424,27 @@ func newExampleClient(id string, secret oauth2.ClientSecret, rotated []oauth2.Cl
 }
 
 func exampleLifespans() *oauth2.ClientLifespanConfig {
-	ptr := func(d time.Duration) *time.Duration {
-		return &d
-	}
-
 	return &oauth2.ClientLifespanConfig{
-		AuthorizationCodeGrantAccessTokenLifespan:  ptr(31 * time.Hour),
-		AuthorizationCodeGrantIDTokenLifespan:      ptr(32 * time.Hour),
-		AuthorizationCodeGrantRefreshTokenLifespan: ptr(33 * time.Hour),
-		ClientCredentialsGrantAccessTokenLifespan:  ptr(34 * time.Hour),
-		ImplicitGrantAccessTokenLifespan:           ptr(35 * time.Hour),
-		ImplicitGrantIDTokenLifespan:               ptr(36 * time.Hour),
-		JwtBearerGrantAccessTokenLifespan:          ptr(37 * time.Hour),
-		PasswordGrantAccessTokenLifespan:           ptr(38 * time.Hour),
-		PasswordGrantRefreshTokenLifespan:          ptr(39 * time.Hour),
-		RefreshTokenGrantIDTokenLifespan:           ptr(40 * time.Hour),
-		RefreshTokenGrantAccessTokenLifespan:       ptr(41 * time.Hour),
-		RefreshTokenGrantRefreshTokenLifespan:      ptr(42 * time.Hour),
-		TokenExchangeGrantAccessTokenLifespan:      ptr(43 * time.Hour),
-		TokenExchangeGrantRefreshTokenLifespan:     ptr(44 * time.Hour),
+		AuthorizationCodeGrantAccessTokenLifespan:  new(31 * time.Hour),
+		AuthorizationCodeGrantIDTokenLifespan:      new(32 * time.Hour),
+		AuthorizationCodeGrantRefreshTokenLifespan: new(33 * time.Hour),
+		ClientCredentialsGrantAccessTokenLifespan:  new(34 * time.Hour),
+		ImplicitGrantAccessTokenLifespan:           new(35 * time.Hour),
+		ImplicitGrantIDTokenLifespan:               new(36 * time.Hour),
+		JwtBearerGrantAccessTokenLifespan:          new(37 * time.Hour),
+		PasswordGrantAccessTokenLifespan:           new(38 * time.Hour),
+		PasswordGrantRefreshTokenLifespan:          new(39 * time.Hour),
+		RefreshTokenGrantIDTokenLifespan:           new(40 * time.Hour),
+		RefreshTokenGrantAccessTokenLifespan:       new(41 * time.Hour),
+		RefreshTokenGrantRefreshTokenLifespan:      new(42 * time.Hour),
+		TokenExchangeGrantAccessTokenLifespan:      new(43 * time.Hour),
+		TokenExchangeGrantRefreshTokenLifespan:     new(44 * time.Hour),
 	}
 }
 
 // CreateOpenIDConnectSession stores the request against the authorization code.
 func (s *MemoryStore) CreateOpenIDConnectSession(_ context.Context, authorizeCode string, request oauth2.Requester) error {
-	s.idSessionsMutex.Lock()
-	defer s.idSessionsMutex.Unlock()
-
-	s.IDSessions[authorizeCode] = request
+	lockedSet(&s.idSessionsMutex, s.IDSessions, authorizeCode, request)
 
 	return nil
 }
@@ -457,15 +452,7 @@ func (s *MemoryStore) CreateOpenIDConnectSession(_ context.Context, authorizeCod
 // GetOpenIDConnectSession returns the request stored against the authorization code, or oauth2.ErrNotFound when no
 // session exists for it.
 func (s *MemoryStore) GetOpenIDConnectSession(_ context.Context, authorizeCode string, request oauth2.Requester) (oauth2.Requester, error) {
-	s.idSessionsMutex.RLock()
-	defer s.idSessionsMutex.RUnlock()
-
-	cl, ok := s.IDSessions[authorizeCode]
-	if !ok {
-		return nil, oauth2.ErrNotFound
-	}
-
-	return cl, nil
+	return lockedGet(&s.idSessionsMutex, s.IDSessions, authorizeCode)
 }
 
 // SetOpenIDConnectNonceUsed records the nonce as used by the client until expiresAt, returning
@@ -478,7 +465,7 @@ func (s *MemoryStore) SetOpenIDConnectNonceUsed(_ context.Context, clientID, non
 		s.OpenIDConnectNonces = make(map[ClientValueMarker]time.Time)
 	}
 
-	if !setUnexpired(s.OpenIDConnectNonces, &s.openIDConnectNoncesPruneAt, ClientValueMarker{ClientID: clientID, Value: nonce}, expiresAt) {
+	if !setUnexpired(s.OpenIDConnectNonces, &s.openIDConnectNoncesPruneAt, ClientValueMarker{ClientID: clientID, Value: nonce}, expiresAt, time.Now()) {
 		return oauth2.ErrOpenIDConnectNonceReused
 	}
 
@@ -487,25 +474,14 @@ func (s *MemoryStore) SetOpenIDConnectNonceUsed(_ context.Context, clientID, non
 
 // DeleteOpenIDConnectSession is not really called from anywhere and it is deprecated.
 func (s *MemoryStore) DeleteOpenIDConnectSession(_ context.Context, authorizeCode string) error {
-	s.idSessionsMutex.Lock()
-	defer s.idSessionsMutex.Unlock()
-
-	delete(s.IDSessions, authorizeCode)
+	lockedDelete(&s.idSessionsMutex, s.IDSessions, authorizeCode)
 
 	return nil
 }
 
 // GetClient returns the client with the given id, or oauth2.ErrNotFound when no such client exists.
 func (s *MemoryStore) GetClient(_ context.Context, id string) (oauth2.Client, error) {
-	s.clientsMutex.RLock()
-	defer s.clientsMutex.RUnlock()
-
-	cl, ok := s.Clients[id]
-	if !ok {
-		return nil, oauth2.ErrNotFound
-	}
-
-	return cl, nil
+	return lockedGet(&s.clientsMutex, s.Clients, id)
 }
 
 // GetClientIDMetadataDocument returns the stored record for id, or oauth2.ErrNotFound.
@@ -554,10 +530,7 @@ func (s *MemoryStore) SetClientIDMetadataDocument(_ context.Context, record *oau
 
 // DeleteClientIDMetadataDocument removes the record for id.
 func (s *MemoryStore) DeleteClientIDMetadataDocument(_ context.Context, id string) (err error) {
-	s.clientIDMetadataDocumentsMutex.Lock()
-	defer s.clientIDMetadataDocumentsMutex.Unlock()
-
-	delete(s.ClientIDMetadataDocuments, id)
+	lockedDelete(&s.clientIDMetadataDocumentsMutex, s.ClientIDMetadataDocuments, id)
 
 	return nil
 }
@@ -646,14 +619,9 @@ func (s *MemoryStore) UpdateClient(_ context.Context, id string, client oauth2.C
 
 // DeleteClient removes the client with the given id, returning an error when no such client exists.
 func (s *MemoryStore) DeleteClient(_ context.Context, id string) (err error) {
-	s.clientsMutex.Lock()
-	defer s.clientsMutex.Unlock()
-
-	if _, ok := s.Clients[id]; !ok {
+	if !lockedDelete(&s.clientsMutex, s.Clients, id) {
 		return errorsx.WithStack(oauth2.ErrNotFound.WithHintf("No client with id '%s' was found.", id))
 	}
-
-	delete(s.Clients, id)
 
 	return nil
 }
@@ -707,16 +675,14 @@ func (s *MemoryStore) setJTI(jtis map[JTIMarker]time.Time, pruneAt *time.Time, m
 	s.jtisMutex.Lock()
 	defer s.jtisMutex.Unlock()
 
-	if !setUnexpired(jtis, pruneAt, marker, exp) {
+	if !setUnexpired(jtis, pruneAt, marker, exp, time.Now()) {
 		return oauth2.ErrJTIKnown
 	}
 
 	return nil
 }
 
-func setUnexpired[K comparable](entries map[K]time.Time, pruneAt *time.Time, key K, expiresAt time.Time) (ok bool) {
-	now := time.Now()
-
+func setUnexpired[K comparable](entries map[K]time.Time, pruneAt *time.Time, key K, expiresAt, now time.Time) (ok bool) {
 	pruneExpired(entries, pruneAt, now)
 
 	if e, exists := entries[key]; exists && !e.Before(now) {
@@ -729,17 +695,49 @@ func setUnexpired[K comparable](entries map[K]time.Time, pruneAt *time.Time, key
 }
 
 func pruneExpired[K comparable](entries map[K]time.Time, pruneAt *time.Time, now time.Time) {
+	pruneExpiredFunc(entries, pruneAt, now, func(exp time.Time) time.Time { return exp })
+}
+
+func pruneExpiredFunc[K comparable, V any](entries map[K]V, pruneAt *time.Time, now time.Time, expiry func(V) time.Time) {
 	if now.Before(*pruneAt) {
 		return
 	}
 
 	*pruneAt = now.Add(memoryStorePruneInterval)
 
-	for key, exp := range entries {
-		if exp.Before(now) {
-			delete(entries, key)
-		}
+	maps.DeleteFunc(entries, func(_ K, value V) bool {
+		return expiry(value).Before(now)
+	})
+}
+
+func lockedGet[K comparable, V any](mu *sync.RWMutex, entries map[K]V, key K) (value V, err error) {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	value, ok := entries[key]
+	if !ok {
+		return value, oauth2.ErrNotFound
 	}
+
+	return value, nil
+}
+
+func lockedSet[K comparable, V any](mu sync.Locker, entries map[K]V, key K, value V) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	entries[key] = value
+}
+
+func lockedDelete[K comparable, V any](mu sync.Locker, entries map[K]V, key K) (found bool) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	if _, found = entries[key]; found {
+		delete(entries, key)
+	}
+
+	return found
 }
 
 // CreateAuthorizeCodeSession stores the request against the authorization code as an active code.
@@ -795,10 +793,7 @@ func (s *MemoryStore) InvalidateAuthorizeCodeSession(ctx context.Context, code s
 
 // CreatePKCERequestSession stores the PKCE request against the authorization code.
 func (s *MemoryStore) CreatePKCERequestSession(_ context.Context, code string, req oauth2.Requester) error {
-	s.pkcesMutex.Lock()
-	defer s.pkcesMutex.Unlock()
-
-	s.PKCES[code] = req
+	lockedSet(&s.pkcesMutex, s.PKCES, code, req)
 
 	return nil
 }
@@ -806,15 +801,7 @@ func (s *MemoryStore) CreatePKCERequestSession(_ context.Context, code string, r
 // GetPKCERequestSession returns the PKCE request stored against the authorization code, or oauth2.ErrNotFound when no
 // session exists for it.
 func (s *MemoryStore) GetPKCERequestSession(_ context.Context, code string, _ oauth2.Session) (oauth2.Requester, error) {
-	s.pkcesMutex.RLock()
-	defer s.pkcesMutex.RUnlock()
-
-	rel, ok := s.PKCES[code]
-	if !ok {
-		return nil, oauth2.ErrNotFound
-	}
-
-	return rel, nil
+	return lockedGet(&s.pkcesMutex, s.PKCES, code)
 }
 
 // SetPKCEChallengeUsed records the code challenge as used by the client until expiresAt, returning
@@ -827,7 +814,7 @@ func (s *MemoryStore) SetPKCEChallengeUsed(_ context.Context, clientID, challeng
 		s.PKCEChallenges = make(map[ClientValueMarker]time.Time)
 	}
 
-	if !setUnexpired(s.PKCEChallenges, &s.pkceChallengesPruneAt, ClientValueMarker{ClientID: clientID, Value: challenge}, expiresAt) {
+	if !setUnexpired(s.PKCEChallenges, &s.pkceChallengesPruneAt, ClientValueMarker{ClientID: clientID, Value: challenge}, expiresAt, time.Now()) {
 		return oauth2.ErrPKCEChallengeReused
 	}
 
@@ -837,10 +824,7 @@ func (s *MemoryStore) SetPKCEChallengeUsed(_ context.Context, clientID, challeng
 // DeletePKCERequestSession removes the PKCE request stored against the authorization code. Deleting a code that has no
 // session is not an error.
 func (s *MemoryStore) DeletePKCERequestSession(_ context.Context, code string) error {
-	s.pkcesMutex.Lock()
-	defer s.pkcesMutex.Unlock()
-
-	delete(s.PKCES, code)
+	lockedDelete(&s.pkcesMutex, s.PKCES, code)
 
 	return nil
 }
@@ -872,15 +856,7 @@ func (s *MemoryStore) CreateAccessTokenSession(_ context.Context, signature stri
 // GetAccessTokenSession returns the request stored against the access token signature, or oauth2.ErrNotFound when no
 // session exists for it.
 func (s *MemoryStore) GetAccessTokenSession(_ context.Context, signature string, _ oauth2.Session) (oauth2.Requester, error) {
-	s.accessTokensMutex.RLock()
-	defer s.accessTokensMutex.RUnlock()
-
-	rel, ok := s.AccessTokens[signature]
-	if !ok {
-		return nil, oauth2.ErrNotFound
-	}
-
-	return rel, nil
+	return lockedGet(&s.accessTokensMutex, s.AccessTokens, signature)
 }
 
 // DeleteAccessTokenSession removes the session stored against the access token signature. Deleting a signature that
@@ -910,33 +886,19 @@ func (s *MemoryStore) DeleteAccessTokenSession(_ context.Context, signature stri
 // CreateClientRegistrationTokenSession stores the request against the client registration token signature, in a
 // namespace separate from access tokens.
 func (s *MemoryStore) CreateClientRegistrationTokenSession(_ context.Context, signature string, req oauth2.Requester) error {
-	s.clientRegistrationTokensMutex.Lock()
-	defer s.clientRegistrationTokensMutex.Unlock()
-
-	s.ClientRegistrationTokens[signature] = req
+	lockedSet(&s.clientRegistrationTokensMutex, s.ClientRegistrationTokens, signature, req)
 
 	return nil
 }
 
 // GetClientRegistrationTokenSession returns the request stored against the client registration token signature.
 func (s *MemoryStore) GetClientRegistrationTokenSession(_ context.Context, signature string, _ oauth2.Session) (oauth2.Requester, error) {
-	s.clientRegistrationTokensMutex.RLock()
-	defer s.clientRegistrationTokensMutex.RUnlock()
-
-	rel, ok := s.ClientRegistrationTokens[signature]
-	if !ok {
-		return nil, oauth2.ErrNotFound
-	}
-
-	return rel, nil
+	return lockedGet(&s.clientRegistrationTokensMutex, s.ClientRegistrationTokens, signature)
 }
 
 // DeleteClientRegistrationTokenSession removes the session stored against the client registration token signature.
 func (s *MemoryStore) DeleteClientRegistrationTokenSession(_ context.Context, signature string) error {
-	s.clientRegistrationTokensMutex.Lock()
-	defer s.clientRegistrationTokensMutex.Unlock()
-
-	delete(s.ClientRegistrationTokens, signature)
+	lockedDelete(&s.clientRegistrationTokensMutex, s.ClientRegistrationTokens, signature)
 
 	return nil
 }
@@ -1012,10 +974,7 @@ func (s *MemoryStore) UpdateRefreshTokenSession(_ context.Context, signature str
 // DeleteRefreshTokenSession removes the session stored against the refresh token signature. Deleting a signature that
 // has no session is not an error.
 func (s *MemoryStore) DeleteRefreshTokenSession(_ context.Context, signature string) error {
-	s.refreshTokensMutex.Lock()
-	defer s.refreshTokensMutex.Unlock()
-
-	delete(s.RefreshTokens, signature)
+	lockedDelete(&s.refreshTokensMutex, s.RefreshTokens, signature)
 
 	return nil
 }
@@ -1164,10 +1123,7 @@ func (s *MemoryStore) GetRFC7523TrustedIssuer(_ context.Context, issuer string) 
 	trusted.Scopes = slices.Clone(trusted.Scopes)
 	trusted.Audience = slices.Clone(trusted.Audience)
 	trusted.Clients = slices.Clone(trusted.Clients)
-
-	if trusted.JSONWebKeys != nil {
-		trusted.JSONWebKeys = &jose.JSONWebKeySet{Keys: slices.Clone(trusted.JSONWebKeys.Keys)}
-	}
+	trusted.JSONWebKeys = cloneJSONWebKeySet(trusted.JSONWebKeys)
 
 	return &trusted, nil
 }
@@ -1276,10 +1232,7 @@ func (s *MemoryStore) GetIDJAGTrustedIssuer(_ context.Context, issuer string) (*
 
 	trusted.SigningAlgs = slices.Clone(trusted.SigningAlgs)
 	trusted.Clients = slices.Clone(trusted.Clients)
-
-	if trusted.JSONWebKeys != nil {
-		trusted.JSONWebKeys = &jose.JSONWebKeySet{Keys: slices.Clone(trusted.JSONWebKeys.Keys)}
-	}
+	trusted.JSONWebKeys = cloneJSONWebKeySet(trusted.JSONWebKeys)
 
 	return &trusted, nil
 }
@@ -1319,6 +1272,14 @@ func (s *MemoryStore) IsIDJAGResourceGoverned(_ context.Context, claims map[stri
 	_, governed := s.IDJAGResources[IDJAGResourceKey{Issuer: issuer, AudienceTenant: audienceTenant, Resource: resource}]
 
 	return governed, nil
+}
+
+func cloneJSONWebKeySet(jwks *jose.JSONWebKeySet) *jose.JSONWebKeySet {
+	if jwks == nil {
+		return nil
+	}
+
+	return &jose.JSONWebKeySet{Keys: slices.Clone(jwks.Keys)}
 }
 
 func idjagAudienceTenant(claims map[string]any) (tenant string, ok bool) {
@@ -1372,10 +1333,7 @@ func (s *MemoryStore) MarkIDJAGUsed(_ context.Context, issuer, jti string, exp t
 
 // CreatePARSession stores the pushed authorization request context. The requestURI is used to derive the key.
 func (s *MemoryStore) CreatePARSession(ctx context.Context, requestURI string, request oauth2.AuthorizeRequester) error {
-	s.parSessionsMutex.Lock()
-	defer s.parSessionsMutex.Unlock()
-
-	s.PARSessions[requestURI] = request
+	lockedSet(&s.parSessionsMutex, s.PARSessions, requestURI, request)
 
 	return nil
 }
@@ -1383,15 +1341,7 @@ func (s *MemoryStore) CreatePARSession(ctx context.Context, requestURI string, r
 // GetPARSession gets the push authorization request context. If the request is nil, a new request object
 // is created. Otherwise, the same object is updated.
 func (s *MemoryStore) GetPARSession(ctx context.Context, requestURI string) (oauth2.AuthorizeRequester, error) {
-	s.parSessionsMutex.RLock()
-	defer s.parSessionsMutex.RUnlock()
-
-	r, ok := s.PARSessions[requestURI]
-	if !ok {
-		return nil, oauth2.ErrNotFound
-	}
-
-	return r, nil
+	return lockedGet(&s.parSessionsMutex, s.PARSessions, requestURI)
 }
 
 // DeletePARSession deletes the context. It returns oauth2.ErrNotFound if the context does not exist, so a request_uri
@@ -1399,14 +1349,9 @@ func (s *MemoryStore) GetPARSession(ctx context.Context, requestURI string) (oau
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9126#section-4
 func (s *MemoryStore) DeletePARSession(ctx context.Context, requestURI string) (err error) {
-	s.parSessionsMutex.Lock()
-	defer s.parSessionsMutex.Unlock()
-
-	if _, ok := s.PARSessions[requestURI]; !ok {
+	if !lockedDelete(&s.parSessionsMutex, s.PARSessions, requestURI) {
 		return oauth2.ErrNotFound
 	}
-
-	delete(s.PARSessions, requestURI)
 
 	return nil
 }
@@ -1496,7 +1441,7 @@ func (s *MemoryStore) DecideDeviceCodeSession(_ context.Context, signature strin
 		return oauth2.ErrNotFound
 	}
 
-	if status := stored.GetStatus(); status != oauth2.DeviceAuthorizeStatusNew && status != oauth2.DeviceAuthorizeStatusClaimed {
+	if !isDeviceCodeUndecided(stored) {
 		return oauth2.ErrDeviceAuthorizeDecided
 	}
 
@@ -1540,7 +1485,7 @@ func (s *MemoryStore) ClaimDeviceCodeSession(_ context.Context, signature string
 		return oauth2.ErrNotFound
 	}
 
-	if status := stored.GetStatus(); s.InvalidatedDeviceCodes[signature] || (status != oauth2.DeviceAuthorizeStatusNew && status != oauth2.DeviceAuthorizeStatusClaimed) {
+	if s.InvalidatedDeviceCodes[signature] || !isDeviceCodeUndecided(stored) {
 		return oauth2.ErrDeviceAuthorizeDecided
 	}
 
@@ -1575,6 +1520,12 @@ func copyDeviceCodeSession(request oauth2.DeviceAuthorizeRequester) oauth2.Devic
 	}
 
 	return request
+}
+
+func isDeviceCodeUndecided(request oauth2.DeviceAuthorizeRequester) bool {
+	status := request.GetStatus()
+
+	return status == oauth2.DeviceAuthorizeStatusNew || status == oauth2.DeviceAuthorizeStatusClaimed
 }
 
 func copyDeviceCodePolling(to, from oauth2.DeviceAuthorizeRequester) {
@@ -1666,6 +1617,13 @@ func cloneCIBARequest(request oauth2.BackChannelAuthenticationRequester) oauth2.
 	return &clone
 }
 
+func copyCIBAPolling(to, from oauth2.BackChannelAuthenticationRequester) {
+	to.SetLastPolled(from.GetLastPolled())
+	to.SetPollID(from.GetPollID())
+	to.SetPollingInterval(from.GetPollingInterval())
+	to.SetSlowDownCount(from.GetSlowDownCount())
+}
+
 // CreateCIBASession stores a copy of the request against the 'auth_req_id' signature and indexes it by request ID.
 func (s *MemoryStore) CreateCIBASession(_ context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) error {
 	s.cibaSessionsMutex.Lock()
@@ -1742,10 +1700,7 @@ func (s *MemoryStore) UpdateCIBASession(_ context.Context, signature string, req
 
 	updated := cloneCIBARequest(stored)
 
-	updated.SetLastPolled(request.GetLastPolled())
-	updated.SetPollID(request.GetPollID())
-	updated.SetPollingInterval(request.GetPollingInterval())
-	updated.SetSlowDownCount(request.GetSlowDownCount())
+	copyCIBAPolling(updated, request)
 
 	s.CIBASessions[signature] = updated
 
@@ -1770,10 +1725,7 @@ func (s *MemoryStore) DecideCIBASession(_ context.Context, signature string, req
 
 	decided := cloneCIBARequest(request)
 
-	decided.SetLastPolled(stored.GetLastPolled())
-	decided.SetPollID(stored.GetPollID())
-	decided.SetPollingInterval(stored.GetPollingInterval())
-	decided.SetSlowDownCount(stored.GetSlowDownCount())
+	copyCIBAPolling(decided, stored)
 
 	s.CIBASessions[signature] = decided
 	s.CIBARequestIDs[id] = signature
@@ -1851,15 +1803,7 @@ func (s *MemoryStore) IsDPoPNonceValid(_ context.Context, nonce string) (bool, e
 // GetDPoPNonceExpiry implements rfc9449.DPoPNonceExpiryStorage. It returns the time the DPoP nonce is stored until, or
 // oauth2.ErrNotFound when it is not known.
 func (s *MemoryStore) GetDPoPNonceExpiry(_ context.Context, nonce string) (time.Time, error) {
-	s.dpopNoncesMutex.RLock()
-	defer s.dpopNoncesMutex.RUnlock()
-
-	exp, ok := s.DPoPNonces[nonce]
-	if !ok {
-		return time.Time{}, oauth2.ErrNotFound
-	}
-
-	return exp, nil
+	return lockedGet(&s.dpopNoncesMutex, s.DPoPNonces, nonce)
 }
 
 // ReserveClientRegistration implements oauth2.ClientRegistrationCounterStorage.
@@ -1969,21 +1913,19 @@ func (s *MemoryStore) UpdateSSFStream(ctx context.Context, stream *oauth2.SSFStr
 
 // UpdateSSFStreamStatus implements oauth2.SSFStreamStorage.
 func (s *MemoryStore) UpdateSSFStreamStatus(ctx context.Context, clientID, streamID, status, reason string) (err error) {
-	s.ssfStreamsMutex.Lock()
-	defer s.ssfStreamsMutex.Unlock()
-
-	stored, ok := s.SSFStreams[streamID]
-	if !ok || stored.ClientID != clientID {
-		return errorsx.WithStack(oauth2.ErrNotFound)
-	}
-
-	stored.Status, stored.StatusReason = status, reason
-
-	return nil
+	return s.updateSSFStream(clientID, streamID, func(stored *oauth2.SSFStream) {
+		stored.Status, stored.StatusReason = status, reason
+	})
 }
 
 // UpdateSSFStreamLastVerification implements oauth2.SSFStreamStorage.
 func (s *MemoryStore) UpdateSSFStreamLastVerification(ctx context.Context, clientID, streamID string, at time.Time) (err error) {
+	return s.updateSSFStream(clientID, streamID, func(stored *oauth2.SSFStream) {
+		stored.LastVerificationAt = at
+	})
+}
+
+func (s *MemoryStore) updateSSFStream(clientID, streamID string, update func(stored *oauth2.SSFStream)) (err error) {
 	s.ssfStreamsMutex.Lock()
 	defer s.ssfStreamsMutex.Unlock()
 
@@ -1992,7 +1934,7 @@ func (s *MemoryStore) UpdateSSFStreamLastVerification(ctx context.Context, clien
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
 
-	stored.LastVerificationAt = at
+	update(stored)
 
 	return nil
 }
@@ -2074,14 +2016,9 @@ func (s *MemoryStore) UpdateGrant(_ context.Context, grant *oauth2.Grant) (err e
 
 // DeleteGrant implements oauth2.GrantManagementStorage.
 func (s *MemoryStore) DeleteGrant(_ context.Context, id string) (err error) {
-	s.grantsMutex.Lock()
-	defer s.grantsMutex.Unlock()
-
-	if _, ok := s.Grants[id]; !ok {
+	if !lockedDelete(&s.grantsMutex, s.Grants, id) {
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
-
-	delete(s.Grants, id)
 
 	return nil
 }
@@ -2243,74 +2180,58 @@ func (s *MemoryStore) UpdateSSFReceiverStream(_ context.Context, issuer, streamI
 
 // UpdateSSFReceiverStreamStatus implements ssfreceiver.StreamStorage.
 func (s *MemoryStore) UpdateSSFReceiverStreamStatus(_ context.Context, issuer, streamID, status, reason string) (err error) {
-	s.ssfReceiverStreamsMutex.Lock()
-	defer s.ssfReceiverStreamsMutex.Unlock()
+	return s.updateSSFReceiverStream(issuer, streamID, func(stored *ssfreceiver.StreamRecord) error {
+		stored.Status, stored.StatusReason = status, reason
 
-	stored, ok := s.SSFReceiverStreams[SSFReceiverStreamKey{Issuer: issuer, StreamID: streamID}]
-	if !ok {
-		return errorsx.WithStack(oauth2.ErrNotFound)
-	}
-
-	stored.Status, stored.StatusReason = status, reason
-
-	return nil
+		return nil
+	})
 }
 
 // SetSSFReceiverStreamPendingAuthorizationHeader implements ssfreceiver.StreamStorage.
 func (s *MemoryStore) SetSSFReceiverStreamPendingAuthorizationHeader(_ context.Context, issuer, streamID, header string) (err error) {
-	s.ssfReceiverStreamsMutex.Lock()
-	defer s.ssfReceiverStreamsMutex.Unlock()
+	return s.updateSSFReceiverStream(issuer, streamID, func(stored *ssfreceiver.StreamRecord) error {
+		stored.PendingAuthorizationHeader = header
 
-	stored, ok := s.SSFReceiverStreams[SSFReceiverStreamKey{Issuer: issuer, StreamID: streamID}]
-	if !ok {
-		return errorsx.WithStack(oauth2.ErrNotFound)
-	}
-
-	stored.PendingAuthorizationHeader = header
-
-	return nil
+		return nil
+	})
 }
 
 // SetSSFReceiverStreamVerificationState implements ssfreceiver.StreamStorage.
 func (s *MemoryStore) SetSSFReceiverStreamVerificationState(_ context.Context, issuer, streamID, state string, requestedAt time.Time) (err error) {
-	s.ssfReceiverStreamsMutex.Lock()
-	defer s.ssfReceiverStreamsMutex.Unlock()
-
-	stored, ok := s.SSFReceiverStreams[SSFReceiverStreamKey{Issuer: issuer, StreamID: streamID}]
-	if !ok {
-		return errorsx.WithStack(oauth2.ErrNotFound)
-	}
-
 	if requestedAt.IsZero() {
 		state = ""
 	}
 
-	stored.VerificationState, stored.VerificationRequestedAt = state, requestedAt
+	return s.updateSSFReceiverStream(issuer, streamID, func(stored *ssfreceiver.StreamRecord) error {
+		stored.VerificationState, stored.VerificationRequestedAt = state, requestedAt
 
-	return nil
+		return nil
+	})
 }
 
 // ConsumeSSFReceiverStreamVerificationState implements ssfreceiver.StreamStorage.
 func (s *MemoryStore) ConsumeSSFReceiverStreamVerificationState(_ context.Context, issuer, streamID, state string, verifiedAt time.Time) (err error) {
-	s.ssfReceiverStreamsMutex.Lock()
-	defer s.ssfReceiverStreamsMutex.Unlock()
+	return s.updateSSFReceiverStream(issuer, streamID, func(stored *ssfreceiver.StreamRecord) error {
+		if stored.VerificationRequestedAt.IsZero() || subtle.ConstantTimeCompare([]byte(stored.VerificationState), []byte(state)) != 1 {
+			return errorsx.WithStack(ssfreceiver.ErrVerificationStateMismatch)
+		}
 
-	stored, ok := s.SSFReceiverStreams[SSFReceiverStreamKey{Issuer: issuer, StreamID: streamID}]
-	if !ok {
-		return errorsx.WithStack(oauth2.ErrNotFound)
-	}
+		stored.VerificationState, stored.VerificationRequestedAt, stored.VerifiedAt = "", time.Time{}, verifiedAt
 
-	if stored.VerificationRequestedAt.IsZero() || subtle.ConstantTimeCompare([]byte(stored.VerificationState), []byte(state)) != 1 {
-		return errorsx.WithStack(ssfreceiver.ErrVerificationStateMismatch)
-	}
-
-	stored.VerificationState, stored.VerificationRequestedAt, stored.VerifiedAt = "", time.Time{}, verifiedAt
-
-	return nil
+		return nil
+	})
 }
 
 // SetSSFReceiverStreamVerifiedAt implements ssfreceiver.StreamStorage.
 func (s *MemoryStore) SetSSFReceiverStreamVerifiedAt(_ context.Context, issuer, streamID string, verifiedAt time.Time) (err error) {
+	return s.updateSSFReceiverStream(issuer, streamID, func(stored *ssfreceiver.StreamRecord) error {
+		stored.VerifiedAt = verifiedAt
+
+		return nil
+	})
+}
+
+func (s *MemoryStore) updateSSFReceiverStream(issuer, streamID string, update func(stored *ssfreceiver.StreamRecord) error) (err error) {
 	s.ssfReceiverStreamsMutex.Lock()
 	defer s.ssfReceiverStreamsMutex.Unlock()
 
@@ -2319,23 +2240,14 @@ func (s *MemoryStore) SetSSFReceiverStreamVerifiedAt(_ context.Context, issuer, 
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
 
-	stored.VerifiedAt = verifiedAt
-
-	return nil
+	return update(stored)
 }
 
 // DeleteSSFReceiverStream implements ssfreceiver.StreamStorage.
 func (s *MemoryStore) DeleteSSFReceiverStream(_ context.Context, issuer, streamID string) (err error) {
-	s.ssfReceiverStreamsMutex.Lock()
-	defer s.ssfReceiverStreamsMutex.Unlock()
-
-	key := SSFReceiverStreamKey{Issuer: issuer, StreamID: streamID}
-
-	if _, ok := s.SSFReceiverStreams[key]; !ok {
+	if !lockedDelete(&s.ssfReceiverStreamsMutex, s.SSFReceiverStreams, SSFReceiverStreamKey{Issuer: issuer, StreamID: streamID}) {
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
-
-	delete(s.SSFReceiverStreams, key)
 
 	return nil
 }
@@ -2361,17 +2273,9 @@ func (s *MemoryStore) MarkSSFReceiverTokenReceived(_ context.Context, issuer, st
 		s.SSFReceiverTokens = make(map[SSFReceiverTokenMarker]time.Time)
 	}
 
-	now := s.now()
-
-	pruneExpired(s.SSFReceiverTokens, &s.ssfReceiverTokensPruneAt, now)
-
-	marker := SSFReceiverTokenMarker{Issuer: issuer, StreamID: streamID, JTI: jti}
-
-	if exp, ok := s.SSFReceiverTokens[marker]; ok && !exp.Before(now) {
+	if !setUnexpired(s.SSFReceiverTokens, &s.ssfReceiverTokensPruneAt, SSFReceiverTokenMarker{Issuer: issuer, StreamID: streamID, JTI: jti}, expiresAt, s.now()) {
 		return errorsx.WithStack(oauth2.ErrJTIKnown)
 	}
-
-	s.SSFReceiverTokens[marker] = expiresAt
 
 	return nil
 }
@@ -2388,15 +2292,7 @@ func (s *MemoryStore) MarkSSFRelayedEvent(_ context.Context, txn string, eventTy
 
 	now := s.now()
 
-	if !now.Before(s.ssfRelayMarkersPruneAt) {
-		s.ssfRelayMarkersPruneAt = now.Add(memoryStorePruneInterval)
-
-		for key, mark := range s.SSFRelayMarkers {
-			if mark.ExpiresAt.Before(now) {
-				delete(s.SSFRelayMarkers, key)
-			}
-		}
-	}
+	pruneExpiredFunc(s.SSFRelayMarkers, &s.ssfRelayMarkersPruneAt, now, func(mark SSFRelayMark) time.Time { return mark.ExpiresAt })
 
 	for _, eventType := range eventTypes {
 		marker := SSFRelayMarker{Transaction: txn, EventType: eventType, PrincipalKey: principalKey}

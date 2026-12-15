@@ -93,7 +93,7 @@ func TestIntrospectionJWTResponseNegotiation(t *testing.T) {
 				r.Header.Set("Accept", tc.accept)
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			recorder := httptest.NewRecorder()
 
 			responder, err := provider.NewIntrospectionRequest(ctx, r, &DefaultSession{})
@@ -165,7 +165,7 @@ func TestIntrospectionStrategyServerError(t *testing.T) {
 			r.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
 			r.SetBasicAuth("rs", secret)
 
-			ctx := context.Background()
+			ctx := t.Context()
 			recorder := httptest.NewRecorder()
 
 			_, err := provider.NewIntrospectionRequest(ctx, r, &DefaultSession{})
@@ -182,7 +182,7 @@ func TestIntrospectionStrategyServerError(t *testing.T) {
 func TestIntrospectionServerErrorIsNotReportedAsInactive(t *testing.T) {
 	recorder := httptest.NewRecorder()
 
-	(&Fosite{Config: &Config{}}).WriteIntrospectionError(context.Background(), recorder, nil, ErrServerError.WithHint("Failed to generate the response."))
+	(&Fosite{Config: &Config{}}).WriteIntrospectionError(t.Context(), recorder, nil, ErrServerError.WithHint("Failed to generate the response."))
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
 	assert.NotContains(t, recorder.Body.String(), `"active"`)
@@ -435,7 +435,7 @@ func TestIntrospectionJWTResponseEncoding(t *testing.T) {
 				r.Header.Set(consts.HeaderAccept, tc.accept)
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			recorder := httptest.NewRecorder()
 
 			if responder, err := provider.NewIntrospectionRequest(ctx, r, &DefaultSession{}); err != nil {

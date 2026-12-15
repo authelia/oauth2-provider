@@ -39,8 +39,8 @@ func (h *AuthorizeHandler) BindAuthorizeRequest(ctx context.Context, request oau
 
 	// Checked before the response type gates below, as a malformed parameter is malformed whether or not this flow
 	// goes on to use it.
-	if !oauth2.IsValidDPoPJWKThumbprint(jkt) {
-		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is %d characters long.", oauth2.DPoPJWKThumbprintLength))
+	if err = validateDPoPJKT(jkt); err != nil {
+		return err
 	}
 
 	types := request.GetResponseTypes()

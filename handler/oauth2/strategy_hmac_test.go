@@ -64,195 +64,103 @@ func TestNewHMACSHAStrategy(t *testing.T) {
 	}
 }
 
-func TestHMACAccessToken(t *testing.T) {
-	testCases := []struct {
-		name   string
-		have   oauth2.Requester
-		setup  func(t *testing.T, r oauth2.Requester, strategy CoreStrategy) (token, signature string)
-		err    error
-		errStr string
+func TestHMACCoreStrategyTokens(t *testing.T) {
+	strategy := &HMACCoreStrategy{
+		Enigma: &hmac.HMACStrategy{Config: &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}},
+		Config: &oauth2.Config{
+			AccessTokenLifespan:   time.Hour * 24,
+			AuthorizeCodeLifespan: time.Hour * 24,
+		},
+		usePrefix: true,
+		prefix:    "authelia_%s_",
+	}
+
+	kinds := []struct {
+		name      string
+		prefix    string
+		generate  func(ctx context.Context, r oauth2.Requester) (token, signature string, err error)
+		validate  func(ctx context.Context, r oauth2.Requester, token string) error
+		opaque    func(ctx context.Context, token string) bool
+		malformed string
+		expired   string
 	}{
 		{
-			"ShouldPassStillValid",
-			&oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ClientSecret: mustNewBCryptClientSecretPlain("foobarfoobarfoobarfoobar"),
-				},
-				Session: &oauth2.DefaultSession{
-					ExpiresAt: map[oauth2.TokenType]time.Time{
-						oauth2.AccessToken:   time.Now().UTC().Add(time.Hour),
-						oauth2.AuthorizeCode: time.Now().UTC().Add(time.Hour),
-						oauth2.RefreshToken:  time.Now().UTC().Add(time.Hour),
-					},
-				},
-			},
-			func(t *testing.T, r oauth2.Requester, strategy CoreStrategy) (token, signature string) {
-				var err error
-
-				token, signature, err = strategy.GenerateAccessToken(t.Context(), r)
-
-				require.NoError(t, err)
-
-				return
-			},
-			nil,
-			"",
-		},
-		{
-			"ShouldFailExpired",
-			&oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ClientSecret: mustNewBCryptClientSecretPlain("foobarfoobarfoobarfoobar"),
-				},
-				Session: &oauth2.DefaultSession{
-					ExpiresAt: map[oauth2.TokenType]time.Time{
-						oauth2.AccessToken:   time.Unix(90000000, 0).UTC(),
-						oauth2.AuthorizeCode: time.Unix(90000000, 0).UTC(),
-						oauth2.RefreshToken:  time.Unix(90000000, 0).UTC(),
-					},
-				},
-			},
-			func(t *testing.T, r oauth2.Requester, strategy CoreStrategy) (token, signature string) {
-				var err error
-
-				token, signature, err = strategy.GenerateAccessToken(t.Context(), r)
-
-				require.NoError(t, err)
-
-				return
-			},
-			oauth2.ErrTokenExpired,
+			"AccessToken",
+			"authelia_at_",
+			strategy.GenerateAccessToken,
+			strategy.ValidateAccessToken,
+			strategy.IsOpaqueAccessToken,
+			"The token provided is expired, revoked, malformed, or invalid for other reasons. Provided Token does not appear to be an Access Token.",
 			"Token expired. Access Token expired at '1972-11-07 16:00:00 +0000 UTC'.",
 		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			strategy := &HMACCoreStrategy{
-				Enigma: &hmac.HMACStrategy{Config: &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}},
-				Config: &oauth2.Config{
-					AccessTokenLifespan:   time.Hour * 24,
-					AuthorizeCodeLifespan: time.Hour * 24,
-				},
-				usePrefix: true,
-				prefix:    "authelia_%s_",
-			}
-
-			token, signature, err := strategy.GenerateAccessToken(t.Context(), tc.have)
-			require.NoError(t, err)
-			assert.Equal(t, strings.Split(token, ".")[1], signature)
-			assert.Contains(t, token, "authelia_at_")
-
-			if tc.err == nil {
-				assert.NoError(t, strategy.ValidateAccessToken(t.Context(), tc.have, token))
-				assert.True(t, strategy.IsOpaqueAccessToken(t.Context(), token))
-
-				trimmed := strings.TrimPrefix(token, "authelia_at_")
-
-				assert.False(t, strategy.IsOpaqueAccessToken(t.Context(), trimmed))
-				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(strategy.ValidateAccessToken(t.Context(), tc.have, trimmed)), "The token provided is expired, revoked, malformed, or invalid for other reasons. Provided Token does not appear to be an Access Token.")
-			} else {
-				err = strategy.ValidateAccessToken(t.Context(), tc.have, token)
-
-				assert.EqualError(t, err, tc.err.Error())
-				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.errStr)
-			}
-		})
-	}
-}
-
-func TestHMACRefreshToken(t *testing.T) {
-	testCases := []struct {
-		name   string
-		have   oauth2.Requester
-		setup  func(t *testing.T, r oauth2.Requester, strategy CoreStrategy) (token, signature string)
-		err    error
-		errStr string
-	}{
 		{
-			"ShouldPassValid",
-			&oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ClientSecret: mustNewBCryptClientSecretPlain("foobarfoobarfoobarfoobar"),
-				},
-				Session: &oauth2.DefaultSession{
-					ExpiresAt: map[oauth2.TokenType]time.Time{
-						oauth2.AccessToken:   time.Now().UTC().Add(time.Hour),
-						oauth2.AuthorizeCode: time.Now().UTC().Add(time.Hour),
-						oauth2.RefreshToken:  time.Now().UTC().Add(time.Hour),
-					},
-				},
-			},
-			func(t *testing.T, r oauth2.Requester, strategy CoreStrategy) (token, signature string) {
-				var err error
-
-				token, signature, err = strategy.GenerateAccessToken(t.Context(), r)
-
-				require.NoError(t, err)
-
-				return
-			},
-			nil,
-			"",
-		},
-		{
-			"ShouldFailExpired",
-			&oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ClientSecret: mustNewBCryptClientSecretPlain("foobarfoobarfoobarfoobar"),
-				},
-				Session: &oauth2.DefaultSession{
-					ExpiresAt: map[oauth2.TokenType]time.Time{
-						oauth2.AccessToken:   time.Unix(90000000, 0).UTC(),
-						oauth2.AuthorizeCode: time.Unix(90000000, 0).UTC(),
-						oauth2.RefreshToken:  time.Unix(90000000, 0).UTC(),
-					},
-				},
-			},
-			func(t *testing.T, r oauth2.Requester, strategy CoreStrategy) (token, signature string) {
-				var err error
-
-				token, signature, err = strategy.GenerateAccessToken(t.Context(), r)
-
-				require.NoError(t, err)
-
-				return
-			},
-			oauth2.ErrTokenExpired,
+			"RefreshToken",
+			"authelia_rt_",
+			strategy.GenerateRefreshToken,
+			strategy.ValidateRefreshToken,
+			strategy.IsOpaqueRefreshToken,
+			"The token provided is expired, revoked, malformed, or invalid for other reasons. Provided Token does not appear to be a Refresh Token.",
 			"Token expired. Refresh Token expired at '1972-11-07 16:00:00 +0000 UTC'.",
 		},
+		{
+			"AuthorizeCode",
+			"authelia_ac_",
+			strategy.GenerateAuthorizeCode,
+			strategy.ValidateAuthorizeCode,
+			strategy.IsOpaqueAuthorizeCode,
+			"The token provided is expired, revoked, malformed, or invalid for other reasons. Provided Token does not appear to be an Authorization Code.",
+			"Token expired. Authorize Code expired at '1972-11-07 16:00:00 +0000 UTC'.",
+		},
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			strategy := &HMACCoreStrategy{
-				Enigma: &hmac.HMACStrategy{Config: &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}},
-				Config: &oauth2.Config{
-					AccessTokenLifespan:   time.Hour * 24,
-					AuthorizeCodeLifespan: time.Hour * 24,
-				},
-				usePrefix: true,
-				prefix:    "authelia_%s_",
-			}
+	testCases := []struct {
+		name    string
+		expires time.Time
+		expired bool
+	}{
+		{"ShouldPassValid", time.Now().UTC().Add(time.Hour), false},
+		{"ShouldFailExpired", time.Unix(90000000, 0).UTC(), true},
+	}
 
-			token, signature, err := strategy.GenerateRefreshToken(t.Context(), tc.have)
-			require.NoError(t, err)
-			assert.Equal(t, strings.Split(token, ".")[1], signature)
-			assert.Contains(t, token, "authelia_rt_")
+	for _, kind := range kinds {
+		t.Run(kind.name, func(t *testing.T) {
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					have := &oauth2.Request{
+						Client: &oauth2.DefaultClient{
+							ClientSecret: mustNewBCryptClientSecretPlain("foobarfoobarfoobarfoobar"),
+						},
+						Session: &oauth2.DefaultSession{
+							ExpiresAt: map[oauth2.TokenType]time.Time{
+								oauth2.AccessToken:   tc.expires,
+								oauth2.AuthorizeCode: tc.expires,
+								oauth2.RefreshToken:  tc.expires,
+							},
+						},
+					}
 
-			if tc.err == nil {
-				assert.NoError(t, strategy.ValidateRefreshToken(t.Context(), tc.have, token))
-				assert.True(t, strategy.IsOpaqueRefreshToken(t.Context(), token))
+					token, signature, err := kind.generate(t.Context(), have)
+					require.NoError(t, err)
+					assert.Equal(t, strings.Split(token, ".")[1], signature)
+					assert.Contains(t, token, kind.prefix)
 
-				trimmed := strings.TrimPrefix(token, "authelia_rt_")
+					if tc.expired {
+						err = kind.validate(t.Context(), have, token)
 
-				assert.False(t, strategy.IsOpaqueRefreshToken(t.Context(), trimmed))
-				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(strategy.ValidateRefreshToken(t.Context(), tc.have, trimmed)), "The token provided is expired, revoked, malformed, or invalid for other reasons. Provided Token does not appear to be a Refresh Token.")
-			} else {
-				err = strategy.ValidateRefreshToken(t.Context(), tc.have, token)
+						assert.EqualError(t, err, oauth2.ErrTokenExpired.Error())
+						assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), kind.expired)
 
-				assert.EqualError(t, err, tc.err.Error())
-				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.errStr)
+						return
+					}
+
+					assert.NoError(t, kind.validate(t.Context(), have, token))
+					assert.True(t, kind.opaque(t.Context(), token))
+
+					trimmed := strings.TrimPrefix(token, kind.prefix)
+
+					assert.False(t, kind.opaque(t.Context(), trimmed))
+					assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(kind.validate(t.Context(), have, trimmed)), kind.malformed)
+				})
 			}
 		})
 	}
@@ -285,86 +193,8 @@ func TestHMACRefreshTokenExpiryDeadline(t *testing.T) {
 	assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "Refresh Token expired at ")
 }
 
-func TestHMACAuthorizeCode(t *testing.T) {
-	testCases := []struct {
-		name   string
-		have   oauth2.Requester
-		err    error
-		errStr string
-	}{
-		{
-			"ShouldPassValid",
-			&oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ClientSecret: mustNewBCryptClientSecretPlain("foobarfoobarfoobarfoobar"),
-				},
-				Session: &oauth2.DefaultSession{
-					ExpiresAt: map[oauth2.TokenType]time.Time{
-						oauth2.AccessToken:   time.Now().UTC().Add(time.Hour),
-						oauth2.AuthorizeCode: time.Now().UTC().Add(time.Hour),
-						oauth2.RefreshToken:  time.Now().UTC().Add(time.Hour),
-					},
-				},
-			},
-			nil,
-			"",
-		},
-		{
-			"ShouldFailExpired",
-			&oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ClientSecret: mustNewBCryptClientSecretPlain("foobarfoobarfoobarfoobar"),
-				},
-				Session: &oauth2.DefaultSession{
-					ExpiresAt: map[oauth2.TokenType]time.Time{
-						oauth2.AccessToken:   time.Unix(90000000, 0).UTC(),
-						oauth2.AuthorizeCode: time.Unix(90000000, 0).UTC(),
-						oauth2.RefreshToken:  time.Unix(90000000, 0).UTC(),
-					},
-				},
-			},
-			oauth2.ErrTokenExpired,
-			"Token expired. Authorize Code expired at '1972-11-07 16:00:00 +0000 UTC'.",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			strategy := &HMACCoreStrategy{
-				Enigma: &hmac.HMACStrategy{Config: &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}},
-				Config: &oauth2.Config{
-					AccessTokenLifespan:   time.Hour * 24,
-					AuthorizeCodeLifespan: time.Hour * 24,
-				},
-				usePrefix: true,
-				prefix:    "authelia_%s_",
-			}
-
-			token, signature, err := strategy.GenerateAuthorizeCode(t.Context(), tc.have)
-			require.NoError(t, err)
-			assert.Equal(t, strings.Split(token, ".")[1], signature)
-			assert.Contains(t, token, "authelia_ac_")
-
-			if tc.err == nil {
-				assert.NoError(t, strategy.ValidateAuthorizeCode(t.Context(), tc.have, token))
-				assert.True(t, strategy.IsOpaqueAuthorizeCode(t.Context(), token))
-
-				trimmed := strings.TrimPrefix(token, "authelia_ac_")
-
-				assert.False(t, strategy.IsOpaqueAuthorizeCode(t.Context(), trimmed))
-				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(strategy.ValidateAuthorizeCode(t.Context(), tc.have, trimmed)), "The token provided is expired, revoked, malformed, or invalid for other reasons. Provided Token does not appear to be an Authorization Code.")
-			} else {
-				err = strategy.ValidateAuthorizeCode(t.Context(), tc.have, token)
-
-				assert.EqualError(t, err, tc.err.Error())
-				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.errStr)
-			}
-		})
-	}
-}
-
 func TestHMACCoreStrategyClientRegistrationToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewHMACCoreStrategy(&oauth2.Config{
 		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
 		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
@@ -393,7 +223,7 @@ func TestHMACCoreStrategyClientRegistrationToken(t *testing.T) {
 }
 
 func TestHMACCoreStrategyClientRegistrationTokenExpiry(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewHMACCoreStrategy(&oauth2.Config{
 		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
 		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
@@ -417,7 +247,7 @@ func TestHMACCoreStrategyClientRegistrationTokenExpiry(t *testing.T) {
 }
 
 func TestJWTProfileCoreStrategyClientRegistrationTokenIsAlwaysOpaque(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
 		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
@@ -442,7 +272,7 @@ func TestJWTProfileCoreStrategyClientRegistrationTokenIsAlwaysOpaque(t *testing.
 }
 
 func TestClientRegistrationTokenUsesItsOwnSecret(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
 		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
@@ -474,7 +304,7 @@ func TestClientRegistrationTokenUsesItsOwnSecret(t *testing.T) {
 }
 
 func TestHMACCoreStrategyRejectsClientRegistrationTokenOpsWithoutNewHMACCoreStrategy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	strategy := &HMACCoreStrategy{
 		Enigma: &hmac.HMACStrategy{Config: &oauth2.Config{GlobalSecret: []byte("super-duper-secret-that-is-at-least-32-bytes")}},

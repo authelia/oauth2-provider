@@ -155,18 +155,14 @@ func TestPingLosingConcurrentDecisionSendsNoPing(t *testing.T) {
 			start := make(chan struct{})
 
 			for i := range requests {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					<-start
 
 					approval := newCIBADecisionTestSession("john")
 					approval.Claims.AuthTime = jwt.NewNumericDate(time.Now().UTC())
 
 					_, errs[i] = provider.ApproveBackChannelAuthentication(t.Context(), requests[i], approval)
-				}()
+				})
 			}
 
 			close(start)

@@ -58,12 +58,7 @@ func ApplyFAPICIBAProfile(config *oauth2.Config) {
 
 	config.EnableRSA15KeyManagement = false
 
-	config.ClientAssertionEncryptionAlgValues = fapiCIBAWithoutRSA15(config.ClientAssertionEncryptionAlgValues)
-	config.RequestObjectEncryptionAlgValues = fapiCIBAWithoutRSA15(config.RequestObjectEncryptionAlgValues)
-
-	for target, algs := range config.ResponseEncryptionAlgValues {
-		config.ResponseEncryptionAlgValues[target] = fapiCIBAWithoutRSA15(algs)
-	}
+	applyFAPIWithoutRSA15(config)
 }
 
 // ValidateFAPICIBAProfile returns an error joining every way the configuration and the handlers registered with it fail
@@ -83,7 +78,7 @@ func ValidateFAPICIBAProfile(ctx context.Context, config oauth2.Configurator, st
 	}
 
 	v.cibaAuthorizationServer(ctx, config)
-	v.cibaEncryptionAlgorithms(ctx, config)
+	v.withoutRSA15(ctx, config, fapiCIBASectionTLSAndJOSE)
 
 	return errors.Join(v.errs...)
 }
@@ -107,7 +102,7 @@ func (v *fapi2Violations) cibaAuthorizationServer(ctx context.Context, config oa
 		v.fail(fapiCIBASectionAuthorizationServer, "the poll token delivery mode must be supported, but the token delivery modes are '%s'", strings.Join(modes, "', '"))
 	}
 
-	if !fapi2Registered[*openid.OpenIDConnectCIBAHandler](config.GetTokenEndpointHandlers(ctx)) {
+	if !registered[*openid.OpenIDConnectCIBAHandler](config.GetTokenEndpointHandlers(ctx)) {
 		v.fail(fapiCIBASectionAuthorizationServer, "the 'acr' claim must be returned in the ID Token when requested, but the OpenID Connect CIBA handler is not registered")
 	}
 
@@ -116,19 +111,28 @@ func (v *fapi2Violations) cibaAuthorizationServer(ctx context.Context, config oa
 	}
 }
 
-func (v *fapi2Violations) cibaEncryptionAlgorithms(ctx context.Context, config oauth2.Configurator) {
+func (v *fapi2Violations) withoutRSA15(ctx context.Context, config oauth2.Configurator, section string) {
 	if algs := config.GetClientAssertionEncryptionAlgValues(ctx); slices.Contains(algs, string(jose.RSA1_5)) {
-		v.fail(fapiCIBASectionTLSAndJOSE, "the RSA1_5 algorithm must not be used, but the client assertion encryption algorithms are '%s'", strings.Join(algs, "', '"))
+		v.fail(section, "the RSA1_5 algorithm must not be used, but the client assertion encryption algorithms are '%s'", strings.Join(algs, "', '"))
 	}
 
 	if algs := config.GetRequestObjectEncryptionAlgValues(ctx); slices.Contains(algs, string(jose.RSA1_5)) {
-		v.fail(fapiCIBASectionTLSAndJOSE, "the RSA1_5 algorithm must not be used, but the request object encryption algorithms are '%s'", strings.Join(algs, "', '"))
+		v.fail(section, "the RSA1_5 algorithm must not be used, but the request object encryption algorithms are '%s'", strings.Join(algs, "', '"))
 	}
 
 	for _, target := range fapiCIBAResponseEncryptionTargets {
 		if algs := config.GetResponseEncryptionAlgValues(ctx, target); slices.Contains(algs, string(jose.RSA1_5)) {
-			v.fail(fapiCIBASectionTLSAndJOSE, "the RSA1_5 algorithm must not be used, but the %s response encryption algorithms are '%s'", target, strings.Join(algs, "', '"))
+			v.fail(section, "the RSA1_5 algorithm must not be used, but the %s response encryption algorithms are '%s'", target, strings.Join(algs, "', '"))
 		}
+	}
+}
+
+func applyFAPIWithoutRSA15(config *oauth2.Config) {
+	config.ClientAssertionEncryptionAlgValues = fapiCIBAWithoutRSA15(config.ClientAssertionEncryptionAlgValues)
+	config.RequestObjectEncryptionAlgValues = fapiCIBAWithoutRSA15(config.RequestObjectEncryptionAlgValues)
+
+	for target, algs := range config.ResponseEncryptionAlgValues {
+		config.ResponseEncryptionAlgValues[target] = fapiCIBAWithoutRSA15(algs)
 	}
 }
 

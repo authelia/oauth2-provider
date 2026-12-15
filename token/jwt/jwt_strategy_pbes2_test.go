@@ -17,10 +17,7 @@ import (
 func TestDefaultStrategyDecryptPasswordBasedAlgorithmRegistration(t *testing.T) {
 	secret := []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoob")
 
-	strategy := &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{}),
-	}
+	strategy := newTestStrategy()
 
 	encrypting := &testClient{id: "client-id", alg: string(jose.HS256), csigned: true, secret: secret, encAlg: string(jose.PBES2_HS256_A128KW), enc: string(jose.A256GCM)}
 

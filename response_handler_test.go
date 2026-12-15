@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -26,14 +25,14 @@ import (
 func TestSupportedResponseModesWithoutJARM(t *testing.T) {
 	config := &Config{}
 
-	assert.Equal(t, []string{"form_post", "fragment", "query"}, SupportedResponseModes(context.Background(), config))
+	assert.Equal(t, []string{"form_post", "fragment", "query"}, SupportedResponseModes(t.Context(), config))
 }
 
 func TestSupportedResponseModesWithJARM(t *testing.T) {
 	config := &Config{Issuer: "https://auth.example.com"}
 	config.JWTSecuredAuthorizeResponseModeStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
 
-	assert.Equal(t, []string{"form_post", "form_post.jwt", "fragment", "fragment.jwt", "jwt", "query", "query.jwt"}, SupportedResponseModes(context.Background(), config))
+	assert.Equal(t, []string{"form_post", "form_post.jwt", "fragment", "fragment.jwt", "jwt", "query", "query.jwt"}, SupportedResponseModes(t.Context(), config))
 }
 
 func TestDefaultResponseModeHandlerJWTRedirectURIQuery(t *testing.T) {
@@ -70,7 +69,7 @@ func TestDefaultResponseModeHandlerJWTRedirectURIQuery(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			handler.WriteAuthorizeResponse(context.Background(), rw, request, response)
+			handler.WriteAuthorizeResponse(t.Context(), rw, request, response)
 
 			require.Equal(t, http.StatusSeeOther, rw.Code)
 
@@ -177,7 +176,7 @@ func TestDefaultResponseModeHandlerJWTRedirectURIQueryResponseParameter(t *testi
 
 			rw := httptest.NewRecorder()
 
-			handler.WriteAuthorizeResponse(context.Background(), rw, request, response)
+			handler.WriteAuthorizeResponse(t.Context(), rw, request, response)
 
 			assert.Equal(t, tc.expected, rw.Code)
 
@@ -214,7 +213,7 @@ func TestDefaultResponseModeHandlerJWTErrorWithoutSession(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	handler.WriteAuthorizeError(context.Background(), rw, request, ErrInvalidScope)
+	handler.WriteAuthorizeError(t.Context(), rw, request, ErrInvalidScope)
 
 	require.Equal(t, http.StatusSeeOther, rw.Code)
 
@@ -264,7 +263,7 @@ func TestDefaultResponseModeHandlerShouldNotMutateRedirectURI(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			handler.WriteAuthorizeResponse(context.Background(), rw, request, response)
+			handler.WriteAuthorizeResponse(t.Context(), rw, request, response)
 
 			require.Equal(t, http.StatusSeeOther, rw.Code)
 			assert.Equal(t, "https://client.example.com/callback?foo=bar", request.GetRedirectURI().String())
@@ -354,12 +353,12 @@ func TestDefaultResponseModeHandlerRedirectFragmentGuard(t *testing.T) {
 			rw := httptest.NewRecorder()
 
 			if tc.err {
-				handler.WriteAuthorizeError(context.Background(), rw, request, ErrAccessDenied)
+				handler.WriteAuthorizeError(t.Context(), rw, request, ErrAccessDenied)
 			} else {
 				response := NewAuthorizeResponse()
 				response.AddParameter(consts.FormParameterAuthorizationCode, "code-value")
 
-				handler.WriteAuthorizeResponse(context.Background(), rw, request, response)
+				handler.WriteAuthorizeResponse(t.Context(), rw, request, response)
 			}
 
 			require.Equal(t, http.StatusSeeOther, rw.Code)
@@ -388,15 +387,27 @@ func testNewJARMResponseModeHandler() *DefaultResponseModeHandler {
 func testDecodeJWTPayload(t *testing.T, token string) map[string]any {
 	t.Helper()
 
+	return testDecodeJWTSegment(t, token, 1)
+}
+
+func testDecodeJWTHeader(t *testing.T, token string) map[string]any {
+	t.Helper()
+
+	return testDecodeJWTSegment(t, token, 0)
+}
+
+func testDecodeJWTSegment(t *testing.T, token string, index int) map[string]any {
+	t.Helper()
+
 	parts := strings.Split(token, ".")
 	require.Len(t, parts, 3)
 
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	raw, err := base64.RawURLEncoding.DecodeString(parts[index])
 	require.NoError(t, err)
 
-	claims := map[string]any{}
+	values := map[string]any{}
 
-	require.NoError(t, json.Unmarshal(payload, &claims))
+	require.NoError(t, json.Unmarshal(raw, &values))
 
-	return claims
+	return values
 }

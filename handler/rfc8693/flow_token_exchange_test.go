@@ -6,6 +6,7 @@ package rfc8693_test
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"testing"
 	"time"
@@ -36,7 +37,7 @@ func TestIsIssuable(t *testing.T) {
 func TestTokenExchangeGrantHandlerGrantTypesSupported(t *testing.T) {
 	h := &TokenExchangeGrantHandler{}
 
-	assert.Equal(t, []string{consts.GrantTypeOAuthTokenExchange}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.GrantTypeOAuthTokenExchange}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestHandleTokenEndpointRequest_RequiredParameters(t *testing.T) {
@@ -48,7 +49,7 @@ func TestHandleTokenEndpointRequest_RequiredParameters(t *testing.T) {
 			consts.FormParameterSubjectToken: {""},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Mandatory parameter 'subject_token' is missing.")
@@ -59,7 +60,7 @@ func TestHandleTokenEndpointRequest_RequiredParameters(t *testing.T) {
 			consts.FormParameterSubjectTokenType: {""},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), consts.FormParameterSubjectTokenType)
@@ -75,7 +76,7 @@ func TestHandleTokenEndpointRequest_TokenTypeRegistration(t *testing.T) {
 			consts.FormParameterSubjectTokenType: {"urn:example:unknown"},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	})
@@ -85,7 +86,7 @@ func TestHandleTokenEndpointRequest_TokenTypeRegistration(t *testing.T) {
 			consts.FormParameterRequestedTokenType: {"urn:example:unknown"},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	})
@@ -93,7 +94,7 @@ func TestHandleTokenEndpointRequest_TokenTypeRegistration(t *testing.T) {
 	t.Run("ShouldDefaultRequestedTokenTypeFromConfig", func(t *testing.T) {
 		req := baseRequest(t, client, url.Values{})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.NoError(t, err)
 	})
 }
@@ -107,7 +108,7 @@ func TestHandleTokenEndpointRequest_ActorTokenPair(t *testing.T) {
 			consts.FormParameterActorToken: {"actor-token"},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	})
@@ -117,7 +118,7 @@ func TestHandleTokenEndpointRequest_ActorTokenPair(t *testing.T) {
 			consts.FormParameterActorTokenType: {consts.TokenTypeRFC8693AccessToken},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	})
@@ -128,7 +129,7 @@ func TestHandleTokenEndpointRequest_ActorTokenPair(t *testing.T) {
 			consts.FormParameterActorTokenType: {"urn:example:unknown"},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	})
@@ -139,7 +140,7 @@ func TestHandleTokenEndpointRequest_ActorTokenPair(t *testing.T) {
 			consts.FormParameterActorTokenType: {consts.TokenTypeRFC8693AccessToken},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.NoError(t, err)
 	})
 }
@@ -160,7 +161,7 @@ func TestHandleTokenEndpointRequest_ClientTokenTypeRestrictions(t *testing.T) {
 		client := makeClient([]string{consts.TokenTypeRFC8693IDToken}, nil, nil)
 		req := baseRequest(t, client, url.Values{})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	})
@@ -172,7 +173,7 @@ func TestHandleTokenEndpointRequest_ClientTokenTypeRestrictions(t *testing.T) {
 			consts.FormParameterActorTokenType: {consts.TokenTypeRFC8693AccessToken},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	})
@@ -183,7 +184,7 @@ func TestHandleTokenEndpointRequest_ClientTokenTypeRestrictions(t *testing.T) {
 			consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693AccessToken},
 		})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	})
@@ -197,7 +198,7 @@ func TestHandleTokenEndpointRequest_ClientEligibility(t *testing.T) {
 		client.Public = true
 		req := baseRequest(t, client, url.Values{})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidClient)
 	})
@@ -207,7 +208,7 @@ func TestHandleTokenEndpointRequest_ClientEligibility(t *testing.T) {
 		client.GrantTypes = []string{consts.GrantTypeAuthorizationCode}
 		req := baseRequest(t, client, url.Values{})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrUnauthorizedClient)
 	})
@@ -221,7 +222,7 @@ func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 		req := baseRequest(t, client, url.Values{})
 		req.RequestedScope = oauth2.Arguments{"forbidden-scope"}
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidScope)
 	})
@@ -231,7 +232,7 @@ func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 		req := baseRequest(t, client, url.Values{})
 		req.RequestedAudience = oauth2.Arguments{"unauthorized-audience"}
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidTarget)
 	})
@@ -241,7 +242,7 @@ func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 		req := baseRequest(t, client, url.Values{})
 		req.RequestedResource = oauth2.Arguments{"https://unauthorized.example.com"}
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.Error(t, err)
 		require.ErrorIs(t, err, oauth2.ErrInvalidTarget)
 	})
@@ -251,7 +252,7 @@ func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 		req := baseRequest(t, client, url.Values{})
 		req.RequestedScope = oauth2.Arguments{"openid", "offline_access"}
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.NoError(t, err)
 		assert.Equal(t, oauth2.Arguments{"openid", "offline_access"}, req.GetGrantedScopes())
 	})
@@ -260,7 +261,7 @@ func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 		client := newConfidentialClient()
 		req := baseRequest(t, client, url.Values{})
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.NoError(t, err)
 		assert.Empty(t, req.GetGrantedScopes())
 	})
@@ -270,7 +271,7 @@ func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 		req := baseRequest(t, client, url.Values{})
 		req.RequestedAudience = oauth2.Arguments{"my-service"}
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.NoError(t, err)
 		assert.Equal(t, oauth2.Arguments{"my-service"}, req.GetGrantedAudience())
 		assert.Empty(t, req.GetGrantedResource())
@@ -281,7 +282,7 @@ func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 		req := baseRequest(t, client, url.Values{})
 		req.RequestedResource = oauth2.Arguments{"https://api.example.com"}
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.NoError(t, err)
 		assert.Empty(t, req.GetGrantedAudience())
 		assert.Equal(t, oauth2.Arguments{"https://api.example.com"}, req.GetGrantedResource())
@@ -293,7 +294,7 @@ func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 		req.RequestedAudience = oauth2.Arguments{"my-service"}
 		req.RequestedResource = oauth2.Arguments{"https://api.example.com"}
 
-		err := handler.HandleTokenEndpointRequest(context.Background(), req)
+		err := handler.HandleTokenEndpointRequest(t.Context(), req)
 		require.NoError(t, err)
 		assert.Equal(t, oauth2.Arguments{"my-service"}, req.GetGrantedAudience())
 		assert.Equal(t, oauth2.Arguments{"https://api.example.com"}, req.GetGrantedResource())
@@ -334,7 +335,7 @@ func TestHandleTokenEndpointRequest_PerClientIssuerEndToEnd(t *testing.T) {
 	mkJWT := func(t *testing.T, iss string) string {
 		t.Helper()
 
-		token, _, err := strategy.Encode(context.Background(), jwt.MapClaims{
+		token, _, err := strategy.Encode(t.Context(), jwt.MapClaims{
 			"iss": iss,
 			"aud": []string{"exchange-client"},
 			"sub": "alice",
@@ -353,7 +354,7 @@ func TestHandleTokenEndpointRequest_PerClientIssuerEndToEnd(t *testing.T) {
 			Config:           cfg,
 			ScopeStrategy:    cfg.ScopeStrategy,
 			AudienceStrategy: cfg.AudienceStrategy,
-			ResourceStrategy: cfg.GetResourceStrategy(context.Background()),
+			ResourceStrategy: cfg.GetResourceStrategy(t.Context()),
 		}
 		store := storage.NewExampleStore()
 		jwtHandler := &CustomJWTTypeHandler{
@@ -368,11 +369,11 @@ func TestHandleTokenEndpointRequest_PerClientIssuerEndToEnd(t *testing.T) {
 		})
 		req.Session = &DefaultSession{DefaultSession: &openid.DefaultSession{}, Extra: map[string]any{}}
 
-		if err := teHandler.HandleTokenEndpointRequest(context.Background(), req); err != nil {
+		if err := teHandler.HandleTokenEndpointRequest(t.Context(), req); err != nil {
 			return err
 		}
 
-		return jwtHandler.HandleTokenEndpointRequest(context.Background(), req)
+		return jwtHandler.HandleTokenEndpointRequest(t.Context(), req)
 	}
 
 	baseClient := func() *rfc8693Client {
@@ -462,7 +463,7 @@ func TestHandleTokenEndpointRequest_StrategyFallback(t *testing.T) {
 	req := baseRequest(t, client, url.Values{})
 	req.RequestedAudience = oauth2.Arguments{"my-service"}
 
-	err := handler.HandleTokenEndpointRequest(context.Background(), req)
+	err := handler.HandleTokenEndpointRequest(t.Context(), req)
 	require.NoError(t, err)
 	assert.Equal(t, oauth2.Arguments{"my-service"}, req.GetGrantedAudience())
 }
@@ -501,24 +502,26 @@ func newConfidentialClient() *oauth2.DefaultClient {
 func baseRequest(t *testing.T, client oauth2.Client, form url.Values) *oauth2.AccessRequest {
 	t.Helper()
 
+	return &oauth2.AccessRequest{
+		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		Request: oauth2.Request{
+			Client:  client,
+			Form:    opaqueExchangeForm(form),
+			Session: &DefaultSession{},
+		},
+	}
+}
+
+func opaqueExchangeForm(form url.Values) url.Values {
 	merged := url.Values{
 		consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
 		consts.FormParameterSubjectToken:     {"opaque-subject-token"},
 		consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693AccessToken},
 	}
 
-	for k, vs := range form {
-		merged[k] = vs
-	}
+	maps.Copy(merged, form)
 
-	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			Client:  client,
-			Form:    merged,
-			Session: &DefaultSession{},
-		},
-	}
+	return merged
 }
 
 type rfc8693Client struct {

@@ -69,8 +69,7 @@ func (f *Fosite) NewRevocationRequest(ctx context.Context, r *http.Request) erro
 // See: https://www.rfc-editor.org/rfc/rfc7009#section-2.2.1
 // See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
 func (f *Fosite) WriteRevocationResponse(ctx context.Context, rw http.ResponseWriter, err error) {
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 
 	if err == nil {
 		rw.WriteHeader(http.StatusOK)

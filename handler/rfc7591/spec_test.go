@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -18,7 +17,7 @@ import (
 )
 
 func TestSpec_RFC7591_3_2_1_ResponseCarriesClientIDAndIssuedAt(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, registrar, _, _ := newConfigurationHandler(t)
 
 	before := time.Now().UTC().Unix()
@@ -39,7 +38,7 @@ func TestSpec_RFC7591_3_2_1_ResponseCarriesClientIDAndIssuedAt(t *testing.T) {
 }
 
 func TestSpec_RFC7591_3_2_1_ClientSecretExpiresAtRequiredWithSecret(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("NeverExpiresByDefault", func(t *testing.T) {
 		_, registrar, _, _ := newConfigurationHandler(t)
@@ -74,7 +73,7 @@ func TestSpec_RFC7591_3_2_1_ClientSecretExpiresAtRequiredWithSecret(t *testing.T
 }
 
 func TestSpec_RFC7591_3_2_2_ErrorResponseShape(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("InvalidClientMetadata", func(t *testing.T) {
 		_, registrar, config, _ := newConfigurationHandler(t)
@@ -114,7 +113,7 @@ func TestSpec_RFC7591_3_2_2_ErrorResponseShape(t *testing.T) {
 }
 
 func TestSpec_RFC7591_ScopeOmittedGrantsNone(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, registrar, _, store := newConfigurationHandler(t)
 
 	requester := oauth2.NewClientRegistrationRequest()
@@ -135,7 +134,7 @@ func TestSpec_RFC7591_ScopeOmittedGrantsNone(t *testing.T) {
 }
 
 func TestSpec_RFC7592_2_1_ReadReturnsCurrentMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, _ := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -166,7 +165,7 @@ func TestSpec_RFC7592_2_1_ReadReturnsCurrentMetadata(t *testing.T) {
 }
 
 func TestSpec_RFC7592_3_InvalidTokenReturns401(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assertUnauthorized := func(t *testing.T, err error) {
 		t.Helper()
@@ -200,7 +199,7 @@ func TestSpec_RFC7592_3_InvalidTokenReturns401(t *testing.T) {
 }
 
 func TestSpec_OIDCDCR_2_DefaultTokenEndpointAuthMethod(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, registrar, _, store := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -221,13 +220,13 @@ func TestSpec_OIDCDCR_2_DefaultApplicationTypeIsWeb(t *testing.T) {
 		RedirectURIs: []string{"http://127.0.0.1:8080/cb"},
 	}
 
-	err := validator.ValidateClientRegistrationMetadata(context.Background(), nil, metadata)
+	err := validator.ValidateClientRegistrationMetadata(t.Context(), nil, metadata)
 	require.Error(t, err, "an omitted 'application_type' must default to 'web' and therefore reject a non-https redirect URI")
 	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The value of one or more redirection URIs is invalid. The 'redirect_uris' value 'http://127.0.0.1:8080/cb' must use the 'https' scheme.")
 }
 
 func TestSpec_OIDCDCR_2_WebClientMustNotTargetLoopback(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := withTestCapabilities(&oauth2.Config{ScopeStrategy: oauth2.ExactScopeStrategy, AudienceStrategy: oauth2.DefaultAudienceStrategy})
 	validator := NewLocalValidator(config)
@@ -262,7 +261,7 @@ func TestSpec_OIDCDCR_2_WebClientMustNotTargetLoopback(t *testing.T) {
 }
 
 func TestSpec_RFC7591_2_OmittedGrantTypesDefaultToAuthorizationCode(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := withTestCapabilities(&oauth2.Config{ScopeStrategy: oauth2.ExactScopeStrategy, AudienceStrategy: oauth2.DefaultAudienceStrategy})
 	validator := NewLocalValidator(config)

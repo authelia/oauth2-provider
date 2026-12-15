@@ -115,7 +115,7 @@ func TestInternalIssuanceBindingHandlers(t *testing.T) {
 			requester.GrantTypes = Arguments{internalBindingTestGrantType}
 			requester.Client = &DefaultClient{ID: "client"}
 
-			ctx := context.WithValue(context.Background(), RequestContextKey, &http.Request{Header: http.Header{}})
+			ctx := context.WithValue(t.Context(), RequestContextKey, &http.Request{Header: http.Header{}})
 
 			response, err := provider.IssueInternalAccessResponseForTest(ctx, requester)
 

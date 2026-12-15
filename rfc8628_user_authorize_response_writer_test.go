@@ -100,7 +100,7 @@ func TestFosite_NewRFC8628UserAuthorizeResponse(t *testing.T) {
 			handlers := make([]*mock.MockRFC8628UserAuthorizeEndpointHandler, tc.handlers)
 
 			endpointHandlers := make(RFC8628UserAuthorizeEndpointHandlers, tc.handlers)
-			for i := 0; i < tc.handlers; i++ {
+			for i := range tc.handlers {
 				handlers[i] = mock.NewMockRFC8628UserAuthorizeEndpointHandler(ctrl)
 				endpointHandlers[i] = handlers[i]
 			}
@@ -111,7 +111,7 @@ func TestFosite_NewRFC8628UserAuthorizeResponse(t *testing.T) {
 
 			tc.mock(handlers, dar)
 
-			actual, err := provider.NewRFC8628UserAuthorizeResponse(context.Background(), dar, new(DefaultSession))
+			actual, err := provider.NewRFC8628UserAuthorizeResponse(t.Context(), dar, new(DefaultSession))
 
 			if tc.expected != "" {
 				assert.Nil(t, actual)
@@ -166,7 +166,7 @@ func TestFosite_NewRFC8628UserAuthorizeResponseEnforcesAuthenticationRequirement
 
 			request.SetStatus(tc.status)
 
-			_, err := provider.NewRFC8628UserAuthorizeResponse(context.Background(), request, tc.session)
+			_, err := provider.NewRFC8628UserAuthorizeResponse(t.Context(), request, tc.session)
 
 			if tc.expected != nil {
 				require.ErrorIs(t, err, tc.expected)

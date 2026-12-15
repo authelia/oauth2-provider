@@ -52,7 +52,7 @@ func TestDefaultJWKSFetcherStrategyFetching(t *testing.T) {
 			check: func(t *testing.T, s jwt.JWKSFetcherStrategy, ts *httptest.Server, served *atomic.Pointer[jose.JSONWebKeySet]) {
 				served.Store(fooKeySet)
 
-				actual, err := s.Resolve(context.Background(), ts.URL, false)
+				actual, err := s.Resolve(t.Context(), ts.URL, false)
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 				assert.Len(t, actual.Key("foo"), 1)
@@ -63,13 +63,13 @@ func TestDefaultJWKSFetcherStrategyFetching(t *testing.T) {
 			check: func(t *testing.T, s jwt.JWKSFetcherStrategy, ts *httptest.Server, served *atomic.Pointer[jose.JSONWebKeySet]) {
 				served.Store(fooKeySet)
 
-				_, err := s.Resolve(context.Background(), ts.URL, false)
+				_, err := s.Resolve(t.Context(), ts.URL, false)
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
 				s.(*DefaultJWKSFetcherStrategy).WaitForCache()
 
 				served.Store(barKeySet)
 
-				actual, err := s.Resolve(context.Background(), ts.URL, false)
+				actual, err := s.Resolve(t.Context(), ts.URL, false)
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 				assert.Len(t, actual.Key("foo"), 1)
@@ -81,12 +81,12 @@ func TestDefaultJWKSFetcherStrategyFetching(t *testing.T) {
 			check: func(t *testing.T, s jwt.JWKSFetcherStrategy, ts *httptest.Server, served *atomic.Pointer[jose.JSONWebKeySet]) {
 				served.Store(fooKeySet)
 
-				_, err := s.Resolve(context.Background(), ts.URL, false)
+				_, err := s.Resolve(t.Context(), ts.URL, false)
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 				served.Store(barKeySet)
 
-				actual, err := s.Resolve(context.Background(), ts.URL, true)
+				actual, err := s.Resolve(t.Context(), ts.URL, true)
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 				assert.Len(t, actual.Key("bar"), 1)
@@ -146,17 +146,17 @@ func TestDefaultJWKSFetcherStrategyRefreshInterval(t *testing.T) {
 
 			s := NewDefaultJWKSFetcherStrategy(tc.opts...)
 
-			_, err := s.Resolve(context.Background(), ts.URL, false)
+			_, err := s.Resolve(t.Context(), ts.URL, false)
 			require.NoError(t, ErrorToDebugRFC6749Error(err))
 			s.(*DefaultJWKSFetcherStrategy).WaitForCache()
 
-			_, err = s.Resolve(context.Background(), ts.URL, true)
+			_, err = s.Resolve(t.Context(), ts.URL, true)
 			require.NoError(t, ErrorToDebugRFC6749Error(err))
 			s.(*DefaultJWKSFetcherStrategy).WaitForCache()
 
 			time.Sleep(tc.wait)
 
-			_, err = s.Resolve(context.Background(), ts.URL, true)
+			_, err = s.Resolve(t.Context(), ts.URL, true)
 			require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 			assert.Equal(t, tc.expected, fetches.Load())
@@ -231,7 +231,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		s := NewDefaultJWKSFetcherStrategy()
 
-		first := resolve(s, context.Background(), srv.URL, false)
+		first := resolve(s, t.Context(), srv.URL, false)
 
 		<-srv.received
 
@@ -239,7 +239,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 		results = append(results, first)
 
 		for range 4 {
-			results = append(results, resolve(s, context.Background(), srv.URL, false))
+			results = append(results, resolve(s, t.Context(), srv.URL, false))
 		}
 
 		time.Sleep(50 * time.Millisecond)
@@ -258,7 +258,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		s := NewDefaultJWKSFetcherStrategy()
 
-		prime := resolve(s, context.Background(), srv.URL, false)
+		prime := resolve(s, t.Context(), srv.URL, false)
 
 		<-srv.received
 
@@ -268,11 +268,11 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		srv.set.Store(setB)
 
-		first := resolve(s, context.Background(), srv.URL, true)
+		first := resolve(s, t.Context(), srv.URL, true)
 
 		<-srv.received
 
-		second := resolve(s, context.Background(), srv.URL, true)
+		second := resolve(s, t.Context(), srv.URL, true)
 
 		time.Sleep(50 * time.Millisecond)
 		close(srv.release)
@@ -288,7 +288,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		s := NewDefaultJWKSFetcherStrategy().(*DefaultJWKSFetcherStrategy)
 
-		prime := resolve(s, context.Background(), srv.URL, false)
+		prime := resolve(s, t.Context(), srv.URL, false)
 
 		<-srv.received
 
@@ -298,7 +298,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		srv.set.Store(setB)
 
-		first := resolve(s, context.Background(), srv.URL, true)
+		first := resolve(s, t.Context(), srv.URL, true)
 
 		<-srv.received
 
@@ -332,7 +332,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		s := NewDefaultJWKSFetcherStrategy()
 
-		prime := resolve(s, context.Background(), srv.URL, false)
+		prime := resolve(s, t.Context(), srv.URL, false)
 
 		<-srv.received
 
@@ -342,11 +342,11 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		srv.status.Store(http.StatusNotFound)
 
-		first := resolve(s, context.Background(), srv.URL, true)
+		first := resolve(s, t.Context(), srv.URL, true)
 
 		<-srv.received
 
-		second := resolve(s, context.Background(), srv.URL, true)
+		second := resolve(s, t.Context(), srv.URL, true)
 
 		time.Sleep(50 * time.Millisecond)
 		close(srv.release)
@@ -357,7 +357,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 			assert.ErrorIs(t, err, ErrServerError)
 		}
 
-		set, err := s.Resolve(context.Background(), srv.URL, true)
+		set, err := s.Resolve(t.Context(), srv.URL, true)
 		require.NoError(t, ErrorToDebugRFC6749Error(err))
 		assert.Equal(t, "a", kid(set))
 		assert.Equal(t, int64(2), srv.fetches.Load())
@@ -369,14 +369,14 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		s := NewDefaultJWKSFetcherStrategy()
 
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 
 		first := resolve(s, ctx, srv.URL, false)
 
 		<-srv.received
 
-		second := resolve(s, context.Background(), srv.URL, false)
+		second := resolve(s, t.Context(), srv.URL, false)
 
 		err, _ := (<-first).(error)
 
@@ -399,7 +399,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 		s := NewDefaultJWKSFetcherStrategy(JWKSFetcherWithHTTPClientSource(func(context.Context) *retryablehttp.Client { return nil }))
 
 		for range 2 {
-			_, err := s.Resolve(context.Background(), "https://keys.example.com/jwks.json", false)
+			_, err := s.Resolve(t.Context(), "https://keys.example.com/jwks.json", false)
 
 			assert.ErrorIs(t, err, ErrServerError)
 		}
@@ -411,13 +411,13 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		s := NewDefaultJWKSFetcherStrategy()
 
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(t.Context())
 
 		first := resolve(s, ctx, srv.URL, false)
 
 		<-srv.received
 
-		second := resolve(s, context.Background(), srv.URL, false)
+		second := resolve(s, t.Context(), srv.URL, false)
 
 		cancel()
 
@@ -456,14 +456,14 @@ func TestDefaultJWKSFetcherStrategyRefresh(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := fetches.Load()
 
-			set, fetched, err := tc.strategy.Refresh(context.Background(), ts.URL)
+			set, fetched, err := tc.strategy.Refresh(t.Context(), ts.URL)
 			require.NoError(t, ErrorToDebugRFC6749Error(err))
 			assert.NotNil(t, set)
 			assert.True(t, fetched)
 
 			strategy.WaitForCache()
 
-			set, fetched, err = tc.strategy.Refresh(context.Background(), ts.URL)
+			set, fetched, err = tc.strategy.Refresh(t.Context(), ts.URL)
 			require.NoError(t, ErrorToDebugRFC6749Error(err))
 			assert.NotNil(t, set)
 			assert.False(t, fetched)
@@ -490,7 +490,7 @@ func TestDefaultJWKSFetcherStrategyOptions(t *testing.T) {
 
 				s := NewDefaultJWKSFetcherStrategy(JWKSFetcherWithCache(cache))
 
-				actual, err := s.Resolve(context.Background(), ts.URL, false)
+				actual, err := s.Resolve(t.Context(), ts.URL, false)
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
 				assert.Equal(t, expected, actual)
 			},
@@ -502,7 +502,7 @@ func TestDefaultJWKSFetcherStrategyOptions(t *testing.T) {
 
 				s := NewDefaultJWKSFetcherStrategy(JKWKSFetcherWithDefaultTTL(time.Nanosecond))
 
-				_, err := s.Resolve(context.Background(), ts.URL, false)
+				_, err := s.Resolve(t.Context(), ts.URL, false)
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 				s.(*DefaultJWKSFetcherStrategy).cache.Wait()
@@ -520,7 +520,7 @@ func TestDefaultJWKSFetcherStrategyOptions(t *testing.T) {
 
 				s := NewDefaultJWKSFetcherStrategy(JWKSFetcherWithHTTPClient(rt))
 
-				_, err := s.Resolve(context.Background(), "https://google.com", false)
+				_, err := s.Resolve(t.Context(), "https://google.com", false)
 				require.ErrorIs(t, err, errRoundTrip)
 			},
 		},
@@ -538,7 +538,7 @@ func TestDefaultJWKSFetcherStrategyOptions(t *testing.T) {
 					}),
 				)
 
-				_, err := s.Resolve(context.Background(), "https://www.google.com", false)
+				_, err := s.Resolve(t.Context(), "https://www.google.com", false)
 				require.ErrorIs(t, err, errRoundTrip)
 			},
 		},
@@ -593,7 +593,7 @@ func TestDefaultJWKSFetcherStrategyResolveErrors(t *testing.T) {
 			s := NewDefaultJWKSFetcherStrategy()
 			location := tc.setup(t)
 
-			actual, err := s.Resolve(context.Background(), location, true)
+			actual, err := s.Resolve(t.Context(), location, true)
 			require.Error(t, err)
 			assert.Nil(t, actual)
 			assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.expected)
@@ -637,7 +637,7 @@ func TestDefaultJWKSFetcherStrategyHardening(t *testing.T) {
 		}))
 		t.Cleanup(ts.Close)
 
-		_, err := NewDefaultJWKSFetcherStrategy().Resolve(context.Background(), ts.URL, true)
+		_, err := NewDefaultJWKSFetcherStrategy().Resolve(t.Context(), ts.URL, true)
 
 		require.Error(t, err)
 		assert.False(t, reached.Load())
@@ -665,7 +665,7 @@ func TestDefaultJWKSFetcherStrategyHardening(t *testing.T) {
 		}))
 		t.Cleanup(ts.Close)
 
-		_, err := NewDefaultJWKSFetcherStrategy().Resolve(context.Background(), ts.URL, true)
+		_, err := NewDefaultJWKSFetcherStrategy().Resolve(t.Context(), ts.URL, true)
 
 		require.Error(t, err)
 	})
@@ -676,7 +676,7 @@ func TestDefaultJWKSFetcherStrategyHardening(t *testing.T) {
 		}))
 		t.Cleanup(ts.Close)
 
-		_, err := NewDefaultJWKSFetcherStrategy().Resolve(context.Background(), ts.URL, true)
+		_, err := NewDefaultJWKSFetcherStrategy().Resolve(t.Context(), ts.URL, true)
 
 		require.Error(t, err)
 

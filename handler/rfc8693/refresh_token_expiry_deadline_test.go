@@ -58,13 +58,7 @@ func TestRefreshTokenSubjectPastTheExpiryDeadline(t *testing.T) {
 					consts.FormParameterSubjectToken:     {token},
 				})
 
-				handler := &RefreshTokenTypeHandler{
-					Config:               cfg,
-					RefreshTokenLifespan: 5 * time.Minute,
-					CoreStrategy:         strategy,
-					ScopeStrategy:        cfg.ScopeStrategy,
-					Storage:              store,
-				}
+				handler := newRefreshTokenTypeHandler(cfg, store, strategy)
 
 				err = handler.HandleTokenEndpointRequest(t.Context(), req)
 

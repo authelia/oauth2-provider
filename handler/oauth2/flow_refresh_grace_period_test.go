@@ -425,23 +425,10 @@ type gracePeriodFixture struct {
 func forEachGracePeriodStore(t *testing.T, test func(t *testing.T, f *gracePeriodFixture)) {
 	t.Helper()
 
-	for _, s := range []struct {
-		name string
-		new  func() (TokenRevocationStorage, *storage.MemoryStore)
-	}{
-		{"MemoryStore", func() (TokenRevocationStorage, *storage.MemoryStore) {
-			store := storage.NewMemoryStore()
-
-			return store, store
-		}},
-		{"HydratingMemoryStore", func() (TokenRevocationStorage, *storage.MemoryStore) {
-			store := storage.NewHydratingMemoryStore()
-
-			return store, store.MemoryStore
-		}},
-	} {
+	for _, s := range memoryStoreCases[TokenRevocationStorage]() {
 		t.Run(s.name, func(t *testing.T) {
-			store, memory := s.new()
+			store := s.new()
+			memory := memoryStoreOf(store)
 
 			f := &gracePeriodFixture{
 				t:     t,

@@ -74,7 +74,7 @@ func (r *Receiver) HandlePush(ctx context.Context, rw http.ResponseWriter, reque
 	var token string
 
 	if token, err = r.readPush(rw, request); err != nil {
-		if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			rw.WriteHeader(http.StatusRequestEntityTooLarge)
 		} else {
 			writeSetError(rw, errPushBody)

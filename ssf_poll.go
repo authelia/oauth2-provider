@@ -270,13 +270,5 @@ func (f *Fosite) WriteSSFPollError(ctx context.Context, rw http.ResponseWriter, 
 		code = ssfPollErrAccessDenied
 	}
 
-	data, merr := json.Marshal(SSFPollSetError{Err: code, Description: rfc.GetDescription()})
-	if merr != nil {
-		f.writeFallbackJSONError(ctx, rw, merr)
-
-		return
-	}
-
-	rw.WriteHeader(rfc.CodeField)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, rfc.CodeField, SSFPollSetError{Err: code, Description: rfc.GetDescription()})
 }

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -58,23 +57,17 @@ func TestDeviceFlowNonceEntropy(t *testing.T) {
 				consts.FormParameterNonce: {tc.nonce},
 			}
 
-			req, err := http.NewRequest(http.MethodPost, ts.URL+"/device_authorization", strings.NewReader(form.Encode()))
-			require.NoError(t, err)
-
-			req.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
+			req := newFormRequest(t, ts.URL+"/device_authorization", form)
 			req.SetBasicAuth(testClientIDRAR, testClientSecret)
 
-			resp, err := http.DefaultClient.Do(req)
-			require.NoError(t, err)
-
-			defer resp.Body.Close()
+			status, data := doRequest(t, req)
 
 			body := struct {
 				Error string `json:"error"`
 			}{}
-			require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+			require.NoError(t, json.Unmarshal(data, &body))
 
-			assert.Equal(t, tc.status, resp.StatusCode)
+			assert.Equal(t, tc.status, status)
 			assert.Equal(t, tc.err, body.Error)
 		})
 	}

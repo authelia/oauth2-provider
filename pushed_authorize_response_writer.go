@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -47,45 +46,22 @@ func (f *Fosite) NewPushedAuthorizeResponse(ctx context.Context, request Authori
 
 // WritePushedAuthorizeResponse writes the PAR response.
 func (f *Fosite) WritePushedAuthorizeResponse(ctx context.Context, rw http.ResponseWriter, request AuthorizeRequester, response PushedAuthorizeResponder) {
-	headers := response.GetHeader()
-	for header := range headers {
-		rw.Header().Set(header, headers.Get(header))
-	}
+	setHeaders(rw.Header(), response.GetHeader())
 
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
-	var (
-		data []byte
-		err  error
-	)
-
-	if data, err = json.Marshal(response.ToMap()); err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
-	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-
-	rw.WriteHeader(http.StatusCreated)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, http.StatusCreated, response.ToMap())
 }
 
 // WritePushedAuthorizeError writes the PAR error.
 func (f *Fosite) WritePushedAuthorizeError(ctx context.Context, rw http.ResponseWriter, request AuthorizeRequester, err error) {
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	// RFC 9449 Section 8: the 'use_dpop_nonce' error carries the nonce to retry with in the DPoP-Nonce header.
 	if f.isErrUseDPoPNonce(ctx, err) {
-		if strategy := f.Config.GetDPoPStrategy(ctx); strategy != nil {
-			if nonce, nonceErr := strategy.NewDPoPNonce(ctx); nonceErr == nil {
-				rw.Header().Set(consts.HeaderDPoPNonce, nonce)
-			}
-		}
+		f.setDPoPNonceHeader(ctx, rw)
 	}
 
 	rfcerr := ErrorToRFC6749Error(err).WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).
@@ -93,14 +69,5 @@ func (f *Fosite) WritePushedAuthorizeError(ctx context.Context, rw http.Response
 
 	rfcerr = withClientAuthenticationStatus(rw, rfcerr)
 
-	var data []byte
-
-	if data, err = json.Marshal(rfcerr); err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
-	rw.WriteHeader(rfcerr.CodeField)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, rfcerr.CodeField, rfcerr)
 }

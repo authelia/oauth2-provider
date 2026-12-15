@@ -23,11 +23,12 @@ func singleDPoPHeader(r *http.Request) (header string, err error) {
 	return r.Header.Get(consts.HeaderDPoP), nil
 }
 
-// requestURL reconstructs the request target URI (htu) from the request. It lives in the core package so the pushed
-// authorization request endpoint, which is handled there, reconstructs the htu identically; see oauth2.RequestURL for
-// the scheme and path caveats.
-func requestURL(r *http.Request) string {
-	return oauth2.RequestURL(r)
+func validateDPoPJKT(jkt string) (err error) {
+	if jkt != "" && !oauth2.IsValidDPoPJWKThumbprint(jkt) {
+		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is %d characters long.", oauth2.DPoPJWKThumbprintLength))
+	}
+
+	return nil
 }
 
 // normalizeHTU prepares an absolute URI for the RFC 9449 4.3 'htu' comparison. RFC 9449 requires servers to apply

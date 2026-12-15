@@ -5,7 +5,6 @@
 package idjag_test
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -143,7 +142,7 @@ func TestIssueHandlerWithABoundIDTokenSubject(t *testing.T) {
 				r.TLS.PeerCertificates = []*x509.Certificate{tc.cert}
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			provider := compose.ComposeAllEnabled(config, store, signing)
 
 			request, err := provider.NewAccessRequest(ctx, r, rfc8693.NewDefaultSession())

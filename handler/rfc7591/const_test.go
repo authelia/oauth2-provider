@@ -14,6 +14,9 @@ const (
 	testEndpoint = "https://auth.example.com/register"
 	testClientID = "abc"
 
+	testGlobalSecret             = "super-duper-secret-that-is-at-least-32-bytes"
+	testRegistrationGlobalSecret = "a-completely-different-secret-at-least-32b"
+
 	testOnboardingClientID = "onboarding"
 	testManagedClientID    = "client-a"
 	testCaseSurfacePolicy  = "ShouldSurfaceThePolicy"

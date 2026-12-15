@@ -5,14 +5,9 @@
 package compose
 
 import (
-	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -123,7 +118,7 @@ func TestMTLSRefreshRebindsAConfidentialClientToThePresentedCertificate(t *testi
 			}, renewed)
 			require.NoError(t, err)
 
-			_, requester, err := provider.IntrospectToken(context.Background(), response.GetAccessToken(), oauth2.AccessToken, &oauth2.DefaultSession{})
+			_, requester, err := provider.IntrospectToken(t.Context(), response.GetAccessToken(), oauth2.AccessToken, &oauth2.DefaultSession{})
 			require.NoError(t, err)
 
 			session, ok := requester.GetSession().(oauth2.MTLSBoundSession)
@@ -200,7 +195,7 @@ func TestMTLSRefreshWithoutRotationRebindsTheRefreshToken(t *testing.T) {
 				assert.NotContains(t, response.ToMap(), consts.AccessResponseRefreshToken)
 
 				for tokenType, token := range map[oauth2.TokenType]string{oauth2.AccessToken: response.GetAccessToken(), oauth2.RefreshToken: refreshToken} {
-					_, requester, err := provider.IntrospectToken(context.Background(), token, tokenType, &oauth2.DefaultSession{})
+					_, requester, err := provider.IntrospectToken(t.Context(), token, tokenType, &oauth2.DefaultSession{})
 					require.NoError(t, err)
 
 					session, ok := requester.GetSession().(oauth2.MTLSBoundSession)
@@ -307,46 +302,19 @@ func mtlsTokenRequest(t *testing.T, provider oauth2.Provider, form url.Values, c
 	form.Set(consts.FormParameterClientID, mtClientID)
 	form.Set(consts.FormParameterClientSecret, mtSecret)
 
-	r := httptest.NewRequest(http.MethodPost, mtTokenEndpoint, strings.NewReader(form.Encode()))
-	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	r := testTokenHTTPRequest(form, "", cert)
 
-	if cert != nil {
-		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
-	} else {
+	if cert == nil {
 		r.TLS = nil
 	}
 
-	requester, err := provider.NewAccessRequest(context.Background(), r, &oauth2.DefaultSession{})
-	if err != nil {
-		return nil, err
-	}
+	response, _, err := testAccessResponse(t.Context(), provider, r)
 
-	return provider.NewAccessResponse(context.Background(), requester)
+	return response, err
 }
 
 func mtlsAuthorizeForCode(t *testing.T, provider oauth2.Provider) string {
 	t.Helper()
 
-	form := url.Values{
-		consts.FormParameterClientID:     []string{mtClientID},
-		consts.FormParameterResponseType: []string{consts.ResponseTypeAuthorizationCodeFlow},
-		consts.FormParameterRedirectURI:  []string{mtRedirectURI},
-		consts.FormParameterScope:        []string{consts.ScopeOffline},
-		consts.FormParameterState:        []string{"abcdefghijklmnop"},
-	}
-
-	r := httptest.NewRequest(http.MethodGet, "https://as.example.com/authorize?"+form.Encode(), nil)
-
-	requester, err := provider.NewAuthorizeRequest(context.Background(), r)
-	require.NoError(t, err)
-
-	requester.GrantScope(consts.ScopeOffline)
-
-	responder, err := provider.NewAuthorizeResponse(context.Background(), requester, &oauth2.DefaultSession{Subject: "peter"})
-	require.NoError(t, err)
-
-	code := responder.GetParameters().Get(consts.FormParameterAuthorizationCode)
-	require.NotEmpty(t, code)
-
-	return code
+	return testAuthorizeForCode(t, provider, mtClientID, mtRedirectURI, nil)
 }

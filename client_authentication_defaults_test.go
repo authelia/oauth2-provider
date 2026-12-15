@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -163,7 +162,7 @@ func TestDefaultJARClientTokenEndpointAuthDefaults(t *testing.T) {
 				r.Header = tc.header
 			}
 
-			client, method, err := provider.AuthenticateClientWithAuthHandler(context.Background(), r, tc.form, &TokenEndpointClientAuthStrategy{})
+			client, method, err := provider.AuthenticateClientWithAuthHandler(t.Context(), r, tc.form, &TokenEndpointClientAuthStrategy{})
 
 			if tc.err != "" {
 				assert.Nil(t, client)

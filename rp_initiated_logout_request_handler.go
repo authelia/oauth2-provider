@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -57,7 +56,7 @@ func (f *Fosite) NewRPInitiatedLogoutRequest(ctx context.Context, r *http.Reques
 	request.IDTokenHint = r.Form.Get(consts.FormParameterIDTokenHint)
 	request.LogoutHint = r.Form.Get(consts.FormParameterLogoutHint)
 	request.State = r.Form.Get(consts.FormParameterState)
-	request.UILocales = RemoveEmpty(strings.Split(r.Form.Get(consts.FormParameterUILocales), " "))
+	request.UILocales = splitSpaceDelimited(r.Form.Get(consts.FormParameterUILocales))
 
 	if err = f.resolveRPInitiatedLogoutClient(ctx, request); err != nil {
 		return NewRPInitiatedLogoutRequest(), err

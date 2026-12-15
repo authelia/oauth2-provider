@@ -61,11 +61,7 @@ func TestReceiverReadStreamStatus(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(http.StatusOK, tc.status)
 
@@ -124,11 +120,7 @@ func TestReceiverReadStreamStatus(t *testing.T) {
 			})
 
 			t.Run("ShouldTouchWithStatusRead", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, testStreamStatus(oauth2.SSFStreamStatusEnabled, nil))
 
@@ -176,17 +168,13 @@ func TestReceiverReadStreamStatus(t *testing.T) {
 			})
 
 			t.Run("ShouldNotStoreTheStatusWhenItCouldNotBeReadBefore", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				store := receiver.Store
 				receiver.Store = &testFirstReadFailStore{Storage: store}
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-					assert.NoError(t, store.UpdateSSFReceiverStreamStatus(context.Background(), tx.URL, testStreamID, oauth2.SSFStreamStatusDisabled, "event"))
+					assert.NoError(t, store.UpdateSSFReceiverStreamStatus(t.Context(), tx.URL, testStreamID, oauth2.SSFStreamStatusDisabled, "event"))
 
 					writeTestStream(w, http.StatusOK, testStreamStatus(oauth2.SSFStreamStatusEnabled, nil))
 				})
@@ -202,14 +190,10 @@ func TestReceiverReadStreamStatus(t *testing.T) {
 			})
 
 			t.Run("ShouldKeepTheStatusOfAStreamEventDuringTheRead", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-					assert.NoError(t, receiver.Store.UpdateSSFReceiverStreamStatus(context.Background(), tx.URL, testStreamID, oauth2.SSFStreamStatusDisabled, "event"))
+					assert.NoError(t, receiver.Store.UpdateSSFReceiverStreamStatus(t.Context(), tx.URL, testStreamID, oauth2.SSFStreamStatusDisabled, "event"))
 
 					writeTestStream(w, http.StatusOK, testStreamStatus(oauth2.SSFStreamStatusEnabled, nil))
 				})
@@ -268,11 +252,7 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 			})
 
 			t.Run("ShouldStoreStatusOn200", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, testStreamStatus(oauth2.SSFStreamStatusPaused, map[string]any{"reason": "held"}))
 
@@ -287,11 +267,7 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 			})
 
 			t.Run("ShouldStoreStatusOn200ThoughContextIsDone", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				ctx := tx.cancelAfterResponse(t, receiver)
 
@@ -307,11 +283,7 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 			})
 
 			t.Run("ShouldReturnPendingOn202AndKeepRecord", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusAccepted, testStreamStatus(oauth2.SSFStreamStatusDisabled, nil))
 
@@ -342,11 +314,7 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(http.StatusOK, tc.status)
 
@@ -367,11 +335,7 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 			t.Run("ShouldStoreRequestedStatusWhenResponseIsNotRead", func(t *testing.T) {
 				for _, unread := range testUnreadResponses() {
 					t.Run(unread.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						unread.arrange(t, tx, receiver)
 
@@ -392,11 +356,7 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 			})
 
 			t.Run("ShouldKeepRecordWhenRequestIsNotAnswered", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 					if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
@@ -504,11 +464,7 @@ func TestReceiverStreamStatus(t *testing.T) {
 
 					for _, tc := range testCases {
 						t.Run(tc.name, func(t *testing.T) {
-							tx := newTestStreamTransmitter(t)
-							receiver := tx.receiver(st)
-							record := newTestStreamRecord(tx.URL)
-
-							require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+							tx, receiver, record := newTestStoredStream(t, st)
 
 							tx.on(func(w http.ResponseWriter, _ testStreamCall) { tc.respond(w) })
 
@@ -541,11 +497,7 @@ func TestReceiverStreamStatus(t *testing.T) {
 
 					for _, tc := range testCases {
 						t.Run(tc.name, func(t *testing.T) {
-							tx := newTestStreamTransmitter(t)
-							receiver := tx.receiver(st)
-							record := newTestStreamRecord(tx.URL)
-
-							require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+							tx, receiver, record := newTestStoredStream(t, st)
 
 							tx.answer(tc.status, nil)
 

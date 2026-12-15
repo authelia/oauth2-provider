@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -851,10 +850,8 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &AuthorizeRequest{
-				Request: Request{
-					Client: tc.client,
-					Form:   tc.have,
-				},
+				Client: tc.client,
+				Form:   tc.have,
 			}
 
 			config := &Config{JWKSFetcherStrategy: NewDefaultJWKSFetcherStrategy(), Issuer: "https://auth.example.com", DisableSpecialUseAddressGuard: true}
@@ -871,7 +868,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 
 			provider := &Fosite{Config: providerConfig}
 
-			actual := provider.authorizeRequestParametersFromJAR(context.Background(), r, tc.par)
+			actual := provider.authorizeRequestParametersFromJAR(t.Context(), r, tc.par)
 
 			if tc.err != nil {
 				assert.EqualError(t, actual, tc.err.Error())

@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/url"
 	"strings"
 	"testing"
@@ -821,7 +820,7 @@ func TestIsRedirectURISecure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			uri, err := url.Parse(tc.url)
 			require.NoError(t, err)
-			assert.Equal(t, tc.expected, oauth2.IsRedirectURISecure(context.Background(), uri))
+			assert.Equal(t, tc.expected, oauth2.IsRedirectURISecure(t.Context(), uri))
 		})
 	}
 }

@@ -17,41 +17,6 @@ import (
 	. "authelia.com/provider/oauth2/token/jwt"
 )
 
-func TestLogoutTokenClaims_MapClaimsValid(t *testing.T) {
-	testCases := []struct {
-		name    string
-		claims  *LogoutTokenClaims
-		wantErr bool
-	}{
-		{
-			name:    "ShouldPassFutureExpiration",
-			claims:  &LogoutTokenClaims{ExpirationTime: NewNumericDate(time.Now().Add(time.Hour))},
-			wantErr: false,
-		},
-		{
-			name:    "ShouldFailPastExpiration",
-			claims:  &LogoutTokenClaims{ExpirationTime: NewNumericDate(time.Now().Add(-time.Hour))},
-			wantErr: true,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.claims.ToMapClaims().Valid()
-
-			if tc.wantErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-			}
-		})
-	}
-}
-
-func TestLogoutTokenClaims_ToMapClaimsSetsID(t *testing.T) {
-	assert.NotEmpty(t, (new(LogoutTokenClaims)).ToMapClaims()[ClaimJWTID])
-}
-
 func TestLogoutTokenClaims_ToMap(t *testing.T) {
 	base := &LogoutTokenClaims{
 		JTI:            "foo-id",

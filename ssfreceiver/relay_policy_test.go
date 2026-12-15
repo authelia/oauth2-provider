@@ -304,7 +304,7 @@ func TestSanitizeRelayEvent(t *testing.T) {
 }
 
 func TestRelayEventTypes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldRelayListedTypeSanitized", func(t *testing.T) {
 		policy := RelayEventTypes(jwt.SecurityEventTypeCAEPSessionRevoked, jwt.SecurityEventTypeCAEPCredentialChange)
@@ -398,7 +398,7 @@ func TestRelayEventTypes(t *testing.T) {
 }
 
 func TestRelayPolicyDecide(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	event := &RelayEvent{Event: &jwt.CAEPSessionRevoked{SecurityEventCommon: testRelayCommon()}}
 
 	t.Run("ShouldRelayNothingWithoutPolicy", func(t *testing.T) {

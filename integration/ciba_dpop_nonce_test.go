@@ -5,7 +5,6 @@
 package integration_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -473,7 +472,7 @@ func newCIBANonceFlow(t *testing.T, tc cibaNonceCase, configure func(config *oau
 func newCIBANonce(t *testing.T, config *oauth2.Config) (nonce string) {
 	t.Helper()
 
-	nonce, err := config.GetDPoPStrategy(context.Background()).NewDPoPNonce(context.Background())
+	nonce, err := config.GetDPoPStrategy(t.Context()).NewDPoPNonce(t.Context())
 	require.NoError(t, err)
 
 	return nonce

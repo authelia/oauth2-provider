@@ -159,7 +159,7 @@ func TestDPoPJKTIsBoundBeforeTheAuthorizationCodeSessionIsPersisted(t *testing.T
 
 	session := &oauth2.DefaultSession{Subject: "peter"}
 
-	_, err = provider.NewAuthorizeResponse(context.Background(), request, session)
+	_, err = provider.NewAuthorizeResponse(t.Context(), request, session)
 	require.NoError(t, err)
 
 	require.True(t, store.persisted)
@@ -199,7 +199,7 @@ func TestUnknownGrantTypeIsNotSatisfiedByTheDPoPHandler(t *testing.T) {
 	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 	r.Header.Set(consts.HeaderDPoP, proof)
 
-	_, err = provider.NewAccessRequest(context.Background(), r, &oauth2.DefaultSession{})
+	_, err = provider.NewAccessRequest(t.Context(), r, &oauth2.DefaultSession{})
 	require.Error(t, err)
 
 	assert.Equal(t, http.StatusBadRequest, oauth2.ErrorToRFC6749Error(err).CodeField)

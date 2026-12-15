@@ -342,9 +342,7 @@ func (r *Receiver) withdrawSecret(ctx context.Context, record *StreamRecord, cha
 		return
 	}
 
-	var terr *TransmitterError
-
-	if errors.As(cause, &terr) && (terr.Status < http.StatusMultipleChoices || terr.Status >= http.StatusInternalServerError) {
+	if terr, ok := errors.AsType[*TransmitterError](cause); ok && (terr.Status < http.StatusMultipleChoices || terr.Status >= http.StatusInternalServerError) {
 		return
 	}
 

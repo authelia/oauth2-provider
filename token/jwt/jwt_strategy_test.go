@@ -6,6 +6,7 @@ package jwt
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -31,20 +32,15 @@ func TestDefaultStrategy(t *testing.T) {
 
 	config := &testConfig{}
 
-	issuerRS256, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	issuerRS256 := mustRSAKey(t, 2048)
 
-	issuerES512, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
-	require.NoError(t, err)
+	issuerES512 := mustECDSAKey(t, elliptic.P521())
 
-	issuerES512enc, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
-	require.NoError(t, err)
+	issuerES512enc := mustECDSAKey(t, elliptic.P521())
 
-	clientES512, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
-	require.NoError(t, err)
+	clientES512 := mustECDSAKey(t, elliptic.P521())
 
-	clientES512enc, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
-	require.NoError(t, err)
+	clientES512enc := mustECDSAKey(t, elliptic.P521())
 
 	issuerJWKS := &jose.JSONWebKeySet{
 		Keys: []jose.JSONWebKey{
@@ -188,7 +184,7 @@ func TestDefaultStrategy(t *testing.T) {
 
 	key128 := make([]byte, 64)
 
-	_, err = rand.Read(key128)
+	_, err := rand.Read(key128)
 	require.NoError(t, err)
 
 	clientAsymmetric := &testClient{
@@ -387,15 +383,7 @@ func TestNestedJWTEncodeDecode(t *testing.T) {
 		"aud": []string{"test"},
 	}
 
-	providerStrategy := &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{
-			Keys: []jose.JSONWebKey{
-				testKeySigRSA,
-				testKeySigECDSA,
-			},
-		}),
-	}
+	providerStrategy := newTestStrategy(testKeySigRSA, testKeySigECDSA)
 
 	encodeClientRSA := &testClient{
 		id:     "test",
@@ -417,15 +405,7 @@ func TestNestedJWTEncodeDecode(t *testing.T) {
 	assert.NotEmpty(t, sig)
 	assert.NotEmpty(t, tokenString)
 
-	clientStrategy := &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{
-			Keys: []jose.JSONWebKey{
-				testKeyEncRSA,
-				testKeyEncECDSA,
-			},
-		}),
-	}
+	clientStrategy := newTestStrategy(testKeyEncRSA, testKeyEncECDSA)
 
 	decodeClientRSA := &testClient{
 		id:     "test",
@@ -472,15 +452,7 @@ func TestNestedJWTEncodeDecode(t *testing.T) {
 	assert.NotEmpty(t, sig)
 	assert.NotEmpty(t, tokenString)
 
-	clientStrategy = &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{
-			Keys: []jose.JSONWebKey{
-				testKeyEncRSA,
-				testKeyEncECDSA,
-			},
-		}),
-	}
+	clientStrategy = newTestStrategy(testKeyEncRSA, testKeyEncECDSA)
 
 	decodeClientECDSA := &testClient{
 		id:     "test",
@@ -536,34 +508,19 @@ func TestNestedJWTEncodeDecode(t *testing.T) {
 	require.NotNil(t, token)
 	assert.False(t, token.IsSignatureValid())
 
-	clientStrategy = &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{
-			Keys: []jose.JSONWebKey{
-				testKeyEncRSA,
-			},
-		}),
-	}
+	clientStrategy = newTestStrategy(testKeyEncRSA)
 
 	token, err = clientStrategy.Decode(t.Context(), tokenString, WithClient(decodeClientECDSA))
 
 	assert.Nil(t, token)
 	assert.EqualError(t, err, "Error occurred retrieving the JSON Web Key. The JSON Web Token uses signing key with kid 'test-ecdsa-enc' which was not found")
 
-	clientStrategy = &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{
-			Keys: []jose.JSONWebKey{
-				testKeyEncRSA,
-				{
-					Key:       k,
-					KeyID:     "test-ecdsa-enc",
-					Algorithm: string(jose.ECDH_ES_A128KW),
-					Use:       "enc",
-				},
-			},
-		}),
-	}
+	clientStrategy = newTestStrategy(testKeyEncRSA, jose.JSONWebKey{
+		Key:       k,
+		KeyID:     "test-ecdsa-enc",
+		Algorithm: string(jose.ECDH_ES_A128KW),
+		Use:       "enc",
+	})
 
 	token, err = clientStrategy.Decode(t.Context(), tokenString, WithClient(decodeClientECDSA))
 
@@ -588,15 +545,7 @@ func TestDefaultStrategy_DecodeEncryptedTokens(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			strategy := &DefaultStrategy{
-				Config: &testConfig{},
-				Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{
-					Keys: []jose.JSONWebKey{
-						testKeyEncRSA,
-						testKeyEncECDSA,
-					},
-				}),
-			}
+			strategy := newTestStrategy(testKeyEncRSA, testKeyEncECDSA)
 
 			client := &testClient{
 				id: "test",
@@ -609,7 +558,7 @@ func TestDefaultStrategy_DecodeEncryptedTokens(t *testing.T) {
 				csigned: true,
 			}
 
-			token, err := strategy.Decode(context.Background(), tc.have, WithClient(client))
+			token, err := strategy.Decode(t.Context(), tc.have, WithClient(client))
 			require.NoError(t, err)
 			require.NotNil(t, token)
 
@@ -642,7 +591,7 @@ func TestDefaultStrategy_EncodeWithIssuerSigningAlg(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			token, _, err := strategy.Encode(context.Background(), MapClaims{"sub": "a"}, WithIssuerSigningAlg(tc.alg))
+			token, _, err := strategy.Encode(t.Context(), MapClaims{"sub": "a"}, WithIssuerSigningAlg(tc.alg))
 			require.NoError(t, err)
 
 			parsed, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.RS256, jose.ES256})
@@ -677,7 +626,7 @@ func TestDefaultStrategy_EncodeWithIssuerSigningKeyID(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			token, _, err := strategy.Encode(context.Background(), MapClaims{"sub": "a"}, WithIssuerSigningAlg(tc.alg), WithIssuerSigningKeyID(tc.kid))
+			token, _, err := strategy.Encode(t.Context(), MapClaims{"sub": "a"}, WithIssuerSigningAlg(tc.alg), WithIssuerSigningKeyID(tc.kid))
 
 			if tc.err != "" {
 				require.Error(t, err)
@@ -790,10 +739,7 @@ func TestDefaultStrategy_Errors(t *testing.T) {
 	})
 
 	t.Run("EncodeShouldErrorOnMissingIssuerKey", func(t *testing.T) {
-		emptyStrategy := &DefaultStrategy{
-			Config: &testConfig{},
-			Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{}),
-		}
+		emptyStrategy := newTestStrategy()
 		_, _, err := emptyStrategy.Encode(t.Context(), MapClaims{})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "error occurred retrieving issuer jwk")
@@ -845,10 +791,7 @@ func TestDefaultStrategy_Errors(t *testing.T) {
 }
 
 func TestDefaultStrategy_EncodeAlgNone(t *testing.T) {
-	strategy := &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{testKeySigECDSA}}),
-	}
+	strategy := newTestStrategy(testKeySigECDSA)
 
 	jwks := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{testKeyPublicEncECDSA}}
 	claims := MapClaims{"sub": "john"}
@@ -919,10 +862,7 @@ func TestDefaultStrategy_EncodeAlgNone(t *testing.T) {
 }
 
 func TestDefaultStrategy_EncodeEncryptionKeyIDWithoutAlg(t *testing.T) {
-	strategy := &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{testKeySigECDSA}}),
-	}
+	strategy := newTestStrategy(testKeySigECDSA)
 
 	jwks := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{testKeyPublicEncECDSA}}
 
@@ -1052,17 +992,9 @@ func TestEncodeHeaderKeyID(t *testing.T) {
 }
 
 func TestDefaultStrategyDecodeAlgNone(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	key := mustRSAKey(t, 2048)
 
-	strategy := &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{
-			Keys: []jose.JSONWebKey{
-				{KeyID: "rs256-sig", Key: key, Use: JSONWebTokenUseSignature, Algorithm: string(jose.RS256)},
-			},
-		}),
-	}
+	strategy := newTestStrategy(jose.JSONWebKey{KeyID: "rs256-sig", Key: key, Use: JSONWebTokenUseSignature, Algorithm: string(jose.RS256)})
 
 	unsigned, err := NewWithClaims(SigningMethodNone, MapClaims{
 		"iss": "client-id",
@@ -1157,96 +1089,32 @@ func (f *testFetcher) Resolve(ctx context.Context, location string, _ bool) (jwk
 }
 
 func init() {
-	var (
-		key any
-		err error
-	)
+	testKeySigRSA, testKeyPublicSigRSA = mustTestKeyPair[*rsa.PrivateKey](testKeyBytesSigRSA, "test-rsa-sig", JSONWebTokenUseSignature, string(jose.RS256))
+	testKeyEncRSA, testKeyPublicEncRSA = mustTestKeyPair[*rsa.PrivateKey](testKeyBytesEncRSA, "test-rsa-enc", JSONWebTokenUseEncryption, string(jose.RSA_OAEP_256))
+	testKeySigECDSA, testKeyPublicSigECDSA = mustTestKeyPair[*ecdsa.PrivateKey](testKeyBytesSigECDSA, "test-ecdsa-sig", JSONWebTokenUseSignature, string(jose.ES256))
+	testKeyEncECDSA, testKeyPublicEncECDSA = mustTestKeyPair[*ecdsa.PrivateKey](testKeyBytesEncECDSA, "test-ecdsa-enc", JSONWebTokenUseEncryption, string(jose.ECDH_ES_A128KW))
+}
 
-	if key, err = x509.ParsePKCS8PrivateKey(testKeyBytesSigRSA); err != nil {
+func mustTestKeyPair[K interface{ Public() crypto.PublicKey }](der []byte, kid, use, alg string) (private, public jose.JSONWebKey) {
+	key, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
 		panic(err)
 	}
 
-	switch k := key.(type) {
-	case *rsa.PrivateKey:
-		testKeySigRSA = jose.JSONWebKey{
-			Key:       k,
-			KeyID:     "test-rsa-sig",
-			Use:       JSONWebTokenUseSignature,
-			Algorithm: string(jose.RS256),
-		}
-		testKeyPublicSigRSA = jose.JSONWebKey{
-			Key:       k.Public(),
-			KeyID:     "test-rsa-sig",
-			Use:       JSONWebTokenUseSignature,
-			Algorithm: string(jose.RS256),
-		}
-	default:
+	k, ok := key.(K)
+	if !ok {
 		panic("unsupported private key")
 	}
 
-	if key, err = x509.ParsePKCS8PrivateKey(testKeyBytesEncRSA); err != nil {
-		panic(err)
-	}
+	private = jose.JSONWebKey{Key: k, KeyID: kid, Use: use, Algorithm: alg}
+	public = jose.JSONWebKey{Key: k.Public(), KeyID: kid, Use: use, Algorithm: alg}
 
-	switch k := key.(type) {
-	case *rsa.PrivateKey:
-		testKeyEncRSA = jose.JSONWebKey{
-			Key:       k,
-			KeyID:     "test-rsa-enc",
-			Use:       JSONWebTokenUseEncryption,
-			Algorithm: string(jose.RSA_OAEP_256),
-		}
-		testKeyPublicEncRSA = jose.JSONWebKey{
-			Key:       k.Public(),
-			KeyID:     "test-rsa-enc",
-			Use:       JSONWebTokenUseEncryption,
-			Algorithm: string(jose.RSA_OAEP_256),
-		}
-	default:
-		panic("unsupported private key")
-	}
+	return private, public
+}
 
-	if key, err = x509.ParsePKCS8PrivateKey(testKeyBytesSigECDSA); err != nil {
-		panic(err)
-	}
-
-	switch k := key.(type) {
-	case *ecdsa.PrivateKey:
-		testKeySigECDSA = jose.JSONWebKey{
-			Key:       k,
-			KeyID:     "test-ecdsa-sig",
-			Use:       JSONWebTokenUseSignature,
-			Algorithm: string(jose.ES256),
-		}
-		testKeyPublicSigECDSA = jose.JSONWebKey{
-			Key:       k.Public(),
-			KeyID:     "test-ecdsa-sig",
-			Use:       JSONWebTokenUseSignature,
-			Algorithm: string(jose.ES256),
-		}
-	default:
-		panic("unsupported private key")
-	}
-
-	if key, err = x509.ParsePKCS8PrivateKey(testKeyBytesEncECDSA); err != nil {
-		panic(err)
-	}
-
-	switch k := key.(type) {
-	case *ecdsa.PrivateKey:
-		testKeyEncECDSA = jose.JSONWebKey{
-			Key:       k,
-			KeyID:     "test-ecdsa-enc",
-			Use:       JSONWebTokenUseEncryption,
-			Algorithm: string(jose.ECDH_ES_A128KW),
-		}
-		testKeyPublicEncECDSA = jose.JSONWebKey{
-			Key:       k.Public(),
-			KeyID:     "test-ecdsa-enc",
-			Use:       JSONWebTokenUseEncryption,
-			Algorithm: string(jose.ECDH_ES_A128KW),
-		}
-	default:
-		panic("unsupported private key")
+func newTestStrategy(keys ...jose.JSONWebKey) *DefaultStrategy {
+	return &DefaultStrategy{
+		Config: &testConfig{},
+		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: keys}),
 	}
 }

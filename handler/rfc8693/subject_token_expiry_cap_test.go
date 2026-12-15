@@ -15,7 +15,6 @@ import (
 
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
-	"authelia.com/provider/oauth2/handler/openid"
 	. "authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
@@ -255,33 +254,18 @@ func TestExchangedJWTLifetimeWithoutTheSubjectTokenExpiryCap(t *testing.T) {
 			if tc.typ == consts.TokenTypeRFC8693IDToken {
 				claims[consts.ClaimAudience] = []string{client.GetID()}
 
-				handler = &IDTokenTypeHandler{
-					Config:             cfg,
-					Strategy:           jwtStrategy,
-					IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-					ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-					Storage:            store,
-				}
+				handler = newIDTokenSubjectHandler(cfg, jwtStrategy, store)
 			} else {
 				claims[consts.ClaimIssuer] = "https://as.example.com"
 
 				handler = &CustomJWTTypeHandler{Config: cfg, Strategy: jwtStrategy, Storage: store}
 			}
 
-			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:     uuid.New().String(),
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterSubjectTokenType:   {tc.typ},
-						consts.FormParameterSubjectToken:       {createJWT(t.Context(), client, jwtStrategy, claims)},
-						consts.FormParameterRequestedTokenType: {tc.typ},
-					},
-					Session: newSpecSession("peter"),
-				},
-			}
+			request := newExchangeRequest(t, client, newSpecSession("peter"), url.Values{
+				consts.FormParameterSubjectTokenType:   {tc.typ},
+				consts.FormParameterSubjectToken:       {createJWT(t.Context(), client, jwtStrategy, claims)},
+				consts.FormParameterRequestedTokenType: {tc.typ},
+			})
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
 

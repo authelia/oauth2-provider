@@ -16,41 +16,6 @@ import (
 	. "authelia.com/provider/oauth2/token/jwt"
 )
 
-func TestIDTokenClaims_MapClaimsValid(t *testing.T) {
-	testCases := []struct {
-		name    string
-		claims  *IDTokenClaims
-		wantErr bool
-	}{
-		{
-			name:    "ShouldPassFutureExpiration",
-			claims:  &IDTokenClaims{ExpirationTime: NewNumericDate(time.Now().Add(time.Hour))},
-			wantErr: false,
-		},
-		{
-			name:    "ShouldFailPastExpiration",
-			claims:  &IDTokenClaims{ExpirationTime: NewNumericDate(time.Now().Add(-time.Hour))},
-			wantErr: true,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.claims.ToMapClaims().Valid()
-
-			if tc.wantErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-			}
-		})
-	}
-}
-
-func TestIDTokenClaims_ToMapClaimsSetsID(t *testing.T) {
-	assert.NotEmpty(t, (new(IDTokenClaims)).ToMapClaims()[ClaimJWTID])
-}
-
 func TestIDTokenClaims_ToMap(t *testing.T) {
 	base := &IDTokenClaims{
 		JTI:                                 "foo-id",

@@ -44,7 +44,7 @@ func ValidateClientIdentifierURL(id string) (err error) {
 		return errClientIdentifierURL("The client identifier '%s' contains a fragment component.", id)
 	}
 
-	for i := 0; i < len(id); i++ {
+	for i := range len(id) {
 		if id[i] <= ' ' || id[i] > '~' {
 			return errClientIdentifierURL("The client identifier %q contains a character which must be percent-encoded.", id)
 		}
@@ -74,7 +74,7 @@ func ValidateClientIdentifierURL(id string) (err error) {
 		return errClientIdentifierURL("The client identifier '%s' has the path component '/'.", id)
 	}
 
-	for _, segment := range strings.Split(parsed.EscapedPath(), "/") {
+	for segment := range strings.SplitSeq(parsed.EscapedPath(), "/") {
 		var decoded string
 
 		if decoded, err = url.PathUnescape(segment); err != nil {

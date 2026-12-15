@@ -4,6 +4,8 @@
 
 package jwt
 
+import "errors"
+
 // The ValidationError is an error implementation from Parse if token is not valid.
 type ValidationError struct {
 	Inner  error  // stores the error returned by external dependencies, i.e.: KeyFunc.
@@ -35,4 +37,17 @@ func (e *ValidationError) Has(verr uint32) bool {
 // IsExactly reports whether Errors is equal to verr, meaning no other validation error bits are set.
 func (e *ValidationError) IsExactly(verr uint32) bool {
 	return e.Errors == verr
+}
+
+func (e *ValidationError) add(text string, flag uint32) {
+	e.Inner = errors.New(text)
+	e.Errors |= flag
+}
+
+func (e *ValidationError) result() error {
+	if e.valid() {
+		return nil
+	}
+
+	return e
 }

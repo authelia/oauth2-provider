@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -57,16 +56,9 @@ func TestAccessTokenTypeHandlerRecordsTheSubjectRequester(t *testing.T) {
 					}
 
 					session := NewDefaultSession()
-					request := newSubjectRequesterExchange(client, form, session)
+					request := newExchangeRequest(t, client, session, form)
 
-					handler := &AccessTokenTypeHandler{
-						Config:               config,
-						AccessTokenLifespan:  5 * time.Minute,
-						RefreshTokenLifespan: 5 * time.Minute,
-						CoreStrategy:         coreStrategy,
-						ScopeStrategy:        config.ScopeStrategy,
-						Storage:              store,
-					}
+					handler := newAccessTokenTypeHandler(config, store, coreStrategy)
 
 					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
 
@@ -102,7 +94,7 @@ func TestRefreshTokenTypeHandlerRecordsTheSubjectRequester(t *testing.T) {
 			}
 
 			session := NewDefaultSession()
-			request := newSubjectRequesterExchange(ownRefreshTokenClient(client), form, session)
+			request := newExchangeRequest(t, ownRefreshTokenClient(client), session, form)
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(newLifetimeRefreshTokenHandler(config, coreStrategy, store).HandleTokenEndpointRequest(t.Context(), request)))
 
@@ -124,16 +116,4 @@ func TestDefaultSessionSubjectRequesterIsTransient(t *testing.T) {
 	cloned, ok := session.Clone().(*DefaultSession)
 	require.True(t, ok)
 	assert.Nil(t, cloned.GetSubjectRequester())
-}
-
-func newSubjectRequesterExchange(client oauth2.Client, form url.Values, session *DefaultSession) *oauth2.AccessRequest {
-	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  client,
-			Form:    form,
-			Session: session,
-		},
-	}
 }

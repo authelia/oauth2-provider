@@ -19,7 +19,7 @@ import (
 )
 
 func TestValidateBearerAuthorizationAudienceFallbackChain(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 
 	testCases := []struct {
@@ -95,7 +95,7 @@ func TestValidateBearerAuthorizationAudienceFallbackChain(t *testing.T) {
 }
 
 func TestValidateBearerAuthorizationScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 	auth := BearerAuthorization{Audiences: []string{"urn:aud"}, Scopes: []string{"urn:a", "urn:b"}}
 
@@ -140,7 +140,7 @@ func TestValidateBearerAuthorizationScope(t *testing.T) {
 }
 
 func TestValidateBearerAuthorizationCheckOrder(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 
 	_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(),
@@ -152,7 +152,7 @@ func TestValidateBearerAuthorizationCheckOrder(t *testing.T) {
 }
 
 func TestValidateBearerAuthorizationResourceIndicatorsCountAsAudience(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 
 	requester := NewRequest()
@@ -166,7 +166,7 @@ func TestValidateBearerAuthorizationResourceIndicatorsCountAsAudience(t *testing
 }
 
 func TestValidateBearerAuthorizationBinding(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldFailClosedOnUnverifiableDPoPBinding", func(t *testing.T) {
 		config := &Config{DPoPEnabled: true}
@@ -308,7 +308,7 @@ func TestValidateBearerAuthorizationBinding(t *testing.T) {
 }
 
 func TestValidateBearerAuthorizationBindingEnforcement(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth := BearerAuthorization{Audiences: []string{"urn:aud"}}
 
 	testCases := []struct {
@@ -523,7 +523,7 @@ func TestValidateBearerAuthorizationPassesEndpointsToTheDPoPCheck(t *testing.T) 
 
 	endpoints := []string{"https://auth.example.com/introspect", "https://mtls.auth.example.com/introspect"}
 
-	_, err := ValidateBearerAuthorization(context.Background(), config, nil, newBearerRequest(), requester, "token", BearerAuthorization{Endpoints: endpoints})
+	_, err := ValidateBearerAuthorization(t.Context(), config, nil, newBearerRequest(), requester, "token", BearerAuthorization{Endpoints: endpoints})
 	require.NoError(t, err)
 	assert.Equal(t, endpoints, strategy.alternates)
 }

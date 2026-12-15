@@ -58,7 +58,7 @@ func TestGenerateSigningAlgorithm(t *testing.T) {
 				signer:           &jwt.DefaultStrategy{Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: tc.keys})},
 			}
 
-			token, _, err := Generate(context.Background(), config, &registeredJARMClient{alg: tc.alg, kid: tc.kid}, nil, url.Values{"code": {"abc"}}, tc.opts...)
+			token, _, err := Generate(t.Context(), config, newRegisteredJARMClient(tc.alg, tc.kid), nil, url.Values{"code": {"abc"}}, tc.opts...)
 
 			if tc.err != "" {
 				assert.ErrorContains(t, err, tc.err)
@@ -117,13 +117,13 @@ func TestGenerateSignedResponseAlgValues(t *testing.T) {
 				permitted: tc.permitted,
 			}
 
-			var client Client = &registeredJARMClient{alg: tc.alg}
+			var client Client = newRegisteredJARMClient(tc.alg, "")
 
 			if tc.plain {
 				client = &plainJARMClient{Client: client}
 			}
 
-			token, _, err := Generate(context.Background(), config, client, nil, url.Values{"code": {"abc"}})
+			token, _, err := Generate(t.Context(), config, client, nil, url.Values{"code": {"abc"}})
 
 			if tc.err != "" {
 				assert.ErrorContains(t, err, tc.err)
@@ -185,17 +185,17 @@ func TestGenerateSigningAlgorithmNone(t *testing.T) {
 				permitted: tc.permitted,
 			}
 
-			var client Client = &registeredJARMClient{alg: tc.alg}
+			var client Client = newRegisteredJARMClient(tc.alg, "")
 
 			if tc.encrypted {
-				client = &encryptedJARMClient{registeredJARMClient: registeredJARMClient{alg: tc.alg}, jwks: jwks}
+				client = &encryptedJARMClient{stubClient: stubClient{id: "client-id", alg: tc.alg, encAlg: string(jose.ECDH_ES_A128KW), encEnc: string(jose.A128GCM), public: true}, jwks: jwks}
 			}
 
 			if tc.plain {
 				client = &plainJARMClient{Client: client}
 			}
 
-			token, signature, err := Generate(context.Background(), config, client, nil, url.Values{"code": {"abc"}})
+			token, signature, err := Generate(t.Context(), config, client, nil, url.Values{"code": {"abc"}})
 
 			assert.ErrorContains(t, err, "the algorithm 'none' is not allowed")
 			assert.Empty(t, token)
@@ -208,7 +208,7 @@ func TestSignedResponseAlgClientClientSecretExpiresAt(t *testing.T) {
 	expires := time.Now().Add(-time.Hour)
 
 	assert.Equal(t, expires, (&signedResponseAlgClient{JARMClient: &expiringJARMClient{expires: expires}}).GetClientSecretExpiresAt())
-	assert.True(t, (&signedResponseAlgClient{JARMClient: &registeredJARMClient{}}).GetClientSecretExpiresAt().IsZero())
+	assert.True(t, (&signedResponseAlgClient{JARMClient: newRegisteredJARMClient("", "")}).GetClientSecretExpiresAt().IsZero())
 }
 
 type plainJARMClient struct {
@@ -216,7 +216,7 @@ type plainJARMClient struct {
 }
 
 type expiringJARMClient struct {
-	registeredJARMClient
+	stubClient
 
 	expires time.Time
 }
@@ -243,44 +243,16 @@ func (c *realStrategyConfigurator) GetJWTSecuredAuthorizeResponseModeStrategy(_ 
 	return c.signer
 }
 
-type registeredJARMClient struct {
-	jwt.BaseClient
-
-	alg, kid string
-}
-
-func (c *registeredJARMClient) GetID() string { return "client-id" }
-
-func (c *registeredJARMClient) IsPublic() bool { return true }
-
-func (c *registeredJARMClient) GetAuthorizationSignedResponseKeyID() string { return c.kid }
-
-func (c *registeredJARMClient) GetAuthorizationSignedResponseAlg() string { return c.alg }
-
-func (c *registeredJARMClient) GetAuthorizationEncryptedResponseKeyID() string { return "" }
-
-func (c *registeredJARMClient) GetAuthorizationEncryptedResponseAlg() string { return "" }
-
-func (c *registeredJARMClient) GetAuthorizationEncryptedResponseEnc() string { return "" }
-
 type encryptedJARMClient struct {
-	registeredJARMClient
+	stubClient
 
 	jwks *jose.JSONWebKeySet
-}
-
-func (c *encryptedJARMClient) GetAuthorizationEncryptedResponseAlg() string {
-	return string(jose.ECDH_ES_A128KW)
-}
-
-func (c *encryptedJARMClient) GetAuthorizationEncryptedResponseEnc() string {
-	return string(jose.A128GCM)
 }
 
 func (c *encryptedJARMClient) GetJSONWebKeys() *jose.JSONWebKeySet { return c.jwks }
 
 func (c *encryptedJARMClient) GetJSONWebKeysURI() string { return "" }
 
-var (
-	_ jwt.JARMClient = (*registeredJARMClient)(nil)
-)
+func newRegisteredJARMClient(alg, kid string) *stubClient {
+	return &stubClient{id: "client-id", alg: alg, kid: kid, public: true}
+}

@@ -7,7 +7,6 @@ package compose
 import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/idjag"
-	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -34,12 +33,8 @@ func IDJAGIssueFactory(config oauth2.Configurator, storage any, strategy any) an
 // See: https://datatracker.ietf.org/doc/html/draft-parecki-oauth-jwt-dpop-grant-02
 func IDJAGRedeemFactory(config oauth2.Configurator, storage any, strategy any) any {
 	return &idjag.RedeemHandler{
-		Config:  config.(idjag.RedeemConfig),
-		Storage: storage.(idjag.RedeemStorage),
-		HandleHelper: &hoauth2.HandleHelper{
-			AccessTokenStrategy: strategy.(hoauth2.AccessTokenStrategy),
-			AccessTokenStorage:  storage.(hoauth2.AccessTokenStorage),
-			Config:              config,
-		},
+		Config:       config.(idjag.RedeemConfig),
+		Storage:      storage.(idjag.RedeemStorage),
+		HandleHelper: newHandleHelper(config, storage, strategy),
 	}
 }

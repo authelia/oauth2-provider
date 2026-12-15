@@ -74,9 +74,8 @@ func (f *Fosite) WriteIntrospectionError(ctx context.Context, rw http.ResponseWr
 
 		f.writeErrorJSONRFC(ctx, rw, rfc)
 	case isIntrospectionTokenConditionError(outer):
+		setNoStoreHeaders(rw.Header())
 		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-		rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-		rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 		_ = json.NewEncoder(rw).Encode(struct {
 			Active bool `json:"active"`
 		}{Active: false})
@@ -316,16 +315,14 @@ func (f *Fosite) writeIntrospectionResponse(ctx context.Context, rw http.Respons
 			return
 		}
 
+		setNoStoreHeaders(rw.Header())
 		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationTokenIntrospectionJWT)
-		rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-		rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 		rw.WriteHeader(http.StatusOK)
 
 		_, _ = rw.Write([]byte(token))
 	default:
+		setNoStoreHeaders(rw.Header())
 		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-		rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-		rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 		rw.WriteHeader(http.StatusOK)
 
 		_ = json.NewEncoder(rw).Encode(response)

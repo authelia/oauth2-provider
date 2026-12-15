@@ -184,7 +184,7 @@ func TestCapabilityMethodsAugmentingHandlersReturnNil(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			check := func(method capabilityMethod, get func(ctx context.Context) []string) {
 				if expected, ok := tc.expected[method]; ok {

@@ -30,7 +30,7 @@ import (
 func TestDeviceAuthorizeTokenEndpointHandlerGrantTypesSupported(t *testing.T) {
 	h := &DeviceAuthorizeTokenEndpointHandler{}
 
-	assert.Equal(t, []string{consts.GrantTypeOAuthDeviceCode}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.GrantTypeOAuthDeviceCode}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestDeviceAuthorizeCode_PopulateTokenEndpointResponseHMAC(t *testing.T) {
@@ -600,7 +600,7 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 				tc.setup(t, tc.requester, tc.deviceRequester)
 			}
 
-			err := h.HandleTokenEndpointRequest(context.Background(), tc.requester)
+			err := h.HandleTokenEndpointRequest(t.Context(), tc.requester)
 			if tc.err != "" {
 				require.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.err, "%+v", err)
 			} else {
@@ -851,7 +851,7 @@ func TestDeviceAuthorizeCodeTransactional_HandleTokenEndpointRequest(t *testing.
 			ctrl := gomock.NewController(t)
 			defer ctrl.Finish()
 
-			propagatedContext := context.Background()
+			propagatedContext := t.Context()
 
 			mockTransactional := mock.NewMockTransactional(ctrl)
 			mockCoreStore := mock.NewMockCoreStorage(ctrl)

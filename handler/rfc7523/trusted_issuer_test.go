@@ -302,7 +302,6 @@ func TestHandlerTrustedIssuer(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					f := newJWTBearerFixture(t, store.new())
 
-					f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 					f.requester.Form.Add(consts.FormParameterAssertion, tc.setup(f))
 
 					err := f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)
@@ -329,7 +328,6 @@ func TestHandlerTrustedIssuer(t *testing.T) {
 				f := newJWTBearerFixture(t, shared)
 				assertion := f.createTestAssertion(f.createStandardClaim(), keyID)
 
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Form.Add(consts.FormParameterAssertion, assertion)
 				f.mockAccessTokenStrategy.EXPECT().GenerateAccessToken(f.ctx, f.requester).Return(token, sig, nil)
 
@@ -354,7 +352,6 @@ func TestHandlerTrustedIssuer(t *testing.T) {
 				f := newJWTBearerFixture(t, shared)
 				assertion := f.createTestAssertion(f.createStandardClaim(), keyID)
 
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Form.Add(consts.FormParameterAssertion, assertion)
 				f.requester.RequestedScope = []string{"wider_scope"}
 
@@ -601,7 +598,6 @@ func TestHandlerStorageResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newJWTBearerMockFixture(t)
 
-			f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 			f.requester.Form.Add(consts.FormParameterAssertion, tc.setup(f))
 
 			err := f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)
@@ -633,8 +629,7 @@ func TestHandlerRefusesItsOwnGrants(t *testing.T) {
 			consts.TokenTypeRFC8693JWT: grantIssuerTokenType{issuer: issuer},
 		}
 
-		f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
-		f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(f.createStandardClaim(), keyID))
+		f.addAssertion(f.createStandardClaim())
 
 		return f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)
 	}

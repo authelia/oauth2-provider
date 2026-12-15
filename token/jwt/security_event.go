@@ -306,11 +306,11 @@ func isLanguageTag(tag string) bool {
 		return false
 	}
 
-	var unknown language.ValueError
-
 	// RFC 5646 §2.2.9: a well-formed tag whose subtags are not registered is still a language tag.
-	if _, err := language.Parse(tag); err != nil && !errors.As(err, &unknown) {
-		return false
+	if _, err := language.Parse(tag); err != nil {
+		if _, ok := errors.AsType[language.ValueError](err); !ok {
+			return false
+		}
 	}
 
 	return true

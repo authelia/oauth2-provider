@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -232,7 +231,7 @@ func TestEndpointClientAuthStrategyFallsBackToTheTokenEndpoint(t *testing.T) {
 				}
 			}
 
-			client, method, err := provider.AuthenticateClientWithAuthHandler(context.Background(), r, tc.form, tc.strategy)
+			client, method, err := provider.AuthenticateClientWithAuthHandler(t.Context(), r, tc.form, tc.strategy)
 
 			if tc.err != "" {
 				assert.Nil(t, client)

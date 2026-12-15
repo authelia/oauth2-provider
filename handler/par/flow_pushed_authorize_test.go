@@ -5,7 +5,6 @@
 package par_test
 
 import (
-	"context"
 	"net/url"
 	"strings"
 	"testing"
@@ -192,7 +191,7 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequest(t *testing.T) {
 
 			aresp := &oauth2.PushedAuthorizeResponse{}
 
-			err := handler.HandlePushedAuthorizeEndpointRequest(context.Background(), tc.areq, aresp)
+			err := handler.HandlePushedAuthorizeEndpointRequest(t.Context(), tc.areq, aresp)
 			if tc.err != "" {
 				require.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.err)
 			} else {
@@ -221,7 +220,7 @@ func TestPushedAuthorizeHandlerRejectsResourceRegisteredOnlyAsAudience(t *testin
 
 	handler := PushedAuthorizeHandler{Storage: storage.NewMemoryStore(), Config: &oauth2.Config{}}
 
-	err := handler.HandlePushedAuthorizeEndpointRequest(context.Background(), request, &oauth2.PushedAuthorizeResponse{})
+	err := handler.HandlePushedAuthorizeEndpointRequest(t.Context(), request, &oauth2.PushedAuthorizeResponse{})
 
 	assert.ErrorIs(t, err, oauth2.ErrInvalidTarget)
 }

@@ -6,6 +6,7 @@ package oauth2_test
 
 import (
 	"context"
+	"maps"
 	"math"
 	"net/url"
 	"testing"
@@ -182,7 +183,7 @@ func TestNewAuthorizeResponse(t *testing.T) {
 			handlers := make([]*mock.MockAuthorizeEndpointHandler, tc.handlers)
 
 			endpointHandlers := make(AuthorizeEndpointHandlers, tc.handlers)
-			for i := 0; i < tc.handlers; i++ {
+			for i := range tc.handlers {
 				handlers[i] = mock.NewMockAuthorizeEndpointHandler(ctrl)
 				endpointHandlers[i] = handlers[i]
 			}
@@ -193,7 +194,7 @@ func TestNewAuthorizeResponse(t *testing.T) {
 
 			tc.mock(handlers, ar)
 
-			actual, err := provider.NewAuthorizeResponse(context.Background(), ar, new(DefaultSession))
+			actual, err := provider.NewAuthorizeResponse(t.Context(), ar, new(DefaultSession))
 
 			if tc.expected != "" {
 				assert.Nil(t, actual)
@@ -236,9 +237,7 @@ func TestGetRequestedMaxAge(t *testing.T) {
 			request := NewAuthorizeRequest()
 			request.Client = tc.client
 
-			for key, values := range tc.form {
-				request.Form[key] = values
-			}
+			maps.Copy(request.Form, tc.form)
 
 			actual, ok, err := GetRequestedMaxAge(request)
 
@@ -352,11 +351,9 @@ func TestNewAuthorizeResponseEnforcesAuthenticationRequirements(t *testing.T) {
 			request.Client = &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "foo"}, DefaultACRValues: tc.defaults, DefaultMaxAge: tc.maxAge}
 			request.SetClaims(tc.claims)
 
-			for key, values := range tc.form {
-				request.Form[key] = values
-			}
+			maps.Copy(request.Form, tc.form)
 
-			_, err := provider.NewAuthorizeResponse(context.Background(), request, tc.session)
+			_, err := provider.NewAuthorizeResponse(t.Context(), request, tc.session)
 
 			if tc.expected != nil {
 				require.ErrorIs(t, err, tc.expected)

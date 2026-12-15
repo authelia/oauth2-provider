@@ -20,13 +20,7 @@ import (
 )
 
 func TestRevokeRotatedRefreshToken(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	owner := &oauth2.DefaultClient{ID: "foo", GrantTypes: oauth2.Arguments{consts.GrantTypeRefreshToken}, Scopes: []string{"foo", consts.ScopeOffline}}
 

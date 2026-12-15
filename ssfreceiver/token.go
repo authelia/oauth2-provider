@@ -136,9 +136,8 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 		jwt.ValidateTimeFunc(func() time.Time { return now }),
 		jwt.ValidateSecurityEventReceiver(),
 	); err != nil {
-		var fault *jwt.ValidationError
-
-		if !errors.As(err, &fault) {
+		fault, ok := errors.AsType[*jwt.ValidationError](err)
+		if !ok {
 			return reject(errSetClaims)
 		}
 
@@ -347,9 +346,8 @@ func compactAlgorithm(token string) (alg string, ok bool) {
 // decryptFault returns the SetError for an encrypted SET the strategy did not decrypt, or the error when the key of
 // the Receiver could not be looked up for a reason that is not a fault of the SET.
 func decryptFault(cause error) (serr *SetError, err error) {
-	var fault *jwt.ValidationError
-
-	if !errors.As(cause, &fault) {
+	fault, ok := errors.AsType[*jwt.ValidationError](cause)
+	if !ok {
 		return nil, fmt.Errorf("ssfreceiver: the security event token could not be decrypted: %w", cause)
 	}
 
@@ -357,18 +355,13 @@ func decryptFault(cause error) (serr *SetError, err error) {
 		return errSetNotDecrypted, nil
 	}
 
-	var (
-		source *jwt.IssuerKeyError
-		lookup *jwt.JWKLookupError
-	)
-
 	// The key provider of the Receiver failed, which is not a fault of the SET.
-	if errors.As(fault.Inner, &source) {
+	if _, ok = errors.AsType[*jwt.IssuerKeyError](fault.Inner); ok {
 		return nil, fmt.Errorf("ssfreceiver: the decryption key of the receiver could not be resolved: %w", fault.Inner)
 	}
 
 	// The Receiver has no key for the 'kid' and 'alg'.
-	if errors.As(fault.Inner, &lookup) {
+	if _, ok = errors.AsType[*jwt.JWKLookupError](fault.Inner); ok {
 		return errSetDecryptionKey, nil
 	}
 
@@ -383,9 +376,8 @@ func decryptFault(cause error) (serr *SetError, err error) {
 // decodeFault returns the SetError for a signed SET the strategy did not decode, or the error when the key could not
 // be resolved for a reason that is not a fault of the SET.
 func decodeFault(cause error) (serr *SetError, err error) {
-	var fault *jwt.ValidationError
-
-	if !errors.As(cause, &fault) {
+	fault, ok := errors.AsType[*jwt.ValidationError](cause)
+	if !ok {
 		return nil, fmt.Errorf("ssfreceiver: the security event token could not be decoded: %w", cause)
 	}
 

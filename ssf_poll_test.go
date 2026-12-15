@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	. "authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/internal/consts"
 )
 
 func TestSSFPoll(t *testing.T) {
@@ -93,14 +92,14 @@ func TestSSFPoll(t *testing.T) {
 
 	t.Run("PausedAndDisabledAccepted", func(t *testing.T) {
 		for _, status := range []string{SSFStreamStatusPaused, SSFStreamStatusDisabled} {
-			require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, status, ""))
+			require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, status, ""))
 			require.Equal(t, status, h.stored(t, "a", id).Status)
 
 			_, err := h.parsePoll("application/json", `{}`, id)
 			assert.NoError(t, err, status)
 		}
 
-		require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, SSFStreamStatusEnabled, ""))
+		require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, SSFStreamStatusEnabled, ""))
 	})
 
 	t.Run("ShouldParse", func(t *testing.T) {
@@ -255,7 +254,7 @@ func TestSSFPollResponse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rw := httptest.NewRecorder()
 
-			h.provider.WriteSSFPollResponse(context.Background(), rw, tc.sets, tc.more)
+			h.provider.WriteSSFPollResponse(t.Context(), rw, tc.sets, tc.more)
 
 			assert.Equal(t, http.StatusOK, rw.Code)
 			assert.JSONEq(t, tc.want, rw.Body.String())
@@ -266,26 +265,12 @@ func TestSSFPollResponse(t *testing.T) {
 	}
 }
 
-func (h *ssfHandlerHarness) newPollRequest(client, method, contentType, body string) *http.Request {
-	r := httptest.NewRequest(method, ssfPollURL, strings.NewReader(body))
-
-	if client != "" {
-		r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
-	}
-
-	if contentType != "" {
-		r.Header.Set(consts.HeaderContentType, contentType)
-	}
-
-	return r
-}
-
 func (h *ssfHandlerHarness) parsePoll(contentType, body, streamID string) (*SSFPollRequest, error) {
-	return h.provider.NewSSFPollRequest(context.Background(), h.newPollRequest("a", http.MethodPost, contentType, body), &DefaultSession{}, streamID)
+	return h.provider.NewSSFPollRequest(context.Background(), h.newRequest("a", http.MethodPost, ssfPollURL, contentType, body), &DefaultSession{}, streamID)
 }
 
 func (h *ssfHandlerHarness) doPoll(client, method, contentType, body, streamID string) *httptest.ResponseRecorder {
-	r := h.newPollRequest(client, method, contentType, body)
+	r := h.newRequest(client, method, ssfPollURL, contentType, body)
 	ctx := context.Background()
 	rw := httptest.NewRecorder()
 

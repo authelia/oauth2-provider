@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -234,7 +233,7 @@ func TestNewAuthorizeRequestErrorResponseMode(t *testing.T) {
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			ar, err := provider.NewAuthorizeRequest(context.Background(), r)
+			ar, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 			if tc.err == nil {
 				require.NoError(t, ErrorToDebugRFC6749Error(err))

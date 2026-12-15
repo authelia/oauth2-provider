@@ -29,7 +29,7 @@ import (
 func TestRefreshTokenGrantHandlerSupported(t *testing.T) {
 	h := &RefreshTokenGrantHandler{}
 
-	assert.Equal(t, []string{consts.GrantTypeRefreshToken}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.GrantTypeRefreshToken}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestRefreshFlow_HandleTokenEndpointRequestHMAC(t *testing.T) {
@@ -609,7 +609,7 @@ func TestRefreshFlowTransactional_HandleTokenEndpointRequest(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			defer ctrl.Finish()
 
-			ctx := context.Background()
+			ctx := t.Context()
 			mockTransactional := mock.NewMockTransactional(ctrl)
 			mockRevocationStore := mock.NewMockTokenRevocationStorage(ctrl)
 			request := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
@@ -670,7 +670,7 @@ func TestRefreshFlow_PopulateTokenEndpointResponse(t *testing.T) {
 				areq.Form.Add(consts.FormParameterRefreshToken, token)
 			},
 			check: func(t *testing.T, areq *oauth2.AccessRequest, aresp *oauth2.AccessResponse) {
-				signature := strategy.RefreshTokenSignature(context.Background(), areq.Form.Get(consts.FormParameterRefreshToken))
+				signature := strategy.RefreshTokenSignature(t.Context(), areq.Form.Get(consts.FormParameterRefreshToken))
 
 				_, err := store.GetRefreshTokenSession(t.Context(), signature, nil)
 				require.Error(t, err)
@@ -724,13 +724,7 @@ func TestRefreshFlow_PopulateTokenEndpointResponse(t *testing.T) {
 func TestRefreshFlow_WithoutRotation(t *testing.T) {
 	strategy := &hmacshaStrategy
 
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	clients := []struct {
 		name     string
@@ -815,13 +809,7 @@ func TestRefreshFlow_WithoutRotation(t *testing.T) {
 func TestRefreshFlow_WithoutRotationKeepsTheOriginalGrant(t *testing.T) {
 	strategy := &hmacshaStrategy
 
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	const (
 		audienceA, audienceB = "https://a.example.com", "https://b.example.com"
@@ -918,13 +906,7 @@ func TestRefreshFlow_WithoutRotationKeepsTheOriginalGrant(t *testing.T) {
 func TestRefreshFlow_RotatesUnboundPublicClientTokens(t *testing.T) {
 	strategy := &hmacshaStrategy
 
-	for _, s := range []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	} {
+	for _, s := range memoryStoreCases[TokenRevocationStorage]() {
 		t.Run(s.name, func(t *testing.T) {
 			store := s.new()
 
@@ -1001,13 +983,7 @@ func TestRefreshFlow_MaximumLifespan(t *testing.T) {
 		{"ShouldNotLimitWhenTheClientOptsOut", time.Hour * 24, -1, 0, 0, time.Hour},
 	}
 
-	for _, s := range []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	} {
+	for _, s := range memoryStoreCases[TokenRevocationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := s.new()
@@ -1225,13 +1201,7 @@ func TestRefreshFlow_MaximumLifespanSessionWithoutDeadline(t *testing.T) {
 func TestRefreshFlow_WithoutRotationRefusesARefreshTokenRevokedDuringTheRequest(t *testing.T) {
 	strategy := &hmacshaStrategy
 
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	for _, s := range stores {
 		t.Run(s.name, func(t *testing.T) {
@@ -1341,7 +1311,7 @@ func TestRefreshFlow_ConcurrentReplayCaughtAtPopulateRevokesTheGrant(t *testing.
 }
 
 func TestRefreshFlowTransactional_PopulateTokenEndpointResponse(t *testing.T) {
-	propagatedContext := context.Background()
+	propagatedContext := t.Context()
 
 	type transactionalStore struct {
 		storage.Transactional
@@ -2124,13 +2094,7 @@ func TestRefreshFlow_AuthorizationDetails(t *testing.T) {
 	narrowed := oauth2.AuthorizationDetails{{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{testRARActionStatus}, Identifier: new(testRARIdentifierEnriched)}}
 	wide := oauth2.AuthorizationDetails{{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{testRARActionCancel}}}
 
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	testCases := []struct {
 		name             string
@@ -2247,13 +2211,7 @@ func TestRefreshFlow_AuthorizationDetailsRecheckTypes(t *testing.T) {
 
 	granted := oauth2.AuthorizationDetails{{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{testRARActionInitiate}}}
 
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	newClient := func(types []string) oauth2.Client {
 		return &internal.AuthorizationDetailsClient{
@@ -2346,13 +2304,7 @@ func TestRefreshFlow_CarriesClaimsRequest(t *testing.T) {
 
 	claims := &oauth2.ClaimsRequest{UserInfo: map[string]*oauth2.ClaimRequest{"email": {Essential: true}}}
 
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	for _, s := range stores {
 		t.Run(s.name, func(t *testing.T) {
@@ -2419,13 +2371,7 @@ func TestRefreshFlow_CarriesClaimsRequest(t *testing.T) {
 func TestRefreshFlow_ReusedRefreshTokenIsBoundToTheClient(t *testing.T) {
 	strategy := &hmacshaStrategy
 
-	stores := []struct {
-		name string
-		new  func() TokenRevocationStorage
-	}{
-		{"MemoryStore", func() TokenRevocationStorage { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() TokenRevocationStorage { return storage.NewHydratingMemoryStore() }},
-	}
+	stores := memoryStoreCases[TokenRevocationStorage]()
 
 	testCases := []struct {
 		name    string

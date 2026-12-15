@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -47,13 +46,9 @@ func (f *Fosite) WriteRFC7591ClientRegistrationError(ctx context.Context, rw htt
 }
 
 func (f *Fosite) writeClientRegistrationResponse(ctx context.Context, rw http.ResponseWriter, responder ClientRegistrationResponder) {
-	headers := responder.GetHeader()
-	for header := range headers {
-		rw.Header().Set(header, headers.Get(header))
-	}
+	setHeaders(rw.Header(), responder.GetHeader())
 
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	code := responder.GetStatusCode()
@@ -64,15 +59,7 @@ func (f *Fosite) writeClientRegistrationResponse(ctx context.Context, rw http.Re
 		return
 	}
 
-	data, err := json.Marshal(responder.ToMap())
-	if err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
-	rw.WriteHeader(code)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, code, responder.ToMap())
 }
 
 // writeClientRegistrationError writes an error response shared by the RFC 7591 client registration endpoint and the
@@ -84,8 +71,7 @@ func (f *Fosite) writeClientRegistrationResponse(ctx context.Context, rw http.Re
 // 'resource_metadata' parameter only when r is not nil. When r included no token the 401 carries the challenge alone,
 // without a body (RFC 6750 Section 3.1).
 func (f *Fosite) writeClientRegistrationError(ctx context.Context, rw http.ResponseWriter, r *http.Request, requester Requester, err error, configuration bool) {
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	rfc := ErrorToRFC6749Error(err).WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).
@@ -123,15 +109,7 @@ func (f *Fosite) writeClientRegistrationError(ctx context.Context, rw http.Respo
 		}
 	}
 
-	data, merr := json.Marshal(rfc)
-	if merr != nil {
-		f.writeFallbackJSONError(ctx, rw, merr)
-
-		return
-	}
-
-	rw.WriteHeader(rfc.CodeField)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, rfc.CodeField, rfc)
 }
 
 // clientConfigurationChallenge returns the Bearer challenge of the RFC 7592 client configuration endpoint, with the

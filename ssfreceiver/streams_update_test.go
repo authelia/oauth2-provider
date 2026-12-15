@@ -68,11 +68,7 @@ func TestReceiverUpdateStream(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(http.StatusOK, tx.configuration(map[string]any{
 							"events_requested":   []string{testEventType2},
@@ -124,11 +120,7 @@ func TestReceiverUpdateStream(t *testing.T) {
 			})
 
 			t.Run("ShouldSendChangedPushDelivery", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, _ := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, tx.configuration(map[string]any{"delivery": map[string]any{"method": oauth2.SSFDeliveryMethodPush, "endpoint_url": testOtherPushURL}}))
 
@@ -155,11 +147,7 @@ func TestReceiverUpdateStream(t *testing.T) {
 			})
 
 			t.Run("ShouldStoreThePollEndpointWhenTheDeliveryBecomesPoll", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, tx.configuration(map[string]any{"delivery": tx.pollDelivery()}))
 
@@ -192,11 +180,7 @@ func TestReceiverUpdateStream(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						updated, err := receiver.UpdateStream(t.Context(), tx.URL, testStreamID, tc.update)
 
@@ -216,11 +200,7 @@ func TestReceiverReplaceStream(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
 			t.Run("ShouldSendFullDeliveryOnReplace", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, tx.configuration(map[string]any{
 					"delivery":         map[string]any{"method": oauth2.SSFDeliveryMethodPush, "endpoint_url": testOtherPushURL},
@@ -261,11 +241,7 @@ func TestReceiverReplaceStream(t *testing.T) {
 			})
 
 			t.Run("ShouldSendTheStoredDeliveryAgain", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, tx.configuration(nil))
 
@@ -327,11 +303,7 @@ func TestReceiverReplaceStream(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						replaced, err := receiver.ReplaceStream(t.Context(), tx.URL, testStreamID, tc.replacement)
 
@@ -381,11 +353,7 @@ func TestReceiverChangeStreamRefusedResponse(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(http.StatusOK, tx.configuration(map[string]any{
 							"iss":                "https://other.example.com",
@@ -437,14 +405,10 @@ func TestReceiverChangeStreamRefusedResponse(t *testing.T) {
 			})
 
 			t.Run("ShouldReturnAppliedWhenTheRecordIsNotStored", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, _ := newTestStoredStream(t, st)
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-					_ = receiver.Store.DeleteSSFReceiverStream(context.Background(), tx.URL, testStreamID)
+					_ = receiver.Store.DeleteSSFReceiverStream(t.Context(), tx.URL, testStreamID)
 
 					writeTestStream(w, http.StatusOK, tx.configuration(nil))
 				})
@@ -464,11 +428,7 @@ func TestReceiverChangeStream(t *testing.T) {
 		for _, change := range testStreamChanges() {
 			t.Run(st.name+"/"+change.name, func(t *testing.T) {
 				t.Run("ShouldCheckIssuerOnUpdateAndReplace", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
-
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+					tx, receiver, record := newTestStoredStream(t, st)
 
 					tx.answer(http.StatusOK, tx.configuration(map[string]any{"iss": "https://other.example.com", "events_delivered": []string{testEventType4}}))
 
@@ -491,11 +451,7 @@ func TestReceiverChangeStream(t *testing.T) {
 				t.Run("ShouldStoreSentMembersWhenResponseIsNotRead", func(t *testing.T) {
 					for _, unread := range testUnreadResponses() {
 						t.Run(unread.name, func(t *testing.T) {
-							tx := newTestStreamTransmitter(t)
-							receiver := tx.receiver(st)
-							record := newTestStreamRecord(tx.URL)
-
-							require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+							tx, receiver, record := newTestStoredStream(t, st)
 
 							unread.arrange(t, tx, receiver)
 
@@ -514,11 +470,7 @@ func TestReceiverChangeStream(t *testing.T) {
 				})
 
 				t.Run("ShouldKeepRecordWhenRequestIsNotAnswered", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
-
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+					tx, receiver, record := newTestStoredStream(t, st)
 
 					tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 						if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
@@ -536,11 +488,7 @@ func TestReceiverChangeStream(t *testing.T) {
 				})
 
 				t.Run("ShouldReturnPendingOn202AndKeepRecord", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
-
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+					tx, receiver, record := newTestStoredStream(t, st)
 
 					tx.answer(http.StatusAccepted, tx.configuration(map[string]any{"events_delivered": []string{testEventType4}}))
 
@@ -667,14 +615,10 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 				})
 
 				t.Run("ShouldReturnTheStoredRecord", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
-
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+					tx, receiver, _ := newTestStoredStream(t, st)
 
 					tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-						assert.NoError(t, receiver.Store.UpdateSSFReceiverStreamStatus(context.Background(), tx.URL, testStreamID, oauth2.SSFStreamStatusPaused, "event"))
+						assert.NoError(t, receiver.Store.UpdateSSFReceiverStreamStatus(t.Context(), tx.URL, testStreamID, oauth2.SSFStreamStatusPaused, "event"))
 
 						writeTestStream(w, http.StatusOK, tx.configuration(nil))
 					})
@@ -691,11 +635,7 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 				})
 
 				t.Run("ShouldStoreWhenTheContextIsDoneAfterTheResponse", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
-
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+					tx, receiver, _ := newTestStoredStream(t, st)
 
 					tx.answer(http.StatusOK, tx.configuration(nil))
 
@@ -759,11 +699,7 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 
 					for _, tc := range testCases {
 						t.Run(tc.name, func(t *testing.T) {
-							tx := newTestStreamTransmitter(t)
-							receiver := tx.receiver(st)
-							record := newTestStreamRecord(tx.URL)
-
-							require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+							tx, receiver, record := newTestStoredStream(t, st)
 
 							status := http.StatusOK
 							extra := map[string]any{}
@@ -1288,11 +1224,7 @@ func TestReceiverChangeStreamPushEndpointConflict(t *testing.T) {
 	for _, st := range testStores() {
 		for _, tc := range testCases {
 			t.Run(st.name+"/"+tc.name, func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), newTestRecord(testIssuer, "other", testOtherPushURL)))
 
 				changed, err := tc.change(t.Context(), receiver, tx.URL)
@@ -1391,11 +1323,7 @@ func TestReceiverDeleteStream(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(tc.status, nil)
 

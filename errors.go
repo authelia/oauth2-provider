@@ -607,6 +607,18 @@ func (f *Fosite) writeFallbackJSONError(ctx context.Context, rw http.ResponseWri
 	writeFallbackJSONError(ctx, f.Config, rw, err)
 }
 
+func (f *Fosite) writeJSON(ctx context.Context, rw http.ResponseWriter, code int, value any) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		f.writeFallbackJSONError(ctx, rw, err)
+
+		return
+	}
+
+	rw.WriteHeader(code)
+	_, _ = rw.Write(data)
+}
+
 func writeFallbackJSONError(ctx context.Context, config SendDebugMessagesToClientsProvider, rw http.ResponseWriter, err error) {
 	if config.GetSendDebugMessagesToClients(ctx) {
 		http.Error(rw, fmt.Sprintf(errJSONFormatDebug, errServerErrorName, errServerErrorDescription, EscapeJSONString(err.Error())), http.StatusInternalServerError)

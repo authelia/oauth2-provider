@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -122,7 +121,7 @@ func TestFosite_NewRFC8628UserAuthorizeResponse_SessionBinding(t *testing.T) {
 
 			provider := &Fosite{Config: &Config{}}
 
-			responder, err := provider.NewRFC8628UserAuthorizeResponse(context.Background(), requester, session)
+			responder, err := provider.NewRFC8628UserAuthorizeResponse(t.Context(), requester, session)
 
 			require.NoError(t, err)
 			require.NotNil(t, responder)

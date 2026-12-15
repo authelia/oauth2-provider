@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -84,7 +83,7 @@ func TestJWTProfileAccessTokenRequiredClaims(t *testing.T) {
 				request.GrantResource(value)
 			}
 
-			token, _, err := strategy.GenerateAccessToken(context.Background(), request)
+			token, _, err := strategy.GenerateAccessToken(t.Context(), request)
 
 			if tc.err != "" {
 				assert.ErrorIs(t, err, oauth2.ErrServerError)
@@ -170,7 +169,7 @@ func TestJWTProfileAccessTokenAuthenticationContext(t *testing.T) {
 			request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
 			request.Client = tc.client
 
-			token, _, err := strategy.GenerateAccessToken(context.Background(), request)
+			token, _, err := strategy.GenerateAccessToken(t.Context(), request)
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
 			payload, err := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])

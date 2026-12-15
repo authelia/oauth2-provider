@@ -136,9 +136,7 @@ func isInteroperabilityProfileKey(key *jose.JSONWebKey) bool {
 }
 
 func signingKeyError(err error) error {
-	var lookup *jwt.JWKLookupError
-
-	if errors.As(err, &lookup) {
+	if lookup, ok := errors.AsType[*jwt.JWKLookupError](err); ok {
 		return fmt.Errorf("%w: %s", ErrSigningKey, lookup.Description)
 	}
 

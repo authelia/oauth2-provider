@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -38,7 +37,7 @@ func TestPARDPoPProofIsTreatedAsDPoPJKT(t *testing.T) {
 
 	r := newPARRequest(defaultPARForm(), signPARProof(t, key, "par-1", parEndpoint, nil))
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	requester, err := provider.NewPushedAuthorizeRequest(ctx, r)
 	require.NoError(t, err)
@@ -93,7 +92,7 @@ func TestPARDPoPProofAndDPoPJKT(t *testing.T) {
 
 		r := newPARRequest(form, signPARProof(t, key, "par-match", parEndpoint, nil))
 
-		requester, err := provider.NewPushedAuthorizeRequest(context.Background(), r)
+		requester, err := provider.NewPushedAuthorizeRequest(t.Context(), r)
 		require.NoError(t, err)
 
 		assert.Equal(t, jkt, requester.GetRequestForm().Get(consts.FormParameterDPoPJKT))
@@ -109,7 +108,7 @@ func TestPARDPoPProofAndDPoPJKT(t *testing.T) {
 
 		r := newPARRequest(form, signPARProof(t, key, "par-mismatch", parEndpoint, nil))
 
-		_, err := provider.NewPushedAuthorizeRequest(context.Background(), r)
+		_, err := provider.NewPushedAuthorizeRequest(t.Context(), r)
 		require.Error(t, err)
 
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'dpop_jkt' parameter does not match the thumbprint of the public key in the DPoP proof.")
@@ -153,7 +152,7 @@ func TestPARDPoPProofRejections(t *testing.T) {
 
 			r := newPARRequest(defaultPARForm(), tc.proofs(t, newPARProofKey(t))...)
 
-			_, err := provider.NewPushedAuthorizeRequest(context.Background(), r)
+			_, err := provider.NewPushedAuthorizeRequest(t.Context(), r)
 			require.Error(t, err)
 
 			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.expected)
@@ -169,7 +168,7 @@ func TestPARDPoPWithoutStrategy(t *testing.T) {
 
 		r := newPARRequest(defaultPARForm(), signPARProof(t, newPARProofKey(t), "par-no-strategy", parEndpoint, nil))
 
-		requester, err := provider.NewPushedAuthorizeRequest(context.Background(), r)
+		requester, err := provider.NewPushedAuthorizeRequest(t.Context(), r)
 		require.Error(t, err)
 
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. The request contains a DPoP proof but the DPoP strategy needed to verify it is not configured.")
@@ -184,7 +183,7 @@ func TestPARDPoPWithoutStrategy(t *testing.T) {
 		form := defaultPARForm()
 		form.Set(consts.FormParameterDPoPJKT, "kM1FTfCFVzO9tGKBVBEAWCVoWZ2WcOK1EbSPxNjQfSw")
 
-		requester, err := provider.NewPushedAuthorizeRequest(context.Background(), newPARRequest(form))
+		requester, err := provider.NewPushedAuthorizeRequest(t.Context(), newPARRequest(form))
 		require.NoError(t, err)
 
 		assert.Equal(t, "kM1FTfCFVzO9tGKBVBEAWCVoWZ2WcOK1EbSPxNjQfSw", requester.GetRequestForm().Get(consts.FormParameterDPoPJKT))
@@ -198,7 +197,7 @@ func TestPARDPoPWithoutStrategy(t *testing.T) {
 		form := defaultPARForm()
 		form.Set(consts.FormParameterDPoPJKT, "not-a-thumbprint")
 
-		_, err := provider.NewPushedAuthorizeRequest(context.Background(), newPARRequest(form))
+		_, err := provider.NewPushedAuthorizeRequest(t.Context(), newPARRequest(form))
 		require.Error(t, err)
 
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is 43 characters long.")
@@ -212,7 +211,7 @@ func TestPARWithoutDPoPProofIsUnaffected(t *testing.T) {
 		form := defaultPARForm()
 		form.Set(consts.FormParameterDPoPJKT, "kM1FTfCFVzO9tGKBVBEAWCVoWZ2WcOK1EbSPxNjQfSw")
 
-		requester, err := provider.NewPushedAuthorizeRequest(context.Background(), newPARRequest(form))
+		requester, err := provider.NewPushedAuthorizeRequest(t.Context(), newPARRequest(form))
 		require.NoError(t, err)
 
 		assert.Equal(t, "kM1FTfCFVzO9tGKBVBEAWCVoWZ2WcOK1EbSPxNjQfSw", requester.GetRequestForm().Get(consts.FormParameterDPoPJKT))
@@ -224,7 +223,7 @@ func TestPARWithoutDPoPProofIsUnaffected(t *testing.T) {
 		form := defaultPARForm()
 		form.Set(consts.FormParameterDPoPJKT, "not-a-thumbprint")
 
-		_, err := provider.NewPushedAuthorizeRequest(context.Background(), newPARRequest(form))
+		_, err := provider.NewPushedAuthorizeRequest(t.Context(), newPARRequest(form))
 		require.Error(t, err)
 
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is 43 characters long.")
@@ -233,7 +232,7 @@ func TestPARWithoutDPoPProofIsUnaffected(t *testing.T) {
 	t.Run("ShouldAcceptNoDPoPAtAll", func(t *testing.T) {
 		provider, _, _ := newPARProvider(t, false)
 
-		requester, err := provider.NewPushedAuthorizeRequest(context.Background(), newPARRequest(defaultPARForm()))
+		requester, err := provider.NewPushedAuthorizeRequest(t.Context(), newPARRequest(defaultPARForm()))
 		require.NoError(t, err)
 
 		assert.Empty(t, requester.GetRequestForm().Get(consts.FormParameterDPoPJKT))
@@ -245,7 +244,7 @@ func TestPARDPoPNonceChallenge(t *testing.T) {
 
 	key := newPARProofKey(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := provider.NewPushedAuthorizeRequest(ctx, newPARRequest(defaultPARForm(), signPARProof(t, key, "par-nonce-1", parEndpoint, nil)))
 	require.Error(t, err)

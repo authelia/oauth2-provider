@@ -574,7 +574,7 @@ func TestReceiverDiscoverCache(t *testing.T) {
 			wg.Go(func() {
 				issuer := fmt.Sprintf("%s/%d", server.URL, i%4)
 
-				configuration, err := receiver.Discover(context.Background(), issuer)
+				configuration, err := receiver.Discover(t.Context(), issuer)
 
 				if assert.NoError(t, err) {
 					assert.Equal(t, issuer, configuration.Issuer)

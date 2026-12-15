@@ -288,165 +288,84 @@ func TestRequestSetRequestedResource(t *testing.T) {
 	}
 }
 
-func TestRequestAppendRequestedScope(t *testing.T) {
+func TestRequestAddArguments(t *testing.T) {
+	accessors := []struct {
+		name string
+		set  func(r *Request, values Arguments)
+		add  func(r *Request, value string)
+		get  func(r *Request) Arguments
+	}{
+		{
+			name: "AppendRequestedScope",
+			set:  func(r *Request, values Arguments) { r.RequestedScope = values },
+			add:  func(r *Request, value string) { r.AppendRequestedScope(value) },
+			get:  func(r *Request) Arguments { return r.GetRequestedScopes() },
+		},
+		{
+			name: "AppendRequestedAudience",
+			set:  func(r *Request, values Arguments) { r.RequestedAudience = values },
+			add:  func(r *Request, value string) { r.AppendRequestedAudience(value) },
+			get:  func(r *Request) Arguments { return r.GetRequestedAudience() },
+		},
+		{
+			name: "GrantScope",
+			set:  func(r *Request, values Arguments) { r.GrantedScope = values },
+			add:  func(r *Request, value string) { r.GrantScope(value) },
+			get:  func(r *Request) Arguments { return r.GetGrantedScopes() },
+		},
+		{
+			name: "GrantAudience",
+			set:  func(r *Request, values Arguments) { r.GrantedAudience = values },
+			add:  func(r *Request, value string) { r.GrantAudience(value) },
+			get:  func(r *Request) Arguments { return r.GetGrantedAudience() },
+		},
+	}
+
 	testCases := []struct {
 		name     string
 		initial  Arguments
-		appends  []string
+		adds     []string
 		expected Arguments
 	}{
 		{
-			name:     "ShouldAppendToEmptyScopes",
+			name:     "ShouldAddToEmpty",
 			initial:  nil,
-			appends:  []string{"read"},
+			adds:     []string{"read"},
 			expected: Arguments{"read"},
 		},
 		{
-			name:     "ShouldAppendMultipleScopes",
+			name:     "ShouldAddMultiple",
 			initial:  Arguments{"read"},
-			appends:  []string{"write", "delete"},
+			adds:     []string{"write", "delete"},
 			expected: Arguments{"read", "write", "delete"},
 		},
 		{
-			name:     "ShouldNotAppendDuplicateScope",
+			name:     "ShouldNotAddDuplicate",
 			initial:  Arguments{"read"},
-			appends:  []string{"read"},
+			adds:     []string{"read"},
 			expected: Arguments{"read"},
 		},
 		{
-			name:     "ShouldNotAppendDuplicateWithExisting",
+			name:     "ShouldNotAddDuplicateWithExisting",
 			initial:  Arguments{"read", "write"},
-			appends:  []string{"write"},
+			adds:     []string{"write"},
 			expected: Arguments{"read", "write"},
 		},
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			r := &Request{RequestedScope: tc.initial}
-			for _, s := range tc.appends {
-				r.AppendRequestedScope(s)
-			}
+	for _, accessor := range accessors {
+		for _, tc := range testCases {
+			t.Run(accessor.name+"/"+tc.name, func(t *testing.T) {
+				r := &Request{}
+				accessor.set(r, tc.initial)
 
-			assert.Equal(t, tc.expected, r.GetRequestedScopes())
-		})
-	}
-}
+				for _, value := range tc.adds {
+					accessor.add(r, value)
+				}
 
-func TestRequestAppendRequestedAudience(t *testing.T) {
-	testCases := []struct {
-		name     string
-		initial  Arguments
-		appends  []string
-		expected Arguments
-	}{
-		{
-			name:     "ShouldAppendToEmptyAudience",
-			initial:  nil,
-			appends:  []string{"aud-1"},
-			expected: Arguments{"aud-1"},
-		},
-		{
-			name:     "ShouldAppendMultipleAudiences",
-			initial:  Arguments{"aud-1"},
-			appends:  []string{"aud-2", "aud-3"},
-			expected: Arguments{"aud-1", "aud-2", "aud-3"},
-		},
-		{
-			name:     "ShouldNotAppendDuplicateAudience",
-			initial:  Arguments{"aud-1"},
-			appends:  []string{"aud-1"},
-			expected: Arguments{"aud-1"},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			r := &Request{RequestedAudience: tc.initial}
-			for _, a := range tc.appends {
-				r.AppendRequestedAudience(a)
-			}
-
-			assert.Equal(t, tc.expected, r.GetRequestedAudience())
-		})
-	}
-}
-
-func TestRequestGrantScope(t *testing.T) {
-	testCases := []struct {
-		name     string
-		initial  Arguments
-		grants   []string
-		expected Arguments
-	}{
-		{
-			name:     "ShouldGrantToEmptyScopes",
-			initial:  nil,
-			grants:   []string{"read"},
-			expected: Arguments{"read"},
-		},
-		{
-			name:     "ShouldGrantMultipleScopes",
-			initial:  Arguments{"read"},
-			grants:   []string{"write", "delete"},
-			expected: Arguments{"read", "write", "delete"},
-		},
-		{
-			name:     "ShouldNotGrantDuplicateScope",
-			initial:  Arguments{"read"},
-			grants:   []string{"read"},
-			expected: Arguments{"read"},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			r := &Request{GrantedScope: tc.initial}
-			for _, s := range tc.grants {
-				r.GrantScope(s)
-			}
-
-			assert.Equal(t, tc.expected, r.GetGrantedScopes())
-		})
-	}
-}
-
-func TestRequestGrantAudience(t *testing.T) {
-	testCases := []struct {
-		name     string
-		initial  Arguments
-		grants   []string
-		expected Arguments
-	}{
-		{
-			name:     "ShouldGrantToEmptyAudience",
-			initial:  nil,
-			grants:   []string{"aud-1"},
-			expected: Arguments{"aud-1"},
-		},
-		{
-			name:     "ShouldGrantMultipleAudiences",
-			initial:  Arguments{"aud-1"},
-			grants:   []string{"aud-2", "aud-3"},
-			expected: Arguments{"aud-1", "aud-2", "aud-3"},
-		},
-		{
-			name:     "ShouldNotGrantDuplicateAudience",
-			initial:  Arguments{"aud-1"},
-			grants:   []string{"aud-1"},
-			expected: Arguments{"aud-1"},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			r := &Request{GrantedAudience: tc.initial}
-			for _, a := range tc.grants {
-				r.GrantAudience(a)
-			}
-
-			assert.Equal(t, tc.expected, r.GetGrantedAudience())
-		})
+				assert.Equal(t, tc.expected, accessor.get(r))
+			})
+		}
 	}
 }
 

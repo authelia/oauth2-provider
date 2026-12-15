@@ -13,8 +13,6 @@ import (
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/par"
-	"authelia.com/provider/oauth2/handler/rfc8705"
-	"authelia.com/provider/oauth2/handler/rfc9449"
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
@@ -40,8 +38,8 @@ func ValidateFAPI2SecurityProfileClientSupport(ctx context.Context, config oauth
 	v := &fapi2Violations{}
 
 	v.clientSupportAuthorization(ctx, config)
-	v.clientSupportSenderConstrained(ctx, config)
-	v.clientSupportCryptography(ctx, config, strategies)
+	v.senderConstrainedHandlers(ctx, config)
+	v.signers(ctx, config, strategies, fapi2SectionCryptography, oauth2.FAPI2SecurityProfileSigningAlgValues, false)
 	v.clientSupportResourceServer(ctx, config)
 
 	return errors.Join(v.errs...)
@@ -76,19 +74,13 @@ func ValidateFAPI2SecurityProfileClient(client oauth2.Client) (err error) {
 }
 
 func (v *fapi2Violations) clientSupportAuthorization(ctx context.Context, config oauth2.Configurator) {
-	if config.GetIssuer(ctx) == "" {
-		v.fail(fapi2SectionAuthorizationEndpoint, "the 'iss' authorization response parameter must be returned, but Issuer is not set")
-	}
+	v.issParameter(ctx, config, fapi2SectionAuthorizationEndpoint, false)
 
-	if p, ok := config.(oauth2.ResponseModeParameterHandlerProvider); !ok || !fapi2Registered[*oauth2.RFC9207ResponseModeParameterHandler](p.GetResponseModeParameterHandlers(ctx)) {
-		v.fail(fapi2SectionAuthorizationEndpoint, "the 'iss' authorization response parameter must be returned, but the RFC 9207 response mode parameter handler is not registered")
-	}
-
-	if !fapi2Registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx)) {
+	if !registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx)) {
 		v.fail(fapi2SectionAuthorizationEndpoint, "authorization requests must be pushed, but the pushed authorization request handler is not registered")
 	}
 
-	if !fapi2Registered[*hoauth2.AuthorizeExplicitGrantHandler](config.GetAuthorizeEndpointHandlers(ctx)) {
+	if !registered[*hoauth2.AuthorizeExplicitGrantHandler](config.GetAuthorizeEndpointHandlers(ctx)) {
 		v.fail(fapi2SectionAuthorizationEndpoint, "the response type must be 'code', but the authorization code grant handler is not registered")
 	}
 
@@ -98,30 +90,6 @@ func (v *fapi2Violations) clientSupportAuthorization(ctx context.Context, config
 		return slices.Contains(oauth2.FAPI2SecurityProfileClientAuthMethods, method)
 	}) {
 		v.fail(fapi2SectionGeneral, "the token endpoint accepts the client authentication methods '%s', none of which is permitted", strings.Join(methods, "', '"))
-	}
-}
-
-func (v *fapi2Violations) clientSupportSenderConstrained(ctx context.Context, config oauth2.Configurator) {
-	dpop, mtls := config.GetDPoPEnabled(ctx), config.GetMTLSEnabled(ctx)
-
-	if !dpop && !mtls {
-		v.fail(fapi2SectionGeneral, "access tokens must be sender-constrained by DPoP or mTLS, but neither is enabled")
-	}
-
-	if mtls && !fapi2Registered[*rfc8705.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
-		v.fail(fapi2SectionGeneral, "mTLS is enabled, but the mTLS certificate-bound access token handler is not registered")
-	}
-
-	if !dpop {
-		return
-	}
-
-	if !fapi2Registered[*rfc9449.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
-		v.fail(fapi2SectionGeneral, "DPoP is enabled, but the DPoP token endpoint handler is not registered")
-	}
-
-	if p, ok := config.(oauth2.AuthorizeEndpointBindingHandlersProvider); !ok || !fapi2Registered[*rfc9449.AuthorizeHandler](p.GetAuthorizeEndpointBindingHandlers(ctx)) {
-		v.fail(fapi2SectionGeneral, "DPoP is enabled, but the DPoP authorization code binding handler is not registered")
 	}
 }
 
@@ -135,15 +103,5 @@ func (v *fapi2Violations) clientSupportResourceServer(ctx context.Context, confi
 		v.fail(fapi2SectionResourceServer, "the revocation status of access tokens must be verified, but the stateless JWT introspection handler has no Clients to recognize a FAPI 2.0 client by")
 	case !stateful:
 		v.fail(fapi2SectionResourceServer, "the revocation status of access tokens must be verified, but the stateless JWT introspection handler is registered without a storage-backed one")
-	}
-}
-
-func (v *fapi2Violations) clientSupportCryptography(ctx context.Context, config oauth2.Configurator, strategies []any) {
-	for _, signer := range fapi2Signers(ctx, config, strategies) {
-		if algs := signer.algs(ctx); len(algs) != 0 && !slices.ContainsFunc(algs, func(alg string) bool {
-			return slices.Contains(oauth2.FAPI2SecurityProfileSigningAlgValues, alg)
-		}) {
-			v.fail(fapi2SectionCryptography, "the %s signing algorithms '%s' include none permitted", signer.name, strings.Join(algs, "', '"))
-		}
 	}
 }

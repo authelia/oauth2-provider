@@ -9,10 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -246,26 +244,17 @@ func (e *cimdEnv) introspect(t *testing.T, token string) (status int, body map[s
 func (e *cimdEnv) form(t *testing.T, path string, form url.Values, authenticate bool) (status int, body map[string]any) {
 	t.Helper()
 
-	request, err := http.NewRequest(http.MethodPost, e.provider.URL+path, strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	request.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
+	request := newFormRequest(t, e.provider.URL+path, form)
 
 	if authenticate {
 		request.SetBasicAuth("introspector", testClientSecret)
 	}
 
-	response, err := http.DefaultClient.Do(request)
-	require.NoError(t, err)
-
-	defer response.Body.Close()
-
-	data, err := io.ReadAll(response.Body)
-	require.NoError(t, err)
+	status, data := doRequest(t, request)
 
 	body = map[string]any{}
 
 	require.NoError(t, json.Unmarshal(data, &body), "Got body: %s", string(data))
 
-	return response.StatusCode, body
+	return status, body
 }

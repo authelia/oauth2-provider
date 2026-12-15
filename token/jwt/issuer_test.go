@@ -168,8 +168,7 @@ func TestNewDefaultIssuerUnverifiedFromJWKS(t *testing.T) {
 func TestNewDefaultIssuerRS256(t *testing.T) {
 	rsaKey := mustRSAKey(t, 2048)
 	smallRSAKey := mustRSAKey(t, 1024)
-	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
+	ecKey := mustECDSAKey(t, elliptic.P256())
 
 	testCases := []struct {
 		name    string
@@ -289,6 +288,15 @@ func mustRSAKey(t *testing.T, bits int) *rsa.PrivateKey {
 	t.Helper()
 
 	key, err := rsa.GenerateKey(rand.Reader, bits)
+	require.NoError(t, err)
+
+	return key
+}
+
+func mustECDSAKey(t *testing.T, curve elliptic.Curve) *ecdsa.PrivateKey {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(curve, rand.Reader)
 	require.NoError(t, err)
 
 	return key

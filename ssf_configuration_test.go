@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,7 +18,7 @@ func TestWriteSSFConfiguration(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteSSFConfiguration(context.Background(), rw, &SSFConfiguration{
+	provider.WriteSSFConfiguration(t.Context(), rw, &SSFConfiguration{
 		SpecVersion:              SSFSpecVersion,
 		Issuer:                   "https://tr.example.com",
 		JWKSURI:                  "https://tr.example.com/jwks.json",
@@ -62,7 +61,7 @@ func TestWriteSSFConfigurationOmitsEmpty(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteSSFConfiguration(context.Background(), rw, &SSFConfiguration{Issuer: "https://tr.example.com", JWKSURI: "https://tr.example.com/jwks.json"})
+	provider.WriteSSFConfiguration(t.Context(), rw, &SSFConfiguration{Issuer: "https://tr.example.com", JWKSURI: "https://tr.example.com/jwks.json"})
 
 	assert.Equal(t, http.StatusOK, rw.Code)
 	assert.JSONEq(t, `{"issuer":"https://tr.example.com","jwks_uri":"https://tr.example.com/jwks.json"}`, rw.Body.String())
@@ -85,7 +84,7 @@ func TestWriteSSFConfigurationShouldRefuseInvalidMetadata(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteSSFConfiguration(context.Background(), rw, tc.configuration)
+			provider.WriteSSFConfiguration(t.Context(), rw, tc.configuration)
 
 			assert.Equal(t, http.StatusInternalServerError, rw.Code)
 			assert.Equal(t, "no-store", rw.Header().Get("Cache-Control"))
@@ -184,7 +183,7 @@ func TestValidateSSFConfiguration(t *testing.T) {
 				config.SSF = nil
 			}
 
-			err := (&Fosite{Config: config}).ValidateSSFConfiguration(context.Background(), tc.configuration)
+			err := (&Fosite{Config: config}).ValidateSSFConfiguration(t.Context(), tc.configuration)
 
 			if tc.err == "" {
 				assert.NoError(t, err)
@@ -309,7 +308,7 @@ func TestValidateSSFConfigurationForIssuer(t *testing.T) {
 
 					provider := &Fosite{Config: &Config{Issuer: expected, SSF: &SSFConfig{EnforceCAEPInteroperabilityProfile: tc.profile}}}
 
-					wrapped := provider.ValidateSSFConfiguration(context.Background(), tc.configuration)
+					wrapped := provider.ValidateSSFConfiguration(t.Context(), tc.configuration)
 
 					if tc.err == "" {
 						assert.NoError(t, err)

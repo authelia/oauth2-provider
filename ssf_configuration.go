@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -57,16 +56,9 @@ func (f *Fosite) WriteSSFConfiguration(ctx context.Context, rw http.ResponseWrit
 		return
 	}
 
-	data, err := json.Marshal(configuration)
-	if err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
 	rw.Header().Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
 
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, http.StatusOK, configuration)
 }
 
 // ValidateSSFConfiguration returns an error matching ErrServerError for Transmitter Configuration Metadata that must

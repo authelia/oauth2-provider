@@ -138,7 +138,7 @@ func TestNewUserinfoRequest(t *testing.T) {
 					})
 			}
 
-			requester, err := provider.NewUserinfoRequest(context.Background(), r, &DefaultSession{})
+			requester, err := provider.NewUserinfoRequest(t.Context(), r, &DefaultSession{})
 			require.NotNil(t, requester)
 
 			if tc.code == 0 {
@@ -152,7 +152,7 @@ func TestNewUserinfoRequest(t *testing.T) {
 			require.Error(t, err)
 
 			rw := httptest.NewRecorder()
-			provider.WriteUserinfoError(context.Background(), rw, requester, err)
+			provider.WriteUserinfoError(t.Context(), rw, requester, err)
 
 			assert.Equal(t, tc.code, rw.Code)
 			assert.Equal(t, consts.CacheControlNoStore, rw.Header().Get(consts.HeaderCacheControl))
@@ -227,7 +227,7 @@ func TestNewUserinfoRequestSenderConstrained(t *testing.T) {
 					return AccessToken, nil
 				})
 
-			_, err := provider.NewUserinfoRequest(context.Background(), r, &DefaultSession{})
+			_, err := provider.NewUserinfoRequest(t.Context(), r, &DefaultSession{})
 
 			if !tc.err {
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
@@ -268,7 +268,7 @@ func TestNewUserinfoRequestDPoPProofUsesTheRegistration(t *testing.T) {
 			return AccessToken, nil
 		})
 
-	_, err := provider.NewUserinfoRequest(context.Background(), r, &DefaultSession{})
+	_, err := provider.NewUserinfoRequest(t.Context(), r, &DefaultSession{})
 
 	require.ErrorIs(t, err, ErrInvalidDPoPProof)
 	assert.Equal(t, Client(registered), strategy.client)
@@ -496,12 +496,12 @@ func TestWriteUserinfoResponse(t *testing.T) {
 			}
 
 			requester := &UserinfoRequest{
-				AccessRequester: &AccessRequest{Request: Request{Client: registered, Session: &DefaultSession{}}},
+				AccessRequester: &AccessRequest{Client: registered, Session: &DefaultSession{}},
 				Client:          registered,
 			}
 
 			rw := httptest.NewRecorder()
-			provider.WriteUserinfoResponse(context.Background(), rw, requester, tc.claims)
+			provider.WriteUserinfoResponse(t.Context(), rw, requester, tc.claims)
 
 			assert.Equal(t, tc.code, rw.Code)
 			assert.Equal(t, consts.CacheControlNoStore, rw.Header().Get(consts.HeaderCacheControl))
@@ -553,12 +553,12 @@ func TestWriteUserinfoResponseShouldFetchTheJWKSOfADocumentClientWithTheDocument
 			}
 
 			requester := &UserinfoRequest{
-				AccessRequester: &AccessRequest{Request: Request{Client: client, Session: &DefaultSession{}}},
+				AccessRequester: &AccessRequest{Client: client, Session: &DefaultSession{}},
 				Client:          client,
 			}
 
 			rw := httptest.NewRecorder()
-			provider.WriteUserinfoResponse(context.Background(), rw, requester, &UserinfoClaims{Subject: "pairwise-sub"})
+			provider.WriteUserinfoResponse(t.Context(), rw, requester, &UserinfoClaims{Subject: "pairwise-sub"})
 
 			require.Equal(t, http.StatusOK, rw.Code)
 
@@ -579,7 +579,7 @@ func TestWriteUserinfoResponseShouldRejectUnresolvedRequest(t *testing.T) {
 	provider, _ := newUserinfoProvider(nil, nil)
 
 	rw := httptest.NewRecorder()
-	provider.WriteUserinfoResponse(context.Background(), rw, &UserinfoRequest{}, &UserinfoClaims{Subject: "sub"})
+	provider.WriteUserinfoResponse(t.Context(), rw, &UserinfoRequest{}, &UserinfoClaims{Subject: "sub"})
 
 	assert.Equal(t, http.StatusInternalServerError, rw.Code)
 }
@@ -814,11 +814,11 @@ func TestNewUserinfoRequestDPoP(t *testing.T) {
 			}
 
 			if tc.replay {
-				_, err := provider.NewUserinfoRequest(context.Background(), newRequest(), &DefaultSession{})
+				_, err := provider.NewUserinfoRequest(t.Context(), newRequest(), &DefaultSession{})
 				require.NoError(t, err)
 			}
 
-			requester, err := provider.NewUserinfoRequest(context.Background(), newRequest(), &DefaultSession{})
+			requester, err := provider.NewUserinfoRequest(t.Context(), newRequest(), &DefaultSession{})
 			require.NotNil(t, requester)
 
 			rw := httptest.NewRecorder()
@@ -827,7 +827,7 @@ func TestNewUserinfoRequestDPoP(t *testing.T) {
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
 				assert.Equal(t, registered, requester.GetClient())
 
-				provider.WriteUserinfoResponse(context.Background(), rw, requester, &UserinfoClaims{Subject: "sub"})
+				provider.WriteUserinfoResponse(t.Context(), rw, requester, &UserinfoClaims{Subject: "sub"})
 
 				assert.Equal(t, http.StatusOK, rw.Code)
 
@@ -836,7 +836,7 @@ func TestNewUserinfoRequestDPoP(t *testing.T) {
 
 					require.NotEmpty(t, issued)
 					assert.NotEqual(t, f.issued, issued)
-					assert.NoError(t, config.DPoPStrategy.ValidateDPoPNonce(context.Background(), issued))
+					assert.NoError(t, config.DPoPStrategy.ValidateDPoPNonce(t.Context(), issued))
 				} else {
 					assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
 				}
@@ -850,7 +850,7 @@ func TestNewUserinfoRequestDPoP(t *testing.T) {
 				assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.hint)
 			}
 
-			provider.WriteUserinfoError(context.Background(), rw, requester, err)
+			provider.WriteUserinfoError(t.Context(), rw, requester, err)
 
 			assert.Equal(t, tc.code, rw.Code)
 			assert.Equal(t, consts.ContentTypeApplicationJSON, rw.Header().Get(consts.HeaderContentType))
@@ -876,7 +876,7 @@ func TestNewUserinfoRequestDPoP(t *testing.T) {
 				issued := rw.Header().Get(consts.HeaderDPoPNonce)
 
 				require.NotEmpty(t, issued)
-				assert.NoError(t, config.DPoPStrategy.ValidateDPoPNonce(context.Background(), issued))
+				assert.NoError(t, config.DPoPStrategy.ValidateDPoPNonce(t.Context(), issued))
 			} else {
 				assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
 			}
@@ -1041,7 +1041,7 @@ func (f *userinfoDPoPFixture) nonce(t *testing.T) string {
 
 	var err error
 
-	f.issued, err = f.strategy.NewDPoPNonce(context.Background())
+	f.issued, err = f.strategy.NewDPoPNonce(t.Context())
 	require.NoError(t, err)
 
 	return f.issued

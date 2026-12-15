@@ -5,7 +5,6 @@
 package storage_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -21,7 +20,7 @@ import (
 )
 
 func TestMemoryStoreIDJAG(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store := storage.NewMemoryStore()
 	client := &oauth2.DefaultClient{ID: idjagTestClient}
 	request := &oauth2.AccessRequest{Request: oauth2.Request{Client: client}}

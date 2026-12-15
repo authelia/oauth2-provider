@@ -19,7 +19,7 @@ import (
 )
 
 func TestFositeNewRFC7592ClientConfigurationRequest(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldRejectEmptyClientID", func(t *testing.T) {
 		strategy := &recordingEndpointAuth{

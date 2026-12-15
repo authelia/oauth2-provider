@@ -32,7 +32,7 @@ func TestIssueInternalAccessResponseMatchesTokenEndpoint(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := &pipelineTestHandler{grants: map[string]pipelineTestGrant{"stored": tc.grant}}
 			provider := newPipelineTestProvider(handler, &Config{})
-			ctx := context.Background()
+			ctx := t.Context()
 
 			form := url.Values{
 				consts.FormParameterGrantType:         {pipelineTestGrantType},
@@ -76,13 +76,13 @@ func TestIssueInternalAccessResponseRejectsUnhandledGrant(t *testing.T) {
 	requester.GrantTypes = Arguments{"urn:test:params:grant-type:unknown"}
 	requester.Client = &DefaultClient{ID: "client"}
 
-	_, err := provider.issueInternalAccessResponse(context.Background(), requester)
+	_, err := provider.issueInternalAccessResponse(t.Context(), requester)
 	assert.ErrorIs(t, err, ErrUnsupportedGrantType)
 }
 
 func TestIsInternalIssuance(t *testing.T) {
-	assert.False(t, IsInternalIssuance(context.Background()))
-	assert.True(t, IsInternalIssuance(context.WithValue(context.Background(), internalIssuanceKey{}, true)))
+	assert.False(t, IsInternalIssuance(t.Context()))
+	assert.True(t, IsInternalIssuance(context.WithValue(t.Context(), internalIssuanceKey{}, true)))
 }
 
 func TestInternalIssuanceSenderConstraintFromSession(t *testing.T) {
@@ -131,7 +131,7 @@ func TestInternalIssuanceSenderConstraintFromSession(t *testing.T) {
 			requester.Form = url.Values{consts.FormParameterAuthorizationCode: {"stored"}}
 			requester.Client = &DefaultClient{ID: "client"}
 
-			response, err := provider.issueInternalAccessResponse(context.Background(), requester)
+			response, err := provider.issueInternalAccessResponse(t.Context(), requester)
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
@@ -244,7 +244,7 @@ func TestInternalIssuanceCrossDeviceSenderConstraintFromSession(t *testing.T) {
 				requester.Client = tc.client
 			}
 
-			response, err := provider.issueInternalAccessResponse(context.Background(), requester)
+			response, err := provider.issueInternalAccessResponse(t.Context(), requester)
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)

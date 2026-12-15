@@ -23,16 +23,12 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
 			t.Run("ShouldStoreStateBeforeRequest", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				var during *ssfreceiver.StreamRecord
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-					during, _ = receiver.Store.GetSSFReceiverStream(context.Background(), tx.URL, testStreamID)
+					during, _ = receiver.Store.GetSSFReceiverStream(t.Context(), tx.URL, testStreamID)
 
 					w.WriteHeader(http.StatusNoContent)
 				})
@@ -163,11 +159,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldReturnThrottledOn429", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 					w.Header().Set("Retry-After", "30")
@@ -204,11 +196,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(tc.status, nil)
 
@@ -236,11 +224,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			t.Run("ShouldAcceptAny2xxAndKeepState", func(t *testing.T) {
 				for _, status := range []int{http.StatusOK, http.StatusAccepted, http.StatusNoContent} {
 					t.Run(http.StatusText(status), func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 							w.WriteHeader(status)
@@ -262,11 +246,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			t.Run("ShouldKeepStateWhenRequestMayBeProcessed", func(t *testing.T) {
 				for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
 					t.Run(http.StatusText(status), func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(status, nil)
 
@@ -289,11 +269,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldKeepStateWhenResponseIsNotRead", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				_, err := receiver.Discover(t.Context(), tx.URL)
 				require.NoError(t, err)
@@ -312,11 +288,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldClearStateWhenRequestFailsThoughContextIsDone", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				ctx := tx.cancelAfterResponse(t, receiver)
 
@@ -330,11 +302,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldClearStateWhenRequestIsNotSent", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				_, err := receiver.Discover(t.Context(), tx.URL)
 				require.NoError(t, err)
@@ -351,11 +319,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldKeepStateWhenRequestIsNotAnswered", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 					conn, _, err := w.(http.Hijacker).Hijack()
@@ -435,11 +399,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldNotRequestWhenStateIsNotStored", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				receiver.Store = testVerificationStore{Storage: receiver.Store, failRequest: true}
 
@@ -451,11 +411,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldReturnBothErrorsWhenStateIsNotCleared", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, _ := newTestStoredStream(t, st)
 
 				receiver.Store = testVerificationStore{Storage: receiver.Store, failWithdraw: true}
 

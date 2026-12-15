@@ -173,6 +173,10 @@ func (c *userinfoUnsignedClient) IsClientIDMetadataDocumentClient() (is bool) {
 	return jwt.IsClientIDMetadataDocumentClient(c.UserInfoClient)
 }
 
+func (c *userinfoUnsignedClient) GetOpenIDFederationRegistrationType() (registration string) {
+	return jwt.OpenIDFederationRegistrationType(c.UserInfoClient)
+}
+
 func (c *userinfoUnsignedClient) GetClientSecretExpiresAt() (expires time.Time) {
 	if client, ok := c.UserInfoClient.(jwt.ExpiringClientSecretClient); ok {
 		return client.GetClientSecretExpiresAt()

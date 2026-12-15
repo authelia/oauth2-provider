@@ -15,6 +15,22 @@ import (
 
 // NewPushedAuthorizeRequest validates the request and produces an AuthorizeRequester object that can be stored.
 //
+// A client registered through OpenID Federation automatic registration must authenticate with private_key_jwt or
+// self_signed_tls_client_auth, or send no client credentials and a Request Object which one of its keys signed,
+// otherwise the error is ErrInvalidClient. A request without client credentials has the 'client_id' and 'request'
+// parameters alone, otherwise the error is ErrInvalidRequest, and is not accepted from a client held to a FAPI 1.0
+// or FAPI 2.0 profile. The Request Object stands in for client authentication, so the ClientAuthenticationStrategy is
+// not called for it, see Section 12.1.1.2. Its Request Object, when it provides one, is used up when the request is
+// returned, also when NewPushedAuthorizeResponse then fails. The request must be stored with its complete request
+// form: without it, the request_uri of such a client is ErrInvalidRequestURI.
+//
+// The error for a client which OpenID Federation does not establish trust in is ErrInvalidTrustChain,
+// ErrInvalidTrustAnchor or ErrInvalidMetadata. Every other endpoint which authenticates the client answers
+// ErrInvalidClient for it.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.3
+//
 //nolint:gocyclo
 func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request) (requester AuthorizeRequester, err error) {
 	request := NewAuthorizeRequest()
@@ -36,11 +52,27 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 	request.Form = withoutClientCredentials(r.Form)
 	request.State = request.Form.Get(consts.FormParameterState)
 
-	var client Client
+	strategy := &AudienceEndpointClientAuthStrategy{EndpointClientAuthStrategy: f.Config.GetTokenEndpointClientAuthStrategy(ctx), AudienceEndpoint: EndpointPushedAuthorizationRequest}
+
+	var (
+		client Client
+		method string
+		proved bool
+	)
+
+	if client, proved, err = f.openIDFederationRequestObjectPushClient(ctx, r, strategy); err != nil {
+		return request, err
+	}
 
 	// Authenticate the client in the same way as at the token endpoint (Section 2.3 of [RFC6749]).
-	if client, _, err = f.AuthenticateClientWithAuthHandler(ctx, r, r.PostForm, &AudienceEndpointClientAuthStrategy{EndpointClientAuthStrategy: f.Config.GetTokenEndpointClientAuthStrategy(ctx), AudienceEndpoint: EndpointPushedAuthorizationRequest}); err != nil {
-		return request, f.clientAuthenticationEndpointError(ctx, r, err)
+	if !proved {
+		if client, method, err = f.AuthenticateClientWithAuthHandler(openIDFederationTrustChainHint(ctx, f.Config, r.Form), r, r.PostForm, strategy); err != nil {
+			if failure, ok := openIDFederationTrustFailure(ctx, f.Config, err); ok {
+				return request, failure
+			}
+
+			return request, f.clientAuthenticationEndpointError(ctx, r, err)
+		}
 	}
 
 	// RFC 9126 Section 2.1: the request is processed for the authenticated client, so a 'client_id' naming any other
@@ -66,11 +98,35 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 		r.Form.Set(consts.ClaimClientIdentifier, client.GetID())
 	}
 
-	var frequest AuthorizeRequester
+	var frequest *AuthorizeRequest
 
 	// Validate as if this is a new authorize request.
-	if frequest, err = f.newAuthorizeRequest(ctx, r, true); err != nil {
+	if frequest, err = f.newAuthorizeRequest(ctx, r, client); err != nil {
 		return frequest, err
+	}
+
+	if err = checkOpenIDFederationPushedAuthorizeRequest(client, frequest.GetClient(), frequest.GetRequestForm()); err != nil {
+		return frequest, withClientAuthenticationChallenge(r, err, f.Config.GetClientAuthenticationRealm(ctx))
+	}
+
+	// The client of a registration which replaced the one found is held to the same rules as the one found was.
+	//
+	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
+	if proved && !f.isOpenIDFederationRequestObjectPushClient(ctx, r, frequest.GetClient(), strategy) {
+		return frequest, withClientAuthenticationChallenge(r, errorsx.WithStack(ErrInvalidClient.WithHint(hintOpenIDFederationClientAuthMethod).WithDebugf("The OAuth 2.0 client with id '%s' did not authenticate, which its registration requires of a pushed authorization request.", client.GetID())), f.Config.GetClientAuthenticationRealm(ctx))
+	}
+
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+	if !proved && frequest.clientReplaced {
+		if err = f.checkReplacedClientAuthMethod(ctx, frequest.GetClient(), method, strategy); err != nil {
+			return frequest, withClientAuthenticationChallenge(r, err, f.Config.GetClientAuthenticationRealm(ctx))
+		}
+	}
+
+	// A defense which can not be reached: the Request Object of such a client is always validated and recorded.
+	if proved && !frequest.GetRequestForm().Has(openIDFederationRequestObjectParameter) {
+		return frequest, errorsx.WithStack(ErrServerError.WithDebugf("The pushed authorization request of the OAuth 2.0 client with id '%s', which did not authenticate, does not have the record of its request object.", client.GetID()))
 	}
 
 	// FAPI 2.0 Security Profile Section 5.3.2.2. The form includes parameters from a Request Object, and is checked
@@ -83,6 +139,10 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 		return frequest, errorsx.WithStack(ErrInvalidRequest.WithHint("Query parameter 'redirect_uri' is required when performing an OpenID Connect flow."))
 	}
 
+	// A party which holds an unused Request Object can push it with its own proof and only make the login fail: the
+	// token endpoint authenticates the client.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9449#section-10.1
 	if err = f.handlePushedAuthorizeRequestDPoP(ctx, r, frequest); err != nil {
 		return frequest, err
 	}
@@ -90,6 +150,11 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 	// RFC 9126 Section 2.1: the pushed request is validated as an authorization request would be, except for the steps
 	// which need the user's session.
 	if err = f.validateAuthorizeRequest(ctx, frequest); err != nil {
+		return frequest, err
+	}
+
+	// A request which is refused does not use up its Request Object.
+	if err = f.completeOpenIDFederationPushedAuthorizeRequest(ctx, frequest); err != nil {
 		return frequest, err
 	}
 

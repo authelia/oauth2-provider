@@ -267,18 +267,6 @@ func compactLength(key *jose.JSONWebKey, alg jose.SignatureAlgorithm, extra map[
 	return encoding.EncodedLen(len(data)) + encoding.EncodedLen(payload) + encoding.EncodedLen(signature) + 2
 }
 
-func validateRSAKeySize(key *jose.JSONWebKey) (err error) {
-	if err = jwt.ValidateRSAKeyMaximumSize(key); err != nil {
-		return err
-	}
-
-	if public, ok := key.Public().Key.(*rsa.PublicKey); ok && public.N.BitLen() < rsaMinimumKeySize {
-		return fmt.Errorf("the JSON Web Key is a %d bit RSA key but keys of at least %d bits are required", public.N.BitLen(), rsaMinimumKeySize)
-	}
-
-	return nil
-}
-
 var reservedHeaderParameters = []string{headerType, headerAlgorithm, headerKeyID, headerJWK, headerCritical, headerBase64}
 
 func signingAlgorithm(key *jose.JSONWebKey) (alg jose.SignatureAlgorithm, err error) {

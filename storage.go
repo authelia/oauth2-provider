@@ -15,7 +15,10 @@ type Storage interface {
 
 // PARStorage holds information needed to store and retrieve PAR context.
 type PARStorage interface {
-	// CreatePARSession stores the pushed authorization request context. The requestURI is used to derive the key.
+	// CreatePARSession stores the pushed authorization request context. The requestURI is used to derive the key. The
+	// request form is stored whole, with the parameters which the store does not know: without them the request_uri of a
+	// client registered through OpenID Federation automatic registration is ErrInvalidRequestURI. A request which
+	// Provider.NewAuthorizeRequest returned is not one to store here.
 	CreatePARSession(ctx context.Context, requestURI string, request AuthorizeRequester) (err error)
 
 	// GetPARSession gets the push authorization request context. The caller is expected to merge the AuthorizeRequest.

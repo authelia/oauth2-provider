@@ -46,9 +46,14 @@ func (f *Fosite) AuthenticateClient(ctx context.Context, r *http.Request, form u
 // ClientAuthenticationStrategy, falling back to DefaultClientAuthenticationStrategy if none is configured. Use this in
 // preference to AuthenticateClient when the request is not destined for the token endpoint.
 //
+// A client registered through OpenID Federation automatic registration which authenticated with a method other than
+// private_key_jwt or self_signed_tls_client_auth is refused with ErrInvalidClient, whichever strategy is configured.
+//
 // An invalid_client error for a request carrying an 'Authorization' header records the 'Basic' challenge, with the
 // realm from GetClientAuthenticationRealm, that the error writers send in the 'WWW-Authenticate' header, per RFC 6749
 // Section 5.2.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
 func (f *Fosite) AuthenticateClientWithAuthHandler(ctx context.Context, r *http.Request, form url.Values, strategyECA EndpointClientAuthStrategy) (client Client, method string, err error) {
 	var strategy ClientAuthenticationStrategy
 
@@ -83,12 +88,39 @@ func (f *Fosite) checkEndpointAuthMethod(ctx context.Context, client Client, met
 		}
 	}
 
+	if err = checkOpenIDFederationClientAuthMethod(client, method); err != nil {
+		return err
+	}
+
 	methods := configuredEndpointAuthMethods(ctx, f.Config, ClientAuthEndpoint(strategy.Name()))
 	if len(methods) == 0 || slices.Contains(methods, method) {
 		return nil
 	}
 
 	return errorsx.WithStack(ErrInvalidClient.WithHint(fmt.Sprintf("The %s endpoint does not permit the client authentication method '%s'.", strategy.Name(), method)).WithDebugf("The client with id '%s' authenticated using '%s' but the %s endpoint is configured to accept only '%s'.", client.GetID(), method, strategy.Name(), strings.Join(methods, "', '")))
+}
+
+// checkReplacedClientAuthMethod checks the client of a registration which replaced the one that authenticated as the
+// former one was: the method is permitted for it at the endpoint, and is the one it registered.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+// See: https://www.rfc-editor.org/rfc/rfc7591#section-2
+func (f *Fosite) checkReplacedClientAuthMethod(ctx context.Context, client Client, method string, strategy EndpointClientAuthStrategy) (err error) {
+	if err = f.checkEndpointAuthMethod(ctx, client, method, strategy); err != nil {
+		return err
+	}
+
+	c, ok := client.(AuthenticationMethodClient)
+	if !ok {
+		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The registered client with id '%s' does not have a '%s_endpoint_auth_method'.", client.GetID(), endpointClientAuthMetadataName(strategy)))
+	}
+
+	registered := strategy.GetAuthMethod(c)
+	if registered == method || (registered == "" && strategy.AllowAuthMethodAny()) {
+		return nil
+	}
+
+	return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The request was authenticated with the '%s_endpoint_auth_method' method '%s', however the registration of the client with id '%s' which replaced the one that authenticated has the method '%s'.", endpointClientAuthMetadataName(strategy), method, client.GetID(), registered))
 }
 
 // clientAuthenticationEndpointError answers an error authenticating the client at the introspection, pushed
@@ -364,6 +396,14 @@ func (c *EndpointClientAuthJWTClient) IsPublic() bool {
 // Document.
 func (c *EndpointClientAuthJWTClient) IsClientIDMetadataDocumentClient() (is bool) {
 	return jwt.IsClientIDMetadataDocumentClient(c.client)
+}
+
+// GetOpenIDFederationRegistrationType returns the OpenID Federation client registration type of the underlying client,
+// or an empty string when it was not registered through OpenID Federation.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12
+func (c *EndpointClientAuthJWTClient) GetOpenIDFederationRegistrationType() (registration string) {
+	return jwt.OpenIDFederationRegistrationType(c.client)
 }
 
 // GetClientSecretPlainText returns the underlying client's plaintext secret, used to verify 'client_secret_jwt'

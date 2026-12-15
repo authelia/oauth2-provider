@@ -319,6 +319,12 @@ func TestValidateAuthorizationDetailsTypes(t *testing.T) {
 		{name: "ShouldRejectNilAllowListForDocumentClient", config: newRARConfig(), client: &documentRARClient{AuthorizationDetailsClient: &internal.AuthorizationDetailsClient{DefaultClient: &oauth2.DefaultClient{}}}, details: details, hint: testRARHintTypeNotAllowed},
 		{name: "ShouldRejectDocumentClientWithoutAllowList", config: newRARConfig(), client: &documentRARDefaultClient{DefaultClient: &oauth2.DefaultClient{}}, details: details, hint: testRARHintTypeNotAllowed},
 		{name: "ShouldAcceptAllowListForDocumentClient", config: newRARConfig(), client: &documentRARClient{AuthorizationDetailsClient: &internal.AuthorizationDetailsClient{DefaultClient: &oauth2.DefaultClient{}, AuthorizationDetailsTypes: []string{internal.AuthorizationDetailsTypePaymentInitiation}}}, details: details},
+		{name: "ShouldRejectFederationClientWithoutAllowList", config: newRARConfig(), client: &federationRARClient{Client: &oauth2.DefaultClient{ID: "rp"}}, details: details, hint: testRARHintTypeNotAllowed},
+		{name: "ShouldRejectEntityIdentifierWithoutAllowListWithFederation", config: newRARFederationConfig(), client: &oauth2.DefaultClient{ID: "https://rp.example"}, details: details, hint: testRARHintTypeNotAllowed},
+		{name: "ShouldRejectEntityIdentifierWithNilAllowListWithFederation", config: newRARFederationConfig(), client: &internal.AuthorizationDetailsClient{DefaultClient: &oauth2.DefaultClient{ID: "https://rp.example"}}, details: details, hint: testRARHintTypeNotAllowed},
+		{name: "ShouldAcceptEntityIdentifierWithAllowListWithFederation", config: newRARFederationConfig(), client: &internal.AuthorizationDetailsClient{DefaultClient: &oauth2.DefaultClient{ID: "https://rp.example"}, AuthorizationDetailsTypes: []string{internal.AuthorizationDetailsTypePaymentInitiation}}, details: details},
+		{name: "ShouldAcceptEntityIdentifierWithoutFederation", config: newRARConfig(), client: &oauth2.DefaultClient{ID: "https://rp.example"}, details: details},
+		{name: "ShouldAcceptAnotherIdentifierWithFederation", config: newRARFederationConfig(), client: &oauth2.DefaultClient{ID: "rp"}, details: details},
 	}
 
 	for _, tc := range testCases {
@@ -619,6 +625,21 @@ func newRARDetails(n int) oauth2.AuthorizationDetails {
 
 func newRARConfig() *oauth2.Config {
 	return &oauth2.Config{AuthorizationDetailsTypeHandlers: []oauth2.AuthorizationDetailsTypeHandler{internal.PaymentInitiationTypeHandler{}}}
+}
+
+func newRARFederationConfig() (config *oauth2.Config) {
+	config = newRARConfig()
+	config.OpenIDFederationClientRegistrationTypes = []string{oauth2.OpenIDFederationRegistrationTypeAutomatic}
+
+	return config
+}
+
+type federationRARClient struct {
+	oauth2.Client
+}
+
+func (c *federationRARClient) GetOpenIDFederationRegistrationType() (registration string) {
+	return oauth2.OpenIDFederationRegistrationTypeAutomatic
 }
 
 type documentRARClient struct {

@@ -6,9 +6,11 @@ package jwt
 
 import (
 	"context"
-	"errors"
+	"fmt"
 
 	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/reflection"
 )
 
 // IsClientIDMetadataDocumentClient reports whether client was resolved from a Client ID Metadata Document, which it
@@ -30,22 +32,35 @@ type ClientJWKSFetcherStrategyProvider interface {
 }
 
 // ClientJWKSFetcherStrategy returns the strategy the config selects to fetch the 'jwks_uri' of the given client, which
-// fails every fetch when the config selects none, as for a client resolved from a Client ID Metadata Document without
-// a strategy configured for it.
+// fails every fetch when the config selects none, as for a client resolved from a Client ID Metadata Document or
+// registered through OpenID Federation without a strategy configured for it.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
 func ClientJWKSFetcherStrategy(ctx context.Context, config StrategyConfig, client any) (fetcher JWKSFetcherStrategy) {
-	if fetcher = config.GetClientJWKSFetcherStrategy(ctx, client); fetcher != nil {
-		return fetcher
-	}
+	fetcher = config.GetClientJWKSFetcherStrategy(ctx, client)
 
-	return &unavailableJWKSFetcherStrategy{}
+	switch {
+	case OpenIDFederationRegistrationType(client) != "":
+		if reflection.IsNil(fetcher) {
+			return &unavailableJWKSFetcherStrategy{clients: "registered through OpenID Federation"}
+		}
+
+		return fetcher
+	case fetcher != nil:
+		return fetcher
+	case IsClientIDMetadataDocumentClient(client):
+		return &unavailableJWKSFetcherStrategy{clients: "resolved from a Client ID Metadata Document"}
+	default:
+		return &unavailableJWKSFetcherStrategy{clients: "resolved from a Client ID Metadata Document or registered through OpenID Federation, or which have the identifier of such a client"}
+	}
 }
 
-type unavailableJWKSFetcherStrategy struct{}
+type unavailableJWKSFetcherStrategy struct {
+	clients string
+}
 
-func (unavailableJWKSFetcherStrategy) Resolve(_ context.Context, location string, _ bool) (jwks *jose.JSONWebKeySet, err error) {
-	return nil, errors.New("no JSON Web Key Set fetcher is configured for clients resolved from a Client ID Metadata Document")
+func (s *unavailableJWKSFetcherStrategy) Resolve(_ context.Context, _ string, _ bool) (jwks *jose.JSONWebKeySet, err error) {
+	return nil, fmt.Errorf("no JSON Web Key Set fetcher is configured for clients %s", s.clients)
 }
 
 func (r *decoratedJARClient) IsClientIDMetadataDocumentClient() (is bool) {

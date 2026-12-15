@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/jwkset"
 )
 
 // TrustAnchor is an Entity which is trusted and its public Federation Entity Keys, which are distributed out of band
@@ -295,7 +297,7 @@ func validateTrustAnchorKey(key *jose.JSONWebKey, algorithms []jose.SignatureAlg
 		return errors.New("it is not a public key")
 	}
 
-	if err = validateRSAKeySize(key); err != nil {
+	if err = jwkset.ValidateRSAKeySize(key); err != nil {
 		return err
 	}
 
@@ -429,6 +431,10 @@ func (v *chainValidator) links() (err error) {
 		}
 	}
 
+	// The subject names its superiors. Nothing else keeps an Entity which can issue statements from a Trust Chain with
+	// the Entity Configuration which another Entity publishes: the takeover protection of handler/oidfed rests on it.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-3.2
 	if v.issued > 0 && !slices.Contains(v.statements[0].AuthorityHints, v.statements[1].Issuer) {
 		return ErrInvalidTrustChain.WithDescription("The Claim 'authority_hints' of the subject of the Trust Chain does not name the issuer of the Subordinate Statement about it.")
 	}

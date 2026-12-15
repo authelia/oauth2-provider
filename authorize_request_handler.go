@@ -32,10 +32,16 @@ import (
 // response type. Every AuthorizeRequestValidator among the authorize endpoint binding handlers and authorize endpoint
 // handlers is run before the request is returned, as OAuth 2.1 Section 4.1.1 validates the request before the resource
 // owner is authenticated. Errors from this method should be sent to the client via WriteAuthorizeError.
+//
+// The Request Object of a client registered through OpenID Federation automatic registration is not used up by this
+// method, so it can be called again with the same parameters after the resource owner is authenticated.
+// NewAuthorizeResponse uses it up, after which a call with the same Request Object is ErrInvalidRequestObject.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1
 func (f *Fosite) NewAuthorizeRequest(ctx context.Context, r *http.Request) (AuthorizeRequester, error) {
 	switch r.Method {
 	case http.MethodGet, http.MethodPost:
-		return f.newAuthorizeRequest(ctx, r, false)
+		return f.newAuthorizeRequest(ctx, r, nil)
 	default:
 		request := NewAuthorizeRequest()
 		request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
@@ -48,7 +54,9 @@ func (f *Fosite) NewAuthorizeRequest(ctx context.Context, r *http.Request) (Auth
 // TODO: Refactor time permitting.
 //
 //nolint:gocyclo
-func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, isPARRequest bool) (requester AuthorizeRequester, err error) {
+func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, authenticated Client) (requester *AuthorizeRequest, err error) {
+	isPARRequest := authenticated != nil
+
 	request := NewAuthorizeRequest()
 	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
@@ -74,6 +82,7 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, isPAR
 	errRepeated := ValidateRequestParametersNotRepeated(r.Form)
 
 	request.Form = r.Form
+	request.Form.Del(openIDFederationRequestObjectParameter)
 
 	request.State = request.Form.Get(consts.FormParameterState)
 
@@ -103,21 +112,13 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, isPAR
 
 	var client Client
 
-	if client, err = GetClient(ctx, f.Config, f.Store, request.GetRequestForm().Get(consts.FormParameterClientID)); err != nil {
-		// A failure to look the client up says nothing about the client, so it is answered as server_error or
-		// temporarily_unavailable.
-		//
-		// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1
-		if failure, ok := IntrospectionServerFailure(err); ok {
-			return request, errorsx.WithStack(failure)
-		}
-
-		return request, errorsx.WithStack(ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist.").WithWrap(err).WithDebugError(err))
+	if client, err = f.authorizeRequestClient(ctx, request, authenticated); err != nil {
+		return request, err
 	}
 
 	if !isPARRequest {
-		if parc, ok := client.(PushedAuthorizationRequestClient); (ok && parc.GetRequirePushedAuthorizationRequests()) || IsFAPI2SecurityProfileClient(client) {
-			return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Pushed Authorization Requests are required but this Authorization Request was not made as a Pushed Authorization Request.").WithDebugf("The registered OAuth 2.0 client with id '%s' is registered with a policy which requires Pushed Authorization Requests be used.", client.GetID()))
+		if err = checkPushedAuthorizationRequestRequired(client); err != nil {
+			return request, err
 		}
 	}
 
@@ -211,9 +212,36 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, isPAR
 		if err = f.validateAuthorizeRequest(ctx, request); err != nil {
 			return request, err
 		}
+
+		if err = f.checkOpenIDFederationRequestObject(ctx, request); err != nil {
+			return request, err
+		}
 	}
 
 	return request, nil
+}
+
+func (f *Fosite) authorizeRequestClient(ctx context.Context, request *AuthorizeRequest, authenticated Client) (client Client, err error) {
+	// The registration whose key was proved is the one the pushed request is held to: another lookup can give another.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
+	if jwt.OpenIDFederationRegistrationType(authenticated) != "" {
+		return authenticated, nil
+	}
+
+	if client, err = GetClient(openIDFederationTrustChainHint(ctx, f.Config, request.Form), f.Config, f.Store, request.GetRequestForm().Get(consts.FormParameterClientID)); err != nil {
+		// A failure to look the client up says nothing about the client, so it is answered as server_error or
+		// temporarily_unavailable.
+		//
+		// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return nil, errorsx.WithStack(failure)
+		}
+
+		return nil, errorsx.WithStack(ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist.").WithWrap(err).WithDebugError(err))
+	}
+
+	return client, nil
 }
 
 func (f *Fosite) validateAuthorizeRequest(ctx context.Context, request AuthorizeRequester) (err error) {
@@ -318,6 +346,18 @@ func setAuthorizeErrorDefaultResponseMode(request *AuthorizeRequest) {
 	if responseTypes.HasOneOf(consts.ResponseTypeImplicitFlowToken, consts.ResponseTypeImplicitFlowIDToken) {
 		request.SetDefaultResponseMode(ResponseModeFragment)
 	}
+}
+
+// checkPushedAuthorizationRequestRequired refuses an Authorization Request which was not pushed for a client which
+// requires Pushed Authorization Requests.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9126#section-6
+func checkPushedAuthorizationRequestRequired(client Client) (err error) {
+	if parc, ok := client.(PushedAuthorizationRequestClient); (ok && parc.GetRequirePushedAuthorizationRequests()) || IsFAPI2SecurityProfileClient(client) {
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("Pushed Authorization Requests are required but this Authorization Request was not made as a Pushed Authorization Request.").WithDebugf("The registered OAuth 2.0 client with id '%s' is registered with a policy which requires Pushed Authorization Requests be used.", client.GetID()))
+	}
+
+	return nil
 }
 
 // TODO: Refactor time permitting.
@@ -455,7 +495,27 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 
 	strategy := f.Config.GetJWTStrategy(ctx)
 
-	token, err := strategy.Decode(ctx, assertion, jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterSecurityProfileSigningAlgValues(ctx, f.Config, client, f.Config.GetRequestObjectSigningAlgValues(ctx)))...), jwt.WithKeyAlgorithm(jwt.ToKeyAlgorithms(f.Config.GetRequestObjectEncryptionAlgValues(ctx))...), jwt.WithContentEncryption(jwt.ToContentEncryptions(f.Config.GetRequestObjectEncryptionEncValues(ctx))...), jwt.WithJARClient(client))
+	// The keys of a client of OpenID Federation automatic registration are resolved again for a 'kid' it does not have.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+	token, client, replaced, err := decodeOpenIDFederationClientJWT(openIDFederationTrustChainHint(ctx, f.Config, request.Form), f.Config, client, func(client JARClient) (*jwt.Token, error) {
+		return strategy.Decode(ctx, assertion, jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterSecurityProfileSigningAlgValues(ctx, f.Config, client, f.Config.GetRequestObjectSigningAlgValues(ctx)))...), jwt.WithKeyAlgorithm(jwt.ToKeyAlgorithms(f.Config.GetRequestObjectEncryptionAlgValues(ctx))...), jwt.WithContentEncryption(jwt.ToContentEncryptions(f.Config.GetRequestObjectEncryptionEncValues(ctx))...), jwt.WithJARClient(client))
+	})
+
+	// The request is validated from the start for the client of the new registration, whose metadata can differ. That
+	// client has the 'kid', so the entity is not resolved once more.
+	if replaced {
+		if !isPARRequest {
+			if err = checkPushedAuthorizationRequestRequired(client); err != nil {
+				return err
+			}
+		}
+
+		request.Client, request.clientReplaced = client, true
+
+		return f.authorizeRequestParametersFromJAR(ctx, request, isPARRequest)
+	}
+
 	if err != nil {
 		// A transient failure to fetch the 'jwks_uri' of the client says nothing about the Request Object, so it is
 		// answered as temporarily_unavailable and not as invalid_request_object.
@@ -661,6 +721,16 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 		return errorsx.WithStack(fmtRequestObjectDecodeError(token, client, issuer, openid, err))
 	}
 
+	request.Form.Del(openIDFederationRequestObjectParameter)
+
+	if isOpenIDFederationAutomaticClient(client) {
+		if err = f.validateOpenIDFederationRequestObject(ctx, client, token, issuer); err != nil {
+			return err
+		}
+
+		setOpenIDFederationRequestObject(request, claims.ToMapClaims())
+	}
+
 	request.State = request.Form.Get(consts.FormParameterState)
 
 	return nil
@@ -812,13 +882,19 @@ func (f *Fosite) RequestObjectAudienceAndLifetime(ctx context.Context, client JA
 
 // requireSignedRequestObject determines if the 'require_signed_request_object' policy applies to this request. It
 // applies when either the authorization server metadata value of the same name is set, or when the individual client
-// is registered with the client metadata value of the same name. The policy is skipped for requests made directly to
+// is registered with the client metadata value of the same name. It always applies to a client of OpenID Federation
+// automatic registration at the authorization endpoint. The policy is skipped for requests made directly to
 // the Pushed Authorization Request endpoint if the authorization server is configured to do so.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9101#section-9.2 and https://www.rfc-editor.org/rfc/rfc9101#section-9.3
 func (f *Fosite) requireSignedRequestObject(ctx context.Context, client Client, isPARRequest bool) (require bool) {
 	// FAPI 1.0 Advanced Section 5.2.2: a signed request object, which a pushed authorization request also carries.
 	if GetFAPI1SecurityProfile(ctx, f.Config, client) == FAPI1SecurityProfileAdvanced {
+		return true
+	}
+
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1
+	if !isPARRequest && isOpenIDFederationAutomaticClient(client) {
 		return true
 	}
 
@@ -1106,6 +1182,15 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 		}
 	}
 
+	effective := client
+	if effective == nil {
+		effective = par.GetClient()
+	}
+
+	if err = checkOpenIDFederationPushedRequest(effective, par.GetRequestForm()); err != nil {
+		return false, err
+	}
+
 	request.Form = url.Values{
 		consts.FormParameterClientID:   {clientID},
 		consts.FormParameterRequestURI: {requestURI},
@@ -1117,10 +1202,7 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 	request.State = par.GetState()
 	request.ResponseMode = par.GetResponseMode()
 
-	effective := client
-	if effective == nil {
-		effective = par.GetClient()
-	}
+	setOpenIDFederationPushedRequest(effective, request.Form)
 
 	// Authorization responses, error responses included, MUST NOT be sent to an insecure redirect URI.
 	//

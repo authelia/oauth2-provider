@@ -175,7 +175,8 @@ type RFC7523SubjectKey struct {
 // Signals Framework Receiver. SSFRelayMarkers holds the events relayed as one. Expired 'jti' values, relay markers,
 // DPoP proof markers and DPoP nonces are no longer recognized once they expire, and are removed by the next insert
 // into the same map once the prune interval has elapsed. Expired Client ID Metadata Document records are removed by
-// DeleteExpiredClientIDMetadataDocuments.
+// DeleteExpiredClientIDMetadataDocuments, and expired OpenID Federation registrations by
+// DeleteExpiredOpenIDFederationRegistrations.
 //
 // AccessTokenRequestIDs indexes every access token signature issued for a request ID, as one request may own several
 // live access tokens (e.g. the OpenID Connect hybrid flow).
@@ -235,6 +236,8 @@ type MemoryStore struct {
 	CredentialStatusLists   map[string]*oauth2.CredentialStatusList
 	CredentialStatusEntries map[string][]*oauth2.CredentialStatusEntry
 
+	OpenIDFederationRegistrations map[string]StoreOpenIDFederationRegistration
+
 	// Clock returns the current time, and must return the time of the oauth2.Clock of the provider. time.Now is used
 	// when nil.
 	Clock func() time.Time
@@ -269,7 +272,10 @@ type MemoryStore struct {
 	credentialStatusMutex         sync.Mutex
 	vpTransactionsMutex           sync.Mutex
 
-	clientIDMetadataDocumentsMutex sync.RWMutex
+	clientIDMetadataDocumentsMutex     sync.RWMutex
+	openIDFederationRegistrationsMutex sync.RWMutex
+
+	openIDFederationRegistrationsVersion uint64
 
 	clientAssertionJTIsPruneAt time.Time
 	rfc7523JTIsPruneAt         time.Time
@@ -348,6 +354,8 @@ func NewMemoryStore() *MemoryStore {
 		CredentialNotifications: make(map[string]*oauth2.CredentialNotificationRecord),
 
 		ClientIDMetadataDocuments: make(map[string]StoreClientIDMetadataDocument),
+
+		OpenIDFederationRegistrations: make(map[string]StoreOpenIDFederationRegistration),
 	}
 }
 
@@ -356,6 +364,15 @@ type StoreClientIDMetadataDocument struct {
 	Data      []byte
 	Domain    string
 	ExpiresAt time.Time
+}
+
+// StoreOpenIDFederationRegistration is a serialized OpenID Federation registration, its domain, its expiry and its
+// version.
+type StoreOpenIDFederationRegistration struct {
+	Data      []byte
+	Domain    string
+	ExpiresAt time.Time
+	Version   uint64
 }
 
 // StoreAuthorizeCode is a stored authorization code request and whether it is active.
@@ -585,6 +602,96 @@ func (s *MemoryStore) CountClientIDMetadataDocuments(_ context.Context, domain s
 	defer s.clientIDMetadataDocumentsMutex.RUnlock()
 
 	for _, stored := range s.ClientIDMetadataDocuments {
+		if stored.Domain == domain {
+			count++
+		}
+	}
+
+	return count, nil
+}
+
+// GetOpenIDFederationRegistration returns the stored registration for id, or oauth2.ErrNotFound.
+func (s *MemoryStore) GetOpenIDFederationRegistration(_ context.Context, id string) (registration *oauth2.OpenIDFederationRegistration, err error) {
+	s.openIDFederationRegistrationsMutex.RLock()
+	stored, ok := s.OpenIDFederationRegistrations[id]
+	s.openIDFederationRegistrationsMutex.RUnlock()
+
+	if !ok {
+		return nil, oauth2.ErrNotFound
+	}
+
+	registration = &oauth2.OpenIDFederationRegistration{}
+
+	if err = json.Unmarshal(stored.Data, registration); err != nil {
+		return nil, err
+	}
+
+	registration.Version = stored.Version
+
+	return registration, nil
+}
+
+// SetOpenIDFederationRegistration stores the registration for registration.ID, or returns
+// oauth2.ErrSerializationFailure when its version is not the stored one. The registration is stored in its serialized
+// form, as a persistent store would.
+func (s *MemoryStore) SetOpenIDFederationRegistration(_ context.Context, registration *oauth2.OpenIDFederationRegistration) (err error) {
+	if registration == nil {
+		return errors.New("the OpenID Federation registration is nil")
+	}
+
+	var data []byte
+
+	if data, err = json.Marshal(registration); err != nil {
+		return err
+	}
+
+	s.openIDFederationRegistrationsMutex.Lock()
+	defer s.openIDFederationRegistrationsMutex.Unlock()
+
+	if s.OpenIDFederationRegistrations == nil {
+		s.OpenIDFederationRegistrations = map[string]StoreOpenIDFederationRegistration{}
+	}
+
+	// The version of a registration which is not stored is zero.
+	if s.OpenIDFederationRegistrations[registration.ID].Version != registration.Version {
+		return errorsx.WithStack(oauth2.ErrSerializationFailure)
+	}
+
+	s.openIDFederationRegistrationsVersion++
+
+	s.OpenIDFederationRegistrations[registration.ID] = StoreOpenIDFederationRegistration{Data: data, Domain: registration.Domain, ExpiresAt: registration.ExpiresAt, Version: s.openIDFederationRegistrationsVersion}
+
+	return nil
+}
+
+// DeleteOpenIDFederationRegistration removes the registration for id.
+func (s *MemoryStore) DeleteOpenIDFederationRegistration(_ context.Context, id string) (err error) {
+	s.openIDFederationRegistrationsMutex.Lock()
+	defer s.openIDFederationRegistrationsMutex.Unlock()
+
+	delete(s.OpenIDFederationRegistrations, id)
+
+	return nil
+}
+
+// DeleteExpiredOpenIDFederationRegistrations removes every registration whose ExpiresAt is before the given time.
+func (s *MemoryStore) DeleteExpiredOpenIDFederationRegistrations(_ context.Context, before time.Time) (err error) {
+	s.openIDFederationRegistrationsMutex.Lock()
+	defer s.openIDFederationRegistrationsMutex.Unlock()
+
+	maps.DeleteFunc(s.OpenIDFederationRegistrations, func(_ string, stored StoreOpenIDFederationRegistration) bool {
+		return stored.ExpiresAt.Before(before)
+	})
+
+	return nil
+}
+
+// CountOpenIDFederationRegistrations returns the number of stored registrations whose Domain is domain.
+func (s *MemoryStore) CountOpenIDFederationRegistrations(_ context.Context, domain string) (count int, err error) {
+	s.openIDFederationRegistrationsMutex.RLock()
+	defer s.openIDFederationRegistrationsMutex.RUnlock()
+
+	for _, stored := range s.OpenIDFederationRegistrations {
 		if stored.Domain == domain {
 			count++
 		}

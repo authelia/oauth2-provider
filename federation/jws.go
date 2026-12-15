@@ -20,6 +20,8 @@ import (
 	"unicode/utf8"
 
 	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/jwkset"
 )
 
 const maxJSONDepth = 32
@@ -150,7 +152,7 @@ func (p *parsedJWS) verify(keys *jose.JSONWebKeySet) (err error) {
 		return ErrInvalidRequest.WithDescription("The JWT is signed with a key which is not usable.").WithCause(fmt.Errorf("federation: the key with the 'kid' value '%s' has no public key", p.kid))
 	}
 
-	if err = validateRSAKeySize(&key); err != nil {
+	if err = jwkset.ValidateRSAKeySize(&key); err != nil {
 		return ErrInvalidRequest.WithDescription("The JWT is signed with a key which is not usable.").WithCause(err)
 	}
 

@@ -408,6 +408,73 @@ func TestTxnTokenSelfSignedClientKeysSpecialUseAddressGuard(t *testing.T) {
 	}
 }
 
+func TestTxnTokenSelfSignedClientKeysSpecialUseAddressGuardOfAFederationClient(t *testing.T) {
+	unguarded := retryablehttp.NewClient()
+	unguarded.Logger = nil
+	unguarded.RetryMax = 0
+
+	testCases := []struct {
+		name       string
+		federation *retryablehttp.Client
+		accepted   bool
+		guarded    bool
+	}{
+		{name: "ShouldFetchWithTheFederationFetcher", federation: unguarded, accepted: true},
+		{name: "ShouldRefuseASpecialUseAddressWhenTheGuardIsDisabled", federation: oauth2.NewSpecialUseAddressGuardedHTTPClient(), guarded: true},
+		{name: "ShouldNotFetchWithoutAFederationFetcher"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTxnSubjectFixture(t)
+
+			var hits, ordinary atomic.Int64
+
+			server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				assert.NoError(t, json.NewEncoder(rw).Encode(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &f.key.PublicKey, KeyID: txnKeyID}}}))
+			}))
+			defer server.Close()
+
+			httpClient := retryablehttp.NewClient()
+			httpClient.Logger = nil
+			httpClient.RetryMax = 0
+			httpClient.RequestLogHook = func(retryablehttp.Logger, *http.Request, int) { ordinary.Add(1) }
+
+			f.config.DisableSpecialUseAddressGuard = true
+			f.config.JWKSFetcherStrategy = oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClient(httpClient))
+
+			if tc.federation != nil {
+				f.config.OpenIDFederationJWKSFetcherStrategy = oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClient(tc.federation))
+			}
+
+			client := &txnFederationJWKSClient{txnJWKSClient: f.uriClient()}
+			client.JSONWebKeysURI = server.URL
+
+			session, err := f.exchange(t, client, consts.TokenTypeRFC8693SelfSigned, f.selfSigned(t, selfSignedClaims(), nil))
+
+			assert.Zero(t, ordinary.Load())
+
+			if tc.accepted {
+				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+				assert.Equal(t, "alice", session.GetSubject())
+				assert.Equal(t, int64(1), hits.Load())
+
+				return
+			}
+
+			assertSubjectRefused(t, session, err)
+			assert.Zero(t, hits.Load())
+
+			_, err = jwt.ClientJWKSFetcherStrategy(t.Context(), f.config, client).Resolve(t.Context(), server.URL, false)
+
+			require.Error(t, err)
+			assert.Equal(t, tc.guarded, errors.Is(err, oauth2.ErrSpecialUseAddress))
+			assert.Zero(t, hits.Load())
+		})
+	}
+}
+
 func TestTxnTokenSelfSignedRequiresIdentifier(t *testing.T) {
 	f := newTxnSubjectFixture(t)
 	f.selfSignedType.Identifier = ""
@@ -1000,6 +1067,14 @@ func (f *txnSubjectFixture) exchange(t *testing.T, client oauth2.Client, subject
 	err := f.handle(t, request)
 
 	return request.GetSession().(*DefaultSession), err
+}
+
+type txnFederationJWKSClient struct {
+	*txnJWKSClient
+}
+
+func (c *txnFederationJWKSClient) GetOpenIDFederationRegistrationType() (registration string) {
+	return oauth2.OpenIDFederationRegistrationTypeAutomatic
 }
 
 type txnJWKSClient struct {

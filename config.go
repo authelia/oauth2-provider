@@ -233,8 +233,40 @@ type EndpointURLs struct {
 	// See: https://openid.net/specs/openid-connect-session-1_0.html#OPMetadata
 	CheckSessionIFrame string
 
+	// FederationRegistration is the OpenID Federation 1.0 federation_registration_endpoint URL.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-5.1.3
+	FederationRegistration string
+
 	// MutualTLSAliases are the endpoint aliases advertised for mutual TLS clients.
 	MutualTLSAliases RFC8705MutualTLSEndpointAliases
+}
+
+func (u EndpointURLs) all() (urls []string) {
+	return []string{
+		u.Authorization,
+		u.Token,
+		u.UserInfo,
+		u.JWKS,
+		u.Revocation,
+		u.Introspection,
+		u.PushedAuthorizationRequest,
+		u.DeviceAuthorization,
+		u.EndSession,
+		u.BackChannelAuthentication,
+		u.Registration,
+		u.CheckSessionIFrame,
+		u.FederationRegistration,
+		u.MutualTLSAliases.Token,
+		u.MutualTLSAliases.Revocation,
+		u.MutualTLSAliases.Introspection,
+		u.MutualTLSAliases.DeviceAuthorization,
+		u.MutualTLSAliases.PushedAuthorizationRequest,
+		u.MutualTLSAliases.UserInfo,
+		u.MutualTLSAliases.Registration,
+		u.MutualTLSAliases.EndSession,
+		u.MutualTLSAliases.BackChannelAuthentication,
+	}
 }
 
 // EndpointName identifies an endpoint which has both an EndpointURLs value and an RFC 8705 mutual TLS alias.

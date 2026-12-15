@@ -48,6 +48,23 @@ func TestResolveStoredRegistration(t *testing.T) {
 		assert.Equal(t, "private_key_jwt", e.record(t, testRP).Metadata.TokenEndpointAuthMethod)
 	})
 
+	t.Run("ShouldNotServeAnAutomaticRegistrationWithTheDigestOfASecret", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		_, err := e.resolve(t)
+		require.NoError(t, err)
+
+		registration := e.record(t, testRP)
+		registration.ClientSecretDigest = "digest"
+		require.NoError(t, e.store.SetOpenIDFederationRegistration(t.Context(), registration))
+		require.Equal(t, "digest", e.record(t, testRP).ClientSecretDigest)
+
+		client, err := e.resolve(t)
+		requireRefused(t, err, oauth2.ErrServerError)
+		assert.Contains(t, oauth2.ErrorToRFC6749Error(err).DebugField, "has a client secret")
+		assert.Nil(t, client)
+	})
+
 	for _, tc := range []struct {
 		name     string
 		metadata *oauth2.ClientRegistrationMetadata
@@ -138,7 +155,7 @@ func TestResolveStoredRegistration(t *testing.T) {
 		e.f.SetNow(e.f.Now().Add(time.Minute))
 
 		_, err := e.resolve(t)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+		requireUnregistered(t, err)
 	})
 }
 

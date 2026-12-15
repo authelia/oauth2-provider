@@ -230,7 +230,7 @@ func lookupClient(ctx context.Context, config any, store ClientGetter, id string
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 	client, final, missing := getOpenIDFederationClient(ctx, config, id, err)
 	if final {
-		return client, true, openIDFederationLookupFailure(missing)
+		return client, true, missing
 	}
 
 	client, err = getClientIDMetadataDocumentClient(ctx, config, id, missing)

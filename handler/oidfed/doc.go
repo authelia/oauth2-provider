@@ -11,6 +11,12 @@
 // as its Chains, and last the OpenIDFederationClientResolver of the *oauth2.Config is set to the Resolver, before the
 // first request is served.
 //
+// A RegistrationHandler is the endpoint of Explicit Registration, and is made after these with the same Resolver. It is
+// mounted at the FederationRegistration of the EndpointURLs of the *oauth2.Config. The entity.Entity of package
+// federation/entity publishes the Entity Configuration of this authorization server, with the metadata which
+// EntityMetadata returns. One federation.Signer is given to both: an entity refuses a response which is signed with a
+// key that is not a Federation Entity Key of this authorization server.
+//
 // Four HTTP clients request URLs which a Federation Entity chose, and each must refuse to connect to a special-use
 // address, as that of oauth2.NewSpecialUseAddressGuardedHTTPClient does. The federation.HTTPFetcher of the
 // ChainResolver requests the Entity Statements. The HTTPClient of Config requests what is needed to register an entity,

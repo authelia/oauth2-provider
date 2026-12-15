@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,10 +25,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
 
 	"authelia.com/provider/jose"
 
 	. "authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
@@ -633,8 +636,198 @@ func TestPushedAuthorizeRequestFederationErrorOfAnotherStrategy(t *testing.T) {
 	})
 }
 
+// TestOpenIDFederationClientWhichHasToRegisterAgain has the answer of each endpoint for an expired registration.
+func TestOpenIDFederationClientWhichHasToRegisterAgain(t *testing.T) {
+	const hint = "The client has to register again."
+
+	for name, returned := range map[string]error{
+		"TheHint":   ErrInvalidClient.WithHint(hint),
+		"NoHint":    ErrInvalidClient,
+		"Untrusted": ErrInvalidTrustChain.WithHint(hint),
+	} {
+		newEnv := func(t *testing.T) (env *federationTestEnv) {
+			env = newFederationTestAuthEnv(t)
+			env.resolver.resolve = func(context.Context, string) (Client, error) { return nil, errorsx.WithStack(returned) }
+
+			return env
+		}
+
+		check := func(t *testing.T, err error, pushed bool) {
+			t.Helper()
+
+			rfc, ok := AsRFC6749Error(err)
+			require.True(t, ok, "%v", err)
+
+			// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.3
+			if name == "Untrusted" && pushed {
+				assert.Equal(t, ErrInvalidTrustChain.ErrorField, rfc.ErrorField)
+
+				return
+			}
+
+			assert.Equal(t, ErrInvalidClient.ErrorField, rfc.ErrorField)
+			assert.NotEmpty(t, rfc.HintField)
+			assert.Equal(t, name == "TheHint", rfc.HintField == hint, rfc.HintField)
+			assert.NotErrorIs(t, err, ErrNotFound)
+		}
+
+		for _, endpoint := range federationTestEndpoints {
+			t.Run(name+"/"+endpoint, func(t *testing.T) {
+				for _, assertion := range []bool{false, true} {
+					env := newEnv(t)
+
+					form := env.plain()
+
+					if assertion {
+						maps.Copy(form, env.assertion(t, nil))
+					}
+
+					_, _, err := env.authenticate(t, endpoint, federationTestRequest(http.MethodPost, form))
+					check(t, err, false)
+				}
+			})
+		}
+
+		t.Run(name+"/Authorize", func(t *testing.T) {
+			env := newEnv(t)
+
+			_, err := env.authorize(t, env.plain())
+			check(t, err, false)
+		})
+
+		t.Run(name+"/PushedAuthorizeRequest", func(t *testing.T) {
+			env := newEnv(t)
+
+			_, err := env.push(t, env.plain())
+			check(t, err, true)
+		})
+
+		t.Run(name+"/AuthorizeWithAPushedRequest", func(t *testing.T) {
+			env := newFederationTestAuthEnv(t)
+
+			form := env.assertion(t, nil)
+			form.Set("request", env.sign(t, nil, nil, nil, ""))
+
+			_, uri := env.pushAndStore(t, form)
+
+			env.resolver.resolve = func(context.Context, string) (Client, error) { return nil, returned }
+
+			_, err := env.authorize(t, url.Values{"client_id": {federationTestEntity}, "request_uri": {uri}})
+			check(t, err, false)
+		})
+
+		t.Run(name+"/Logout", func(t *testing.T) {
+			env := newEnv(t)
+
+			_, err := env.provider.NewRPInitiatedLogoutRequest(t.Context(), federationTestRequest(http.MethodPost, url.Values{"client_id": {federationTestEntity}}))
+			check(t, err, false)
+		})
+	}
+}
+
+func TestOpenIDFederationLookupHintIsTranslated(t *testing.T) {
+	const generic, hint = "a generic hint", "The client %s has to register again."
+
+	catalog := i18n.NewDefaultMessageCatalog([]*i18n.DefaultLocaleBundle{{LangTag: "es", Messages: []*i18n.DefaultMessage{
+		{ID: "The requested OAuth 2.0 Client does not exist.", FormattedMessage: generic},
+		{ID: "The provided 'client_id' is unknown.", FormattedMessage: generic},
+		{ID: "The required credentials were not found, used an unknown method, could not be parsed, were otherwise malformed, or were otherwise incorrect.", FormattedMessage: generic},
+		{ID: hint, FormattedMessage: "La entidad %s tiene que registrarse de nuevo."},
+	}}})
+
+	for _, tc := range []struct {
+		name     string
+		returned error
+		expected string
+	}{
+		{"ShouldTranslateTheHintOfTheLookupWithItsArguments", ErrInvalidClient.WithHintf(hint, "rp"), "La entidad rp tiene que registrarse de nuevo."},
+		{"ShouldKeepAHintWhichTheCatalogDoesNotHave", ErrInvalidClient.WithHint("Register again."), "Register again."},
+		{"ShouldKeepTheGenericHintWithoutAnother", ErrInvalidClient, generic},
+	} {
+		for endpoint, request := range map[string]func(env *federationTestEnv) error{
+			"Authorize": func(env *federationTestEnv) error {
+				_, err := env.authorize(t, env.plain())
+
+				return err
+			},
+			"PushedAuthorizeRequest": func(env *federationTestEnv) error {
+				_, err := env.push(t, env.plain())
+
+				return err
+			},
+			"Token": func(env *federationTestEnv) error {
+				_, _, err := env.authenticate(t, federationTestToken, federationTestRequest(http.MethodPost, env.plain()))
+
+				return err
+			},
+			"Logout": func(env *federationTestEnv) error {
+				_, err := env.provider.NewRPInitiatedLogoutRequest(t.Context(), federationTestRequest(http.MethodPost, url.Values{"client_id": {federationTestEntity}}))
+
+				return err
+			},
+		} {
+			t.Run(tc.name+"/"+endpoint, func(t *testing.T) {
+				env := newFederationTestAuthEnv(t)
+				env.resolver.resolve = func(context.Context, string) (Client, error) { return nil, tc.returned }
+
+				rfc, ok := AsRFC6749Error(request(env))
+				require.True(t, ok)
+				assert.Equal(t, ErrInvalidClient.ErrorField, rfc.ErrorField)
+				assert.Contains(t, rfc.WithLocalizer(catalog, language.Spanish).GetDescription(), tc.expected)
+			})
+		}
+	}
+}
+
+func TestOpenIDFederationReservedIdentifierIsAnsweredAsAnUnknownOne(t *testing.T) {
+	const reserved = "https://anchor.example"
+
+	answers := func(t *testing.T, id string) (answers []*httptest.ResponseRecorder) {
+		t.Helper()
+
+		env := newFederationTestAuthEnv(t)
+		env.config.OpenIDFederationReservedIdentifiers = []string{reserved}
+		env.resolver.resolve = func(context.Context, string) (Client, error) { return nil, ErrNotFound }
+
+		form := env.plain()
+		form.Set("client_id", id)
+
+		authorize := httptest.NewRecorder()
+
+		requester, err := env.authorize(t, form)
+		require.Error(t, err)
+
+		env.provider.WriteAuthorizeError(t.Context(), authorize, requester, err)
+
+		answers = append(answers, authorize)
+
+		for _, endpoint := range []string{federationTestToken, federationTestPushed} {
+			recorder := httptest.NewRecorder()
+
+			env.serve(t, endpoint, recorder, federationTestRequest(http.MethodPost, form))
+
+			answers = append(answers, recorder)
+		}
+
+		return answers
+	}
+
+	expected := answers(t, "unknown")
+
+	for _, id := range []string{"https://unknown.example", reserved, federationTestIssuer, "https://2130706433"} {
+		t.Run(id, func(t *testing.T) {
+			for i, actual := range answers(t, id) {
+				assert.Equal(t, expected[i].Code, actual.Code)
+				assert.Equal(t, expected[i].Header(), actual.Header())
+				assert.Equal(t, expected[i].Body.String(), actual.Body.String())
+				assert.Contains(t, actual.Body.String(), "invalid_client")
+			}
+		})
+	}
+}
+
 func TestGetClientFederationErrorIsUnchanged(t *testing.T) {
-	for _, sentinel := range []*RFC6749Error{ErrInvalidTrustChain, ErrInvalidTrustAnchor, ErrInvalidMetadata} {
+	for _, sentinel := range []*RFC6749Error{ErrInvalidTrustChain, ErrInvalidTrustAnchor, ErrInvalidMetadata, ErrInvalidClient} {
 		cause := errors.New("a cause")
 		expected := sentinel.WithHint("A hint.").WithWrap(cause)
 

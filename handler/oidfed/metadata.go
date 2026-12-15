@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -48,6 +49,9 @@ var (
 	secretKeyWrapAlgorithms = []string{"dir", "A128KW", "A192KW", "A256KW", "A128GCMKW", "A192GCMKW", "A256GCMKW"}
 )
 
+// errSignedJWKS keeps what a server answered from the party which chose the URL.
+var errSignedJWKS = errors.New("the signed JWK Set was not served")
+
 type entityMetadata struct {
 	client  *oauth2.ClientRegistrationMetadata
 	jwks    json.RawMessage
@@ -73,6 +77,13 @@ func buildKnownMembers() (members []string) {
 func decodeMetadata(chain *federation.TrustChain, registrationType string, scopes []string) (metadata *entityMetadata, err error) {
 	parameters, ok := chain.Metadata[federation.EntityTypeOpenIDRelyingParty]
 	if !ok {
+		// The metadata of an Explicit Registration is that of a Relying Party.
+		//
+		// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
+		if registrationType == oauth2.OpenIDFederationRegistrationTypeExplicit {
+			return nil, errMetadata(nil, "The entity has no metadata of the %q entity type.", federation.EntityTypeOpenIDRelyingParty)
+		}
+
 		if parameters, ok = chain.Metadata[federation.EntityTypeOAuthClient]; !ok {
 			return nil, errMetadata(nil, "The entity has no metadata of the %q or %q entity type.", federation.EntityTypeOpenIDRelyingParty, federation.EntityTypeOAuthClient)
 		}
@@ -80,7 +91,9 @@ func decodeMetadata(chain *federation.TrustChain, registrationType string, scope
 
 	if value, ok := parameters[memberRegistrationTypes]; ok {
 		if types, isStrings := stringsOf(value); !isStrings || !slices.Contains(types, registrationType) {
-			return nil, errMetadata(nil, "The %q metadata parameter does not have the value %q.", memberRegistrationTypes, registrationType)
+			text := fmt.Sprintf("The %q metadata parameter does not have the value %q.", memberRegistrationTypes, registrationType)
+
+			return nil, errMetadata(&detailError{text: text, cause: errRegistrationType}, "%s", text)
 		}
 	}
 
@@ -111,7 +124,9 @@ func decodeMetadata(chain *federation.TrustChain, registrationType string, scope
 			}
 
 			continue
-		case registrationType == oauth2.OpenIDFederationRegistrationTypeAutomatic && len(name) >= len(memberSuffixAlgorithm) && strings.EqualFold(name[len(name)-len(memberSuffixAlgorithm):], memberSuffixAlgorithm):
+		case len(name) >= len(memberSuffixAlgorithm) && strings.EqualFold(name[len(name)-len(memberSuffixAlgorithm):], memberSuffixAlgorithm):
+			// An automatic client has no secret, and only the digest of the secret of an explicit one is stored.
+			//
 			// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 			if alg, isString := value.(string); isString && isSecretAlgorithm(alg) {
 				return nil, errMetadata(nil, "The %q metadata parameter has the value %q which requires a client secret.", name, alg)
@@ -251,6 +266,9 @@ func (r *Resolver) resolveKeys(ctx context.Context, chain *federation.TrustChain
 		}
 	case client.JSONWebKeysURI != "":
 		return nil
+	case chain.IsRegistrationRequest():
+		// A client with a secret needs no key, and the authentication method of any other one is refused without keys.
+		return nil
 	default:
 		return errMetadata(nil, "The metadata has none of the parameters %q, %q and %q.", consts.DiscoverySignedJWKSURI, consts.ClientMetadataJSONWebKeys, consts.ClientMetadataJSONWebKeysURI)
 	}
@@ -301,11 +319,11 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 	case status == http.StatusRequestTimeout, status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
 		return nil, time.Time{}, errTemporary("The signed JWK Set %q was served with the status code %d but 200 is required.", location, status)
 	default:
-		return nil, time.Time{}, errMetadata(nil, "The signed JWK Set %q was served with the status code %d but 200 is required.", location, status)
+		return nil, time.Time{}, errMetadata(errSignedJWKS, "The signed JWK Set %q was served with the status code %d but 200 is required.", location, status)
 	}
 
 	if mediaType, _, merr := mime.ParseMediaType(response.Header.Get(consts.HeaderContentType)); merr != nil || mediaType != federation.MediaTypeJWKSet {
-		return nil, time.Time{}, errMetadata(nil, "The signed JWK Set %q was served with the media type %q but %q is required.", location, mediaType, federation.MediaTypeJWKSet)
+		return nil, time.Time{}, errMetadata(errSignedJWKS, "The signed JWK Set %q was served with the media type %q but %q is required.", location, mediaType, federation.MediaTypeJWKSet)
 	}
 
 	var (

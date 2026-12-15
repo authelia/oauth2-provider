@@ -6,10 +6,13 @@ package oidfed
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -557,6 +560,60 @@ func TestResolveTrustChainOfAnEntity(t *testing.T) {
 		}
 	})
 
+	// The registration ended because its Entity Configuration did.
+	t.Run("ShouldKnowTheKeyOfARegistrationWhoseStatementExpired", func(t *testing.T) {
+		for _, known := range []bool{true, false} {
+			e := newTestEnv(t)
+			e.rp.SetLifetime(time.Minute)
+
+			_, err := e.resolve(t)
+			require.NoError(t, err)
+
+			e.f.SetNow(e.f.Now().Add(time.Hour))
+
+			if !known {
+				e.rp.RotateKey()
+			}
+
+			chain := e.rp.Chain(testA)
+
+			e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, "a.b.c") }))
+
+			_, err = e.resolveWith(t, chain)
+
+			if known {
+				require.NoError(t, err)
+			} else {
+				requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+			}
+		}
+	})
+
+	for _, tc := range endedKeys {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			tc.before(t, e)
+
+			_, err := e.resolve(t)
+			require.NoError(t, err)
+
+			e.f.SetNow(e.f.Now().Add(tc.after))
+			e.rp.SetClaim("jwks", nil)
+
+			chain := e.rp.Chain(testA)
+
+			e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, "a.b.c") }))
+
+			_, err = e.resolveWith(t, chain)
+
+			if tc.known {
+				require.NoError(t, err)
+			} else {
+				requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+			}
+		})
+	}
+
 	// A request to each Intermediate Entity follows the one to the entity.
 	t.Run("ShouldConfirmTheIntermediateEntities", func(t *testing.T) {
 		for anchor, requests := range map[string]int{testA: 1, testB: 2} {
@@ -745,7 +802,7 @@ func TestResolveTrustChainOfADocumentClient(t *testing.T) {
 							requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
 						}
 
-						assert.False(t, e.resolver.isEntity(testDocument))
+						assert.False(t, e.resolver.isEntity(t.Context(), testDocument))
 						requireDocument(t, e)
 
 						e.f.SetNow(e.f.Now().Add(23 * time.Hour))
@@ -847,6 +904,47 @@ func TestResolveTrustChainOfADocumentClient(t *testing.T) {
 			})
 		}
 	})
+}
+
+// endedKeys are the limits of what the key of a stored registration confirms, while the entity publishes nothing usable.
+var endedKeys = []struct {
+	name   string
+	before func(t *testing.T, e *testEnv)
+	after  time.Duration
+	known  bool
+}{
+	{"ShouldConfirmWithTheKeyOfARegistrationWhichExpiredLessThanADayAgo", beforeOldRegistration, time.Minute + evidenceLifespan - time.Second, true},
+	{"ShouldNotConfirmWithTheKeyOfARegistrationWhichExpiredADayAgo", beforeOldRegistration, time.Minute + evidenceLifespan, false},
+	{"ShouldConfirmWithAKeyWhichDidNotExpire", beforeKeyExpires, time.Hour - time.Second, true},
+	{"ShouldNotConfirmWithAKeyWhichExpired", beforeKeyExpires, time.Hour, false},
+}
+
+// beforeOldRegistration keeps the registrations which are to be removed, as when the storage fails.
+func beforeOldRegistration(_ *testing.T, e *testEnv) {
+	e.rp.SetLifetime(time.Minute)
+	e.fault("prune", errors.New("not available"))
+}
+
+// beforeKeyExpires ends the key of the entity after an hour, and the registration before that.
+func beforeKeyExpires(t *testing.T, e *testEnv) {
+	t.Helper()
+
+	e.rp.SetLifetime(time.Minute)
+
+	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(e.rp.Configuration(), ".")[1])
+	require.NoError(t, err)
+
+	var claims struct {
+		JWKS struct {
+			Keys []map[string]any `json:"keys"`
+		} `json:"jwks"`
+	}
+
+	require.NoError(t, json.Unmarshal(payload, &claims))
+
+	claims.JWKS.Keys[0]["exp"] = e.f.Now().Add(time.Hour).Unix()
+
+	e.rp.SetClaim("jwks", claims.JWKS)
 }
 
 // foreign returns a federation with the keys of the Trust Anchor A and of a leaf of it, in which the leaf has

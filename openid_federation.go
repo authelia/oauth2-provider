@@ -117,26 +117,35 @@ type OpenIDFederationClientResolver interface {
 	//
 	//	return nil, ErrTemporarilyUnavailable.WithWrap(ErrNotFound.WithWrap(err))
 	//
-	// Refused: id is known to be a Federation Entity and is not trusted or could not be resolved, which includes a limit
-	// of the resolver that is reached for it, or the failure is one of this authorization server, such as its storage.
-	// Every other error has this outcome, and ends the
-	// lookup. An entity which is not trusted is ErrInvalidTrustChain, ErrInvalidTrustAnchor or ErrInvalidMetadata, and
-	// a failure which another attempt may not have is ErrTemporarilyUnavailable without ErrNotFound as its cause:
+	// Refused: id is known to be a Federation Entity and is not trusted, has to register again or could not be resolved,
+	// which includes a limit of the resolver that is reached for it, or the failure is one of this authorization server,
+	// such as its storage. Every other error has this outcome, and ends the lookup. An entity which is not trusted is
+	// ErrInvalidTrustChain, ErrInvalidTrustAnchor or ErrInvalidMetadata, and a failure which another attempt may not have
+	// is ErrTemporarilyUnavailable without ErrNotFound as its cause. An entity without a usable registration which can
+	// only register by an Explicit Registration request is ErrInvalidClient, whose hint is part of the answer of each
+	// endpoint and says so, unless the entity is not permitted to register: no Trust Chain was evaluated. That is every
+	// entity without OpenIDFederationRegistrationTypeAutomatic, and otherwise one with a stored explicit registration
+	// whose metadata was obtained and does not have that type. With OpenIDFederationRegistrationTypeAutomatic, an entity
+	// whose explicit registration is expired and which publishes nothing is ErrInvalidTrustChain, as any other which is
+	// known and can not be resolved. The ErrInvalidClient has none of the other errors named here in its chain:
 	//
 	//	return nil, ErrInvalidTrustChain.WithWrap(err)
 	//	return nil, ErrTemporarilyUnavailable.WithWrap(err)
+	//	return nil, ErrInvalidClient.WithHint("The client has to register again.")
 	//
 	// The evidence that id is a Federation Entity is any of: a stored registration of id, also one which is expired
 	// or of a type which is not configured; an Entity Configuration of id obtained within a period the resolver
 	// remembers it for, trusted or not; a 'trust_chain' of the request, as OpenIDFederationTrustChainFromContext
 	// returns it, for that request only; and an Entity Configuration of id obtained in this attempt. One is remembered
-	// only when it was retrieved from the configuration endpoint of id. A 'trust_chain' is never remembered, also when it
-	// was validated: any member of a federation can make one which names another party, and the client of a Client ID
-	// Metadata Document would otherwise be refused from then on. An entity with an Entity Configuration is
-	// never undetermined: it could otherwise avoid the refusal of an untrusted entity by not answering, and be a client
-	// by its Client ID Metadata Document without a Trust Chain. An entity which was not seen before has no evidence: while
-	// a limit is reached it is the client of its Client ID Metadata Document when it publishes one, for that lookup only,
-	// so a limit must not be remembered as an answer about id.
+	// only when it was retrieved from the configuration endpoint of id. It is not remembered for an Explicit Registration
+	// request which none of its keys signed, nor for a request with a valid 'trust_chain': the client of a Client ID
+	// Metadata Document would otherwise be refused from then on, and anyone can send a 'trust_chain', also the one of the
+	// entity itself, whose statements are public. The 'trust_chain' is never remembered either, also when it was validated,
+	// as any member of a federation can make one which names another party. An entity with an Entity Configuration is never
+	// undetermined: it could otherwise avoid the refusal of an untrusted entity by not answering, and be a client by its
+	// Client ID Metadata Document without a Trust Chain. An entity which was not seen before has no evidence: while a limit
+	// is reached it is the client of its Client ID Metadata Document when it publishes one, for that lookup only, so a
+	// limit must not be remembered as an answer about id.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-10.5
@@ -277,6 +286,20 @@ type OpenIDFederationRegistration struct {
 	// IssuedAt is the 'iat' of the Entity Configuration of the client in the Trust Chain.
 	IssuedAt time.Time `json:"issued_at"`
 
+	// RequestedAt is the 'iat' of the last Explicit Registration request the client was registered by, also after an
+	// automatic registration replaced that registration, and is zero when there was none. A request which was not issued
+	// later is one which is sent again.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
+	RequestedAt time.Time `json:"requested_at"`
+
+	// ClientSecretDigest is the digest of the client secret, in the form the strategy which builds the client reads. It is
+	// empty for a client without a secret, which is every client of an automatic registration. The secret itself is never
+	// part of the registration.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
+	ClientSecretDigest string `json:"client_secret_digest,omitempty"`
+
 	// RegisteredAt is the time the registration was made.
 	RegisteredAt time.Time `json:"registered_at"`
 
@@ -322,6 +345,11 @@ type OpenIDFederationStorage interface {
 	// an error matching ErrSerializationFailure when it is not, also when the Version is not zero and none is stored, and
 	// the stored registration is then unchanged. It does not change the given registration.
 	//
+	// The write is done again after an error matching ErrSerializationFailure, which must therefore mean that nothing
+	// was written: a failure of which that is not known, such as a connection which was lost during the commit, is
+	// another error. After such an error, or a write which ends after the context, the registration may be stored
+	// although the entity is told that it failed.
+	//
 	// An INSERT statement which does nothing on a conflict of the identifier, for zero, and an UPDATE statement
 	// conditional on the identifier and the version, for any other Version, do this in one statement each: the condition
 	// was not met when no row is affected. A Version is never zero, and must not be one which another registration of the
@@ -332,6 +360,15 @@ type OpenIDFederationStorage interface {
 	SetOpenIDFederationRegistration(ctx context.Context, registration *OpenIDFederationRegistration) (err error)
 
 	// DeleteOpenIDFederationRegistration removes the registration for id. It returns nil when no registration exists.
+	//
+	// The registration is also what an Explicit Registration request that is sent again is recognized by. Once it is
+	// removed, the request which made it registers the entity again, with a new client secret, until 24 hours after its
+	// 'iat' or until it expires, and with OpenIDFederationRegistrationTypeAutomatic the next lookup can register it. An
+	// entity is kept out by the configuration of the resolver and not by this, such as the Policy or the
+	// AllowedDomainSuffixes of the *oidfed.Resolver. A resolution which was in progress when the Policy changed can store
+	// the registration again, so that it is removed once more after the ResolutionTimeout.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.3
 	DeleteOpenIDFederationRegistration(ctx context.Context, id string) (err error)
 
 	// DeleteExpiredOpenIDFederationRegistrations removes every registration whose ExpiresAt is before the given time.
@@ -416,16 +453,16 @@ func getOpenIDFederationClient(ctx context.Context, config any, id string, missi
 		return nil, true, errorsx.WithStack(ErrServerError.WithDebugf("The client identifier '%s' was not resolved through OpenID Federation as no issuer is configured.", id))
 	}
 
-	if isOpenIDFederationReservedIdentifier(ctx, config, resolver, id) {
-		return nil, true, errorsx.WithStack(ErrInvalidClient.WithHint("The client identifier is not the Entity Identifier of a client.").WithDebugf("The client identifier '%s' is the identifier of this authorization server or of a party it trusts.", id))
-	}
-
-	if isOpenIDFederationNumericHost(id) {
-		return nil, true, errorsx.WithStack(ErrInvalidClient.WithHint("The client identifier is not the Entity Identifier of a client.").WithDebugf("The host of the client identifier '%s' is not a domain name or an IP address in its usual form.", id))
+	if err = ValidateOpenIDFederationClientIdentifier(ctx, config, resolver, id); err != nil {
+		return nil, true, err
 	}
 
 	if client, err = resolver.ResolveOpenIDFederationClient(ctx, id); err != nil {
-		return nil, !isOpenIDFederationNotFound(err) && !isOpenIDFederationUndetermined(err), err
+		if isOpenIDFederationNotFound(err) || isOpenIDFederationUndetermined(err) {
+			return nil, false, err
+		}
+
+		return nil, true, openIDFederationLookupFailure(err)
 	}
 
 	if err = checkOpenIDFederationClient(client, id); err != nil {
@@ -437,6 +474,26 @@ func getOpenIDFederationClient(ctx context.Context, config any, id string, missi
 	}
 
 	return client, true, nil
+}
+
+// ValidateOpenIDFederationClientIdentifier returns ErrInvalidClient when GetClient never resolves id through OpenID
+// Federation: it is not an Entity Identifier, its host is not a domain name or an IP address in its usual form, or it is
+// the identifier of this authorization server or of a party it trusts. The config is the one which is given to
+// GetClient, and the resolver its OpenIDFederationClientResolver. It is for an endpoint which registers a client under an
+// identifier that the request names.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
+func ValidateOpenIDFederationClientIdentifier(ctx context.Context, config any, resolver OpenIDFederationClientResolver, id string) (err error) {
+	switch {
+	case !IsOpenIDFederationEntityIdentifier(id):
+		return errorsx.WithStack(ErrInvalidClient.WithHint("The client identifier is not the Entity Identifier of a client.").WithDebugf("The client identifier '%s' is not an Entity Identifier.", id))
+	case isOpenIDFederationReservedIdentifier(ctx, config, resolver, id):
+		return errorsx.WithStack(ErrInvalidClient.WithHint("The client identifier is not the Entity Identifier of a client.").WithDebugf("The client identifier '%s' is the identifier of this authorization server or of a party it trusts.", id))
+	case isOpenIDFederationNumericHost(id):
+		return errorsx.WithStack(ErrInvalidClient.WithHint("The client identifier is not the Entity Identifier of a client.").WithDebugf("The host of the client identifier '%s' is not a domain name or an IP address in its usual form.", id))
+	default:
+		return nil
+	}
 }
 
 func checkOpenIDFederationClient(client Client, id string) (err error) {

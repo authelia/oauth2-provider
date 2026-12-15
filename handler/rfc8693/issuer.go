@@ -5,15 +5,12 @@
 package rfc8693
 
 import (
+	"slices"
+
 	"authelia.com/provider/oauth2"
 )
 
 type tokenRole int
-
-const (
-	tokenRoleSubject tokenRole = iota
-	tokenRoleActor
-)
 
 func (r tokenRole) hint() string {
 	switch r {
@@ -47,10 +44,8 @@ func clientAllowedIssuers(client oauth2.Client, role tokenRole) []string {
 // Returns the issuer that was matched (for diagnostics) and true on success.
 func ValidateIssuer(iss, fallbackIssuer string, allowed []string) (matched string, ok bool) {
 	if len(allowed) > 0 {
-		for _, candidate := range allowed {
-			if candidate == iss {
-				return candidate, true
-			}
+		if slices.Contains(allowed, iss) {
+			return iss, true
 		}
 
 		return "", false

@@ -5,6 +5,7 @@
 package jwt
 
 import (
+	"cmp"
 	"time"
 
 	"authelia.com/provider/jose"
@@ -332,11 +333,7 @@ func (r *decoratedJARMClient) GetSigningKeyID() (kid string) {
 }
 
 func (r *decoratedJARMClient) GetSigningAlg() (alg string) {
-	if alg = r.GetAuthorizationSignedResponseAlg(); alg == "" {
-		return string(jose.RS256)
-	}
-
-	return alg
+	return cmp.Or(r.GetAuthorizationSignedResponseAlg(), string(jose.RS256))
 }
 
 func (r *decoratedJARMClient) GetEncryptionKeyID() (kid string) {
@@ -458,11 +455,7 @@ func (r *decoratedJWTProfileAccessTokenClient) GetSigningKeyID() (kid string) {
 }
 
 func (r *decoratedJWTProfileAccessTokenClient) GetSigningAlg() (alg string) {
-	if alg = r.GetAccessTokenSignedResponseAlg(); alg == "" {
-		return string(jose.RS256)
-	}
-
-	return alg
+	return cmp.Or(r.GetAccessTokenSignedResponseAlg(), string(jose.RS256))
 }
 
 func (r *decoratedJWTProfileAccessTokenClient) GetEncryptionKeyID() (kid string) {
@@ -524,11 +517,7 @@ func (r *decoratedIntrospectionClient) GetSigningKeyID() (kid string) {
 }
 
 func (r *decoratedIntrospectionClient) GetSigningAlg() (alg string) {
-	if alg = r.GetIntrospectionSignedResponseAlg(); alg == "" {
-		return string(jose.RS256)
-	}
-
-	return alg
+	return cmp.Or(r.GetIntrospectionSignedResponseAlg(), string(jose.RS256))
 }
 
 func (r *decoratedIntrospectionClient) GetEncryptionKeyID() (kid string) {
@@ -581,11 +570,7 @@ func (r *decoratedSecurityEventTokenClient) GetSigningKeyID() (kid string) {
 }
 
 func (r *decoratedSecurityEventTokenClient) GetSigningAlg() (alg string) {
-	if r.signingAlg == "" {
-		return string(jose.RS256)
-	}
-
-	return r.signingAlg
+	return cmp.Or(r.signingAlg, string(jose.RS256))
 }
 
 func (r *decoratedSecurityEventTokenClient) GetEncryptionKeyID() (kid string) {

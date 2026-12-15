@@ -510,4 +510,10 @@ func signProofNoneRaw(t *testing.T, key *jose.JSONWebKey, typ string, claims map
 	return base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload) + "."
 }
 
-var testAlgs = []jose.SignatureAlgorithm{jose.ES256}
+func signPostProof(t *testing.T, key *jose.JSONWebKey, jti, htu string) string {
+	t.Helper()
+
+	return signProof(t, key, ijwt.JSONWebTokenTypeDPoP, map[string]any{
+		ijwt.ClaimJWTID: jti, ijwt.ClaimHTTPMethod: http.MethodPost, ijwt.ClaimHTTPURI: htu, ijwt.ClaimIssuedAt: time.Now().Unix(),
+	})
+}

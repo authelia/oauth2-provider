@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"net/url"
 	"testing"
 	"time"
@@ -107,22 +106,20 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 			client.JSONWebKeys = &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: keyRSA.Public(), KeyID: "sig", Use: consts.JSONWebTokenUseSignature}}}
 
 			request := &AuthorizeRequest{
-				Request: Request{
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterClientID:     {"fapi1-client"},
-						consts.FormParameterScope:        {consts.ScopeOpenID},
-						consts.FormParameterResponseType: {consts.ResponseTypeHybridFlowIDToken},
-						consts.FormParameterState:        {"state-outside-the-request-object"},
-						consts.FormParameterRequest:      {tc.request(t)},
-					},
+				Client: client,
+				Form: url.Values{
+					consts.FormParameterClientID:     {"fapi1-client"},
+					consts.FormParameterScope:        {consts.ScopeOpenID},
+					consts.FormParameterResponseType: {consts.ResponseTypeHybridFlowIDToken},
+					consts.FormParameterState:        {"state-outside-the-request-object"},
+					consts.FormParameterRequest:      {tc.request(t)},
 				},
 			}
 
 			config := &Config{JWKSFetcherStrategy: NewDefaultJWKSFetcherStrategy(), Issuer: "https://auth.example.com"}
 			config.JWTStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
 
-			err := (&Fosite{Config: config}).authorizeRequestParametersFromJAR(context.Background(), request, false)
+			err := (&Fosite{Config: config}).authorizeRequestParametersFromJAR(t.Context(), request, false)
 
 			if tc.err != "" {
 				require.ErrorIs(t, err, ErrInvalidRequestObject)

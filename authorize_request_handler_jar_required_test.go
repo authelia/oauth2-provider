@@ -5,9 +5,9 @@
 package oauth2
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"maps"
 	"net/url"
 	"testing"
 
@@ -64,9 +64,7 @@ func TestAuthorizeRequestParametersFromJARRequireSignedRequestObject(t *testing.
 			consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow},
 		}
 
-		for k, v := range extra {
-			form[k] = v
-		}
+		maps.Copy(form, extra)
 
 		return form
 	}
@@ -169,10 +167,8 @@ func TestAuthorizeRequestParametersFromJARRequireSignedRequestObject(t *testing.
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &AuthorizeRequest{
-				Request: Request{
-					Client: tc.client,
-					Form:   tc.have,
-				},
+				Client: tc.client,
+				Form:   tc.have,
 			}
 
 			config := &Config{
@@ -189,7 +185,7 @@ func TestAuthorizeRequestParametersFromJARRequireSignedRequestObject(t *testing.
 
 			provider := &Fosite{Config: config}
 
-			actual := provider.authorizeRequestParametersFromJAR(context.Background(), r, tc.par)
+			actual := provider.authorizeRequestParametersFromJAR(t.Context(), r, tc.par)
 
 			if tc.err != nil {
 				require.Error(t, actual)
@@ -208,7 +204,7 @@ func TestAuthorizeRequestParametersFromJARRequireSignedRequestObject(t *testing.
 }
 
 func TestRequireSignedRequestObjectResolution(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	clientPlain := &DefaultClient{ID: "foo"}
 	clientJARFalse := &DefaultJARClient{DefaultClient: &DefaultClient{ID: "foo"}}

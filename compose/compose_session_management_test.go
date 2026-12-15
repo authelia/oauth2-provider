@@ -25,7 +25,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// OpenID Connect Session Management 1.0 Section 2.
 func TestComposeReturnsTheSessionStateAuthorizationResponseParameter(t *testing.T) {
 	const (
 		issuer      = "https://as.example.com"
@@ -83,20 +82,20 @@ func TestComposeReturnsTheSessionStateAuthorizationResponseParameter(t *testing.
 				consts.FormParameterCodeChallengeMethod: {consts.PKCEChallengeMethodSHA256},
 			}
 
-			requester, err := provider.NewAuthorizeRequest(context.Background(), httptest.NewRequest(http.MethodGet, issuer+"/authorize?"+form.Encode(), nil))
+			requester, err := provider.NewAuthorizeRequest(t.Context(), httptest.NewRequest(http.MethodGet, issuer+"/authorize?"+form.Encode(), nil))
 			require.NoError(t, err)
 
 			rw := httptest.NewRecorder()
 
 			if tc.err != nil {
-				provider.WriteAuthorizeError(context.Background(), rw, requester, tc.err)
+				provider.WriteAuthorizeError(t.Context(), rw, requester, tc.err)
 			} else {
 				requester.GrantScope(tc.scope)
 
-				responder, err := provider.NewAuthorizeResponse(context.Background(), requester, &openid.DefaultSession{Subject: "peter", Claims: &jwt.IDTokenClaims{Subject: "peter"}, Headers: &jwt.Headers{}})
+				responder, err := provider.NewAuthorizeResponse(t.Context(), requester, &openid.DefaultSession{Subject: "peter", Claims: &jwt.IDTokenClaims{Subject: "peter"}, Headers: &jwt.Headers{}})
 				require.NoError(t, err)
 
-				provider.WriteAuthorizeResponse(context.Background(), rw, requester, responder)
+				provider.WriteAuthorizeResponse(t.Context(), rw, requester, responder)
 			}
 
 			location, err := url.Parse(rw.Header().Get(consts.HeaderLocation))

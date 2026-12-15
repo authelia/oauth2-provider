@@ -186,7 +186,6 @@ func TestHandlerScope(t *testing.T) {
 						extra = map[string]any{consts.ClaimScope: tc.claim}
 					}
 
-					f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 					f.requester.RequestedScope = tc.requested
 					f.requester.Form.Add(consts.FormParameterAssertion, f.sign(f.createStandardClaim(), extra, keyID, consts.JSONWebTokenTypeJWT))
 
@@ -281,7 +280,6 @@ func TestHandlerIssuesNoRefreshToken(t *testing.T) {
 			f.trust(func(trusted *oauth2.RFC7523TrustedIssuer) { trusted.Scopes = scopes })
 
 			f.requester.Client = &oauth2.DefaultClient{ID: "my-client", GrantTypes: []string{consts.GrantTypeOAuthJWTBearer, consts.GrantTypeRefreshToken}, Scopes: scopes}
-			f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 			f.requester.Form.Add(consts.FormParameterAssertion, f.sign(f.createStandardClaim(), map[string]any{consts.ClaimScope: "valid_scope offline_access"}, keyID, consts.JSONWebTokenTypeJWT))
 			f.mockAccessTokenStrategy.EXPECT().GenerateAccessToken(f.ctx, f.requester).Return(token, sig, nil)
 
@@ -306,7 +304,6 @@ func TestHandlerGrantClaims(t *testing.T) {
 				session := &claimsSession{DefaultSession: new(oauth2.DefaultSession)}
 
 				f.requester.Session = session
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Form.Add(consts.FormParameterAssertion, f.sign(f.createStandardClaim(), map[string]any{consts.ClaimActor: actor, consts.ClaimScope: "valid_scope"}, keyID, consts.JSONWebTokenTypeJWT))
 
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)))
@@ -322,7 +319,6 @@ func TestHandlerGrantClaims(t *testing.T) {
 			t.Run("ShouldAcceptASessionWithoutTheInterface", func(t *testing.T) {
 				f := newJWTBearerFixture(t, store.new())
 
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Form.Add(consts.FormParameterAssertion, f.sign(f.createStandardClaim(), map[string]any{consts.ClaimActor: actor}, keyID, consts.JSONWebTokenTypeJWT))
 
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)))
@@ -339,7 +335,6 @@ func TestHandlerGrantClaims(t *testing.T) {
 				cl.Subject = "unmapped_ro"
 
 				f.requester.Session = session
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Form.Add(consts.FormParameterAssertion, f.sign(cl, map[string]any{consts.ClaimActor: actor}, keyID, consts.JSONWebTokenTypeJWT))
 
 				assert.ErrorIs(t, f.handler.HandleTokenEndpointRequest(f.ctx, f.requester), oauth2.ErrInvalidGrant)
@@ -371,7 +366,6 @@ func TestHandlerGrantClaimsIsolation(t *testing.T) {
 			})
 
 		f.requester.Session = session
-		f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 		f.requester.Form.Add(consts.FormParameterAssertion, f.sign(f.createStandardClaim(), map[string]any{consts.ClaimScope: "valid_scope"}, keyID, consts.JSONWebTokenTypeJWT))
 
 		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)))
@@ -402,7 +396,6 @@ func TestHandlerGrantClaimsNestedIsolation(t *testing.T) {
 		actor := map[string]any{consts.ClaimSubject: "https://client.a.example", "chain": []any{"original"}}
 
 		f.requester.Session = session
-		f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 		f.requester.Form.Add(consts.FormParameterAssertion, f.sign(f.createStandardClaim(), map[string]any{consts.ClaimActor: actor}, keyID, consts.JSONWebTokenTypeJWT))
 
 		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)))
@@ -417,8 +410,7 @@ func (f *jwtBearerFixture) redeem(exp time.Time) {
 	cl := f.createStandardClaim()
 	cl.Expiry = jwt.NewNumericDate(exp)
 
-	f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
-	f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+	f.addAssertion(cl)
 	f.mockAccessTokenStrategy.EXPECT().GenerateAccessToken(f.ctx, f.requester).Return(token, sig, nil)
 
 	require.NoError(f.t, oauth2.ErrorToDebugRFC6749Error(f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)))

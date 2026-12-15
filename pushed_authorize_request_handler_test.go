@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,7 +27,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#Terminology
 func TestNewPushedAuthorizeRequest(t *testing.T) {
 	redir, _ := url.Parse("https://foo.bar/cb")
 	specialCharRedir, _ := url.Parse("web+application://callback")
@@ -124,9 +124,7 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 			expect: &AuthorizeRequest{
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: Request{
-					Client: &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{}, ClientSecret: testClientSecret1234},
-				},
+				Client:        &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{}, ClientSecret: testClientSecret1234},
 			},
 		},
 		{
@@ -202,16 +200,14 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{"code", "token"},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{ID: "1234",
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:       []string{"foo", "bar"},
-						Audience:     []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-						ClientSecret: testClientSecret1234,
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{ID: "1234",
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:       []string{"foo", "bar"},
+					Audience:     []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ClientSecret: testClientSecret1234,
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -238,16 +234,14 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{ID: "1234",
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:       []string{"foo", "bar"},
-						Audience:     []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-						ClientSecret: testClientSecret1234,
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{ID: "1234",
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:       []string{"foo", "bar"},
+					Audience:     []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ClientSecret: testClientSecret1234,
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -274,16 +268,14 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{ID: "1234",
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:       []string{"foo", "bar"},
-						Audience:     []string{"https://test/value"},
-						ClientSecret: testClientSecret1234,
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://test/value"},
+				Client: &DefaultClient{ID: "1234",
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:       []string{"foo", "bar"},
+					Audience:     []string{"https://test/value"},
+					ClientSecret: testClientSecret1234,
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://test/value"},
 			},
 		},
 		{
@@ -310,16 +302,14 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				RedirectURI:   specialCharRedir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{ID: "1234",
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"web+application://callback"},
-						Scopes:       []string{"foo", "bar"},
-						Audience:     []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-						ClientSecret: testClientSecret1234,
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{ID: "1234",
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"web+application://callback"},
+					Scopes:       []string{"foo", "bar"},
+					Audience:     []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ClientSecret: testClientSecret1234,
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -346,16 +336,14 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{ID: "1234",
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:       []string{"foo", "bar"},
-						Audience:     []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-						ClientSecret: testClientSecret1234,
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{ID: "1234",
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:       []string{"foo", "bar"},
+					Audience:     []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ClientSecret: testClientSecret1234,
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -442,20 +430,18 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultResponseModeClient{
-						DefaultClient: &DefaultClient{ID: "1234",
-							RedirectURIs:  []string{"https://foo.bar/cb"},
-							Scopes:        []string{"foo", "bar"},
-							ResponseTypes: []string{consts.ResponseTypeHybridFlowToken},
-							Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-							ClientSecret:  testClientSecret1234,
-						},
-						ResponseModes: []ResponseModeType{ResponseModeFormPost},
+				Client: &DefaultResponseModeClient{
+					DefaultClient: &DefaultClient{ID: "1234",
+						RedirectURIs:  []string{"https://foo.bar/cb"},
+						Scopes:        []string{"foo", "bar"},
+						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken},
+						Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+						ClientSecret:  testClientSecret1234,
 					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ResponseModes: []ResponseModeType{ResponseModeFormPost},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -485,20 +471,18 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultResponseModeClient{
-						DefaultClient: &DefaultClient{ID: "1234",
-							RedirectURIs:  []string{"https://foo.bar/cb"},
-							Scopes:        []string{"foo", "bar"},
-							ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
-							Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-							ClientSecret:  testClientSecret1234,
-						},
-						ResponseModes: []ResponseModeType{ResponseModeQuery},
+				Client: &DefaultResponseModeClient{
+					DefaultClient: &DefaultClient{ID: "1234",
+						RedirectURIs:  []string{"https://foo.bar/cb"},
+						Scopes:        []string{"foo", "bar"},
+						ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
+						Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+						ClientSecret:  testClientSecret1234,
 					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ResponseModes: []ResponseModeType{ResponseModeQuery},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -528,20 +512,18 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultResponseModeClient{
-						DefaultClient: &DefaultClient{ID: "1234",
-							RedirectURIs:  []string{"https://foo.bar/cb"},
-							Scopes:        []string{"foo", "bar"},
-							ResponseTypes: []string{consts.ResponseTypeHybridFlowToken},
-							Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-							ClientSecret:  testClientSecret1234,
-						},
-						ResponseModes: []ResponseModeType{ResponseModeFragment},
+				Client: &DefaultResponseModeClient{
+					DefaultClient: &DefaultClient{ID: "1234",
+						RedirectURIs:  []string{"https://foo.bar/cb"},
+						Scopes:        []string{"foo", "bar"},
+						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken},
+						Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+						ClientSecret:  testClientSecret1234,
 					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ResponseModes: []ResponseModeType{ResponseModeFragment},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -557,13 +539,11 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(&DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}, nil).MaxTimes(2)
 			},
 			expect: &AuthorizeRequest{
-				RedirectURI:   redir,
-				ResponseTypes: []string{"code", "token"},
-				State:         "strong-state",
-				Request: Request{
-					Client:         &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234},
-					RequestedScope: []string{"foo", "bar"},
-				},
+				RedirectURI:    redir,
+				ResponseTypes:  []string{"code", "token"},
+				State:          "strong-state",
+				Client:         &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234},
+				RequestedScope: []string{"foo", "bar"},
 			},
 		},
 		{
@@ -600,13 +580,11 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(&DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}, nil).MaxTimes(2)
 			},
 			expect: &AuthorizeRequest{
-				RedirectURI:   redir,
-				ResponseTypes: []string{"code", "token"},
-				State:         "strong-state",
-				Request: Request{
-					Client:         &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234},
-					RequestedScope: []string{"foo", "bar"},
-				},
+				RedirectURI:    redir,
+				ResponseTypes:  []string{"code", "token"},
+				State:          "strong-state",
+				Client:         &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234},
+				RequestedScope: []string{"foo", "bar"},
 			},
 		},
 		{
@@ -637,13 +615,11 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(&testRedirectURIPushedAuthorizationRequestClient{Require: true, DefaultClient: &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}}, nil).MaxTimes(2)
 			},
 			expect: &AuthorizeRequest{
-				RedirectURI:   redir,
-				ResponseTypes: []string{"code", "token"},
-				State:         "strong-state",
-				Request: Request{
-					Client:         &testRedirectURIPushedAuthorizationRequestClient{Require: true, DefaultClient: &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}},
-					RequestedScope: []string{"foo", "bar"},
-				},
+				RedirectURI:    redir,
+				ResponseTypes:  []string{"code", "token"},
+				State:          "strong-state",
+				Client:         &testRedirectURIPushedAuthorizationRequestClient{Require: true, DefaultClient: &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}},
+				RequestedScope: []string{"foo", "bar"},
 			},
 		},
 		{
@@ -659,13 +635,11 @@ func TestNewPushedAuthorizeRequest(t *testing.T) {
 				store.EXPECT().GetClient(gomock.Any(), "1234").Return(&testRedirectURIPushedAuthorizationRequestClient{DefaultClient: &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}}, nil).MaxTimes(2)
 			},
 			expect: &AuthorizeRequest{
-				RedirectURI:   redir,
-				ResponseTypes: []string{"code", "token"},
-				State:         "strong-state",
-				Request: Request{
-					Client:         &testRedirectURIPushedAuthorizationRequestClient{DefaultClient: &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}},
-					RequestedScope: []string{"foo", "bar"},
-				},
+				RedirectURI:    redir,
+				ResponseTypes:  []string{"code", "token"},
+				State:          "strong-state",
+				Client:         &testRedirectURIPushedAuthorizationRequestClient{DefaultClient: &DefaultClient{ID: "1234", RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{"foo", "bar"}, ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, ClientSecret: testClientSecret1234}},
+				RequestedScope: []string{"foo", "bar"},
 			},
 		},
 		{
@@ -917,9 +891,7 @@ func TestNewPushedAuthorizeRequestClientCredentials(t *testing.T) {
 
 		form := url.Values{consts.FormParameterClientSecret: {"1234"}}
 
-		for k, v := range parameters {
-			form[k] = v
-		}
+		maps.Copy(form, parameters)
 
 		r := &http.Request{Header: http.Header{}, Method: http.MethodPost, PostForm: form}
 

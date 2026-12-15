@@ -5,6 +5,8 @@
 package rfc8693_test
 
 import (
+	"encoding/base64"
+
 	"authelia.com/provider/oauth2/internal/gen"
 )
 
@@ -35,3 +37,57 @@ const (
 )
 
 var key = gen.MustRSAKey()
+
+const (
+	grantIssuer = "https://as.a.example/auth"
+	grantTarget = "https://as.b.example/auth"
+	grantOther  = "https://as.c.example/auth"
+
+	grantPartnerType = "urn:example:token-type:partner-jwt"
+)
+
+const (
+	customJWTConsumeGrantType    = "urn:spec:grant"
+	customJWTConsumeUnissuedType = "urn:spec:unissued"
+)
+
+const (
+	grantExchangeID          = "Zm9vYmFyZm9vYmFyZm9vYmFy"
+	grantExchangeClientID    = "grant-exchange-client"
+	grantExchangeSecret      = "foobarfoobarfoobarfoobarfoobar12"
+	grantExchangeRedirectURI = "https://client.example.com/cb"
+)
+
+const (
+	refreshOpenIDExchanger = "refresh-openid-exchanger"
+	refreshOpenIDSecret    = "foobarfoobarfoobarfoobarfoobar12"
+)
+
+const specIDTokenIssuer = "https://op.example.com"
+
+const (
+	txnJWTType   = "urn:txn:jwt"
+	txnJWTIssuer = "https://idp.example"
+)
+
+const txnSecondWorkload = "txn-client-2"
+
+const txnTrustDomain = "trust-domain.example"
+
+const txnInternalScope = "orders.write"
+
+const (
+	txnIdentifier = "https://tts.example"
+	txnKeyID      = "workload-key"
+	txnClientID   = "txn-client"
+)
+
+const txnClientSecret = "a-client-secret-of-sufficient-length-for-hs256"
+
+const txnOtherTrustDomain = "domain-b.example"
+
+var fixtureAudience = []string{"my-client", "requester", "chaining-client", "exchange-client", "exchange-refresh-client"}
+
+var compactJWTValue = base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ES256"}`)) + "." +
+	base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"alice"}`)) + "." +
+	base64.RawURLEncoding.EncodeToString([]byte("signature"))

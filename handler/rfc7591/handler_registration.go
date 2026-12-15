@@ -101,29 +101,7 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 
 	// A token carrying a registration policy is bounded by the policy alone, never by its own granted scope, audience
 	// or resource; a registration scope stays unobtainable either way.
-	if policy != nil {
-		if err = policy.Check(metadata); err != nil {
-			return err
-		}
-
-		if err = rejectRegistrationScopes(ctx, h.Config, metadata); err != nil {
-			return err
-		}
-	} else {
-		if err = CheckGrantableScopes(ctx, h.Config, authenticated, metadata); err != nil {
-			return err
-		}
-
-		if err = CheckGrantableAudience(ctx, h.Config, authenticated, metadata); err != nil {
-			return err
-		}
-
-		if err = CheckGrantableResource(ctx, h.Config, authenticated, metadata); err != nil {
-			return err
-		}
-	}
-
-	if err = CheckAuthorizationDetailsTypes(ctx, h.Config, metadata); err != nil {
+	if err = checkMetadataCeiling(ctx, h.Config, policy, authenticated, metadata); err != nil {
 		return err
 	}
 
@@ -340,6 +318,32 @@ func registrationPolicy(ctx context.Context, config Configurator, authenticated 
 	}
 
 	return policy, requester.GetRegistrationCounterKey(), nil
+}
+
+func checkMetadataCeiling(ctx context.Context, config Configurator, policy *RegistrationPolicy, authenticated oauth2.Requester, metadata *oauth2.ClientRegistrationMetadata) (err error) {
+	if policy != nil {
+		if err = policy.Check(metadata); err != nil {
+			return err
+		}
+
+		if err = rejectRegistrationScopes(ctx, config, metadata); err != nil {
+			return err
+		}
+	} else {
+		if err = CheckGrantableScopes(ctx, config, authenticated, metadata); err != nil {
+			return err
+		}
+
+		if err = CheckGrantableAudience(ctx, config, authenticated, metadata); err != nil {
+			return err
+		}
+
+		if err = CheckGrantableResource(ctx, config, authenticated, metadata); err != nil {
+			return err
+		}
+	}
+
+	return CheckAuthorizationDetailsTypes(ctx, config, metadata)
 }
 
 var (

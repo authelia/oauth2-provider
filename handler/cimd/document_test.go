@@ -15,8 +15,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-const testClientID = "https://client.example.com/metadata.json"
-
 func TestParseDocumentAccepts(t *testing.T) {
 	t.Run("ShouldApplyDefaultsToMinimalDocument", func(t *testing.T) {
 		metadata, err := parseDocument(testClientID, document(`"redirect_uris":["https://client.example.com/cb"]`))

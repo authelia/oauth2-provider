@@ -5,14 +5,11 @@
 package integration_test
 
 import (
-	"context"
 	"crypto/rsa"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -202,23 +199,6 @@ func TestIdentityChaining(t *testing.T) {
 	}
 }
 
-const (
-	chainingClientA         = "chain-a"
-	chainingClientB         = "chain-b"
-	chainingClientOtherB    = "other-b"
-	chainingSubject         = "peter"
-	chainingSubjectB        = "b-peter"
-	chainingActor           = "https://svc.a.example"
-	chainingScope           = "photos"
-	chainingScopeAdmin      = "admin"
-	chainingGrantIssuerPath = "/grants"
-	chainingIntrospectPath  = "/introspect"
-	chainingError           = "error"
-
-	chainingErrorDescription  = "error_description"
-	chainingTrustingTokenType = "urn:example:token-type:trusting-jwt"
-)
-
 type chainingSession struct {
 	*oauth2.DefaultSession
 
@@ -251,8 +231,6 @@ func (s *chainingSession) Clone() oauth2.Session {
 
 	return cloned
 }
-
-var _ rfc7523.GrantClaimsSession = (*chainingSession)(nil)
 
 type chainingEnvironment struct {
 	a, b *httptest.Server
@@ -404,7 +382,7 @@ func newChainingEnvironment(t *testing.T, newStore func() (hoauth2.CoreStorage, 
 func (env *chainingEnvironment) subjectToken(t *testing.T) string {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	session := rfc8693.NewDefaultSession()
 	session.Subject = chainingSubject
@@ -496,20 +474,15 @@ func postChainingToken(t *testing.T, ts *httptest.Server, clientID string, form 
 func postChaining(t *testing.T, endpoint, clientID string, form url.Values) (status int, body map[string]any) {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	req := newFormRequest(t, endpoint, form)
 	req.SetBasicAuth(clientID, idjagClientSecret)
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	defer resp.Body.Close()
-
-	data, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
+	status, data := doRequest(t, req)
 	require.NoError(t, json.Unmarshal(data, &body), "response: %s", data)
 
-	return resp.StatusCode, body
+	return status, body
 }
+
+var (
+	_ rfc7523.GrantClaimsSession = (*chainingSession)(nil)
+)

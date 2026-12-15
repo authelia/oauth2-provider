@@ -14,8 +14,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const slowDownIncrement = 5 * time.Second
-
 // DeviceCodeTokenHandler is a response handler for the Device Code introduced in the Device Authorize Grant
 // as defined in https://www.rfc-editor.org/rfc/rfc8628
 type DeviceCodeTokenHandler struct {
@@ -135,7 +133,7 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 			WithHint("The user code for this device code is associated with another device authorization request."))
 	}
 
-	if status := userAuthReq.GetStatus(); status == oauth2.DeviceAuthorizeStatusNew || status == oauth2.DeviceAuthorizeStatusClaimed {
+	if isUndecided(userAuthReq.GetStatus()) {
 		if err = c.UpdateLastChecked(ctx, request, deviceAuthReq); err != nil {
 			return "", "", nil, errorsx.WithStack(oauth2.ServerFailureError(err))
 		}

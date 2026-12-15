@@ -30,14 +30,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	grantIssuer = "https://as.a.example/auth"
-	grantTarget = "https://as.b.example/auth"
-	grantOther  = "https://as.c.example/auth"
-
-	grantPartnerType = "urn:example:token-type:partner-jwt"
-)
-
 func TestAuthorizationGrantClaims(t *testing.T) {
 	f := newGrantFixture(t, nil)
 
@@ -543,7 +535,6 @@ func TestAuthorizationGrantResponse(t *testing.T) {
 	})
 }
 
-// RFC 8725 Section 3.12 and Section 2.3.3: a grant is not a token this server accepts from a client.
 func TestAuthorizationGrantIsNotAcceptedBack(t *testing.T) {
 	trusting := func(jwtType *JWTType) {
 		jwtType.Validate = &JWTValidationConfig{Issuer: grantIssuer, ValidateFunc: func(_ *jwt.Token) (any, error) { return key.PublicKey, nil }}
@@ -754,7 +745,6 @@ func TestAuthorizationGrantHydratingStore(t *testing.T) {
 	assert.NotContains(t, claims, "email")
 }
 
-// Section 2.4: the issued grant is an assertion the RFC 7523 handler of the other trust domain accepts.
 func TestAuthorizationGrantRedeemedWithRFC7523(t *testing.T) {
 	f := newGrantFixture(t, nil)
 

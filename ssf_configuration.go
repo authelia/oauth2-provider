@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,43 +16,6 @@ import (
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
-)
-
-// SSFSpecVersion is the 'spec_version' of the implemented final specification.
-//
-// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-7.1
-const SSFSpecVersion = "1_0"
-
-// SSFAuthorizationSchemeOAuth2 is the 'spec_urn' of the OAuth 2.0 authorization scheme, which the CAEP
-// Interoperability Profile requires the Transmitter Configuration Metadata to list.
-//
-// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-7.1.1
-// See: https://openid.net/specs/openid-caep-interoperability-profile-1_0.html#section-2.3.7
-const SSFAuthorizationSchemeOAuth2 = "urn:ietf:rfc:6749"
-
-// SSFDefaultSubjectsAll and SSFDefaultSubjectsNone are the values of the 'default_subjects' Transmitter Configuration
-// Metadata member.
-//
-// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-7.1
-const (
-	SSFDefaultSubjectsAll  = "ALL"
-	SSFDefaultSubjectsNone = "NONE"
-)
-
-const (
-	ssfConfigurationWellKnownPath = "/.well-known/ssf-configuration"
-
-	ssfMetadataIssuer                = "issuer"
-	ssfMetadataSpecVersion           = "spec_version"
-	ssfMetadataJWKSURI               = "jwks_uri"
-	ssfMetadataDeliveryMethods       = "delivery_methods_supported"
-	ssfMetadataConfigurationEndpoint = "configuration_endpoint"
-	ssfMetadataStatusEndpoint        = "status_endpoint"
-	ssfMetadataAddSubjectEndpoint    = "add_subject_endpoint"
-	ssfMetadataRemoveSubjectEndpoint = "remove_subject_endpoint"
-	ssfMetadataVerificationEndpoint  = "verification_endpoint"
-	ssfMetadataAuthorizationSchemes  = "authorization_schemes"
-	ssfMetadataDefaultSubjects       = "default_subjects"
 )
 
 // SSFConfiguration is the Transmitter Configuration Metadata.
@@ -94,16 +56,9 @@ func (f *Fosite) WriteSSFConfiguration(ctx context.Context, rw http.ResponseWrit
 		return
 	}
 
-	data, err := json.Marshal(configuration)
-	if err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
 	rw.Header().Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
 
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, http.StatusOK, configuration)
 }
 
 // ValidateSSFConfiguration returns an error matching ErrServerError for Transmitter Configuration Metadata that must

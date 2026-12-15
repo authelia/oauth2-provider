@@ -26,15 +26,13 @@ import (
 func TestHandlerBindsProof(t *testing.T) {
 	h, _ := newTestHandler(false)
 	key := newTestProofKey(t)
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "h1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "h1", "https://as.example.com/token")
 
 	session := &oauth2.DefaultSession{}
 	request := oauth2.NewAccessRequest(session)
 	request.Client = &oauth2.DefaultClient{}
 
-	ctx := ctxWithDPoP("https://as.example.com/token", raw)
+	ctx := ctxWithDPoP(t, "https://as.example.com/token", raw)
 
 	assert.NoError(t, h.BindAccessRequest(ctx, request))
 	assert.NotEmpty(t, session.GetDPoPJWKThumbprint())
@@ -57,15 +55,13 @@ func TestHandlerBindsProofForAFAPI2SecurityProfileClient(t *testing.T) {
 			h, cfg := newTestHandler(false)
 			cfg.algs = []string{"ES256", "ES384"}
 
-			raw := signProof(t, newTestProofKeyWithAlgorithm(t, tc.alg), jwt.JSONWebTokenTypeDPoP, map[string]any{
-				jwt.ClaimJWTID: "fapi2", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-			})
+			raw := signPostProof(t, newTestProofKeyWithAlgorithm(t, tc.alg), "fapi2", "https://as.example.com/token")
 
 			session := &oauth2.DefaultSession{}
 			request := oauth2.NewAccessRequest(session)
 			request.Client = tc.client
 
-			err := h.BindAccessRequest(ctxWithDPoP("https://as.example.com/token", raw), request)
+			err := h.BindAccessRequest(ctxWithDPoP(t, "https://as.example.com/token", raw), request)
 
 			if tc.err {
 				require.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
@@ -83,18 +79,10 @@ func TestHandlerBindsProofForAFAPI2SecurityProfileClient(t *testing.T) {
 func TestHandlerRejectsMultipleDPoPHeaders(t *testing.T) {
 	h, _ := newTestHandler(false)
 	key := newTestProofKey(t)
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "multi-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "multi-1", "https://as.example.com/token")
 
-	u, _ := url.Parse("https://as.example.com/token")
-	r := &http.Request{Method: http.MethodPost, Header: http.Header{}, URL: u, Host: u.Host}
-
-	r.Header.Set(consts.HeaderXForwardedProto, consts.SchemeHTTPS)
-	r.Header.Add(consts.HeaderDPoP, raw)
-	r.Header.Add(consts.HeaderDPoP, raw)
-
-	ctx := context.WithValue(context.Background(), oauth2.RequestContextKey, r)
+	ctx := ctxWithDPoP(t, "https://as.example.com/token", raw)
+	ctx.Value(oauth2.RequestContextKey).(*http.Request).Header.Add(consts.HeaderDPoP, raw)
 
 	session := &oauth2.DefaultSession{}
 	request := oauth2.NewAccessRequest(session)
@@ -112,7 +100,7 @@ func TestHandlerRequiredButMissing(t *testing.T) {
 	request := oauth2.NewAccessRequest(session)
 	request.Client = &oauth2.DefaultClient{}
 
-	ctx := ctxWithDPoP("https://as.example.com/token", "")
+	ctx := ctxWithDPoP(t, "https://as.example.com/token", "")
 	err := h.BindAccessRequest(ctx, request)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 }
@@ -233,7 +221,7 @@ func TestHandlerAuthorize(t *testing.T) {
 				ar.ResponseTypes = tc.responseTypes
 			}
 
-			err := h.BindAuthorizeRequest(context.Background(), ar)
+			err := h.BindAuthorizeRequest(t.Context(), ar)
 			if tc.wantErr != nil {
 				assert.ErrorIs(t, err, tc.wantErr)
 				return
@@ -249,16 +237,14 @@ func TestHandlerAuthorize(t *testing.T) {
 func TestHandlerRefreshThumbprintMismatch(t *testing.T) {
 	h, _ := newTestHandler(false)
 	key := newTestProofKey(t)
-	raw := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "h2", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
+	raw := signPostProof(t, key, "h2", "https://as.example.com/token")
 
 	session := &oauth2.DefaultSession{}
 	session.SetDPoPJWKThumbprint("some-other-thumbprint")
 	request := oauth2.NewAccessRequest(session)
 	request.Client = &oauth2.DefaultClient{}
 
-	ctx := ctxWithDPoP("https://as.example.com/token", raw)
+	ctx := ctxWithDPoP(t, "https://as.example.com/token", raw)
 	err := h.BindAccessRequest(ctx, request)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 }
@@ -270,7 +256,7 @@ func TestHandlerIsANoOpWhenUnbound(t *testing.T) {
 	request := oauth2.NewAccessRequest(session)
 	request.Client = &oauth2.DefaultClient{}
 
-	ctx := ctxWithDPoP("https://as.example.com/token", "")
+	ctx := ctxWithDPoP(t, "https://as.example.com/token", "")
 
 	require.NoError(t, h.BindAccessRequest(ctx, request))
 	assert.Empty(t, session.GetDPoPJWKThumbprint())
@@ -286,7 +272,7 @@ func TestHandlerPopulateBoundTokenEndpointResponseSetsDPoPTokenType(t *testing.T
 
 	response := oauth2.NewAccessResponse()
 
-	require.NoError(t, h.PopulateBoundTokenEndpointResponse(context.Background(), request, response))
+	require.NoError(t, h.PopulateBoundTokenEndpointResponse(t.Context(), request, response))
 	assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
 }
 
@@ -314,7 +300,7 @@ func TestHandlerPopulateBoundTokenEndpointResponseTokenType(t *testing.T) {
 			response := oauth2.NewAccessResponse()
 			response.SetTokenType(tc.have)
 
-			require.NoError(t, h.PopulateBoundTokenEndpointResponse(context.Background(), request, response))
+			require.NoError(t, h.PopulateBoundTokenEndpointResponse(t.Context(), request, response))
 			assert.Equal(t, tc.expected, response.GetTokenType())
 		})
 	}
@@ -328,10 +314,8 @@ func TestDPoPEndToEndBindingAndRefresh(t *testing.T) {
 	request := oauth2.NewAccessRequest(session)
 	request.Client = &oauth2.DefaultClient{DPoPBoundAccessTokens: true}
 
-	raw1 := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "e2e-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
-	ctx1 := ctxWithDPoP("https://as.example.com/token", raw1)
+	raw1 := signPostProof(t, key, "e2e-1", "https://as.example.com/token")
+	ctx1 := ctxWithDPoP(t, "https://as.example.com/token", raw1)
 
 	require.NoError(t, h.BindAccessRequest(ctx1, request))
 
@@ -343,10 +327,8 @@ func TestDPoPEndToEndBindingAndRefresh(t *testing.T) {
 	refreshRequest := oauth2.NewAccessRequest(refreshSession)
 	refreshRequest.Client = &oauth2.DefaultClient{DPoPBoundAccessTokens: true}
 
-	raw2 := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "e2e-2", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
-	ctx2 := ctxWithDPoP("https://as.example.com/token", raw2)
+	raw2 := signPostProof(t, key, "e2e-2", "https://as.example.com/token")
+	ctx2 := ctxWithDPoP(t, "https://as.example.com/token", raw2)
 
 	require.NoError(t, h.BindAccessRequest(ctx2, refreshRequest))
 	assert.Equal(t, jkt, refreshSession.GetDPoPJWKThumbprint())
@@ -357,10 +339,8 @@ func TestDPoPEndToEndBindingAndRefresh(t *testing.T) {
 	otherRequest := oauth2.NewAccessRequest(otherSession)
 	otherRequest.Client = &oauth2.DefaultClient{DPoPBoundAccessTokens: true}
 
-	raw3 := signProof(t, otherKey, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "e2e-3", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: "https://as.example.com/token", jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
-	ctx3 := ctxWithDPoP("https://as.example.com/token", raw3)
+	raw3 := signPostProof(t, otherKey, "e2e-3", "https://as.example.com/token")
+	ctx3 := ctxWithDPoP(t, "https://as.example.com/token", raw3)
 
 	err := h.BindAccessRequest(ctx3, otherRequest)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
@@ -374,7 +354,7 @@ func TestHandlerBindAccessRequestWithoutAnHTTPRequest(t *testing.T) {
 		request := oauth2.NewAccessRequest(session)
 		request.Client = &oauth2.DefaultClient{}
 
-		require.NoError(t, h.BindAccessRequest(context.Background(), request))
+		require.NoError(t, h.BindAccessRequest(t.Context(), request))
 		assert.Empty(t, session.GetDPoPJWKThumbprint())
 	})
 
@@ -387,7 +367,7 @@ func TestHandlerBindAccessRequestWithoutAnHTTPRequest(t *testing.T) {
 		request := oauth2.NewAccessRequest(session)
 		request.Client = &oauth2.DefaultClient{}
 
-		assert.ErrorIs(t, h.BindAccessRequest(context.Background(), request), oauth2.ErrServerError)
+		assert.ErrorIs(t, h.BindAccessRequest(t.Context(), request), oauth2.ErrServerError)
 	})
 
 	t.Run("ShouldErrorWhenEnforced", func(t *testing.T) {
@@ -396,7 +376,7 @@ func TestHandlerBindAccessRequestWithoutAnHTTPRequest(t *testing.T) {
 		request := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
 		request.Client = &oauth2.DefaultClient{}
 
-		assert.ErrorIs(t, h.BindAccessRequest(context.Background(), request), oauth2.ErrServerError)
+		assert.ErrorIs(t, h.BindAccessRequest(t.Context(), request), oauth2.ErrServerError)
 	})
 }
 
@@ -418,7 +398,6 @@ func TestAuthorizeHandler_RecordsTheRequestedThumbprint(t *testing.T) {
 	assert.Equal(t, jkt, session.GetRequestedDPoPJWKThumbprint())
 }
 
-// RFC 9449 Section 10: the proof key must match the 'dpop_jkt' the authentication request carried.
 func TestHandlerEnforcesTheRequestedThumbprint(t *testing.T) {
 	const endpoint = "https://as.example.com/token"
 
@@ -435,7 +414,7 @@ func TestHandlerEnforcesTheRequestedThumbprint(t *testing.T) {
 	t.Run("ShouldRejectARedemptionWithoutAProof", func(t *testing.T) {
 		h, _ := newTestHandler(false)
 
-		err := h.BindAccessRequest(ctxWithDPoP(endpoint, ""), newRequest(testAuthorizeJKT))
+		err := h.BindAccessRequest(ctxWithDPoP(t, endpoint, ""), newRequest(testAuthorizeJKT))
 
 		assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 	})
@@ -448,7 +427,7 @@ func TestHandlerEnforcesTheRequestedThumbprint(t *testing.T) {
 			jwt.ClaimHTTPURI: endpoint, jwt.ClaimIssuedAt: time.Now().Unix(),
 		})
 
-		err := h.BindAccessRequest(ctxWithDPoP(endpoint, raw), newRequest(testAuthorizeJKT))
+		err := h.BindAccessRequest(ctxWithDPoP(t, endpoint, raw), newRequest(testAuthorizeJKT))
 
 		assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
 	})
@@ -465,7 +444,7 @@ func TestHandlerEnforcesTheRequestedThumbprint(t *testing.T) {
 
 		request := newRequest(thumbprint(t, key))
 
-		require.NoError(t, h.BindAccessRequest(ctxWithDPoP(endpoint, raw), request))
+		require.NoError(t, h.BindAccessRequest(ctxWithDPoP(t, endpoint, raw), request))
 
 		bound, ok := request.GetSession().(oauth2.DPoPBoundSession)
 		require.True(t, ok)
@@ -478,7 +457,7 @@ func TestHandlerPublishesTheValidatedProof(t *testing.T) {
 	newCtx := func(t *testing.T, raw string) context.Context {
 		t.Helper()
 
-		return context.WithValue(ctxWithDPoP("https://as.example.com/token", raw), oauth2.DPoPProofContextKey, &oauth2.DPoPProofHolder{})
+		return context.WithValue(ctxWithDPoP(t, "https://as.example.com/token", raw), oauth2.DPoPProofContextKey, &oauth2.DPoPProofHolder{})
 	}
 
 	t.Run("ShouldPublishOnSuccess", func(t *testing.T) {
@@ -588,7 +567,7 @@ func TestHandlerRefreshBinding(t *testing.T) {
 				})
 			}
 
-			err := h.BindAccessRequest(ctxWithDPoP(endpoint, raw), request)
+			err := h.BindAccessRequest(ctxWithDPoP(t, endpoint, raw), request)
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
@@ -616,7 +595,7 @@ func newTestHandler(enforce bool) (*Handler, *testHandlerConfig) {
 	return &Handler{Config: cfg, Strategy: strategy}, cfg
 }
 
-func ctxWithDPoP(rawURL, proof string) context.Context {
+func ctxWithDPoP(t *testing.T, rawURL, proof string) context.Context {
 	u, _ := url.Parse(rawURL)
 
 	r := &http.Request{Method: http.MethodPost, Header: http.Header{}, URL: u, Host: u.Host}
@@ -629,7 +608,7 @@ func ctxWithDPoP(rawURL, proof string) context.Context {
 		r.Header.Set(consts.HeaderDPoP, proof)
 	}
 
-	return context.WithValue(context.Background(), oauth2.RequestContextKey, r)
+	return context.WithValue(t.Context(), oauth2.RequestContextKey, r)
 }
 
 type testHandlerConfig struct {
@@ -675,5 +654,3 @@ func (nonDPoPSession) GetUsername() string { return "" }
 func (nonDPoPSession) GetSubject() string { return "" }
 
 func (nonDPoPSession) Clone() oauth2.Session { return nonDPoPSession{} }
-
-const testAuthorizeJKT = "kM1FTfCFVzO9tGKBVBEAWCVoWZ2WcOK1EbSPxNjQfSw"

@@ -49,7 +49,7 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 		return requester, err
 	}
 
-	requester.GrantTypes = RemoveEmpty(strings.Split(r.PostForm.Get(consts.FormParameterGrantType), " "))
+	requester.GrantTypes = splitSpaceDelimited(r.PostForm.Get(consts.FormParameterGrantType))
 
 	if len(requester.GrantTypes) < 1 {
 		return requester, errorsx.WithStack(ErrInvalidRequest.WithHint("Request parameter 'grant_type' is missing"))
@@ -86,7 +86,7 @@ func (f *Fosite) setAccessRequestTargets(ctx context.Context, requester *AccessR
 		return err
 	}
 
-	requester.SetRequestedScopes(RemoveEmpty(strings.Split(requester.Form.Get(consts.FormParameterScope), " ")))
+	requester.SetRequestedScopes(splitSpaceDelimited(requester.Form.Get(consts.FormParameterScope)))
 
 	if err = ValidateRefreshTokenModeScopes(ctx, f.Config, requester.GetRequestedScopes()); err != nil {
 		return err

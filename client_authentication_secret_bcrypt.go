@@ -13,9 +13,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// DefaultBCryptWorkFactor is the default bcrypt cost used to hash client secrets.
-const DefaultBCryptWorkFactor = 12
-
 // NewBCryptClientSecret returns a new BCryptClientSecret given a hash.
 func NewBCryptClientSecret(hash string) *BCryptClientSecret {
 	return &BCryptClientSecret{value: []byte(hash)}

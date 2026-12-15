@@ -24,31 +24,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	memberClientID              = "client_id"
-	memberClientSecret          = "client_secret"
-	memberClientSecretExpiresAt = "client_secret_expires_at"
-	memberAuthMethodsSupported  = "token_endpoint_auth_methods_supported"
-	memberJSONWebKeys           = "jwks"
-	memberSuffixAlgorithm       = "_alg"
-)
-
-var (
-	errClientIDMismatch = errors.New("the client_id does not match the client identifier")
-
-	knownMembers = buildKnownMembers()
-
-	secretAuthMethods = []string{
-		consts.ClientAuthMethodClientSecretBasic,
-		consts.ClientAuthMethodClientSecretPost,
-		consts.ClientAuthMethodClientSecretJWT,
-	}
-
-	secretKeyWrapAlgorithms = []string{"dir", "A128KW", "A192KW", "A256KW", "A128GCMKW", "A192GCMKW", "A256GCMKW"}
-
-	privateJWKParameters = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k"}
-)
-
 //nolint:gocyclo
 func parseDocument(id string, body []byte) (metadata *oauth2.ClientRegistrationMetadata, err error) {
 	var raw map[string]json.RawMessage
@@ -121,7 +96,7 @@ func buildKnownMembers() (members []string) {
 
 	t := reflect.TypeOf(oauth2.ClientRegistrationMetadata{})
 
-	for i := 0; i < t.NumField(); i++ {
+	for i := range t.NumField() {
 		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
 
 		if name == "" || name == "-" {
@@ -429,7 +404,7 @@ func isPrivateUseURIScheme(scheme string) bool {
 		return false
 	}
 
-	for _, label := range strings.Split(scheme, ".") {
+	for label := range strings.SplitSeq(scheme, ".") {
 		if len(label) == 0 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}

@@ -94,7 +94,6 @@ func TestRefreshTokenSubjectExchangeOptIn(t *testing.T) {
 					return
 				}
 
-				// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2.2
 				assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 				assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), hint)
 				assert.Nil(t, session.GetSubjectToken())
@@ -149,7 +148,6 @@ func TestRefreshTokenSubjectExchangeTarget(t *testing.T) {
 				err := f.refresh.HandleTokenEndpointRequest(t.Context(), request)
 
 				if tc.err != nil {
-					// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
 					assert.ErrorIs(t, err, tc.err)
 
 					return
@@ -222,7 +220,6 @@ func TestRefreshTokenSubjectExchangeIsLinkedToTheGrant(t *testing.T) {
 				if tc.issue {
 					require.NotEmpty(t, refresh)
 
-					// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
 					issued, err := f.store.GetRefreshTokenSession(t.Context(), f.strategy.RefreshTokenSignature(t.Context(), refresh), NewDefaultSession())
 					require.NoError(t, err)
 
@@ -241,7 +238,6 @@ func TestRefreshTokenSubjectExchangeIsLinkedToTheGrant(t *testing.T) {
 					assert.NoError(t, err)
 				}
 
-				// See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
 				require.NoError(t, f.store.RevokeRefreshToken(t.Context(), f.grant.GetID()))
 				require.NoError(t, f.store.RevokeAccessToken(t.Context(), f.grant.GetID()))
 

@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,7 +15,7 @@ import (
 )
 
 func TestCheckGrantableScopes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &oauth2.Config{ScopeStrategy: oauth2.ExactScopeStrategy}
 
 	testCases := []struct {
@@ -131,7 +130,7 @@ func TestCheckGrantableAudience(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := CheckGrantableAudience(context.Background(), config, tc.authenticated, tc.metadata)
+			err := CheckGrantableAudience(t.Context(), config, tc.authenticated, tc.metadata)
 
 			if tc.err == "" {
 				assert.NoError(t, err)
@@ -192,7 +191,7 @@ func TestCheckGrantableScopesFromTheTokenGrant(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := CheckGrantableScopes(context.Background(), config, tc.authenticated, &oauth2.ClientRegistrationMetadata{Scope: tc.requested})
+			err := CheckGrantableScopes(t.Context(), config, tc.authenticated, &oauth2.ClientRegistrationMetadata{Scope: tc.requested})
 
 			if tc.err == "" {
 				assert.NoError(t, err)
@@ -207,7 +206,7 @@ func TestCheckGrantableScopesFromTheTokenGrant(t *testing.T) {
 }
 
 func TestCheckGrantableScopesRejectsEveryRegistrationScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &oauth2.Config{
 		ScopeStrategy:                   oauth2.ExactScopeStrategy,
 		RFC7591ClientRegistrationScopes: []string{"authelia:oauth2:dynamic-client-registration", "urn:example:register"},
@@ -250,7 +249,7 @@ func TestCheckGrantableScopesRejectsEveryRegistrationScope(t *testing.T) {
 }
 
 func TestExcludeRegistrationScopeStripsEveryConfiguredScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &oauth2.Config{
 		RFC7591ClientRegistrationScopes: []string{"authelia:oauth2:dynamic-client-registration", "urn:example:register"},
 	}
@@ -263,7 +262,7 @@ func TestExcludeRegistrationScopeStripsEveryConfiguredScope(t *testing.T) {
 }
 
 func TestExcludeRegistrationScopeFromMetadataStripsEveryConfiguredScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &oauth2.Config{
 		RFC7591ClientRegistrationScopes: []string{"authelia:oauth2:dynamic-client-registration", "urn:example:register"},
 	}
@@ -276,7 +275,7 @@ func TestExcludeRegistrationScopeFromMetadataStripsEveryConfiguredScope(t *testi
 }
 
 func TestExcludeRegistrationScopeStripsScopesMatchingARegistrationScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	testCases := []struct {
 		name         string
@@ -318,7 +317,7 @@ func TestExcludeRegistrationScopeStripsScopesMatchingARegistrationScope(t *testi
 }
 
 func TestCheckGrantableScopesRejectsAScopeMatchingARegistrationScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &oauth2.Config{
 		ScopeStrategy:                   oauth2.WildcardScopeStrategy,
 		RFC7591ClientRegistrationScopes: []string{consts.ScopeClientRegistration},
@@ -335,7 +334,7 @@ func TestCheckGrantableScopesRejectsAScopeMatchingARegistrationScope(t *testing.
 }
 
 func TestOpenRegistrationDoesNotGrantTheRegistrationScopeByWildcard(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 	config.ScopeStrategy = oauth2.WildcardScopeStrategy
 

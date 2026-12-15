@@ -15,9 +15,6 @@ import (
 	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
-// AuthorizationDetailsTypePaymentInitiation is the RFC 9396 authorization details type of the payment initiation example.
-const AuthorizationDetailsTypePaymentInitiation = "payment_initiation"
-
 // PaymentInitiationTypeHandler is a test oauth2.AuthorizationDetailsTypeHandler modeled on the RFC 9396 Section 2
 // 'payment_initiation' example. A requested detail of a token request selects a distinct granted detail: each member it
 // carries must be within that of the granted detail, and the assigned detail is the granted detail narrowed to the

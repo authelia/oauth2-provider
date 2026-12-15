@@ -24,7 +24,6 @@ import (
 )
 
 func TestSingleValuedRequestParametersClassifyEveryFormParameter(t *testing.T) {
-	// RFC 8707 Section 2 and RFC 8693 Section 2.1 define 'resource' and 'audience' as repeatable.
 	repeatable := []string{"resource", "audience"}
 
 	responses := []string{"error", "error_description", "error_hint", "error_uri", "iss", "session_state", "issued_token_type", "response", "logout_token"}

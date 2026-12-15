@@ -84,8 +84,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 
 	var cert *x509.Certificate
 
-	if cert, err = oauth2.ClientCertificateFromRequest(r, h.Config.GetMTLSClientCertificateHeader(ctx)); err != nil {
-		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The client certificate could not be read.").WithWrap(err).WithDebugError(err))
+	if cert, err = h.clientCertificate(ctx, r); err != nil {
+		return err
 	}
 
 	if cert == nil {
@@ -156,13 +156,23 @@ func (h *Handler) requiredInsteadOfDPoP(ctx context.Context, client oauth2.Clien
 		return false
 	}
 
-	if c, ok := h.Config.(interface {
+	return !h.dpopEnabled(ctx) || len(r.Header.Values(consts.HeaderDPoP)) == 0
+}
+
+func (h *Handler) dpopEnabled(ctx context.Context) bool {
+	c, ok := h.Config.(interface {
 		GetDPoPEnabled(ctx context.Context) bool
-	}); ok && c.GetDPoPEnabled(ctx) && len(r.Header.Values(consts.HeaderDPoP)) != 0 {
-		return false
+	})
+
+	return ok && c.GetDPoPEnabled(ctx)
+}
+
+func (h *Handler) clientCertificate(ctx context.Context, r *http.Request) (cert *x509.Certificate, err error) {
+	if cert, err = oauth2.ClientCertificateFromRequest(r, h.Config.GetMTLSClientCertificateHeader(ctx)); err != nil {
+		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The client certificate could not be read.").WithWrap(err).WithDebugError(err))
 	}
 
-	return true
+	return cert, nil
 }
 
 func crossDeviceGrantType(request oauth2.AccessRequester) oauth2.GrantType {
@@ -187,11 +197,12 @@ func (h *Handler) required(ctx context.Context, client oauth2.Client) bool {
 	return false
 }
 
-var (
-	_ oauth2.TokenEndpointBindingHandler = (*Handler)(nil)
-)
-
 // IsRFC8705MutualTLSHandler marks this handler as the RFC 8705 certificate-bound access token handler.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8705#section-3.3
 func (h *Handler) IsRFC8705MutualTLSHandler() {}
+
+var (
+	_ oauth2.TokenEndpointBindingHandler                     = (*Handler)(nil)
+	_ oauth2.BackChannelAuthenticationEndpointBindingHandler = (*Handler)(nil)
+)

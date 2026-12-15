@@ -5,7 +5,6 @@
 package ssfreceiver
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -25,89 +24,6 @@ import (
 
 	"authelia.com/provider/oauth2"
 )
-
-type testKeyServer struct {
-	*httptest.Server
-
-	metadataHits, keysHits atomic.Int32
-
-	keys     atomic.Pointer[jose.JSONWebKeySet]
-	critical atomic.Pointer[[]string]
-	extra    atomic.Pointer[map[string]any]
-	status   atomic.Int32
-}
-
-func newTestKeyServer(t *testing.T, keys ...jose.JSONWebKey) *testKeyServer {
-	s := &testKeyServer{}
-
-	s.setKeys(keys...)
-
-	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case testWellKnown:
-			s.metadataHits.Add(1)
-
-			var extra map[string]any
-
-			if members := s.extra.Load(); members != nil {
-				extra = maps.Clone(*members)
-			}
-
-			if critical := s.critical.Load(); critical != nil {
-				if extra == nil {
-					extra = map[string]any{}
-				}
-
-				extra["critical_subject_members"] = *critical
-			}
-
-			writeTestJSON(w, testMetadata(s.URL, extra))
-		case "/jwks.json":
-			s.keysHits.Add(1)
-
-			if status := s.status.Load(); status != 0 {
-				w.WriteHeader(int(status))
-
-				return
-			}
-
-			data, _ := json.Marshal(s.keys.Load())
-
-			writeTestJSON(w, data)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-
-	t.Cleanup(s.Close)
-
-	return s
-}
-
-func (s *testKeyServer) setKeys(keys ...jose.JSONWebKey) {
-	s.keys.Store(&jose.JSONWebKeySet{Keys: keys})
-}
-
-// receiver returns a Receiver with a JSON Web Key Set fetcher whose cache the returned function settles.
-func (s *testKeyServer) receiver() (receiver *Receiver, wait func()) {
-	fetcher := oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClient(testHTTPClient(s.Server)))
-
-	receiver = testReceiver(s.Server)
-	receiver.Config.JWKSFetcher = fetcher
-
-	return receiver, fetcher.(*oauth2.DefaultJWKSFetcherStrategy).WaitForCache
-}
-
-func testSigningKey(t *testing.T, kid, use, alg string) (key jose.JSONWebKey, public *ecdsa.PublicKey) {
-	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-
-	return jose.JSONWebKey{Key: &private.PublicKey, KeyID: kid, Use: use, Algorithm: alg}, &private.PublicKey
-}
-
-func testToken(kid, alg string) *josejwt.JSONWebToken {
-	return &josejwt.JSONWebToken{Headers: []jose.Header{{KeyID: kid, Algorithm: alg}}}
-}
 
 func TestReceiverKeyFunc(t *testing.T) {
 	const es256 = string(jose.ES256)
@@ -183,7 +99,6 @@ func TestReceiverKeyFunc(t *testing.T) {
 
 		assert.Equal(t, int32(1), server.keysHits.Load())
 
-		// The Transmitter rotates its key.
 		server.setKeys(k2)
 
 		key, err := keyFunc(t.Context(), testToken("k2", es256), nil)
@@ -218,8 +133,6 @@ func TestReceiverKeyFunc(t *testing.T) {
 
 		require.Equal(t, int32(1), server.keysHits.Load())
 
-		// Two unknown 'kid' values cause one fetch. The first is not in the set fetched for it, and the others could not
-		// be fetched again, which is not a fault of the SET.
 		for i, kid := range []string{"unknown1", "unknown2", "unknown1"} {
 			key, err := keyFunc(t.Context(), testToken(kid, es256), nil)
 
@@ -237,12 +150,10 @@ func TestReceiverKeyFunc(t *testing.T) {
 			}
 		}
 
-		// A key in the set which is not acceptable is a fault of the SET however recently the set was fetched.
 		_, err = keyFunc(t.Context(), testToken("k1", string(jose.RS256)), nil)
 		assert.ErrorIs(t, err, ErrSigningKey)
 		assert.NotErrorIs(t, err, ErrSigningKeyNotRefreshed)
 
-		// The known key is still served from the cache.
 		_, err = keyFunc(t.Context(), testToken("k1", es256), nil)
 		require.NoError(t, err)
 
@@ -258,7 +169,6 @@ func TestReceiverKeyFunc(t *testing.T) {
 
 		keyFunc := receiver.keyFunc(&StreamRecord{Issuer: server.URL})
 
-		// A symmetric key labeled with an asymmetric algorithm.
 		key, err := keyFunc(t.Context(), testToken("k1", es256), nil)
 
 		assert.Nil(t, key)
@@ -266,7 +176,6 @@ func TestReceiverKeyFunc(t *testing.T) {
 
 		hits := server.keysHits.Load()
 
-		// A symmetric or absent algorithm is refused before any key is looked up.
 		for _, alg := range []string{"HS256", "HS384", "HS512", "none", ""} {
 			key, err = keyFunc(t.Context(), testToken("k2", alg), nil)
 
@@ -381,7 +290,6 @@ func TestReceiverKeyFunc(t *testing.T) {
 
 		receiver := testReceiver(server.Server)
 
-		// The metadata is known, and the default fetcher of the keys is guarded with the same configuration.
 		_, err := receiver.Discover(t.Context(), server.URL)
 		require.NoError(t, err)
 
@@ -401,7 +309,7 @@ func TestReceiverKeyFunc(t *testing.T) {
 
 		receiver := testReceiver(server.Server)
 
-		key, err := receiver.keyFunc(&StreamRecord{Issuer: server.URL})(context.Background(), testToken("k1", es256), nil)
+		key, err := receiver.keyFunc(&StreamRecord{Issuer: server.URL})(t.Context(), testToken("k1", es256), nil)
 		require.NoError(t, err)
 
 		assert.Equal(t, public, key.Key)
@@ -414,4 +322,86 @@ func TestReceiverKeyFunc(t *testing.T) {
 		assert.Nil(t, key)
 		assert.Error(t, err)
 	})
+}
+
+type testKeyServer struct {
+	*httptest.Server
+
+	metadataHits, keysHits atomic.Int32
+
+	keys     atomic.Pointer[jose.JSONWebKeySet]
+	critical atomic.Pointer[[]string]
+	extra    atomic.Pointer[map[string]any]
+	status   atomic.Int32
+}
+
+func newTestKeyServer(t *testing.T, keys ...jose.JSONWebKey) *testKeyServer {
+	s := &testKeyServer{}
+
+	s.setKeys(keys...)
+
+	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case testWellKnown:
+			s.metadataHits.Add(1)
+
+			var extra map[string]any
+
+			if members := s.extra.Load(); members != nil {
+				extra = maps.Clone(*members)
+			}
+
+			if critical := s.critical.Load(); critical != nil {
+				if extra == nil {
+					extra = map[string]any{}
+				}
+
+				extra["critical_subject_members"] = *critical
+			}
+
+			writeTestJSON(w, testMetadata(s.URL, extra))
+		case "/jwks.json":
+			s.keysHits.Add(1)
+
+			if status := s.status.Load(); status != 0 {
+				w.WriteHeader(int(status))
+
+				return
+			}
+
+			data, _ := json.Marshal(s.keys.Load())
+
+			writeTestJSON(w, data)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	t.Cleanup(s.Close)
+
+	return s
+}
+
+func (s *testKeyServer) setKeys(keys ...jose.JSONWebKey) {
+	s.keys.Store(&jose.JSONWebKeySet{Keys: keys})
+}
+
+func (s *testKeyServer) receiver() (receiver *Receiver, wait func()) {
+	fetcher := oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClient(testHTTPClient(s.Server)))
+
+	receiver = testReceiver(s.Server)
+	receiver.Config.JWKSFetcher = fetcher
+
+	return receiver, fetcher.(*oauth2.DefaultJWKSFetcherStrategy).WaitForCache
+}
+
+func testSigningKey(t *testing.T, kid, use, alg string) (key jose.JSONWebKey, public *ecdsa.PublicKey) {
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	return jose.JSONWebKey{Key: &private.PublicKey, KeyID: kid, Use: use, Algorithm: alg}, &private.PublicKey
+}
+
+func testToken(kid, alg string) *josejwt.JSONWebToken {
+	return &josejwt.JSONWebToken{Headers: []jose.Header{{KeyID: kid, Algorithm: alg}}}
 }

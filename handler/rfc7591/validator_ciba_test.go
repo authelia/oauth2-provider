@@ -20,21 +20,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-type cibaGrantHandler struct {
-	oauth2.TokenEndpointHandler
-}
-
-func (cibaGrantHandler) GrantTypesSupported(_ context.Context) []string {
-	return []string{consts.GrantTypeOpenIDCIBA}
-}
-
-func newCIBAConfig(config *oauth2.Config) *oauth2.Config {
-	config.TokenEndpointHandlers.Append(cibaGrantHandler{})
-	config.RFC7591ClientRegistrationGrantTypes = append(config.RFC7591ClientRegistrationGrantTypes, consts.GrantTypeAuthorizationCode, consts.GrantTypeOpenIDCIBA)
-
-	return withTestCapabilities(config)
-}
-
 func TestValidateCIBARegistration(t *testing.T) {
 	const prefix = "The value of one of the client metadata fields is invalid and the server has rejected this request. "
 
@@ -145,7 +130,7 @@ func TestValidateCIBARegistration(t *testing.T) {
 	}
 
 	t.Run("ShouldApplyOnUpdate", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		handler, registrar, config, _ := newConfigurationHandler(t)
 		config.TokenEndpointHandlers.Append(cibaGrantHandler{})
 
@@ -163,7 +148,7 @@ func TestValidateCIBARegistration(t *testing.T) {
 	})
 
 	t.Run("ShouldEchoUserCodeWhenUnsupported", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		_, registrar, config, _ := newConfigurationHandler(t)
 		config.TokenEndpointHandlers.Append(cibaGrantHandler{})
 		config.RFC7591ClientRegistrationGrantTypes = []string{consts.GrantTypeOpenIDCIBA}
@@ -178,7 +163,6 @@ func TestValidateCIBARegistration(t *testing.T) {
 	})
 }
 
-// RFC 10027 Section 6.1.7.
 func TestValidateCIBARegistrationPermitted(t *testing.T) {
 	const prefix = "The value of one of the client metadata fields is invalid and the server has rejected this request. "
 
@@ -232,7 +216,7 @@ func TestValidateCIBARegistrationPermitted(t *testing.T) {
 }
 
 func TestSectorDocumentMustListCIBAURIs(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "application/json")
@@ -289,4 +273,19 @@ func TestSectorDocumentMustListCIBAURIs(t *testing.T) {
 			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The value of one of the client metadata fields is invalid and the server has rejected this request. "+tc.expected)
 		})
 	}
+}
+
+type cibaGrantHandler struct {
+	oauth2.TokenEndpointHandler
+}
+
+func (cibaGrantHandler) GrantTypesSupported(_ context.Context) []string {
+	return []string{consts.GrantTypeOpenIDCIBA}
+}
+
+func newCIBAConfig(config *oauth2.Config) *oauth2.Config {
+	config.TokenEndpointHandlers.Append(cibaGrantHandler{})
+	config.RFC7591ClientRegistrationGrantTypes = append(config.RFC7591ClientRegistrationGrantTypes, consts.GrantTypeAuthorizationCode, consts.GrantTypeOpenIDCIBA)
+
+	return withTestCapabilities(config)
 }

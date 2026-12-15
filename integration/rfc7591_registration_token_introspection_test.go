@@ -5,7 +5,6 @@
 package integration_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -24,10 +23,10 @@ func TestRegistrationTokenIntrospectionThroughComposedProvider(t *testing.T) {
 	provider, config, memory := newRegistrationTokenIntrospectionFixture(t, true)
 	strategy := compose.NewOAuth2HMACStrategy(config)
 
-	token, err := rfc7591.NewClientManagementToken(context.Background(), strategy, memory, config, &oauth2.DefaultClient{ID: "onboarding"}, oauth2.Arguments{"openid"}, nil, nil)
+	token, err := rfc7591.NewClientManagementToken(t.Context(), strategy, memory, config, &oauth2.DefaultClient{ID: "onboarding"}, oauth2.Arguments{"openid"}, nil, nil)
 	require.NoError(t, err)
 
-	use, requester, err := provider.IntrospectToken(context.Background(), token, oauth2.AccessToken, &oauth2.DefaultSession{})
+	use, requester, err := provider.IntrospectToken(t.Context(), token, oauth2.AccessToken, &oauth2.DefaultSession{})
 	require.NoError(t, err)
 	assert.Equal(t, oauth2.ClientRegistrationToken, use)
 	require.NotNil(t, requester)
@@ -39,10 +38,10 @@ func TestRegistrationTokenIntrospectionDisabledByDefaultThroughComposedProvider(
 
 	strategy := compose.NewOAuth2HMACStrategy(config)
 
-	token, err := rfc7591.NewClientManagementToken(context.Background(), strategy, memory, config, &oauth2.DefaultClient{ID: "onboarding"}, oauth2.Arguments{"openid"}, nil, nil)
+	token, err := rfc7591.NewClientManagementToken(t.Context(), strategy, memory, config, &oauth2.DefaultClient{ID: "onboarding"}, oauth2.Arguments{"openid"}, nil, nil)
 	require.NoError(t, err)
 
-	use, _, err := provider.IntrospectToken(context.Background(), token, oauth2.AccessToken, &oauth2.DefaultSession{})
+	use, _, err := provider.IntrospectToken(t.Context(), token, oauth2.AccessToken, &oauth2.DefaultSession{})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrRequestUnauthorized)
 	assert.Empty(t, use)
@@ -61,11 +60,11 @@ func TestExpiredAccessTokenIsNotSilentlyDowngradedToUnknown(t *testing.T) {
 		},
 	}
 
-	tokenString, signature, err := strategy.GenerateAccessToken(context.Background(), request)
+	tokenString, signature, err := strategy.GenerateAccessToken(t.Context(), request)
 	require.NoError(t, err)
-	require.NoError(t, memory.CreateAccessTokenSession(context.Background(), signature, request))
+	require.NoError(t, memory.CreateAccessTokenSession(t.Context(), signature, request))
 
-	_, _, err = provider.IntrospectToken(context.Background(), tokenString, oauth2.AccessToken, &oauth2.DefaultSession{})
+	_, _, err = provider.IntrospectToken(t.Context(), tokenString, oauth2.AccessToken, &oauth2.DefaultSession{})
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, oauth2.ErrTokenExpired), "an expired access token must still report its real failure")
 	assert.False(t, errors.Is(err, oauth2.ErrUnknownRequest), "an expired-but-present access token must not be silently reported as unrecognized")
@@ -84,11 +83,11 @@ func TestExpiredRefreshTokenIsNotSilentlyDowngradedToUnknown(t *testing.T) {
 		},
 	}
 
-	tokenString, signature, err := strategy.GenerateRefreshToken(context.Background(), request)
+	tokenString, signature, err := strategy.GenerateRefreshToken(t.Context(), request)
 	require.NoError(t, err)
-	require.NoError(t, memory.CreateRefreshTokenSession(context.Background(), signature, "", request))
+	require.NoError(t, memory.CreateRefreshTokenSession(t.Context(), signature, "", request))
 
-	_, _, err = provider.IntrospectToken(context.Background(), tokenString, "", &oauth2.DefaultSession{})
+	_, _, err = provider.IntrospectToken(t.Context(), tokenString, "", &oauth2.DefaultSession{})
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, oauth2.ErrTokenExpired), "an expired refresh token must still report its real failure")
 	assert.False(t, errors.Is(err, oauth2.ErrUnknownRequest), "an expired-but-present refresh token must not be silently reported as unrecognized")

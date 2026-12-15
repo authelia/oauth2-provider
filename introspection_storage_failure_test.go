@@ -78,7 +78,7 @@ func TestIntrospectionStorageFailure(t *testing.T) {
 				r.SetBasicAuth("rs", secret)
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			recorder := httptest.NewRecorder()
 
 			_, err := provider.NewIntrospectionRequest(ctx, r, &DefaultSession{})

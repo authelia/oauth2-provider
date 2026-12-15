@@ -38,16 +38,12 @@ func RFC8628UserAuthorizeFactory(config oauth2.Configurator, storage any, strate
 func RFC8628DeviceAuthorizeTokenFactory(config oauth2.Configurator, storage any, strategy any) any {
 	return &rfc8628.DeviceAuthorizeTokenEndpointHandler{
 		GenericCodeTokenEndpointHandler: hoauth2.GenericCodeTokenEndpointHandler{
-			CodeTokenEndpointHandler: &rfc8628.DeviceCodeTokenHandler{
-				Strategy: strategy.(rfc8628.CodeStrategy),
-				Storage:  storage.(rfc8628.Storage),
-				Config:   config,
-			},
-			AccessTokenStrategy:    strategy.(hoauth2.AccessTokenStrategy),
-			RefreshTokenStrategy:   strategy.(hoauth2.RefreshTokenStrategy),
-			CoreStorage:            storage.(hoauth2.CoreStorage),
-			TokenRevocationStorage: storage.(hoauth2.TokenRevocationStorage),
-			Config:                 config,
+			CodeTokenEndpointHandler: newDeviceCodeTokenHandler(config, storage, strategy),
+			AccessTokenStrategy:      strategy.(hoauth2.AccessTokenStrategy),
+			RefreshTokenStrategy:     strategy.(hoauth2.RefreshTokenStrategy),
+			CoreStorage:              storage.(hoauth2.CoreStorage),
+			TokenRevocationStorage:   storage.(hoauth2.TokenRevocationStorage),
+			Config:                   config,
 		},
 	}
 }

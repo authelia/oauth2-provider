@@ -510,8 +510,6 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 	return nil
 }
 
-const defaultAuthorizationGrantLifespan = 5 * time.Minute
-
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17#section-2.3.3
 //
 //nolint:gocyclo
@@ -712,8 +710,6 @@ func (c *CustomJWTTypeHandler) IdentityChainingRequestedTokenTypesSupported(ctx 
 	})
 }
 
-var _ oauth2.IdentityChainingHandler = (*CustomJWTTypeHandler)(nil)
-
 func (c *CustomJWTTypeHandler) issues(ctx context.Context, identifier string, tokenType oauth2.RFC8693TokenType) bool {
 	if IsIDJAGRequestedTokenType(identifier) {
 		return false
@@ -761,10 +757,8 @@ func validateCustomJWTAudience(request oauth2.AccessRequester, validation *JWTVa
 		return nil
 	}
 
-	for _, audience := range validation.ExpectedAudience {
-		if claims.VerifyAudience(audience, true) {
-			return nil
-		}
+	if slices.ContainsFunc(validation.ExpectedAudience, func(audience string) bool { return claims.VerifyAudience(audience, true) }) {
+		return nil
 	}
 
 	return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'aud' from token must include the OAuth 2.0 Client '%s' or an expected audience of the token type.", clientID))
@@ -786,4 +780,7 @@ func validateCustomJWTScope(ctx context.Context, request oauth2.AccessRequester,
 	return validateSubjectTokenScope(request, scopeClaim(claims))
 }
 
-var _ oauth2.TokenEndpointHandler = (*CustomJWTTypeHandler)(nil)
+var (
+	_ oauth2.IdentityChainingHandler = (*CustomJWTTypeHandler)(nil)
+	_ oauth2.TokenEndpointHandler    = (*CustomJWTTypeHandler)(nil)
+)

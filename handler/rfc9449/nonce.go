@@ -18,17 +18,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	// StatelessNonceSecretMinLength is the minimum length of the global secret the stateless nonce key is derived from.
-	StatelessNonceSecretMinLength = 32
-
-	statelessNonceVersion    byte = 1
-	statelessNonceKeyInfo         = "authelia.com/provider/oauth2/rfc9449/nonce/v1"
-	statelessNonceKeyLength       = 32
-	statelessNonceTimeLength      = 8
-	statelessNonceLength          = 1 + statelessNonceTimeLength + sha256.Size
-)
-
 func (s *DefaultStrategy) newStatelessNonce(ctx context.Context, now time.Time) (nonce string, err error) {
 	var secret []byte
 

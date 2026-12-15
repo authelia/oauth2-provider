@@ -55,7 +55,6 @@ func TestRFC8693RefreshTokenSubjectRequiresOptIn(t *testing.T) {
 					return
 				}
 
-				// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2.2
 				require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 				assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), "Clients are not allowed to perform a token exchange on their own refresh tokens.")
 
@@ -123,7 +122,6 @@ func TestRFC8693RefreshTokenSubjectIsRestrictedToItsGrant(t *testing.T) {
 
 							audience, resource := tc.audience, tc.resource
 
-							// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
 							if tc.defaulted {
 								audience, resource = f.grant.GetGrantedAudience(), f.grant.GetGrantedResource()
 							}
@@ -146,7 +144,6 @@ func TestRFC8693RefreshTokenSubjectIsRestrictedToItsGrant(t *testing.T) {
 
 						require.NotEmpty(t, refresh)
 
-						// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
 						rotated := f.refreshToken(t, refresh)
 
 						assert.Equal(t, f.grant.GetID(), rotated.GetID())
@@ -186,7 +183,6 @@ func TestRFC8693RefreshTokenSubjectNarrowsTheScopeOfTheAccessTokenOnly(t *testin
 					refresh, _ = response.GetExtra(consts.AccessResponseRefreshToken).(string)
 				}
 
-				// See: https://datatracker.ietf.org/doc/html/rfc6749#section-6
 				assert.Equal(t, f.grant.GetGrantedScopes(), f.refreshToken(t, refresh).GetGrantedScopes())
 
 				refreshed, err := f.token(f.refresh(refresh))
@@ -212,7 +208,6 @@ func TestRFC8693RefreshTokenSubjectAccessTokenIsRevokedWithTheGrant(t *testing.T
 				_, err = f.store.GetAccessTokenSession(t.Context(), signature, rfc8693.NewDefaultSession())
 				require.NoError(t, err)
 
-				// See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
 				require.NoError(t, f.store.RevokeRefreshToken(t.Context(), f.grant.GetID()))
 				require.NoError(t, f.store.RevokeAccessToken(t.Context(), f.grant.GetID()))
 
@@ -256,7 +251,6 @@ func TestRFC8693RefreshTokenSubjectWithoutRotationIsRevokedWithTheGrant(t *testi
 					require.NoError(t, err)
 				}
 
-				// See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
 				require.NoError(t, f.store.RevokeRefreshToken(t.Context(), f.grant.GetID()))
 				require.NoError(t, f.store.RevokeAccessToken(t.Context(), f.grant.GetID()))
 
@@ -296,7 +290,6 @@ func TestRFC8693RefreshTokenSubjectKeepsTheAuthenticationOfTheGrant(t *testing.T
 				actual, err := f.token(f.refresh(refresh))
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
-				// See: https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse
 				assert.Equal(t, refreshSubjectIDTokenClaims(t, expected), refreshSubjectIDTokenClaims(t, actual))
 				assert.Equal(t, "peter", f.accessToken(t, actual.GetAccessToken()).GetSession().GetSubject())
 			})
@@ -318,7 +311,6 @@ func TestRFC8693RefreshTokenSubjectKeepsTheSessionOfTheGrant(t *testing.T) {
 					refresh = refreshSubjectString(response.GetExtra(consts.AccessResponseRefreshToken))
 				}
 
-				// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
 				assert.Equal(t, "peter@example.com", f.refreshToken(t, refresh).GetSession().GetUsername())
 
 				actual, err := f.token(f.refresh(refresh))
@@ -333,15 +325,6 @@ func TestRFC8693RefreshTokenSubjectKeepsTheSessionOfTheGrant(t *testing.T) {
 		}
 	}
 }
-
-const (
-	refreshSubjectClientID      = "refresh-subject-client"
-	refreshSubjectClientSecret  = "foobarfoobarfoobarfoobarfoobar12"
-	refreshSubjectAudience      = "https://api.example.com"
-	refreshSubjectOtherAudience = "https://other.example.com"
-	refreshSubjectResource      = "https://resource.example.com/api"
-	refreshSubjectOtherResource = "https://resource.example.com/other"
-)
 
 func TestRFC8693RefreshTokenSubjectExpiryDeadline(t *testing.T) {
 	testCases := []struct {
@@ -388,7 +371,6 @@ func TestRFC8693RefreshTokenSubjectExpiryDeadline(t *testing.T) {
 						assert.InDelta(t, tc.expected.Seconds(), response.GetExtra(consts.AccessResponseAuthorizationExpiresIn), 5)
 					}
 
-					// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 					response, err := f.token(f.exchange(f.issue(t, expires, deadline), requested, "openid offline_access read"))
 					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
@@ -562,7 +544,7 @@ func newRefreshSubjectFixture(t *testing.T, newStore func() (refreshSubjectStore
 		},
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewOAuth2HMACStrategy(config)
 
 	token, signature, err := strategy.GenerateRefreshToken(ctx, grant)

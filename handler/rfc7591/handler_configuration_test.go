@@ -24,7 +24,7 @@ import (
 )
 
 func TestClientConfigurationHandlerReads(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, _ := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -47,7 +47,7 @@ func TestClientConfigurationHandlerReads(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerUpdateReplaces(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, store := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -86,7 +86,7 @@ func TestClientConfigurationHandlerUpdateReplaces(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerUpdateRejectsSectorIdentifierURIByDefault(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, store := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -113,9 +113,8 @@ func TestClientConfigurationHandlerUpdateRejectsSectorIdentifierURIByDefault(t *
 	assert.Empty(t, registered.SectorIdentifierURI)
 }
 
-// RFC 7592 §2.2: an update replaces the client's metadata, so a PUT carrying none is rejected.
 func TestClientConfigurationHandlerUpdateRejectsNilMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, store := newConfigurationHandler(t)
 
 	config.RFC7591ClientRegistrationValidators = []oauth2.ClientRegistrationValidator{NewLocalValidator(config)}
@@ -137,7 +136,7 @@ func TestClientConfigurationHandlerUpdateRejectsNilMetadata(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerUpdateLeavesClientIntactWhenStoreFails(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, store := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -166,56 +165,53 @@ func TestClientConfigurationHandlerUpdateLeavesClientIntactWhenStoreFails(t *tes
 	assert.Equal(t, "Example", registered.ClientName)
 }
 
-func TestClientConfigurationHandlerUpdateRejectsClientIDMismatch(t *testing.T) {
-	ctx := context.Background()
-	handler, registrar, _, store := newConfigurationHandler(t)
-
-	created := registerClient(t, ctx, registrar)
-	id := created["client_id"].(string)
-
-	requester := oauth2.NewClientConfigurationRequest()
-	requester.Method = http.MethodPut
-	requester.ClientID = id
-	requester.Metadata = &oauth2.ClientRegistrationMetadata{
-		RedirectURIs: []string{"https://example.com/other"},
-		Extra:        map[string]any{"client_id": "someone-else"},
+func TestClientConfigurationHandlerUpdateRejectsBodyCredentialMismatch(t *testing.T) {
+	testCases := []struct {
+		name  string
+		extra map[string]any
+		err   string
+	}{
+		{
+			"ShouldRejectClientIDMismatch",
+			map[string]any{"client_id": "someone-else"},
+			"The value of one of the client metadata fields is invalid and the server has rejected this request. The 'client_id' in the request body, if present, must match the client_id in the request path.",
+		},
+		{
+			"ShouldRejectWrongClientSecret",
+			map[string]any{"client_secret": "not-the-secret"},
+			"The value of one of the client metadata fields is invalid and the server has rejected this request. The 'client_secret' in the request body does not match the client's current secret. secrets don't match",
+		},
 	}
 
-	err := handler.HandleRFC7592ClientConfigurationEndpointRequest(ctx, requester, oauth2.NewClientRegistrationResponse())
-	require.Error(t, err)
-	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The value of one of the client metadata fields is invalid and the server has rejected this request. The 'client_id' in the request body, if present, must match the client_id in the request path.")
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			handler, registrar, _, store := newConfigurationHandler(t)
 
-	client, gerr := store.GetClient(ctx, id)
-	require.NoError(t, gerr)
-	assert.Equal(t, []string{"https://example.com/cb"}, client.GetRedirectURIs())
-}
+			created := registerClient(t, ctx, registrar)
+			id := created["client_id"].(string)
 
-func TestClientConfigurationHandlerUpdateRejectsWrongClientSecret(t *testing.T) {
-	ctx := context.Background()
-	handler, registrar, _, store := newConfigurationHandler(t)
+			requester := oauth2.NewClientConfigurationRequest()
+			requester.Method = http.MethodPut
+			requester.ClientID = id
+			requester.Metadata = &oauth2.ClientRegistrationMetadata{
+				RedirectURIs: []string{"https://example.com/other"},
+				Extra:        tc.extra,
+			}
 
-	created := registerClient(t, ctx, registrar)
-	id := created["client_id"].(string)
+			err := handler.HandleRFC7592ClientConfigurationEndpointRequest(ctx, requester, oauth2.NewClientRegistrationResponse())
+			require.Error(t, err)
+			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.err)
 
-	requester := oauth2.NewClientConfigurationRequest()
-	requester.Method = http.MethodPut
-	requester.ClientID = id
-	requester.Metadata = &oauth2.ClientRegistrationMetadata{
-		RedirectURIs: []string{"https://example.com/other"},
-		Extra:        map[string]any{"client_secret": "not-the-secret"},
+			client, gerr := store.GetClient(ctx, id)
+			require.NoError(t, gerr)
+			assert.Equal(t, []string{"https://example.com/cb"}, client.GetRedirectURIs())
+		})
 	}
-
-	err := handler.HandleRFC7592ClientConfigurationEndpointRequest(ctx, requester, oauth2.NewClientRegistrationResponse())
-	require.Error(t, err)
-	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The value of one of the client metadata fields is invalid and the server has rejected this request. The 'client_secret' in the request body does not match the client's current secret. secrets don't match")
-
-	client, gerr := store.GetClient(ctx, id)
-	require.NoError(t, gerr)
-	assert.Equal(t, []string{"https://example.com/cb"}, client.GetRedirectURIs())
 }
 
 func TestClientConfigurationHandlerUpdateAcceptsCorrectClientSecretAndStripsExtra(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, store := newConfigurationHandler(t)
 
 	strategy := NewDefaultClientRegistrationMetadataStrategy(config)
@@ -260,7 +256,7 @@ func TestClientConfigurationHandlerUpdateAcceptsCorrectClientSecretAndStripsExtr
 }
 
 func TestClientConfigurationHandlerDeletes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, store := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -287,7 +283,7 @@ func TestClientConfigurationHandlerDeletes(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerRejectsUnsupportedMethod(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, _ := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -302,7 +298,7 @@ func TestClientConfigurationHandlerRejectsUnsupportedMethod(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerEnforcesScopeCeiling(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, _ := newConfigurationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -327,7 +323,7 @@ func TestClientConfigurationHandlerEnforcesScopeCeiling(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerRejectsRegistrationScopeInMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, _ := newConfigurationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -352,7 +348,7 @@ func TestClientConfigurationHandlerRejectsRegistrationScopeInMetadata(t *testing
 }
 
 func TestClientConfigurationHandlerRotatedManagementTokenExcludesRegistrationScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, store := newConfigurationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -386,7 +382,7 @@ func TestClientConfigurationHandlerRotatedManagementTokenExcludesRegistrationSco
 }
 
 func TestClientConfigurationHandlerEnforcesAudienceCeiling(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, _ := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -410,7 +406,7 @@ func TestClientConfigurationHandlerEnforcesAudienceCeiling(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerRejectsUnsupportedAuthorizationDetailsType(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, _ := newConfigurationHandler(t)
 	config.AuthorizationDetailsTypeHandlers = []oauth2.AuthorizationDetailsTypeHandler{internal.PaymentInitiationTypeHandler{}}
 
@@ -447,7 +443,7 @@ func TestClientConfigurationHandlerRoundTripsAuthorizationDetailsTypes(t *testin
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			handler, registrar, config, store := newConfigurationHandler(t)
 			config.AuthorizationDetailsTypeHandlers = []oauth2.AuthorizationDetailsTypeHandler{internal.PaymentInitiationTypeHandler{}}
 
@@ -508,7 +504,7 @@ func TestClientConfigurationHandlerRoundTripsAuthorizationDetailsTypes(t *testin
 }
 
 func TestClientConfigurationHandlerPreservesCeilingAcrossRotation(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, store := newConfigurationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -541,7 +537,7 @@ func TestClientConfigurationHandlerPreservesCeilingAcrossRotation(t *testing.T) 
 }
 
 func TestClientConfigurationHandlerPreservesAudienceCeilingAcrossRotation(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, store := newConfigurationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -574,7 +570,7 @@ func TestClientConfigurationHandlerPreservesAudienceCeilingAcrossRotation(t *tes
 }
 
 func TestClientConfigurationHandlerCeilingIgnoresClientScopeStrategy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, store := newConfigurationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -604,7 +600,7 @@ func TestClientConfigurationHandlerCeilingIgnoresClientScopeStrategy(t *testing.
 }
 
 func TestClientConfigurationHandlerCeilingIgnoresClientAudienceStrategy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, store := newConfigurationHandler(t)
 	config.AudienceStrategy = oauth2.ExactAudienceStrategy
 
@@ -633,7 +629,6 @@ func TestClientConfigurationHandlerCeilingIgnoresClientAudienceStrategy(t *testi
 	assert.ErrorIs(t, err, oauth2.ErrInvalidClientMetadata)
 }
 
-// RFC 7592 Section 2.1, Section 2.2, and Section 2.3.
 func TestClientConfigurationHandlerRejectsUnknownClient(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
@@ -667,7 +662,7 @@ func TestClientConfigurationHandlerRejectsUnknownClient(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerReportsClientLookupFailureAsServerError(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, store := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -690,7 +685,7 @@ func TestClientConfigurationHandlerReportsClientLookupFailureAsServerError(t *te
 }
 
 func TestClientConfigurationHandlerWithholdsDisabledFeatureMetadataOnRead(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, _ := newConfigurationHandler(t)
 
 	config.MTLSEnabled = true
@@ -730,7 +725,7 @@ func TestClientConfigurationHandlerWithholdsDisabledFeatureMetadataOnRead(t *tes
 }
 
 func TestClientConfigurationHandlerIgnoresDisabledFeatureMetadataOnUpdate(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, store := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -763,7 +758,7 @@ func TestClientConfigurationHandlerIgnoresDisabledFeatureMetadataOnUpdate(t *tes
 }
 
 func TestClientConfigurationHandlerReportsRegistrationTimes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, config, store := newConfigurationHandler(t)
 
 	config.RFC7591ClientSecretLifespan = time.Hour
@@ -818,7 +813,7 @@ func TestClientConfigurationHandlerReportsRegistrationTimes(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerUpdateIssuesAndClearsTheClientSecret(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	register := func(t *testing.T, registrar *ClientRegistrationHandler, method string) map[string]any {
 		t.Helper()
@@ -976,7 +971,7 @@ func TestClientConfigurationHandlerUpdateChangesNothingWhenTheResponseFails(t *t
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			handler, registrar, config, store := newConfigurationHandler(t)
 
 			created := registerClient(t, ctx, registrar)
@@ -1009,9 +1004,6 @@ func TestClientConfigurationHandlerUpdateChangesNothingWhenTheResponseFails(t *t
 	}
 }
 
-const testPatchedRedirectURI = "https://example.com/other"
-
-// RFC 10027 Section 6.1.7.
 func TestClientConfigurationHandlerCrossDeviceGrantTypes(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -1081,8 +1073,8 @@ func newConfigurationHandler(t *testing.T) (*ClientConfigurationHandler, *Client
 	t.Helper()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 		RFC7591ClientRegistrationStrategy:     NewDefaultClientRegistrationStrategy(),
 		TokenEntropy:                          32,

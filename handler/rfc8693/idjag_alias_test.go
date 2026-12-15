@@ -28,7 +28,6 @@ func TestIDJAGRequestRefreshTokenSubjectAudienceAlias(t *testing.T) {
 		requested string
 		err       error
 	}{
-		// Section 4.3: an alias resolves to the issuer identifier, so the comparison applies (Section 4.3.3).
 		{name: "ShouldRejectAScopeNotGrantedForAnAliasOfThisServer", issuer: idjagAudience, owner: idjagClientID, requested: idjagOtherScope, err: oauth2.ErrInvalidScope},
 		{name: "ShouldAcceptAGrantedScopeForAnAliasOfThisServer", issuer: idjagAudience, owner: idjagClientID, requested: idjagScope},
 		{name: "ShouldAcceptAScopeNotGrantedForAnAliasOfAnotherServer", issuer: idjagOtherAudience, owner: idjagClientID, requested: idjagOtherScope},

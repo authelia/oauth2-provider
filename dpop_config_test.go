@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -14,7 +13,7 @@ import (
 
 func TestConfigDPoPDefaults(t *testing.T) {
 	c := &Config{}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assert.False(t, c.GetDPoPEnabled(ctx))
 	assert.Equal(t, []string{"ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "RS256", "RS384", "RS512", "EdDSA", "Ed25519"}, c.GetDPoPAllowedJWSAlgorithms(ctx))
@@ -28,7 +27,7 @@ func TestConfigDPoPDefaults(t *testing.T) {
 }
 
 func TestConfigDPoPOverrides(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	c := &Config{DPoPClockSkew: time.Minute * 2, DPoPProofLifespan: time.Second * 5}
 

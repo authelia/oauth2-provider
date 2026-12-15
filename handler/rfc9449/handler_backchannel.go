@@ -29,8 +29,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 
 	jkt := request.GetRequestForm().Get(consts.FormParameterDPoPJKT)
 
-	if jkt != "" && !oauth2.IsValidDPoPJWKThumbprint(jkt) {
-		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is %d characters long.", oauth2.DPoPJWKThumbprintLength))
+	if err = validateDPoPJKT(jkt); err != nil {
+		return err
 	}
 
 	var header string
@@ -77,7 +77,7 @@ func (h *Handler) bindBackChannelProof(ctx context.Context, r *http.Request, hea
 
 	var proof *oauth2.DPoPProof
 
-	if proof, err = h.Strategy.ValidateDPoPProof(ctx, r.Method, requestURL(r), header, h.Config.GetDPoPNonceRequired(ctx), urls.URLs(oauth2.EndpointBackChannelAuthentication)...); err != nil {
+	if proof, err = h.Strategy.ValidateDPoPProof(ctx, r.Method, oauth2.RequestURL(r), header, h.Config.GetDPoPNonceRequired(ctx), urls.URLs(oauth2.EndpointBackChannelAuthentication)...); err != nil {
 		return err
 	}
 
@@ -102,7 +102,3 @@ func (h *Handler) bindBackChannelProof(ctx context.Context, r *http.Request, hea
 
 	return nil
 }
-
-var (
-	_ oauth2.BackChannelAuthenticationEndpointBindingHandler = (*Handler)(nil)
-)

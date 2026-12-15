@@ -15,7 +15,7 @@ import (
 )
 
 func TestDefaultClientRegistrationMetadataStrategyCustomMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	strategy := &DefaultClientRegistrationMetadataStrategy{CustomMetadata: []string{policyTestCustom}}
 
@@ -26,7 +26,7 @@ func TestDefaultClientRegistrationMetadataStrategyCustomMetadata(t *testing.T) {
 }
 
 func TestCustomMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assert.Nil(t, customMetadata(ctx, &oauth2.Config{}))
 
@@ -40,7 +40,7 @@ func TestDefaultClientRegistrationMetadataStrategyStripsMTLSWhenDisabled(t *test
 
 	metadata := newFilterMetadata()
 
-	require.NoError(t, strategy.FilterClientRegistrationMetadata(context.Background(), nil, metadata))
+	require.NoError(t, strategy.FilterClientRegistrationMetadata(t.Context(), nil, metadata))
 
 	assert.Empty(t, metadata.TLSClientAuthSubjectDN)
 	assert.Empty(t, metadata.TLSClientAuthSANDNS)
@@ -63,7 +63,7 @@ func TestDefaultClientRegistrationMetadataStrategyPreservesMTLSWhenEnabled(t *te
 
 	metadata := newFilterMetadata()
 
-	require.NoError(t, strategy.FilterClientRegistrationMetadata(context.Background(), nil, metadata))
+	require.NoError(t, strategy.FilterClientRegistrationMetadata(t.Context(), nil, metadata))
 
 	assert.Equal(t, "CN=client,O=Example", metadata.TLSClientAuthSubjectDN)
 	assert.Equal(t, "client.example.com", metadata.TLSClientAuthSANDNS)
@@ -82,7 +82,7 @@ func TestDefaultClientRegistrationMetadataStrategyStripsDPoPWhenDisabled(t *test
 
 	metadata := newFilterMetadata()
 
-	require.NoError(t, strategy.FilterClientRegistrationMetadata(context.Background(), nil, metadata))
+	require.NoError(t, strategy.FilterClientRegistrationMetadata(t.Context(), nil, metadata))
 
 	assert.False(t, metadata.DPoPBoundAccessTokens)
 	assert.Equal(t, "CN=client,O=Example", metadata.TLSClientAuthSubjectDN)
@@ -97,7 +97,7 @@ func TestDefaultClientRegistrationMetadataStrategyLeavesNonMutualTLSAuthMethods(
 		RevocationEndpointAuthMethod:    "none",
 	}
 
-	require.NoError(t, strategy.FilterClientRegistrationMetadata(context.Background(), nil, metadata))
+	require.NoError(t, strategy.FilterClientRegistrationMetadata(t.Context(), nil, metadata))
 
 	assert.Equal(t, "client_secret_basic", metadata.TokenEndpointAuthMethod)
 	assert.Equal(t, "private_key_jwt", metadata.IntrospectionEndpointAuthMethod)
@@ -107,20 +107,20 @@ func TestDefaultClientRegistrationMetadataStrategyLeavesNonMutualTLSAuthMethods(
 func TestDefaultClientRegistrationMetadataStrategyAcceptsNilMetadata(t *testing.T) {
 	strategy := NewDefaultClientRegistrationMetadataStrategy(&oauth2.Config{})
 
-	assert.NoError(t, strategy.FilterClientRegistrationMetadata(context.Background(), nil, nil))
+	assert.NoError(t, strategy.FilterClientRegistrationMetadata(t.Context(), nil, nil))
 }
 
 func TestMetadataStrategyFallsBackToDefault(t *testing.T) {
 	config := &oauth2.Config{}
 
-	strategy := metadataStrategy(context.Background(), config)
+	strategy := metadataStrategy(t.Context(), config)
 	require.NotNil(t, strategy)
 	assert.IsType(t, &DefaultClientRegistrationMetadataStrategy{}, strategy)
 
 	configured := &testMetadataStrategy{}
 	config.RFC7591ClientRegistrationMetadataStrategy = configured
 
-	assert.Same(t, configured, metadataStrategy(context.Background(), config))
+	assert.Same(t, configured, metadataStrategy(t.Context(), config))
 }
 
 func newFilterMetadata() *oauth2.ClientRegistrationMetadata {

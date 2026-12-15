@@ -27,7 +27,7 @@ func TestRSA15KeyManagement(t *testing.T) {
 	}
 
 	t.Run("ShouldNotPermitRSA15ByDefault", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 
 		assert.False(t, IsKeyAlgorithmPermitted(ctx, &testConfig{}, string(jose.RSA1_5)))
 		assert.False(t, IsKeyAlgorithmPermitted(ctx, nil, string(jose.RSA1_5)))
@@ -38,7 +38,7 @@ func TestRSA15KeyManagement(t *testing.T) {
 	})
 
 	t.Run("ShouldPermitRSA15WhenEnabled", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 
 		assert.True(t, IsKeyAlgorithmPermitted(ctx, &rsa15TestConfig{}, string(jose.RSA1_5)))
 		assert.Equal(t, append([]jose.KeyAlgorithm{jose.RSA1_5}, EncryptionKeyAlgorithms...), GetEncryptionKeyAlgorithms(ctx, &rsa15TestConfig{}))

@@ -6,10 +6,8 @@ package integration_test
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -140,18 +138,10 @@ func runIntrospectTokenTest(t *testing.T, strategy hoauth2.AccessTokenStrategy, 
 				consts.FormParameterScope: {tc.scopes},
 			}
 
-			req, err := http.NewRequest(http.MethodPost, ts.URL+"/introspect", strings.NewReader(data.Encode()))
-			require.NoError(t, err)
-
-			req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+			req := newFormRequest(t, ts.URL+"/introspect", data)
 			tc.prepare(req)
 
-			resp, err := http.DefaultClient.Do(req)
-			require.NoError(t, err)
-
-			body, err := io.ReadAll(resp.Body)
-			require.NoError(t, err)
-			require.NoError(t, resp.Body.Close())
+			_, body := doRequest(t, req)
 
 			require.NoError(t, json.Unmarshal(body, &res))
 

@@ -6,9 +6,7 @@ package jwt
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"time"
 
 	jjson "authelia.com/provider/jose/json"
 
@@ -32,20 +30,9 @@ func (m MapClaims) GetIssuer() (iss string, err error) {
 // VerifyIssuer compares the iss claim against cmp.
 // If required is false, this method will return true if the value matches or is unset.
 func (m MapClaims) VerifyIssuer(cmp string, required bool) (ok bool) {
-	var (
-		iss string
-		err error
-	)
+	v, err := m.GetIssuer()
 
-	if iss, err = m.GetIssuer(); err != nil {
-		return false
-	}
-
-	if iss == "" {
-		return !required
-	}
-
-	return validString(iss, cmp, required)
+	return err == nil && validString(v, cmp, required)
 }
 
 // GetAuthorizedParty returns the 'azp' claim.
@@ -56,20 +43,9 @@ func (m MapClaims) GetAuthorizedParty() (azp string, err error) {
 // VerifyAuthorizedParty compares the 'azp' claim against cmp.
 // If required is false, this method will return true if the value matches or is unset.
 func (m MapClaims) VerifyAuthorizedParty(cmp string, required bool) (ok bool) {
-	var (
-		azp string
-		err error
-	)
+	v, err := m.GetAuthorizedParty()
 
-	if azp, err = m.GetAuthorizedParty(); err != nil {
-		return false
-	}
-
-	if azp == "" {
-		return !required
-	}
-
-	return validString(azp, cmp, required)
+	return err == nil && validString(v, cmp, required)
 }
 
 // GetSubject returns the 'sub' claim.
@@ -80,20 +56,9 @@ func (m MapClaims) GetSubject() (sub string, err error) {
 // VerifySubject compares the syv claim against cmp.
 // If required is false, this method will return true if the value matches or is unset.
 func (m MapClaims) VerifySubject(cmp string, required bool) (ok bool) {
-	var (
-		sub string
-		err error
-	)
+	v, err := m.GetSubject()
 
-	if sub, err = m.GetSubject(); err != nil {
-		return false
-	}
-
-	if sub == "" {
-		return !required
-	}
-
-	return validString(sub, cmp, required)
+	return err == nil && validString(v, cmp, required)
 }
 
 // GetAudience returns the 'aud' claim.
@@ -104,60 +69,27 @@ func (m MapClaims) GetAudience() (aud ClaimStrings, err error) {
 // VerifyAudience compares the aud claim against cmp.
 // If required is false, this method will return true if the value matches or is unset.
 func (m MapClaims) VerifyAudience(cmp string, required bool) (ok bool) {
-	var (
-		aud ClaimStrings
-		err error
-	)
+	aud, err := m.GetAudience()
 
-	if aud, err = m.GetAudience(); err != nil {
-		return false
-	}
-
-	if aud == nil {
-		return !required
-	}
-
-	return verifyAud(aud, cmp, required)
+	return err == nil && aud.Valid(cmp, required)
 }
 
 // VerifyAudienceAll compares the aud claim against cmp.
 // If required is false, this method will return true if the value matches or is unset.
 // This variant requires all of the audience values in the cmp.
 func (m MapClaims) VerifyAudienceAll(cmp []string, required bool) (ok bool) {
-	var (
-		aud ClaimStrings
-		err error
-	)
+	aud, err := m.GetAudience()
 
-	if aud, err = m.GetAudience(); err != nil {
-		return false
-	}
-
-	if aud == nil {
-		return !required
-	}
-
-	return verifyAudAll(aud, cmp, required)
+	return err == nil && aud.ValidAll(cmp, required)
 }
 
 // VerifyAudienceAny compares the aud claim against cmp.
 // If required is false, this method will return true if the value matches or is unset.
 // This variant requires any of the audience values in the cmp.
 func (m MapClaims) VerifyAudienceAny(cmp []string, required bool) (ok bool) {
-	var (
-		aud ClaimStrings
-		err error
-	)
+	aud, err := m.GetAudience()
 
-	if aud, err = m.GetAudience(); err != nil {
-		return false
-	}
-
-	if aud == nil {
-		return !required
-	}
-
-	return verifyAudAny(aud, cmp, required)
+	return err == nil && aud.ValidAny(cmp, required)
 }
 
 // GetExpirationTime returns the 'exp' claim.
@@ -168,20 +100,9 @@ func (m MapClaims) GetExpirationTime() (exp *NumericDate, err error) {
 // VerifyExpirationTime compares the exp claim against cmp, which RFC 7519 Section 4.1.4 requires be before exp.
 // If required is false, this method will return true if the value matches or is unset.
 func (m MapClaims) VerifyExpirationTime(cmp int64, required bool) (ok bool) {
-	var (
-		exp *NumericDate
-		err error
-	)
+	date, err := m.GetExpirationTime()
 
-	if exp, err = m.GetExpirationTime(); err != nil {
-		return false
-	}
-
-	if exp == nil {
-		return !required
-	}
-
-	return validInt64Future(exp.Int64(), cmp, required)
+	return validDate(validInt64Future, cmp, required, date, err)
 }
 
 // GetIssuedAt returns the 'iat' claim.
@@ -192,20 +113,9 @@ func (m MapClaims) GetIssuedAt() (iat *NumericDate, err error) {
 // VerifyIssuedAt compares the iat claim against cmp.
 // If required is false, this method will return true if the value matches or is unset.
 func (m MapClaims) VerifyIssuedAt(cmp int64, required bool) (ok bool) {
-	var (
-		iat *NumericDate
-		err error
-	)
+	date, err := m.GetIssuedAt()
 
-	if iat, err = m.GetIssuedAt(); err != nil {
-		return false
-	}
-
-	if iat == nil {
-		return !required
-	}
-
-	return validInt64Past(iat.Int64(), cmp, required)
+	return validDate(validInt64Past, cmp, required, date, err)
 }
 
 // GetNotBefore returns the 'nbf' claim.
@@ -216,20 +126,9 @@ func (m MapClaims) GetNotBefore() (nbf *NumericDate, err error) {
 // VerifyNotBefore compares the nbf claim against cmp.
 // If required is false, this method will return true if the value matches or is unset.
 func (m MapClaims) VerifyNotBefore(cmp int64, required bool) (ok bool) {
-	var (
-		nbf *NumericDate
-		err error
-	)
+	date, err := m.GetNotBefore()
 
-	if nbf, err = m.GetNotBefore(); err != nil {
-		return false
-	}
-
-	if nbf == nil {
-		return !required
-	}
-
-	return validInt64Past(nbf.Int64(), cmp, required)
+	return validDate(validInt64Past, cmp, required, date, err)
 }
 
 // ToMapClaims returns the claims unchanged.
@@ -252,37 +151,22 @@ func (m MapClaims) ToMap() map[string]any {
 //
 //nolint:gocyclo
 func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
-	vopts := &ClaimValidationOptions{}
+	vopts, now := newClaimValidationOptions(opts)
 
-	for _, opt := range opts {
-		opt(vopts)
-	}
-
-	var now int64
-
-	if vopts.timef != nil {
-		now = vopts.timef().UTC().Unix()
-	} else {
-		now = TimeFunc().UTC().Unix()
-	}
-
-	skewed := now + int64(vopts.clockSkew/time.Second)
+	skewed := vopts.skewed(now)
 
 	vErr := new(ValidationError)
 
 	if !vopts.expIgnored && !m.VerifyExpirationTime(now, vopts.expRequired) {
-		vErr.Inner = errors.New("Token is expired")
-		vErr.Errors |= ValidationErrorExpired
+		vErr.add("Token is expired", ValidationErrorExpired)
 	}
 
 	if !m.VerifyIssuedAt(skewed, vopts.iatRequired) {
-		vErr.Inner = errors.New("Token used before issued")
-		vErr.Errors |= ValidationErrorIssuedAt
+		vErr.add("Token used before issued", ValidationErrorIssuedAt)
 	}
 
 	if !m.VerifyNotBefore(skewed, vopts.nbfRequired) {
-		vErr.Inner = errors.New("Token is not valid yet")
-		vErr.Errors |= ValidationErrorNotValidYet
+		vErr.add("Token is not valid yet", ValidationErrorNotValidYet)
 	}
 
 	if vopts.maxLifetime > 0 {
@@ -290,51 +174,31 @@ func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
 		exp, _ := m.GetExpirationTime()
 
 		if !validLifetime(nbf, exp, now, vopts.maxLifetime) {
-			vErr.Inner = errors.New("Token exceeds the maximum lifetime")
-			vErr.Errors |= ValidationErrorLifetime
+			vErr.add("Token exceeds the maximum lifetime", ValidationErrorLifetime)
 		}
 	}
 
-	if len(vopts.iss) != 0 {
-		if !m.VerifyIssuer(vopts.iss, !vopts.issNotRequired) {
-			vErr.Inner = errors.New("Token has invalid issuer")
-			vErr.Errors |= ValidationErrorIssuer
-		}
+	if len(vopts.iss) != 0 && !m.VerifyIssuer(vopts.iss, !vopts.issNotRequired) {
+		vErr.add("Token has invalid issuer", ValidationErrorIssuer)
 	}
 
-	if len(vopts.sub) != 0 {
-		if !m.VerifySubject(vopts.sub, true) {
-			vErr.Inner = errors.New("Token has invalid subject")
-			vErr.Errors |= ValidationErrorSubject
-		}
+	if len(vopts.sub) != 0 && !m.VerifySubject(vopts.sub, true) {
+		vErr.add("Token has invalid subject", ValidationErrorSubject)
 	}
 
-	if len(vopts.azp) != 0 {
-		if !m.VerifyAuthorizedParty(vopts.azp, false) {
-			vErr.Inner = errors.New("Token has invalid azp claim")
-			vErr.Errors |= ValidationErrorAuthorizedParty
-		}
+	if len(vopts.azp) != 0 && !m.VerifyAuthorizedParty(vopts.azp, false) {
+		vErr.add("Token has invalid azp claim", ValidationErrorAuthorizedParty)
 	}
 
-	if len(vopts.aud) != 0 {
-		if !m.VerifyAudienceAny(vopts.aud, !vopts.audNotRequired) {
-			vErr.Inner = errors.New("Token has invalid audience")
-			vErr.Errors |= ValidationErrorAudience
-		}
+	if len(vopts.aud) != 0 && !m.VerifyAudienceAny(vopts.aud, !vopts.audNotRequired) {
+		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
 
-	if len(vopts.audAll) != 0 {
-		if !m.VerifyAudienceAll(vopts.audAll, !vopts.audNotRequired) {
-			vErr.Inner = errors.New("Token has invalid audience")
-			vErr.Errors |= ValidationErrorAudience
-		}
+	if len(vopts.audAll) != 0 && !m.VerifyAudienceAll(vopts.audAll, !vopts.audNotRequired) {
+		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
 
-	if vErr.valid() {
-		return nil
-	}
-
-	return vErr
+	return vErr.result()
 }
 
 // UnmarshalJSON decodes the JSON data into the map, with each number decoded as either an integer or a float.

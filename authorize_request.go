@@ -13,25 +13,6 @@ import (
 // ResponseModeType is a response mode a client may request for an authorization response.
 type ResponseModeType string
 
-const (
-	// ResponseModeDefault is the unset response mode, which selects the default for the response type.
-	ResponseModeDefault = ResponseModeType("")
-	// ResponseModeFormPost is the form_post response mode.
-	ResponseModeFormPost = ResponseModeType(consts.ResponseModeFormPost)
-	// ResponseModeQuery is the query response mode.
-	ResponseModeQuery = ResponseModeType(consts.ResponseModeQuery)
-	// ResponseModeFragment is the fragment response mode.
-	ResponseModeFragment = ResponseModeType(consts.ResponseModeFragment)
-	// ResponseModeFormPostJWT is the form_post.jwt response mode.
-	ResponseModeFormPostJWT = ResponseModeType(consts.ResponseModeFormPostJWT)
-	// ResponseModeQueryJWT is the query.jwt response mode.
-	ResponseModeQueryJWT = ResponseModeType(consts.ResponseModeQueryJWT)
-	// ResponseModeFragmentJWT is the fragment.jwt response mode.
-	ResponseModeFragmentJWT = ResponseModeType(consts.ResponseModeFragmentJWT)
-	// ResponseModeJWT is the jwt response mode, which selects the JWT variant for the response type.
-	ResponseModeJWT = ResponseModeType(consts.ResponseModeJWT)
-)
-
 // AuthorizeRequest is an implementation of AuthorizeRequester.
 type AuthorizeRequest struct {
 	ResponseTypes        Arguments        `json:"responseTypes" gorethink:"responseTypes"`

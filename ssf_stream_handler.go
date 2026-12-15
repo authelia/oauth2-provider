@@ -27,10 +27,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const ssfStreamAllowedMethods = http.MethodGet + ", " + http.MethodPost + ", " + http.MethodPut + ", " + http.MethodPatch + ", " + http.MethodDelete
-
-const ssfStreamQueryStreamID = "stream_id"
-
 // SSFStreamRequester is a validated and authorized request to the SSF stream configuration endpoint.
 type SSFStreamRequester interface {
 	// GetMethod returns the HTTP method of the request.
@@ -282,22 +278,27 @@ func parseSSFRequestBody[T any](data []byte) (body *T, err error) {
 	return body, nil
 }
 
+func (f *Fosite) ssfStreamConfigAndStorage(ctx context.Context) (config *SSFConfig, storage SSFStreamStorage, err error) {
+	if config = f.getSSFConfig(ctx); config == nil {
+		return nil, nil, errorsx.WithStack(ErrServerError.WithDebug("The Shared Signals Framework transmitter is not configured."))
+	}
+
+	var ok bool
+
+	if storage, ok = f.Store.(SSFStreamStorage); !ok {
+		return nil, nil, errorsx.WithStack(ErrServerError.WithDebug("The storage does not implement SSFStreamStorage."))
+	}
+
+	return config, storage, nil
+}
+
 // NewSSFStreamResponse creates, reads, lists, updates, replaces or deletes the streams of the requesting client.
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.1
 func (f *Fosite) NewSSFStreamResponse(ctx context.Context, requester SSFStreamRequester) (responder SSFStreamResponder, err error) {
-	var (
-		config  *SSFConfig
-		storage SSFStreamStorage
-		ok      bool
-	)
-
-	if config = f.getSSFConfig(ctx); config == nil {
-		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Shared Signals Framework transmitter is not configured."))
-	}
-
-	if storage, ok = f.Store.(SSFStreamStorage); !ok {
-		return nil, errorsx.WithStack(ErrServerError.WithDebug("The storage does not implement SSFStreamStorage."))
+	config, storage, err := f.ssfStreamConfigAndStorage(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	clientID := requester.GetClient().GetID()
@@ -575,18 +576,9 @@ func (f *Fosite) updateSSFStream(ctx context.Context, config *SSFConfig, storage
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.1
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.1.3
 func (f *Fosite) ReconcileSSFStream(ctx context.Context, client Client, streamID string) (stream *SSFStream, err error) {
-	var (
-		config  *SSFConfig
-		storage SSFStreamStorage
-		ok      bool
-	)
-
-	if config = f.getSSFConfig(ctx); config == nil {
-		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Shared Signals Framework transmitter is not configured."))
-	}
-
-	if storage, ok = f.Store.(SSFStreamStorage); !ok {
-		return nil, errorsx.WithStack(ErrServerError.WithDebug("The storage does not implement SSFStreamStorage."))
+	config, storage, err := f.ssfStreamConfigAndStorage(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	var stored *SSFStream
@@ -832,8 +824,7 @@ func (f *Fosite) WriteSSFStreamResponse(ctx context.Context, rw http.ResponseWri
 }
 
 func (f *Fosite) writeSSFResponse(ctx context.Context, rw http.ResponseWriter, responder SSFStreamResponder) {
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 
 	code := responder.GetStatusCode()
 
@@ -843,21 +834,13 @@ func (f *Fosite) writeSSFResponse(ctx context.Context, rw http.ResponseWriter, r
 		return
 	}
 
-	data, err := json.Marshal(responder.GetBody())
-	if err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-	rw.WriteHeader(code)
-	_, _ = rw.Write(data)
+
+	f.writeJSON(ctx, rw, code, responder.GetBody())
 }
 
 func (f *Fosite) prepareSSFError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error, allow string) (rfc *RFC6749Error, bare bool) {
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	if ErrorToRFC6749Error(err).StatusCode() < http.StatusInternalServerError && IsBearerCredentialError(err) {
@@ -903,13 +886,5 @@ func (f *Fosite) WriteSSFError(ctx context.Context, rw http.ResponseWriter, r *h
 
 	rfc = rfc.WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx))
 
-	data, merr := json.Marshal(rfc)
-	if merr != nil {
-		f.writeFallbackJSONError(ctx, rw, merr)
-
-		return
-	}
-
-	rw.WriteHeader(rfc.CodeField)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, rfc.CodeField, rfc)
 }

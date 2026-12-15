@@ -108,11 +108,11 @@ func ceilSeconds(d time.Duration) time.Duration {
 	return d
 }
 
-var (
-	_ oauth2.BackChannelAuthenticationEndpointHandler = (*EndpointHandler)(nil)
-)
-
 // IsCIBAEndpointHandler marks this handler as the OpenID Connect CIBA backchannel authentication endpoint handler.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
 func (h *EndpointHandler) IsCIBAEndpointHandler() {}
+
+var (
+	_ oauth2.BackChannelAuthenticationEndpointHandler = (*EndpointHandler)(nil)
+)

@@ -8,11 +8,6 @@ import (
 	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
-const (
-	pathSegmentCurrent = "."
-	pathSegmentParent  = ".."
-)
-
 // JoinGrantedAudienceAndResource returns the concatenation of the granted audience and resource
 // indicator values, deduplicated, for use as the 'aud' claim in tokens and introspection responses.
 func JoinGrantedAudienceAndResource(audience, resource Arguments) Arguments {
@@ -31,7 +26,7 @@ func GetResourcesParameter(parameter string, form url.Values) (resources []strin
 
 	switch len(resources) {
 	case 1:
-		resources = RemoveEmpty(strings.Split(resources[0], " "))
+		resources = splitSpaceDelimited(resources[0])
 
 		return resources, len(resources) > 0
 	case 0:
@@ -44,7 +39,7 @@ func GetResourcesParameter(parameter string, form url.Values) (resources []strin
 }
 
 func hasDotOrEncodedSlashSegment(escapedPath string) bool {
-	for _, segment := range strings.Split(escapedPath, "/") {
+	for segment := range strings.SplitSeq(escapedPath, "/") {
 		if strings.Contains(strings.ToLower(segment), "%2f") {
 			return true
 		}

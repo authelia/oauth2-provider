@@ -18,7 +18,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 8725 Section 3.1 and FAPI 2.0 Security Profile Sections 5.3.2.1 and 5.4.1.
 func TestCustomJWTTypeHandlerParse(t *testing.T) {
 	rsaKey := gen.MustRSAKey()
 	secret := []byte("a-shared-secret-of-at-least-32-octets")

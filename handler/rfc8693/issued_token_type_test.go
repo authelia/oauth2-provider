@@ -43,7 +43,6 @@ func TestCustomJWTIssuedTokenTypeIsTheRegisteredIdentifier(t *testing.T) {
 			response, err := f.exchange(t, grantExchange{audience: []string{grantTarget}, omitRequestedType: tc.byDefault})
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
-			// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2.1
 			assert.Equal(t, consts.TokenTypeRFC8693JWT, response.GetExtra(consts.FormParameterIssuedTokenType))
 		})
 	}

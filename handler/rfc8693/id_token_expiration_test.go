@@ -9,13 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/handler/openid"
-	. "authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -29,13 +26,7 @@ func TestIDTokenSubjectTokenRequiresExpiration(t *testing.T) {
 
 	client := ownIDTokenClient(store.Clients["my-client"])
 
-	handler := &IDTokenTypeHandler{
-		Config:             cfg,
-		Strategy:           jwtStrategy,
-		IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-		ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-		Storage:            store,
-	}
+	handler := newIDTokenSubjectHandler(cfg, jwtStrategy, store)
 
 	testCases := []struct {
 		name string
@@ -58,19 +49,10 @@ func TestIDTokenSubjectTokenRequiresExpiration(t *testing.T) {
 
 			delete(claims, tc.omit)
 
-			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:     uuid.New().String(),
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693IDToken},
-						consts.FormParameterSubjectToken:     {createJWT(t.Context(), client, jwtStrategy, claims)},
-					},
-					Session: newSpecSession("peter"),
-				},
-			}
+			request := newExchangeRequest(t, client, newSpecSession("peter"), url.Values{
+				consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693IDToken},
+				consts.FormParameterSubjectToken:     {createJWT(t.Context(), client, jwtStrategy, claims)},
+			})
 
 			err := handler.HandleTokenEndpointRequest(t.Context(), request)
 

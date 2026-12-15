@@ -178,10 +178,6 @@ func securityEventNumber(literal string) (number any, err error) {
 	return f, nil
 }
 
-// securityEventMaxExponent bounds the exponent of a JSON number which is converted exactly, as the size of the result
-// grows with it.
-const securityEventMaxExponent = 1000
-
 // securityEventRat returns the exact value of a JSON number, or false when its exponent is beyond
 // securityEventMaxExponent.
 func securityEventRat(literal string) (r *big.Rat, ok bool) {
@@ -283,47 +279,30 @@ func (c *SecurityEventTokenClaims) GetAudience() (aud ClaimStrings, err error) {
 //
 //nolint:gocyclo
 func (c SecurityEventTokenClaims) Valid(opts ...ClaimValidationOption) (err error) {
-	vopts := &ClaimValidationOptions{}
-
-	for _, opt := range opts {
-		opt(vopts)
-	}
-
-	var now int64
-
-	if vopts.timef != nil {
-		now = vopts.timef().UTC().Unix()
-	} else {
-		now = TimeFunc().UTC().Unix()
-	}
+	vopts, now := newClaimValidationOptions(opts)
 
 	vErr := new(ValidationError)
 
 	if c.hasSubject {
-		vErr.Inner = errors.New("Token has a prohibited sub claim")
-		vErr.Errors |= ValidationErrorSubject
+		vErr.add("Token has a prohibited sub claim", ValidationErrorSubject)
 	}
 
 	if c.hasExpiration {
-		vErr.Inner = errors.New("Token has a prohibited exp claim")
-		vErr.Errors |= ValidationErrorExpired
+		vErr.add("Token has a prohibited exp claim", ValidationErrorExpired)
 	}
 
 	if len(c.Events) != 1 {
-		vErr.Inner = errors.New("Token must have exactly one event")
-		vErr.Errors |= ValidationErrorClaimsInvalid
+		vErr.add("Token must have exactly one event", ValidationErrorClaimsInvalid)
 	}
 
 	for uri, payload := range c.Events {
 		if !isURI(uri) {
-			vErr.Inner = errors.New("Token has an event type that is not a URI")
-			vErr.Errors |= ValidationErrorClaimsInvalid
+			vErr.add("Token has an event type that is not a URI", ValidationErrorClaimsInvalid)
 		}
 
 		object, ok := payload.(map[string]any)
 		if !ok || object == nil {
-			vErr.Inner = errors.New("Token has an event payload that is not an object")
-			vErr.Errors |= ValidationErrorClaimsInvalid
+			vErr.add("Token has an event payload that is not an object", ValidationErrorClaimsInvalid)
 
 			continue
 		}
@@ -345,62 +324,27 @@ func (c SecurityEventTokenClaims) Valid(opts ...ClaimValidationOption) (err erro
 	}
 
 	if c.Issuer == "" || !isStringOrURI(c.Issuer) {
-		vErr.Inner = errors.New("Token has invalid issuer")
-		vErr.Errors |= ValidationErrorIssuer
+		vErr.add("Token has invalid issuer", ValidationErrorIssuer)
 	}
 
 	if len(c.Audience) == 0 || slices.ContainsFunc(c.Audience, func(aud string) bool { return aud == "" || !isStringOrURI(aud) }) {
-		vErr.Inner = errors.New("Token has invalid audience")
-		vErr.Errors |= ValidationErrorAudience
+		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
 
 	if c.JTI == "" {
-		vErr.Inner = errors.New("Token has invalid jti")
-		vErr.Errors |= ValidationErrorId
+		vErr.add("Token has invalid jti", ValidationErrorId)
 	}
 
-	var date *NumericDate
+	vopts.validateIssuedAt(vErr, now, true, c.IssuedAt, nil)
+	vopts.validateIssuer(vErr, c.Issuer)
+	vopts.validateAudience(vErr, c.Audience)
 
-	if date, err = c.GetIssuedAt(); !validDate(validInt64Past, now+int64(vopts.clockSkew/time.Second), true, date, err) {
-		vErr.Inner = errors.New("Token used before issued")
-		vErr.Errors |= ValidationErrorIssuedAt
-	}
-
-	if len(vopts.iss) != 0 && !validString(c.Issuer, vopts.iss, !vopts.issNotRequired) {
-		vErr.Inner = errors.New("Token has invalid issuer")
-		vErr.Errors |= ValidationErrorIssuer
-	}
-
-	var aud ClaimStrings
-
-	if len(vopts.aud) != 0 {
-		if aud, err = c.GetAudience(); err != nil || aud == nil || !aud.ValidAny(vopts.aud, !vopts.audNotRequired) {
-			vErr.Inner = errors.New("Token has invalid audience")
-			vErr.Errors |= ValidationErrorAudience
-		}
-	}
-
-	if len(vopts.audAll) != 0 {
-		if aud, err = c.GetAudience(); err != nil || aud == nil || !aud.ValidAll(vopts.audAll, !vopts.audNotRequired) {
-			vErr.Inner = errors.New("Token has invalid audience")
-			vErr.Errors |= ValidationErrorAudience
-		}
-	}
-
-	if vErr.valid() {
-		return nil
-	}
-
-	return vErr
+	return vErr.result()
 }
 
 // GetIssuedAtSafe returns the 'iat' claim as a UTC time, or the Unix epoch if the claim is unset.
 func (c *SecurityEventTokenClaims) GetIssuedAtSafe() time.Time {
-	if c.IssuedAt == nil {
-		return time.Unix(0, 0).UTC()
-	}
-
-	return c.IssuedAt.UTC()
+	return timeOrEpoch(c.IssuedAt)
 }
 
 // ParseSecurityEventTokenClaims decodes the JSON claims object of a received SET, which is the decoded payload of the
@@ -468,9 +412,7 @@ func (c *SecurityEventTokenClaims) decode(data []byte, receiver bool) (err error
 		case ClaimAudience:
 			c.Audience, ok = claimvalue.Slice[string](value)
 		case ClaimIssuedAt:
-			if c.IssuedAt, err = toNumericDate(value); err != nil {
-				ok = false
-			}
+			c.IssuedAt, ok = decodeClaimNumericDate(value)
 		case ClaimTransaction:
 			c.Transaction, ok = value.(string)
 		case ClaimEvents:
@@ -505,29 +447,16 @@ func (c *SecurityEventTokenClaims) decode(data []byte, receiver bool) (err error
 func (c *SecurityEventTokenClaims) ToMap() map[string]any {
 	ret := map[string]any{}
 
-	if c.JTI != "" {
-		ret[ClaimJWTID] = c.JTI
-	}
-
-	if c.Issuer != "" {
-		ret[ClaimIssuer] = c.Issuer
-	}
-
-	if len(c.Audience) > 0 {
-		ret[ClaimAudience] = c.Audience
-	}
-
-	if c.IssuedAt != nil {
-		ret[ClaimIssuedAt] = c.IssuedAt.Unix()
-	}
+	setClaim(ret, ClaimJWTID, c.JTI)
+	setClaim(ret, ClaimIssuer, c.Issuer)
+	setClaim(ret, ClaimAudience, c.Audience)
+	setClaimNumericDate(ret, ClaimIssuedAt, c.IssuedAt)
 
 	if c.SubjectIdentifier != nil {
 		ret[ClaimSubjectIdentifier] = c.SubjectIdentifier
 	}
 
-	if c.Transaction != "" {
-		ret[ClaimTransaction] = c.Transaction
-	}
+	setClaim(ret, ClaimTransaction, c.Transaction)
 
 	ret[ClaimEvents] = Copy(c.Events)
 

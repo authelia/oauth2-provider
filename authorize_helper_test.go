@@ -97,7 +97,7 @@ func TestGetPostFormHTMLTemplate(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			actual := oauth2.GetPostFormHTMLTemplate(context.Background(), tc.provider)
+			actual := oauth2.GetPostFormHTMLTemplate(t.Context(), tc.provider)
 			assert.Same(t, tc.expected, actual)
 		})
 	}

@@ -151,7 +151,6 @@ func TestReceiverIssuedAtAheadOverStore(t *testing.T) {
 	}
 }
 
-// testYearLimitStore refuses to remember a received SET until a time past the year 9999, as a SQL store does.
 type testYearLimitStore struct {
 	ssfreceiver.Storage
 }

@@ -91,7 +91,7 @@ func TestNewRFC862DeviceAuthorizeResponse(t *testing.T) {
 			handlers := make([]*mock.MockRFC8628DeviceAuthorizeEndpointHandler, tc.handlers)
 
 			endpointHandlers := make(RFC8628DeviceAuthorizeEndpointHandlers, tc.handlers)
-			for i := 0; i < tc.handlers; i++ {
+			for i := range tc.handlers {
 				handlers[i] = mock.NewMockRFC8628DeviceAuthorizeEndpointHandler(ctrl)
 				endpointHandlers[i] = handlers[i]
 			}
@@ -102,7 +102,7 @@ func TestNewRFC862DeviceAuthorizeResponse(t *testing.T) {
 
 			tc.mock(handlers, dar)
 
-			actual, err := provider.NewRFC862DeviceAuthorizeResponse(context.Background(), dar, new(DefaultSession))
+			actual, err := provider.NewRFC862DeviceAuthorizeResponse(t.Context(), dar, new(DefaultSession))
 
 			if tc.expected != "" {
 				assert.Nil(t, actual)

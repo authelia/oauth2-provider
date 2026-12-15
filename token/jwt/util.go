@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"hash"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -27,11 +26,6 @@ import (
 
 	"authelia.com/provider/jose"
 	"authelia.com/provider/jose/jwt"
-)
-
-var (
-	reSignedJWT    = regexp.MustCompile(`^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.([-_A-Za-z0-9]+)?$`)
-	reEncryptedJWT = regexp.MustCompile(`^[-_A-Za-z0-9]+\.([-_A-Za-z0-9]+)?\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$`)
 )
 
 // IsSignedJWT returns true if a given token string meets the basic criteria of a compact serialized signed JWT.
@@ -172,11 +166,6 @@ type PrivateKey interface {
 	Equal(x crypto.PrivateKey) bool
 }
 
-const (
-	// JWKLookupErrorClientNoJWKS is the JWKLookupError bit set when the client has no JSON Web Key Set.
-	JWKLookupErrorClientNoJWKS uint32 = 1 << iota
-)
-
 // JWKLookupError is returned when a JSON Web Key cannot be found or used.
 type JWKLookupError struct {
 	Description string
@@ -211,10 +200,6 @@ func (e *IssuerKeyError) Error() string {
 func (e *IssuerKeyError) Unwrap() error {
 	return e.Err
 }
-
-// RSAMaximumKeySize is the largest accepted modulus for an RSA key supplied by a client. Neither the JOSE layer nor
-// crypto/rsa bounds the modulus, and the cost of verifying a signature grows with the square of its size.
-const RSAMaximumKeySize = 16384
 
 // ValidateRSAKeyMaximumSize returns an error if the JSON Web Key is an RSA key larger than RSAMaximumKeySize.
 func ValidateRSAKeyMaximumSize(jwk *jose.JSONWebKey) (err error) {
@@ -395,8 +380,6 @@ func isJWKUsableWithAlg(jwk jose.JSONWebKey, alg, use string) bool {
 
 	return false
 }
-
-const descriptionPublicClientSymmetric = "The client is a public client which must not use symmetric algorithms"
 
 // NewClientSecretJWKFromClient returns a client secret based JWK from a client. OpenID Connect Core 1.0 Sections 10.1 and
 // 10.2 state symmetric signatures and symmetric encryption MUST NOT be used by public clients, so there is no such JWK
@@ -722,7 +705,7 @@ func toMap(obj any) (result map[string]any) {
 		v = v.Elem()
 	}
 
-	for i := 0; i < v.NumField(); i++ {
+	for i := range v.NumField() {
 		tag, opts := parseTag(v.Field(i).Tag.Get("json"))
 
 		field := reflectValue.Field(i).Interface()
@@ -750,17 +733,8 @@ func parseTag(tag string) (string, tagOptionsJSON) {
 }
 
 func (o tagOptionsJSON) Contains(optionName string) bool {
-	if len(o) == 0 {
-		return false
-	}
-
-	s := string(o)
-
-	for s != "" {
-		var name string
-
-		name, s, _ = strings.Cut(s, ",")
-		if name == optionName {
+	for name := range strings.SplitSeq(string(o), ",") {
+		if name != "" && name == optionName {
 			return true
 		}
 	}

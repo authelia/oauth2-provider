@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -35,21 +34,21 @@ func TestConfigRFC7591ClientRegistrationPolicyClaim(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := &Config{Issuer: tc.issuer, RFC7591ClientRegistrationPolicyClaim: tc.explicit}
 
-			assert.Equal(t, tc.expected, config.GetRFC7591ClientRegistrationPolicyClaim(context.Background()))
+			assert.Equal(t, tc.expected, config.GetRFC7591ClientRegistrationPolicyClaim(t.Context()))
 		})
 	}
 
 	issuers := []RFC7591TrustedIssuer{{Issuer: "https://issuer.example.com", JSONWebKeysURI: "https://issuer.example.com/jwks"}}
 
-	assert.Nil(t, (&Config{}).GetRFC7591ClientRegistrationTrustedIssuers(context.Background()))
-	assert.Equal(t, issuers, (&Config{RFC7591ClientRegistrationTrustedIssuers: issuers}).GetRFC7591ClientRegistrationTrustedIssuers(context.Background()))
+	assert.Nil(t, (&Config{}).GetRFC7591ClientRegistrationTrustedIssuers(t.Context()))
+	assert.Equal(t, issuers, (&Config{RFC7591ClientRegistrationTrustedIssuers: issuers}).GetRFC7591ClientRegistrationTrustedIssuers(t.Context()))
 
-	assert.Nil(t, (&Config{}).GetRFC7591ClientRegistrationPatternIssuers(context.Background()))
-	assert.Equal(t, []string{"https://issuer.example.com"}, (&Config{RFC7591ClientRegistrationPatternIssuers: []string{"https://issuer.example.com"}}).GetRFC7591ClientRegistrationPatternIssuers(context.Background()))
+	assert.Nil(t, (&Config{}).GetRFC7591ClientRegistrationPatternIssuers(t.Context()))
+	assert.Equal(t, []string{"https://issuer.example.com"}, (&Config{RFC7591ClientRegistrationPatternIssuers: []string{"https://issuer.example.com"}}).GetRFC7591ClientRegistrationPatternIssuers(t.Context()))
 }
 
 func TestConfigRFC7591SoftwareStatementJWTValidation(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	defaults := &Config{}
 
@@ -71,7 +70,7 @@ func TestConfigRFC7591SoftwareStatementJWTValidation(t *testing.T) {
 }
 
 func TestConfigRFC7591ClientRegistrationProvider(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &Config{
 		EndpointURLs:                EndpointURLs{Registration: "https://auth.example.com/register"},

@@ -20,7 +20,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// FAPI 2.0 Security Profile §5.4.1: a JWT is signed with PS256, ES256 or EdDSA.
 func TestTxnTokenSigningFAPI2SecurityProfile(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -75,7 +74,6 @@ func TestTxnTokenSigningFAPI2SecurityProfile(t *testing.T) {
 	}
 }
 
-// FAPI 2.0 Security Profile §5.4.1: a JWT signed with another algorithm is not accepted.
 func TestTxnTokenReplacementFAPI2SecurityProfileAlgorithms(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -113,7 +111,6 @@ func TestTxnTokenReplacementFAPI2SecurityProfileAlgorithms(t *testing.T) {
 	}
 }
 
-// FAPI 2.0 Security Profile §5.3.2.1: an 'iat' up to 10 seconds in the future is accepted.
 func TestTxnTokenReplacementFAPI2SecurityProfileClockSkew(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -145,7 +142,6 @@ func TestTxnTokenReplacementFAPI2SecurityProfileClockSkew(t *testing.T) {
 	}
 }
 
-// FAPI 2.0 Security Profile §5.4.1: a JWT signed with another algorithm is not accepted.
 func TestTxnTokenSelfSignedFAPI2SecurityProfileAlgorithms(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -183,7 +179,6 @@ func TestTxnTokenSelfSignedFAPI2SecurityProfileAlgorithms(t *testing.T) {
 	}
 }
 
-// FAPI 2.0 Security Profile §5.3.2.1: an 'iat' up to 10 seconds in the future is accepted.
 func TestTxnTokenSelfSignedFAPI2SecurityProfileClockSkew(t *testing.T) {
 	testCases := []struct {
 		name    string

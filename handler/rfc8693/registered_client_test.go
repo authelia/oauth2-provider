@@ -18,7 +18,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// RFC 8693 §2.1: the per-client token type restrictions are gated on the client implementing Client.
 func TestDefaultRegisteredClientImplementsClient(t *testing.T) {
 	registered := &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "registered"}}
 

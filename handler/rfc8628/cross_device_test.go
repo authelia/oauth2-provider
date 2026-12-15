@@ -96,7 +96,6 @@ func TestUserAuthorizeHandlerUserCodeErrors(t *testing.T) {
 	}
 }
 
-// RFC 8628 Section 5.1.
 func TestUserAuthorizeHandlerUserCodeRateLimiter(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -148,7 +147,6 @@ func TestUserAuthorizeHandlerUserCodeRateLimiter(t *testing.T) {
 	})
 }
 
-// RFC 10027 Section 6.1.3.
 func TestUserAuthorizeHandlerUserCodeSubjectBinding(t *testing.T) {
 	for name, newStore := range crossDevicePollStores() {
 		t.Run(name, func(t *testing.T) {
@@ -290,15 +288,11 @@ func TestUserAuthorizeHandlerConcurrentClaimsKeepTheFirst(t *testing.T) {
 			)
 
 			for i, subject := range subjects {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					<-start
 
 					errs[i] = handler.HandleRFC8628UserAuthorizeEndpointRequest(t.Context(), newUserCodeRequest(grant.userCode, subject))
-				}()
+				})
 			}
 
 			close(start)
@@ -324,7 +318,6 @@ func TestUserAuthorizeHandlerConcurrentClaimsKeepTheFirst(t *testing.T) {
 	}
 }
 
-// RFC 8628 Section 3.5: a poll must not replace the decision of the End-User.
 func TestDeviceCodeTokenHandlerPollKeepsAConcurrentDecision(t *testing.T) {
 	testCases := []struct {
 		name   string
@@ -369,7 +362,6 @@ func TestDeviceCodeTokenHandlerPollKeepsAConcurrentDecision(t *testing.T) {
 	}
 }
 
-// RFC 8628 Section 3.5.
 func TestDeviceCodeTokenHandlerSlowDown(t *testing.T) {
 	type poll struct {
 		after    time.Duration
@@ -475,7 +467,6 @@ func TestDeviceCodeTokenHandlerSlowDown(t *testing.T) {
 	})
 }
 
-// RFC 10027 Section 6.1.14.
 func TestDeviceAuthorizeHandlerVerificationURIComplete(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -522,7 +513,6 @@ func TestDeviceAuthorizeHandlerVerificationURIComplete(t *testing.T) {
 	}
 }
 
-// RFC 10027 Section 6.1.2.
 func TestDeviceAuthorizeHandlerCodeLifespan(t *testing.T) {
 	short, negative, zero := time.Minute, -time.Minute, time.Duration(0)
 

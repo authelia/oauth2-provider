@@ -14,6 +14,58 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestClaims_ToMapClaimsSetsID(t *testing.T) {
+	testCases := []struct {
+		name   string
+		claims interface{ ToMapClaims() MapClaims }
+	}{
+		{"IDTokenClaims", &IDTokenClaims{}},
+		{"LogoutTokenClaims", &LogoutTokenClaims{}},
+		{"JARMClaims", &JARMClaims{}},
+		{"JWTClaims", &JWTClaims{}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.NotEmpty(t, tc.claims.ToMapClaims()[ClaimJWTID])
+		})
+	}
+}
+
+func TestClaims_ToMapClaimsValid(t *testing.T) {
+	future, past := time.Now().Add(time.Hour), time.Now().Add(-2*time.Hour)
+
+	testCases := []struct {
+		name    string
+		claims  interface{ ToMapClaims() MapClaims }
+		wantErr bool
+	}{
+		{"ShouldPassIDTokenFutureExpiration", &IDTokenClaims{ExpirationTime: NewNumericDate(future)}, false},
+		{"ShouldFailIDTokenPastExpiration", &IDTokenClaims{ExpirationTime: NewNumericDate(past)}, true},
+		{"ShouldPassLogoutTokenFutureExpiration", &LogoutTokenClaims{ExpirationTime: NewNumericDate(future)}, false},
+		{"ShouldFailLogoutTokenPastExpiration", &LogoutTokenClaims{ExpirationTime: NewNumericDate(past)}, true},
+		{"ShouldPassJARMFutureExpiration", &JARMClaims{ExpirationTime: NewNumericDate(future)}, false},
+		{"ShouldFailJARMPastExpiration", &JARMClaims{ExpirationTime: NewNumericDate(past)}, true},
+		{"ShouldPassJWTFutureExpiration", &JWTClaims{ExpiresAt: future.UTC()}, false},
+		{"ShouldFailJWTPastExpiration", &JWTClaims{ExpiresAt: past.UTC()}, true},
+		{"ShouldFailJWTFutureNotBefore", &JWTClaims{NotBefore: future.UTC()}, true},
+		{"ShouldPassJWTPastNotBefore", &JWTClaims{NotBefore: past.UTC()}, false},
+		{"ShouldPassJWTExpAndNbf", &JWTClaims{ExpiresAt: future.UTC(), NotBefore: past.UTC()}, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.claims.ToMapClaims().Valid()
+
+			if tc.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestToString(t *testing.T) {
 	testCases := []struct {
 		name     string

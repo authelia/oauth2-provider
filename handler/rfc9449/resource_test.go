@@ -5,7 +5,6 @@
 package rfc9449
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
@@ -140,13 +139,11 @@ func TestValidateResourceAccessHappyPath(t *testing.T) {
 	key := newTestProofKey(t)
 	token := "access-token-value"
 
-	proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "ra-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
-	})
+	proof := signResourceProof(t, key, "ra-1", resourceURL, token)
 
 	r := newResourceRequest(resourceURL, token, proof)
 
-	parsed, err := s.ValidateResourceAccess(context.Background(), r, token, thumbprint(t, key), false)
+	parsed, err := s.ValidateResourceAccess(t.Context(), r, token, thumbprint(t, key), false)
 	require.NoError(t, err)
 	assert.Equal(t, thumbprint(t, key), parsed.Thumbprint)
 }
@@ -181,11 +178,9 @@ func TestValidateResourceAccessAlternates(t *testing.T) {
 			s, _ := newTestStrategy()
 			key := newTestProofKey(t)
 
-			proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-				jwt.ClaimJWTID: "ra-alt", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: tc.htu, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
-			})
+			proof := signResourceProof(t, key, "ra-alt", tc.htu, token)
 
-			_, err := s.ValidateResourceAccess(context.Background(), newResourceRequest(internalURL, token, proof), token, thumbprint(t, key), false, tc.alternates...)
+			_, err := s.ValidateResourceAccess(t.Context(), newResourceRequest(internalURL, token, proof), token, thumbprint(t, key), false, tc.alternates...)
 
 			if tc.err == "" {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -213,9 +208,7 @@ func TestValidateResourceAccessRejects(t *testing.T) {
 		{
 			name: "EmptyBoundJKT",
 			request: func(t *testing.T, key *jose.JSONWebKey) *http.Request {
-				proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-					jwt.ClaimJWTID: "e1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
-				})
+				proof := signResourceProof(t, key, "e1", resourceURL, token)
 
 				return newResourceRequest(resourceURL, token, proof)
 			},
@@ -226,9 +219,7 @@ func TestValidateResourceAccessRejects(t *testing.T) {
 		{
 			name: "BearerDowngrade",
 			request: func(t *testing.T, key *jose.JSONWebKey) *http.Request {
-				proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-					jwt.ClaimJWTID: "e2", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
-				})
+				proof := signResourceProof(t, key, "e2", resourceURL, token)
 				r := newResourceRequest(resourceURL, "", proof)
 				r.Header.Set(consts.HeaderAuthorization, "Bearer "+token)
 
@@ -240,9 +231,7 @@ func TestValidateResourceAccessRejects(t *testing.T) {
 		{
 			name: "PresentedTokenMismatch",
 			request: func(t *testing.T, key *jose.JSONWebKey) *http.Request {
-				proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-					jwt.ClaimJWTID: "e3", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
-				})
+				proof := signResourceProof(t, key, "e3", resourceURL, token)
 
 				return newResourceRequest(resourceURL, "some-other-token", proof)
 			},
@@ -252,9 +241,7 @@ func TestValidateResourceAccessRejects(t *testing.T) {
 		{
 			name: "MultipleDPoPHeaders",
 			request: func(t *testing.T, key *jose.JSONWebKey) *http.Request {
-				proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-					jwt.ClaimJWTID: "e4", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
-				})
+				proof := signResourceProof(t, key, "e4", resourceURL, token)
 				r := newResourceRequest(resourceURL, token, proof)
 				r.Header.Add(consts.HeaderDPoP, proof)
 
@@ -274,9 +261,7 @@ func TestValidateResourceAccessRejects(t *testing.T) {
 		{
 			name: "MissingAth",
 			request: func(t *testing.T, key *jose.JSONWebKey) *http.Request {
-				proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-					jwt.ClaimJWTID: "e5", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(),
-				})
+				proof := signPostProof(t, key, "e5", resourceURL)
 
 				return newResourceRequest(resourceURL, token, proof)
 			},
@@ -286,9 +271,7 @@ func TestValidateResourceAccessRejects(t *testing.T) {
 		{
 			name: "AthMismatch",
 			request: func(t *testing.T, key *jose.JSONWebKey) *http.Request {
-				proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-					jwt.ClaimJWTID: "e6", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim("a-different-token"),
-				})
+				proof := signResourceProof(t, key, "e6", resourceURL, "a-different-token")
 
 				return newResourceRequest(resourceURL, token, proof)
 			},
@@ -298,9 +281,7 @@ func TestValidateResourceAccessRejects(t *testing.T) {
 		{
 			name: "KeyMismatch",
 			request: func(t *testing.T, key *jose.JSONWebKey) *http.Request {
-				proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-					jwt.ClaimJWTID: "e7", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
-				})
+				proof := signResourceProof(t, key, "e7", resourceURL, token)
 
 				return newResourceRequest(resourceURL, token, proof)
 			},
@@ -320,7 +301,7 @@ func TestValidateResourceAccessRejects(t *testing.T) {
 				jkt = tc.boundJKT(t, key)
 			}
 
-			_, err := s.ValidateResourceAccess(context.Background(), tc.request(t, key), token, jkt, false)
+			_, err := s.ValidateResourceAccess(t.Context(), tc.request(t, key), token, jkt, false)
 			assert.ErrorIs(t, err, tc.wantErr)
 			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.expected)
 		})
@@ -332,13 +313,11 @@ func TestValidateResourceAccessRequiresNonce(t *testing.T) {
 	key := newTestProofKey(t)
 	token := "access-token-value"
 
-	proof := signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: "nonce-1", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: resourceURL, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
-	})
+	proof := signResourceProof(t, key, "nonce-1", resourceURL, token)
 
 	r := newResourceRequest(resourceURL, token, proof)
 
-	_, err := s.ValidateResourceAccess(context.Background(), r, token, thumbprint(t, key), true)
+	_, err := s.ValidateResourceAccess(t.Context(), r, token, thumbprint(t, key), true)
 	assert.ErrorIs(t, err, oauth2.ErrUseDPoPNonce)
 }
 
@@ -346,6 +325,14 @@ func athClaim(token string) string {
 	sum := sha256.Sum256([]byte(token))
 
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func signResourceProof(t *testing.T, key *jose.JSONWebKey, jti, htu, token string) string {
+	t.Helper()
+
+	return signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
+		jwt.ClaimJWTID: jti, jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: htu, jwt.ClaimIssuedAt: time.Now().Unix(), "ath": athClaim(token),
+	})
 }
 
 func thumbprint(t *testing.T, key *jose.JSONWebKey) string {
@@ -376,5 +363,3 @@ func newResourceRequest(rawURL, token, proof string) *http.Request {
 
 	return r
 }
-
-const resourceURL = "https://rs.example.com/userinfo"

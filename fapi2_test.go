@@ -232,13 +232,11 @@ func TestRequestObjectClockSkewFAPI2SecurityProfileClient(t *testing.T) {
 			}
 
 			r := &AuthorizeRequest{
-				Request: Request{
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterClientID:     {client.GetID()},
-						consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow},
-						consts.FormParameterRequest:      {mustGenerateRequestObjectJWS(t, claims, nil, private)},
-					},
+				Client: client,
+				Form: url.Values{
+					consts.FormParameterClientID:     {client.GetID()},
+					consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow},
+					consts.FormParameterRequest:      {mustGenerateRequestObjectJWS(t, claims, nil, private)},
 				},
 			}
 
@@ -308,7 +306,7 @@ func TestFAPI2SecurityProfileClientResponseTypes(t *testing.T) {
 			client.FAPI2SecurityProfile = tc.fapi2
 			client.ResponseTypes = []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken, consts.ResponseTypeHybridFlowToken}
 
-			request := &AuthorizeRequest{Request: Request{Client: client, Form: url.Values{consts.FormParameterResponseType: {tc.responseType}}}}
+			request := &AuthorizeRequest{Client: client, Form: url.Values{consts.FormParameterResponseType: {tc.responseType}}}
 
 			err := f.validateResponseTypes(t.Context(), nil, request)
 
@@ -341,8 +339,6 @@ func TestFAPI2SecurityProfileClientRequiresPushedAuthorizationRequests(t *testin
 	require.ErrorIs(t, err, ErrInvalidRequest)
 	assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "Pushed Authorization Requests are required")
 }
-
-const testFAPI2RedirectURI = "https://client.example.com/cb"
 
 type fapi2DPoPStrategy struct {
 	DPoPStrategy

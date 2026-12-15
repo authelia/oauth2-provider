@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -47,22 +46,9 @@ func TestTokenExchangeKeepsSubjectAndActorClaimsApart(t *testing.T) {
 
 			session := &DefaultSession{DefaultSession: &openid.DefaultSession{}}
 
-			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				ID:         uuid.New().String(),
-				Client:     client,
-				Form:       form,
-				Session:    session,
-			}
+			request := newExchangeRequest(t, client, session, form)
 
-			handler := &AccessTokenTypeHandler{
-				Config:               config,
-				AccessTokenLifespan:  5 * time.Minute,
-				RefreshTokenLifespan: 5 * time.Minute,
-				CoreStrategy:         coreStrategy,
-				ScopeStrategy:        config.ScopeStrategy,
-				Storage:              store,
-			}
+			handler := newAccessTokenTypeHandler(config, store, coreStrategy)
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
 
@@ -100,22 +86,9 @@ func TestTokenExchangeReadsMayActFromTheSubjectToken(t *testing.T) {
 
 			session := &DefaultSession{DefaultSession: &openid.DefaultSession{}}
 
-			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				ID:         uuid.New().String(),
-				Client:     client,
-				Form:       form,
-				Session:    session,
-			}
+			request := newExchangeRequest(t, client, session, form)
 
-			handler := &AccessTokenTypeHandler{
-				Config:               config,
-				AccessTokenLifespan:  5 * time.Minute,
-				RefreshTokenLifespan: 5 * time.Minute,
-				CoreStrategy:         coreStrategy,
-				ScopeStrategy:        config.ScopeStrategy,
-				Storage:              store,
-			}
+			handler := newAccessTokenTypeHandler(config, store, coreStrategy)
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
 
@@ -152,22 +125,9 @@ func TestTokenExchangeReadsExtraClaimsFromAForeignSession(t *testing.T) {
 
 	session := &DefaultSession{DefaultSession: &openid.DefaultSession{}}
 
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		ID:         uuid.New().String(),
-		Client:     client,
-		Form:       form,
-		Session:    session,
-	}
+	request := newExchangeRequest(t, client, session, form)
 
-	handler := &AccessTokenTypeHandler{
-		Config:               config,
-		AccessTokenLifespan:  5 * time.Minute,
-		RefreshTokenLifespan: 5 * time.Minute,
-		CoreStrategy:         coreStrategy,
-		ScopeStrategy:        config.ScopeStrategy,
-		Storage:              store,
-	}
+	handler := newAccessTokenTypeHandler(config, store, coreStrategy)
 
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
 
@@ -179,24 +139,15 @@ func TestTokenExchangeReadsExtraClaimsFromAForeignSession(t *testing.T) {
 }
 
 func createSessionAccessToken(ctx context.Context, coreStrategy hoauth2.CoreStrategy, store hoauth2.AccessTokenStorage, client oauth2.Client, session oauth2.Session) string {
-	client = permittingOwner(client)
-
 	session.SetExpiresAt(oauth2.AccessToken, time.Now().UTC().Add(10*time.Minute))
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{"password"},
 		Session:    session,
-		Client:     client,
+		Client:     permittingOwner(client),
 	}
 
 	grantFixtureAudience(request)
 
-	token, signature, err := coreStrategy.GenerateAccessToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	} else if err = store.CreateAccessTokenSession(ctx, signature, request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
+	return mustStoreAccessToken(ctx, coreStrategy, store, request)
 }

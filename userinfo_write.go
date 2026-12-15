@@ -100,9 +100,8 @@ func (f *Fosite) WriteUserinfoResponse(ctx context.Context, rw http.ResponseWrit
 		contentType = consts.ContentTypeApplicationJSON
 	}
 
+	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, contentType)
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
 
 	if ar := requester.GetAccessRequester(); !reflection.IsNil(ar) {
 		f.writeDPoPNonceOnSuccess(ctx, rw, ar)

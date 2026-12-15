@@ -6,7 +6,6 @@ package integration_test
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -34,18 +33,11 @@ func TestClientCredentialsFlow(t *testing.T) {
 }
 
 func introspect(t *testing.T, ts *httptest.Server, token string, p any, username, password string) {
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/introspect", strings.NewReader(url.Values{"token": {token}}.Encode()))
-	require.NoError(t, err)
+	req := newFormRequest(t, ts.URL+"/introspect", url.Values{"token": {token}})
 	req.SetBasicAuth(username, password)
-	req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
-	r, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
 
-	defer r.Body.Close()
-
-	body, err := io.ReadAll(r.Body)
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, r.StatusCode, "%s", body)
+	status, body := doRequest(t, req)
+	assert.Equal(t, http.StatusOK, status, "%s", body)
 	require.NoError(t, json.Unmarshal(body, p))
 }
 

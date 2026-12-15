@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,7 +18,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 9068 Sections 2.1 and 4, RFC 7516 Section 4.1, and RFC 7519 Section 5.2.
 func TestGenerateJWTEncryptedForTheClient(t *testing.T) {
 	issuer := gen.MustRSAKey()
 	rsaKey, otherRSAKey := gen.MustRSAKey(), gen.MustRSAKey()
@@ -81,7 +79,7 @@ func TestGenerateJWTEncryptedForTheClient(t *testing.T) {
 			alg:  jose.A128KW,
 			enc:  jose.A128GCM,
 			decrypt: func(t *testing.T, client oauth2.Client) any {
-				key, err := jwt.NewClientSecretJWKFromClient(context.Background(), jwt.NewJWTProfileAccessTokenClient(client), "", string(jose.A128KW), string(jose.A128GCM), consts.JSONWebTokenUseEncryption)
+				key, err := jwt.NewClientSecretJWKFromClient(t.Context(), jwt.NewJWTProfileAccessTokenClient(client), "", string(jose.A128KW), string(jose.A128GCM), consts.JSONWebTokenUseEncryption)
 				require.NoError(t, err)
 
 				return key
@@ -145,7 +143,6 @@ func TestGenerateJWTEncryptedForTheClient(t *testing.T) {
 	}
 }
 
-// RFC 9068 Section 4.
 func TestGenerateJWTEncryptedNeverFallsBackToSigned(t *testing.T) {
 	config := &oauth2.Config{EnforceJWTProfileAccessTokens: true, GlobalSecret: []byte("foofoofoofoofoofoofoofoofoofoofoo")}
 
@@ -164,7 +161,6 @@ func TestGenerateJWTEncryptedNeverFallsBackToSigned(t *testing.T) {
 	assert.Empty(t, token)
 }
 
-// RFC 9068 Section 4.
 func TestValidateJWTSignedForAClientRegisteredForEncryption(t *testing.T) {
 	config := &oauth2.Config{EnforceJWTProfileAccessTokens: true, GlobalSecret: []byte("foofoofoofoofoofoofoofoofoofoofoo")}
 
@@ -185,7 +181,6 @@ func TestValidateJWTSignedForAClientRegisteredForEncryption(t *testing.T) {
 	assert.Error(t, strategy.ValidateAccessToken(t.Context(), request, token))
 }
 
-// RFC 9068 Section 4.
 func TestStatelessJWTValidatorSignedForAClientRegisteredForEncryption(t *testing.T) {
 	config := &oauth2.Config{EnforceJWTProfileAccessTokens: true, GlobalSecret: []byte("foofoofoofoofoofoofoofoofoofoofoo")}
 

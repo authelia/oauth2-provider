@@ -5,17 +5,10 @@
 package jwt
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
-
-	jjson "authelia.com/provider/jose/json"
-
 	"authelia.com/provider/oauth2/internal/claimvalue"
-	"authelia.com/provider/oauth2/x/errorsx"
 )
 
 // NewLogoutTokenClaims returns LogoutTokenClaims with the given subject, audience, session ID, and extra claims, an
@@ -81,121 +74,40 @@ func (c *LogoutTokenClaims) GetAudience() (aud ClaimStrings, err error) {
 
 // Valid validates the 'exp' and 'iat' claims, and the 'iss', 'sub', and 'aud' claims when the respective option is
 // provided.
-//
-//nolint:gocyclo
 func (c LogoutTokenClaims) Valid(opts ...ClaimValidationOption) (err error) {
-	vopts := &ClaimValidationOptions{}
-
-	for _, opt := range opts {
-		opt(vopts)
-	}
-
-	var now int64
-
-	if vopts.timef != nil {
-		now = vopts.timef().UTC().Unix()
-	} else {
-		now = TimeFunc().UTC().Unix()
-	}
+	vopts, now := newClaimValidationOptions(opts)
 
 	vErr := new(ValidationError)
 
-	var date *NumericDate
+	vopts.validateExpirationTime(vErr, now, c.ExpirationTime, nil)
+	vopts.validateIssuedAt(vErr, now, vopts.iatRequired, c.IssuedAt, nil)
+	vopts.validateIssuer(vErr, c.Issuer)
+	vopts.validateSubject(vErr, c.Subject)
+	vopts.validateAudience(vErr, c.Audience)
 
-	if date, err = c.GetExpirationTime(); !validDate(validInt64Future, now, vopts.expRequired, date, err) {
-		vErr.Inner = errors.New("Token is expired")
-		vErr.Errors |= ValidationErrorExpired
-	}
-
-	if date, err = c.GetIssuedAt(); !validDate(validInt64Past, now+int64(vopts.clockSkew/time.Second), vopts.iatRequired, date, err) {
-		vErr.Inner = errors.New("Token used before issued")
-		vErr.Errors |= ValidationErrorIssuedAt
-	}
-
-	var str string
-
-	if len(vopts.iss) != 0 {
-		if str, err = c.GetIssuer(); err != nil {
-			vErr.Inner = errors.New("Token has invalid issuer")
-			vErr.Errors |= ValidationErrorIssuer
-		} else if !validString(str, vopts.iss, !vopts.issNotRequired) {
-			vErr.Inner = errors.New("Token has invalid issuer")
-			vErr.Errors |= ValidationErrorIssuer
-		}
-	}
-
-	if len(vopts.sub) != 0 {
-		if str, err = c.GetSubject(); err != nil {
-			vErr.Inner = errors.New("Token has invalid subject")
-			vErr.Errors |= ValidationErrorSubject
-		} else if !validString(str, vopts.sub, true) {
-			vErr.Inner = errors.New("Token has invalid subject")
-			vErr.Errors |= ValidationErrorSubject
-		}
-	}
-
-	var aud ClaimStrings
-
-	if len(vopts.aud) != 0 {
-		if aud, err = c.GetAudience(); err != nil || aud == nil || !aud.ValidAny(vopts.aud, !vopts.audNotRequired) {
-			vErr.Inner = errors.New("Token has invalid audience")
-			vErr.Errors |= ValidationErrorAudience
-		}
-	}
-
-	if len(vopts.audAll) != 0 {
-		if aud, err = c.GetAudience(); err != nil || aud == nil || !aud.ValidAll(vopts.audAll, !vopts.audNotRequired) {
-			vErr.Inner = errors.New("Token has invalid audience")
-			vErr.Errors |= ValidationErrorAudience
-		}
-	}
-
-	if vErr.valid() {
-		return nil
-	}
-
-	return vErr
+	return vErr.result()
 }
 
 // GetExpirationTimeSafe returns the 'exp' claim as a UTC time, or the Unix epoch if the claim is unset.
 func (c *LogoutTokenClaims) GetExpirationTimeSafe() time.Time {
-	if c.ExpirationTime == nil {
-		return time.Unix(0, 0).UTC()
-	}
-
-	return c.ExpirationTime.UTC()
+	return timeOrEpoch(c.ExpirationTime)
 }
 
 // GetIssuedAtSafe returns the 'iat' claim as a UTC time, or the Unix epoch if the claim is unset.
 func (c *LogoutTokenClaims) GetIssuedAtSafe() time.Time {
-	if c.IssuedAt == nil {
-		return time.Unix(0, 0).UTC()
-	}
-
-	return c.IssuedAt.UTC()
+	return timeOrEpoch(c.IssuedAt)
 }
 
 // UnmarshalJSON handles the JSON unmarshalling for the LogoutTokenClaims.
-//
-//nolint:gocyclo
 func (c *LogoutTokenClaims) UnmarshalJSON(data []byte) error {
-	claims := MapClaims{}
-
-	decoder := jjson.NewDecoder(bytes.NewReader(data))
-	decoder.SetNumberType(jjson.UnmarshalIntOrFloat)
-
-	if err := decoder.Decode(&claims); err != nil {
-		return errorsx.WithStack(err)
+	claims, err := decodeMapClaims(data)
+	if err != nil {
+		return err
 	}
 
-	var (
-		ok  bool
-		err error
-	)
+	var ok bool
 
 	for claim, value := range claims {
-		ok = false
-
 		switch claim {
 		case ClaimJWTID:
 			c.JTI, ok = value.(string)
@@ -208,23 +120,15 @@ func (c *LogoutTokenClaims) UnmarshalJSON(data []byte) error {
 		case ClaimAudience:
 			c.Audience, ok = claimvalue.Slice[string](value)
 		case ClaimExpirationTime:
-			if c.ExpirationTime, err = toNumericDate(value); err == nil {
-				ok = true
-			}
+			c.ExpirationTime, ok = decodeClaimNumericDate(value)
 		case ClaimIssuedAt:
-			if c.IssuedAt, err = toNumericDate(value); err == nil {
-				ok = true
-			}
+			c.IssuedAt, ok = decodeClaimNumericDate(value)
 		case ClaimNonce:
 			return fmt.Errorf("nonce is not a valid logout token claim")
 		case ClaimExtra:
 			c.Extra, ok = value.(map[string]any)
 		default:
-			if c.Extra == nil {
-				c.Extra = make(map[string]any)
-			}
-
-			c.Extra[claim] = value
+			addExtra(&c.Extra, claim, value)
 
 			continue
 		}
@@ -243,47 +147,13 @@ func (c *LogoutTokenClaims) ToMap() map[string]any {
 
 	delete(ret, ClaimNonce)
 
-	if c.JTI != "" {
-		ret[ClaimJWTID] = c.JTI
-	} else {
-		ret[ClaimJWTID] = uuid.New().String()
-	}
-
-	if c.Issuer != "" {
-		ret[ClaimIssuer] = c.Issuer
-	} else {
-		delete(ret, ClaimIssuer)
-	}
-
-	if c.Subject != "" {
-		ret[ClaimSubject] = c.Subject
-	} else {
-		delete(ret, ClaimSubject)
-	}
-
-	if c.SessionID != "" {
-		ret[ClaimSessionID] = c.SessionID
-	} else {
-		delete(ret, ClaimSessionID)
-	}
-
-	if len(c.Audience) > 0 {
-		ret[ClaimAudience] = c.Audience
-	} else {
-		delete(ret, ClaimAudience)
-	}
-
-	if c.ExpirationTime != nil {
-		ret[ClaimExpirationTime] = c.ExpirationTime.Unix()
-	} else {
-		delete(ret, ClaimExpirationTime)
-	}
-
-	if c.IssuedAt != nil {
-		ret[ClaimIssuedAt] = c.IssuedAt.Unix()
-	} else {
-		delete(ret, ClaimIssuedAt)
-	}
+	setClaimJTI(ret, c.JTI)
+	setClaim(ret, ClaimIssuer, c.Issuer)
+	setClaim(ret, ClaimSubject, c.Subject)
+	setClaim(ret, ClaimSessionID, c.SessionID)
+	setClaim(ret, ClaimAudience, c.Audience)
+	setClaimNumericDate(ret, ClaimExpirationTime, c.ExpirationTime)
+	setClaimNumericDate(ret, ClaimIssuedAt, c.IssuedAt)
 
 	ret[ClaimEvents] = map[string]any{
 		ClaimEventBackChannelLogout: map[string]any{},
@@ -299,11 +169,7 @@ func (c LogoutTokenClaims) ToMapClaims() MapClaims {
 
 // Add will add a key-value pair to the extra field.
 func (c *LogoutTokenClaims) Add(key string, value any) {
-	if c.Extra == nil {
-		c.Extra = make(map[string]any)
-	}
-
-	c.Extra[key] = value
+	addExtra(&c.Extra, key, value)
 }
 
 // Get will get a value from the extra field based on a given key.

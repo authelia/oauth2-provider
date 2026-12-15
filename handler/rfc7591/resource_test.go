@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"net/http"
 	"testing"
 
@@ -71,7 +70,7 @@ func TestCheckGrantableResource(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := CheckGrantableResource(context.Background(), tc.config, tc.authenticated, tc.metadata)
+			err := CheckGrantableResource(t.Context(), tc.config, tc.authenticated, tc.metadata)
 
 			if tc.err == "" {
 				assert.NoError(t, err)
@@ -86,7 +85,7 @@ func TestCheckGrantableResource(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerRegistersResource(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	newMetadata := func(resource ...string) *oauth2.ClientRegistrationMetadata {
 		return &oauth2.ClientRegistrationMetadata{
@@ -153,7 +152,7 @@ func TestClientRegistrationHandlerRegistersResource(t *testing.T) {
 }
 
 func TestClientConfigurationHandlerEnforcesResourceCeiling(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, _ := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)

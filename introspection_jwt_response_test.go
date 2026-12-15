@@ -93,7 +93,7 @@ func TestIntrospectionJWTResponseNegotiation(t *testing.T) {
 				r.Header.Set("Accept", tc.accept)
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			recorder := httptest.NewRecorder()
 
 			responder, err := provider.NewIntrospectionRequest(ctx, r, &DefaultSession{})
@@ -125,7 +125,6 @@ func TestIntrospectionJWTResponseNegotiation(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, json.Unmarshal(payload, &body))
 
-			// RFC 9701 Section 5.
 			assert.Equal(t, "https://as.example.com", body[consts.ClaimIssuer])
 			assert.NotEmpty(t, body[consts.ClaimIssuedAt])
 			assert.Contains(t, body[consts.ClaimAudience], caller)
@@ -166,7 +165,7 @@ func TestIntrospectionStrategyServerError(t *testing.T) {
 			r.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
 			r.SetBasicAuth("rs", secret)
 
-			ctx := context.Background()
+			ctx := t.Context()
 			recorder := httptest.NewRecorder()
 
 			_, err := provider.NewIntrospectionRequest(ctx, r, &DefaultSession{})
@@ -183,30 +182,11 @@ func TestIntrospectionStrategyServerError(t *testing.T) {
 func TestIntrospectionServerErrorIsNotReportedAsInactive(t *testing.T) {
 	recorder := httptest.NewRecorder()
 
-	(&Fosite{Config: &Config{}}).WriteIntrospectionError(context.Background(), recorder, nil, ErrServerError.WithHint("Failed to generate the response."))
+	(&Fosite{Config: &Config{}}).WriteIntrospectionError(t.Context(), recorder, nil, ErrServerError.WithHint("Failed to generate the response."))
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
 	assert.NotContains(t, recorder.Body.String(), `"active"`)
 	assert.Contains(t, recorder.Body.String(), "server_error")
-}
-
-type fixedIntrospector struct {
-	token   string
-	failure error
-}
-
-func (i *fixedIntrospector) IntrospectToken(_ context.Context, token string, _ TokenUse, request AccessRequester, _ []string) (TokenUse, error) {
-	if i.failure != nil {
-		return "", i.failure
-	}
-
-	if token != i.token {
-		return "", ErrUnknownRequest
-	}
-
-	request.SetSession(&DefaultSession{Subject: "peter"})
-
-	return AccessToken, nil
 }
 
 func TestIntrospectionJWTResponseFAPI2SecurityProfileClient(t *testing.T) {
@@ -455,7 +435,7 @@ func TestIntrospectionJWTResponseEncoding(t *testing.T) {
 				r.Header.Set(consts.HeaderAccept, tc.accept)
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			recorder := httptest.NewRecorder()
 
 			if responder, err := provider.NewIntrospectionRequest(ctx, r, &DefaultSession{}); err != nil {
@@ -480,7 +460,6 @@ func TestIntrospectionJWTResponseEncoding(t *testing.T) {
 
 			payload := tc.verify(t, recorder.Body.String())
 
-			// RFC 9701 Section 5.
 			assert.Equal(t, issuer, payload[consts.ClaimIssuer])
 			assert.Equal(t, []any{caller}, payload[consts.ClaimAudience])
 			assert.NotEmpty(t, payload[consts.ClaimIssuedAt])
@@ -499,7 +478,25 @@ func TestIntrospectionJWTResponseEncoding(t *testing.T) {
 	}
 }
 
-// verifyIntrospectionJWS verifies an RFC 9701 Section 5 response JWS and returns its payload.
+type fixedIntrospector struct {
+	token   string
+	failure error
+}
+
+func (i *fixedIntrospector) IntrospectToken(_ context.Context, token string, _ TokenUse, request AccessRequester, _ []string) (TokenUse, error) {
+	if i.failure != nil {
+		return "", i.failure
+	}
+
+	if token != i.token {
+		return "", ErrUnknownRequest
+	}
+
+	request.SetSession(&DefaultSession{Subject: "peter"})
+
+	return AccessToken, nil
+}
+
 func verifyIntrospectionJWS(t *testing.T, raw string, alg jose.SignatureAlgorithm, kid string, key any) (payload map[string]any) {
 	t.Helper()
 
@@ -520,8 +517,6 @@ func verifyIntrospectionJWS(t *testing.T, raw string, alg jose.SignatureAlgorith
 	return payload
 }
 
-// decryptIntrospectionJWE decrypts an RFC 9701 Section 5 signed then encrypted response, which RFC 7519 Section 5.2
-// requires to declare the nested JWT with the 'cty' header, and returns the JWS it carries.
 func decryptIntrospectionJWE(t *testing.T, raw string, alg jose.KeyAlgorithm, enc jose.ContentEncryption, kid string, key any) (jws string) {
 	t.Helper()
 

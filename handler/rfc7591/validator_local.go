@@ -169,7 +169,7 @@ func validateClientAuth(metadata *oauth2.ClientRegistrationMetadata) (err error)
 	return validateAuthMethodCredentials(metadata)
 }
 
-type tlsClientAuthSubject struct {
+type metadataValue struct {
 	name  string
 	value string
 }
@@ -183,16 +183,13 @@ type tlsClientAuthSubject struct {
 // See: https://datatracker.ietf.org/doc/html/rfc8705#section-2.1.2
 // See: https://datatracker.ietf.org/doc/html/rfc8705#section-2.2.2
 func validateTLSClientAuth(metadata *oauth2.ClientRegistrationMetadata) (err error) {
-	methods := []struct {
-		name  string
-		value string
-	}{
+	methods := []metadataValue{
 		{consts.ClientMetadataTokenEndpointAuthMethod, metadata.TokenEndpointAuthMethod},
 		{consts.ClientMetadataIntrospectionEndpointAuthMethod, metadata.IntrospectionEndpointAuthMethod},
 		{consts.ClientMetadataRevocationEndpointAuthMethod, metadata.RevocationEndpointAuthMethod},
 	}
 
-	subjects := []tlsClientAuthSubject{
+	subjects := []metadataValue{
 		{consts.ClientMetadataTLSClientAuthSubjectDN, metadata.TLSClientAuthSubjectDN},
 		{consts.ClientMetadataTLSClientAuthSANDNS, metadata.TLSClientAuthSANDNS},
 		{consts.ClientMetadataTLSClientAuthSANURI, metadata.TLSClientAuthSANURI},
@@ -480,11 +477,11 @@ func validateRedirectURI(rfc *oauth2.RFC6749Error, name, raw, applicationType st
 // See: https://openid.net/specs/openid-connect-backchannel-1_0.html#BCRegistration
 // See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#RPLogout
 func validateURIs(metadata *oauth2.ClientRegistrationMetadata) (err error) {
-	if err = validateURI(consts.ClientMetadataJSONWebKeysURI, metadata.JSONWebKeysURI, true); err != nil {
+	if err = validateURI(consts.ClientMetadataJSONWebKeysURI, metadata.JSONWebKeysURI); err != nil {
 		return err
 	}
 
-	if err = validateURI(consts.ClientMetadataBackChannelLogoutURI, metadata.BackChannelLogoutURI, true); err != nil {
+	if err = validateURI(consts.ClientMetadataBackChannelLogoutURI, metadata.BackChannelLogoutURI); err != nil {
 		return err
 	}
 
@@ -492,29 +489,23 @@ func validateURIs(metadata *oauth2.ClientRegistrationMetadata) (err error) {
 		return err
 	}
 
-	if err = validateURI(consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI, true); err != nil {
+	if err = validateURI(consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI); err != nil {
 		return err
 	}
 
-	if err = validateURI(consts.ClientMetadataInitiateLoginURI, metadata.InitiateLoginURI, true); err != nil {
+	if err = validateURI(consts.ClientMetadataInitiateLoginURI, metadata.InitiateLoginURI); err != nil {
 		return err
 	}
 
-	if err = validateURIList(consts.ClientMetadataRequestURIs, metadata.RequestURIs, true); err != nil {
+	if err = validateURIList(consts.ClientMetadataRequestURIs, metadata.RequestURIs, func(value string) error {
+		return validateURI(consts.ClientMetadataRequestURIs, value)
+	}); err != nil {
 		return err
 	}
 
-	for _, raw := range metadata.PostLogoutRedirectURIs {
-		if raw == "" {
-			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' values must not contain an empty value.", consts.ClientMetadataPostLogoutRedirectURIs))
-		}
-
-		if err = validateRedirectURI(oauth2.ErrInvalidClientMetadata, consts.ClientMetadataPostLogoutRedirectURIs, raw, metadata.ApplicationType); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return validateURIList(consts.ClientMetadataPostLogoutRedirectURIs, metadata.PostLogoutRedirectURIs, func(value string) error {
+		return validateRedirectURI(oauth2.ErrInvalidClientMetadata, consts.ClientMetadataPostLogoutRedirectURIs, value, metadata.ApplicationType)
+	})
 }
 
 func validateFrontChannelLogoutURI(metadata *oauth2.ClientRegistrationMetadata) (err error) {
@@ -522,7 +513,7 @@ func validateFrontChannelLogoutURI(metadata *oauth2.ClientRegistrationMetadata) 
 		return nil
 	}
 
-	if err = validateURI(consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI, true); err != nil {
+	if err = validateURI(consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI); err != nil {
 		return err
 	}
 
@@ -562,16 +553,16 @@ func isSameOrigin(a, b *url.URL) bool {
 	return ok && other == origin
 }
 
-// validateURIList applies validateURI to each member of a client metadata URI array. An empty member is rejected
+// validateURIList applies validate to each member of a client metadata URI array. An empty member is rejected
 // rather than skipped: omitting the parameter is how a client registers no value, so an empty string among the
 // members is a malformed entry rather than an absent one.
-func validateURIList(name string, values []string, secure bool) (err error) {
+func validateURIList(name string, values []string, validate func(value string) error) (err error) {
 	for _, value := range values {
 		if value == "" {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' values must not contain an empty value.", name))
 		}
 
-		if err = validateURI(name, value, secure); err != nil {
+		if err = validate(value); err != nil {
 			return err
 		}
 	}
@@ -579,7 +570,7 @@ func validateURIList(name string, values []string, secure bool) (err error) {
 	return nil
 }
 
-func validateURI(name, value string, secure bool) (err error) {
+func validateURI(name, value string) (err error) {
 	if value == "" {
 		return nil
 	}
@@ -597,16 +588,14 @@ func validateURI(name, value string, secure bool) (err error) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must not contain a fragment component.", name, value))
 	}
 
-	if secure {
-		if parsed.Scheme != consts.SchemeHTTPS {
-			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must use the 'https' scheme.", name, value))
-		}
+	if parsed.Scheme != consts.SchemeHTTPS {
+		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must use the 'https' scheme.", name, value))
+	}
 
-		// url.Parse reports 'https:', 'https:foo' and 'https:/path' as absolute, since a scheme alone satisfies that.
-		// None names a host, so none is fetchable, and the scheme check above passes them.
-		if parsed.Hostname() == "" {
-			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must include a host component.", name, value))
-		}
+	// url.Parse reports 'https:', 'https:foo' and 'https:/path' as absolute, since a scheme alone satisfies that.
+	// None names a host, so none is fetchable, and the scheme check above passes them.
+	if parsed.Hostname() == "" {
+		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must include a host component.", name, value))
 	}
 
 	return nil
@@ -624,7 +613,7 @@ func isPrivateUseURIScheme(scheme string) bool {
 		return false
 	}
 
-	for _, label := range strings.Split(scheme, ".") {
+	for label := range strings.SplitSeq(scheme, ".") {
 		if len(label) == 0 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}
@@ -828,13 +817,8 @@ func validateGrantResponseTypeCoherence(metadata *oauth2.ClientRegistrationMetad
 	return nil
 }
 
-type signingOrEncryptionAlgorithm struct {
-	name  string
-	value string
-}
-
 func validateAlgorithms(metadata *oauth2.ClientRegistrationMetadata) (err error) {
-	for _, algorithm := range []signingOrEncryptionAlgorithm{
+	for _, algorithm := range []metadataValue{
 		{consts.ClientMetadataIDTokenSignedResponseAlg, metadata.IDTokenSignedResponseAlg},
 		{consts.ClientMetadataTokenEndpointAuthAlg, metadata.TokenEndpointAuthSigningAlg},
 		{consts.ClientMetadataIntrospectionEndpointAuthAlg, metadata.IntrospectionEndpointAuthSigningAlg},
@@ -852,7 +836,7 @@ func validateAlgorithms(metadata *oauth2.ClientRegistrationMetadata) (err error)
 		return err
 	}
 
-	algorithms := []signingOrEncryptionAlgorithm{
+	algorithms := []metadataValue{
 		{consts.ClientMetadataIDTokenSignedResponseAlg, metadata.IDTokenSignedResponseAlg},
 		{consts.ClientMetadataIDTokenEncryptedResponseAlg, metadata.IDTokenEncryptedResponseAlg},
 		{consts.ClientMetadataIDTokenEncryptedResponseEnc, metadata.IDTokenEncryptedResponseEnc},
@@ -899,7 +883,7 @@ func validatePublicClientAlgorithms(metadata *oauth2.ClientRegistrationMetadata)
 		return nil
 	}
 
-	for _, algorithm := range []signingOrEncryptionAlgorithm{
+	for _, algorithm := range []metadataValue{
 		{consts.ClientMetadataIDTokenSignedResponseAlg, metadata.IDTokenSignedResponseAlg},
 		{consts.ClientMetadataUserinfoSignedResponseAlg, metadata.UserinfoSignedResponseAlg},
 		{consts.ClientMetadataRequestObjectSigningAlg, metadata.RequestObjectSigningAlg},
@@ -912,7 +896,7 @@ func validatePublicClientAlgorithms(metadata *oauth2.ClientRegistrationMetadata)
 		}
 	}
 
-	for _, algorithm := range []signingOrEncryptionAlgorithm{
+	for _, algorithm := range []metadataValue{
 		{consts.ClientMetadataIDTokenEncryptedResponseAlg, metadata.IDTokenEncryptedResponseAlg},
 		{consts.ClientMetadataUserinfoEncryptedResponseAlg, metadata.UserinfoEncryptedResponseAlg},
 		{consts.ClientMetadataRequestObjectEncryptionAlg, metadata.RequestObjectEncryptionAlg},
@@ -928,7 +912,7 @@ func validatePublicClientAlgorithms(metadata *oauth2.ClientRegistrationMetadata)
 	return nil
 }
 
-func errPublicClientAlgorithm(algorithm signingOrEncryptionAlgorithm) (err error) {
+func errPublicClientAlgorithm(algorithm metadataValue) (err error) {
 	return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' is a symmetric algorithm which a client with the '%s' value '%s' must not use.", algorithm.name, algorithm.value, consts.ClientMetadataTokenEndpointAuthMethod, consts.ClientAuthMethodNone))
 }
 
@@ -963,7 +947,7 @@ func isValidScopeToken(s string) bool {
 		return false
 	}
 
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		c := s[i]
 
 		switch {

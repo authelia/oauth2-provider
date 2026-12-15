@@ -138,7 +138,6 @@ func TestAuthenticateClient(t *testing.T) {
 			r:    &http.Request{Header: clientBasicAuthHeader("foo", "")},
 		},
 		{
-			// RFC 9110 Section 11.4.
 			name: "ShouldPassWithRepeatedSpacesAfterTheBasicScheme",
 			client: func(ts *httptest.Server) Client {
 				return &DefaultJARClient{DefaultClient: &DefaultClient{ID: "foo", ClientSecret: testClientSecretBar}, TokenEndpointAuthMethod: "client_secret_basic"}
@@ -212,7 +211,6 @@ func TestAuthenticateClient(t *testing.T) {
 			err:  "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The request uses more than one client authentication method. Client Authentication failed with more than one known authentication method included in the request which is not permitted. The registered client with id 'abc' and the authorization server policy does not permit this malformed request. The `token_endpoint_auth_method` methods determined to be used were 'client_secret_basic', 'client_secret_post'.",
 		},
 		{
-			// RFC 7521 Section 4.2.1.
 			name: "ShouldFailWithAClientAssertionAndTheBasicAuthenticationMethod",
 			client: func(ts *httptest.Server) Client {
 				return &DefaultJARClient{DefaultClient: &DefaultClient{ID: "bar", ClientSecret: testClientSecretBar}, JSONWebKeys: jwksRSA, TokenEndpointAuthMethod: consts.ClientAuthMethodPrivateKeyJWT}
@@ -233,7 +231,6 @@ func TestAuthenticateClient(t *testing.T) {
 			expectErr: ErrInvalidClient,
 		},
 		{
-			// RFC 7521 Section 4.2.1.
 			name: "ShouldFailWithAClientAssertionAndThePostAuthenticationMethod",
 			client: func(ts *httptest.Server) Client {
 				return &DefaultJARClient{DefaultClient: &DefaultClient{ID: "bar", ClientSecret: testClientSecretBar}, JSONWebKeys: jwksRSA, TokenEndpointAuthMethod: consts.ClientAuthMethodPrivateKeyJWT}
@@ -1245,10 +1242,10 @@ func TestAuthenticateClient(t *testing.T) {
 
 			strategy := tc.strategy
 			if strategy == nil {
-				strategy = config.GetTokenEndpointClientAuthStrategy(context.Background())
+				strategy = config.GetTokenEndpointClientAuthStrategy(t.Context())
 			}
 
-			actual, _, err := provider.AuthenticateClientWithAuthHandler(context.Background(), tc.r, tc.form, strategy)
+			actual, _, err := provider.AuthenticateClientWithAuthHandler(t.Context(), tc.r, tc.form, strategy)
 
 			if len(tc.err) == 0 && tc.expectErr == nil && tc.errRegexp == nil {
 				require.NoError(t, ErrorToDebugRFC6749Error(err))
@@ -1421,13 +1418,9 @@ func TestAuthenticateClientTwice(t *testing.T) {
 				)
 
 				for i := range errs {
-					wg.Add(1)
-
-					go func() {
-						defer wg.Done()
-
+					wg.Go(func() {
 						clients[i], _, errs[i] = provider.AuthenticateClient(t.Context(), new(http.Request), formValues)
-					}()
+					})
 				}
 
 				wg.Wait()
@@ -1598,7 +1591,6 @@ func TestClientAuthenticationChallenge(t *testing.T) {
 					rw := httptest.NewRecorder()
 					endpoint.write(t, provider, r, rw)
 
-					// RFC 9110 Section 11.6.1: a 401 carries a challenge, so a request without one is answered with 400.
 					status := http.StatusUnauthorized
 					if len(tc.expected) == 0 {
 						status = http.StatusBadRequest

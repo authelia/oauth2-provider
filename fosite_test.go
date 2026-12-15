@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,335 +44,42 @@ func TestNewFosite(t *testing.T) {
 	}
 }
 
-func TestResponseModeHandlersAppend(t *testing.T) {
-	testCases := []struct {
-		name    string
-		appends []ResponseModeHandler
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []ResponseModeHandler{&DefaultResponseModeHandler{}},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []ResponseModeHandler{&DefaultResponseModeHandler{}, &DefaultResponseModeHandler{}},
-			length:  1,
-		},
-	}
+func TestHandlersAppend(t *testing.T) {
+	t.Run("ResponseModeHandlers", func(t *testing.T) {
+		testHandlersAppend[ResponseModeHandlers, ResponseModeHandler](t, (*ResponseModeHandlers).Append, &DefaultResponseModeHandler{}, &DefaultResponseModeHandler{})
+	})
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := ResponseModeHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
+	t.Run("ResponseModeParameterHandlers", func(t *testing.T) {
+		testHandlersAppend[ResponseModeParameterHandlers, ResponseModeParameterHandler](t, (*ResponseModeParameterHandlers).Append, &RFC9207ResponseModeParameterHandler{}, &RFC9207ResponseModeParameterHandler{})
+	})
 
-			assert.Len(t, actual, tc.length)
-			assert.Equal(t, tc.appends[0], actual[0])
-		})
-	}
-}
+	t.Run("AuthorizeEndpointHandlers", func(t *testing.T) {
+		testHandlersAppend[AuthorizeEndpointHandlers, AuthorizeEndpointHandler](t, (*AuthorizeEndpointHandlers).Append, &oauth2.AuthorizeExplicitGrantHandler{}, &oauth2.AuthorizeExplicitGrantHandler{})
+	})
 
-func TestResponseModeParameterHandlersAppend(t *testing.T) {
-	testCases := []struct {
-		name    string
-		appends []ResponseModeParameterHandler
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []ResponseModeParameterHandler{&RFC9207ResponseModeParameterHandler{}},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []ResponseModeParameterHandler{&RFC9207ResponseModeParameterHandler{}, &RFC9207ResponseModeParameterHandler{}},
-			length:  1,
-		},
-	}
+	t.Run("TokenEndpointHandlers", func(t *testing.T) {
+		testHandlersAppend[TokenEndpointHandlers, TokenEndpointHandler](t, (*TokenEndpointHandlers).Append, &oauth2.AuthorizeExplicitGrantHandler{}, &oauth2.AuthorizeExplicitGrantHandler{})
+	})
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := ResponseModeParameterHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
+	t.Run("TokenIntrospectionHandlers", func(t *testing.T) {
+		testHandlersAppend[TokenIntrospectionHandlers, TokenIntrospector](t, (*TokenIntrospectionHandlers).Append, &oauth2.CoreValidator{}, &oauth2.CoreValidator{})
+	})
 
-			assert.Len(t, actual, tc.length)
-			assert.Equal(t, tc.appends[0], actual[0])
-		})
-	}
-}
+	t.Run("RevocationHandlers", func(t *testing.T) {
+		testHandlersAppend[RevocationHandlers, RevocationHandler](t, (*RevocationHandlers).Append, &oauth2.TokenRevocationHandler{}, &oauth2.TokenRevocationHandler{})
+	})
 
-func TestAuthorizeEndpointHandlersAppend(t *testing.T) {
-	first := &oauth2.AuthorizeExplicitGrantHandler{}
+	t.Run("PushedAuthorizeEndpointHandlers", func(t *testing.T) {
+		testHandlersAppend[PushedAuthorizeEndpointHandlers, PushedAuthorizeEndpointHandler](t, (*PushedAuthorizeEndpointHandlers).Append, &par.PushedAuthorizeHandler{}, &par.PushedAuthorizeHandler{})
+	})
 
-	testCases := []struct {
-		name    string
-		appends []AuthorizeEndpointHandler
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []AuthorizeEndpointHandler{first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []AuthorizeEndpointHandler{first, first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDifferentInstanceOfSameType",
-			appends: []AuthorizeEndpointHandler{first, &oauth2.AuthorizeExplicitGrantHandler{}},
-			length:  1,
-		},
-	}
+	t.Run("RFC8628DeviceAuthorizeEndpointHandlers", func(t *testing.T) {
+		testHandlersAppend[RFC8628DeviceAuthorizeEndpointHandlers, RFC8628DeviceAuthorizeEndpointHandler](t, (*RFC8628DeviceAuthorizeEndpointHandlers).Append, &rfc8628.DeviceAuthorizeHandler{}, &rfc8628.DeviceAuthorizeHandler{})
+	})
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := AuthorizeEndpointHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
-
-			assert.Len(t, actual, tc.length)
-			assert.Equal(t, first, actual[0])
-		})
-	}
-}
-
-func TestTokenEndpointHandlersAppend(t *testing.T) {
-	first := &oauth2.AuthorizeExplicitGrantHandler{}
-
-	testCases := []struct {
-		name    string
-		appends []TokenEndpointHandler
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []TokenEndpointHandler{first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []TokenEndpointHandler{first, first},
-			length:  1,
-		},
-		{
-			name: "ShouldNotAppendDifferentInstanceOfSameTypeAfterAnyAssertion",
-			appends: func() []TokenEndpointHandler {
-				var f any = &oauth2.AuthorizeExplicitGrantHandler{}
-				return []TokenEndpointHandler{first, &oauth2.AuthorizeExplicitGrantHandler{}, f.(TokenEndpointHandler)}
-			}(),
-			length: 1,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := TokenEndpointHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
-
-			require.Len(t, actual, tc.length)
-			assert.Equal(t, first, actual[0])
-		})
-	}
-}
-
-func TestTokenIntrospectionHandlersAppend(t *testing.T) {
-	first := &oauth2.CoreValidator{}
-
-	testCases := []struct {
-		name    string
-		appends []TokenIntrospector
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []TokenIntrospector{first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []TokenIntrospector{first, first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDifferentInstanceOfSameType",
-			appends: []TokenIntrospector{first, &oauth2.CoreValidator{}},
-			length:  1,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := TokenIntrospectionHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
-
-			require.Len(t, actual, tc.length)
-			assert.Equal(t, first, actual[0])
-		})
-	}
-}
-
-func TestRevocationHandlersAppend(t *testing.T) {
-	first := &oauth2.TokenRevocationHandler{}
-
-	testCases := []struct {
-		name    string
-		appends []RevocationHandler
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []RevocationHandler{first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []RevocationHandler{first, first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDifferentInstanceOfSameType",
-			appends: []RevocationHandler{first, &oauth2.TokenRevocationHandler{}},
-			length:  1,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := RevocationHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
-
-			require.Len(t, actual, tc.length)
-			assert.Equal(t, first, actual[0])
-		})
-	}
-}
-
-func TestPushedAuthorizeEndpointHandlersAppend(t *testing.T) {
-	first := &par.PushedAuthorizeHandler{}
-
-	testCases := []struct {
-		name    string
-		appends []PushedAuthorizeEndpointHandler
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []PushedAuthorizeEndpointHandler{first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []PushedAuthorizeEndpointHandler{first, first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDifferentInstanceOfSameType",
-			appends: []PushedAuthorizeEndpointHandler{first, &par.PushedAuthorizeHandler{}},
-			length:  1,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := PushedAuthorizeEndpointHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
-
-			require.Len(t, actual, tc.length)
-			assert.Equal(t, first, actual[0])
-		})
-	}
-}
-
-func TestRFC8628DeviceAuthorizeEndpointHandlersAppend(t *testing.T) {
-	first := &rfc8628.DeviceAuthorizeHandler{}
-
-	testCases := []struct {
-		name    string
-		appends []RFC8628DeviceAuthorizeEndpointHandler
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []RFC8628DeviceAuthorizeEndpointHandler{first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []RFC8628DeviceAuthorizeEndpointHandler{first, first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDifferentInstanceOfSameType",
-			appends: []RFC8628DeviceAuthorizeEndpointHandler{first, &rfc8628.DeviceAuthorizeHandler{}},
-			length:  1,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := RFC8628DeviceAuthorizeEndpointHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
-
-			require.Len(t, actual, tc.length)
-			assert.Equal(t, first, actual[0])
-		})
-	}
-}
-
-func TestRFC8628UserAuthorizeEndpointHandlersAppend(t *testing.T) {
-	first := &rfc8628.UserAuthorizeHandler{}
-
-	testCases := []struct {
-		name    string
-		appends []RFC8628UserAuthorizeEndpointHandler
-		length  int
-	}{
-		{
-			name:    "ShouldAppendSingleHandler",
-			appends: []RFC8628UserAuthorizeEndpointHandler{first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDuplicateHandler",
-			appends: []RFC8628UserAuthorizeEndpointHandler{first, first},
-			length:  1,
-		},
-		{
-			name:    "ShouldNotAppendDifferentInstanceOfSameType",
-			appends: []RFC8628UserAuthorizeEndpointHandler{first, &rfc8628.UserAuthorizeHandler{}},
-			length:  1,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			actual := RFC8628UserAuthorizeEndpointHandlers{}
-			for _, h := range tc.appends {
-				actual.Append(h)
-			}
-
-			require.Len(t, actual, tc.length)
-			assert.Equal(t, first, actual[0])
-		})
-	}
+	t.Run("RFC8628UserAuthorizeEndpointHandlers", func(t *testing.T) {
+		testHandlersAppend[RFC8628UserAuthorizeEndpointHandlers, RFC8628UserAuthorizeEndpointHandler](t, (*RFC8628UserAuthorizeEndpointHandlers).Append, &rfc8628.UserAuthorizeHandler{}, &rfc8628.UserAuthorizeHandler{})
+	})
 }
 
 func TestFositeGetMinParameterEntropy(t *testing.T) {
@@ -407,8 +113,34 @@ func TestFositeGetMinParameterEntropy(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := Fosite{Config: tc.config}
-			actual := provider.GetMinParameterEntropy(context.Background())
+			actual := provider.GetMinParameterEntropy(t.Context())
 			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
+func testHandlersAppend[S ~[]H, H any](t *testing.T, appendTo func(*S, H), first, other H) {
+	t.Helper()
+
+	testCases := []struct {
+		name    string
+		appends []H
+	}{
+		{"ShouldAppendSingleHandler", []H{first}},
+		{"ShouldNotAppendDuplicateHandler", []H{first, first}},
+		{"ShouldNotAppendDifferentInstanceOfSameType", []H{first, other}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual := S{}
+
+			for _, h := range tc.appends {
+				appendTo(&actual, h)
+			}
+
+			require.Len(t, actual, 1)
+			assert.Equal(t, first, actual[0])
 		})
 	}
 }

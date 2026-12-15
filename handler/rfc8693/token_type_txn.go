@@ -22,11 +22,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	defaultTxnTokenWindow         = 5 * time.Minute
-	defaultTxnTokenMaxChainLength = 8
-)
-
 // TxnTokenType issues a Transaction Token for one of its Trust Domains, chosen by the 'audience' parameter. It must be
 // registered under 'urn:ietf:params:oauth:token-type:txn_token', and is usable as a 'requested_token_type', and as a
 // 'subject_token_type' only when the Trust Domain sets Replacement.
@@ -465,3 +460,8 @@ func parseTxnTokenParameter(form url.Values, name string) (value map[string]any,
 
 	return value, nil
 }
+
+var (
+	_ oauth2.RFC8693TokenTypeIdentifiersProvider = (*TxnTokenType)(nil)
+	_ oauth2.RFC8693TokenTypeIdentifiersProvider = (*SelfSignedTokenType)(nil)
+)

@@ -9,6 +9,9 @@ import (
 	"context"
 
 	"authelia.com/provider/oauth2"
+	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
+	"authelia.com/provider/oauth2/handler/openid"
+	"authelia.com/provider/oauth2/handler/rfc8628"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -81,12 +84,6 @@ func Compose(config *oauth2.Config, storage any, strategy any, factories ...Fact
 	return f
 }
 
-func register[H any](list interface{ Append(H) }, handler any) {
-	if h, ok := handler.(H); ok {
-		list.Append(h)
-	}
-}
-
 // ComposeAllEnabled returns a oauth2 instance with all OAuth2 and OpenID Connect handlers enabled, except the resource
 // owner password credentials grant, which must not be used, and the implicit and hybrid flows, which return tokens in
 // the authorization response and should not be used. Compose OAuth2ResourceOwnerPasswordCredentialsFactory,
@@ -151,4 +148,44 @@ func ComposeAllEnabled(config *oauth2.Config, storage any, key any) oauth2.Provi
 		IDJAGRedeemFactory,
 		RFC8705Factory,
 	)
+}
+
+func register[H any](list interface{ Append(H) }, handler any) {
+	if h, ok := handler.(H); ok {
+		list.Append(h)
+	}
+}
+
+func newHandleHelper(config oauth2.Configurator, storage any, strategy any) *hoauth2.HandleHelper {
+	return &hoauth2.HandleHelper{
+		AccessTokenStrategy: strategy.(hoauth2.AccessTokenStrategy),
+		AccessTokenStorage:  storage.(hoauth2.AccessTokenStorage),
+		Config:              config,
+	}
+}
+
+func newAuthorizeImplicitGrantTypeHandler(config oauth2.Configurator, storage any, strategy any) *hoauth2.AuthorizeImplicitGrantTypeHandler {
+	return &hoauth2.AuthorizeImplicitGrantTypeHandler{
+		AccessTokenStrategy: strategy.(hoauth2.AccessTokenStrategy),
+		AccessTokenStorage:  storage.(hoauth2.AccessTokenStorage),
+		Config:              config,
+	}
+}
+
+func newDeviceCodeTokenHandler(config oauth2.Configurator, storage any, strategy any) *rfc8628.DeviceCodeTokenHandler {
+	return &rfc8628.DeviceCodeTokenHandler{
+		Strategy: strategy.(rfc8628.CodeStrategy),
+		Storage:  storage.(rfc8628.Storage),
+		Config:   config,
+	}
+}
+
+func newIDTokenHandleHelper(strategy any) *openid.IDTokenHandleHelper {
+	return &openid.IDTokenHandleHelper{
+		IDTokenStrategy: strategy.(openid.OpenIDConnectTokenStrategy),
+	}
+}
+
+func newOpenIDConnectRequestValidator(config oauth2.Configurator, strategy any) *openid.OpenIDConnectRequestValidator {
+	return openid.NewOpenIDConnectRequestValidator(strategy.(jwt.Strategy), config)
 }

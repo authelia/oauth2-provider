@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -113,7 +112,6 @@ func TestAuthorizeCodeFlowWithAuthorizationDetails(t *testing.T) {
 			var selected string
 			require.NoError(t, json.Unmarshal(restored["refresh_token"], &selected))
 
-			// RFC 9396 Section 6.1: a token request may select the granted details without restating them.
 			whole := refreshWithAuthorizationDetails(t, ts, selected, `[{"type":"payment_initiation"}]`)
 			assert.JSONEq(t, requested, string(whole["authorization_details"]))
 
@@ -144,19 +142,13 @@ func refreshWithAuthorizationDetails(t *testing.T, ts *httptest.Server, refreshT
 func postTokenEndpoint(t *testing.T, ts *httptest.Server, form url.Values) map[string]json.RawMessage {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+tokenRelativePath, strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
+	req := newFormRequest(t, ts.URL+tokenRelativePath, form)
 	req.SetBasicAuth(testClientIDRAR, testClientSecret)
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	defer resp.Body.Close()
+	_, data := doRequest(t, req)
 
 	body := map[string]json.RawMessage{}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.NoError(t, json.Unmarshal(data, &body))
 
 	return body
 }
@@ -164,19 +156,13 @@ func postTokenEndpoint(t *testing.T, ts *httptest.Server, form url.Values) map[s
 func introspectAuthorizationDetails(t *testing.T, ts *httptest.Server, token string) string {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/introspect", strings.NewReader(url.Values{consts.FormParameterToken: {token}}.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
+	req := newFormRequest(t, ts.URL+"/introspect", url.Values{consts.FormParameterToken: {token}})
 	req.SetBasicAuth(testClientIDRAR, testClientSecret)
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	defer resp.Body.Close()
+	_, data := doRequest(t, req)
 
 	body := map[string]json.RawMessage{}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.NoError(t, json.Unmarshal(data, &body))
 
 	return string(body["authorization_details"])
 }

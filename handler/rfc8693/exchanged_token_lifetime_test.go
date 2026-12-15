@@ -6,6 +6,7 @@ package rfc8693_test
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"testing"
 	"time"
@@ -16,7 +17,6 @@ import (
 
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
-	"authelia.com/provider/oauth2/handler/openid"
 	. "authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/internal"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -46,7 +46,6 @@ func TestExchangedTokenLifetime(t *testing.T) {
 				assert.WithinDuration(t, subject.GetExpiresAt(oauth2.AccessToken), request.GetSession().GetExpiresAt(oauth2.AccessToken), time.Second)
 				assert.LessOrEqual(t, response.ToMap()[consts.AccessResponseExpiresIn], int64((10 * time.Minute).Seconds()))
 
-				// RFC 8693 Section 2.2.1: a refresh token is typically not issued for a temporary credential.
 				assert.Empty(t, response.GetExtra(consts.FormParameterRefreshToken))
 			})
 
@@ -373,16 +372,10 @@ func TestExchangedJWTLifetime(t *testing.T) {
 		claims  jwt.MapClaims
 	}{
 		{
-			name: "ShouldCapAnIDTokenAtTheSubjectToken",
-			handler: &IDTokenTypeHandler{
-				Config:             cfg,
-				Strategy:           jwtStrategy,
-				IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-				ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-				Storage:            store,
-			},
-			typ:    consts.TokenTypeRFC8693IDToken,
-			claims: jwt.MapClaims{consts.ClaimAudience: []string{client.GetID()}},
+			name:    "ShouldCapAnIDTokenAtTheSubjectToken",
+			handler: newIDTokenSubjectHandler(cfg, jwtStrategy, store),
+			typ:     consts.TokenTypeRFC8693IDToken,
+			claims:  jwt.MapClaims{consts.ClaimAudience: []string{client.GetID()}},
 		},
 		{
 			name: "ShouldCapACustomJWTAtTheSubjectToken",
@@ -406,24 +399,13 @@ func TestExchangedJWTLifetime(t *testing.T) {
 				consts.ClaimIssuedAt:       time.Now().Unix(),
 			}
 
-			for k, v := range tc.claims {
-				claims[k] = v
-			}
+			maps.Copy(claims, tc.claims)
 
-			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:     uuid.New().String(),
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterSubjectTokenType:   {tc.typ},
-						consts.FormParameterSubjectToken:       {createJWT(t.Context(), client, jwtStrategy, claims)},
-						consts.FormParameterRequestedTokenType: {tc.typ},
-					},
-					Session: newSpecSession("peter"),
-				},
-			}
+			request := newExchangeRequest(t, client, newSpecSession("peter"), url.Values{
+				consts.FormParameterSubjectTokenType:   {tc.typ},
+				consts.FormParameterSubjectToken:       {createJWT(t.Context(), client, jwtStrategy, claims)},
+				consts.FormParameterRequestedTokenType: {tc.typ},
+			})
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(tc.handler.HandleTokenEndpointRequest(t.Context(), request)))
 
@@ -527,14 +509,5 @@ func createSessionRefreshToken(ctx context.Context, coreStrategy hoauth2.CoreStr
 		},
 	}
 
-	token, signature, err := coreStrategy.GenerateRefreshToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	}
-
-	if err = store.(hoauth2.TokenRevocationStorage).CreateRefreshTokenSession(ctx, signature, "", request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
+	return mustStoreRefreshToken(ctx, coreStrategy, store, request)
 }

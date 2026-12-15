@@ -19,52 +19,8 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// cibaTestStore mirrors ciba.Storage, which this package cannot import as handler/ciba imports it.
-type cibaTestStore interface {
-	CreateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error)
-	GetCIBASession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error)
-	GetCIBASessionByRequestID(ctx context.Context, requestID string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error)
-	UpdateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error)
-	DecideCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error)
-	InvalidateCIBASession(ctx context.Context, signature string) (err error)
-}
-
-func newCIBATestRequest() *oauth2.BackChannelAuthenticationRequest {
-	r := oauth2.NewBackChannelAuthenticationRequest()
-	r.SetID("request-id")
-	r.SetRequestedAt(time.Now().UTC().Truncate(time.Second))
-	r.Session = &oauth2.DefaultSession{Subject: "john"}
-	r.Client = &oauth2.DefaultClient{ID: "client"}
-	r.DeliveryMode = "ping"
-	r.HintKind = oauth2.CIBAHintKindLoginHint
-	r.HintValue = "john"
-	r.IDTokenHintClaims = jwt.MapClaims{"sub": "john"}
-	r.BindingMessage = "bm"
-	r.UserCode = "uc"
-	r.RequestedExpiry = time.Minute
-	r.RequestContext = json.RawMessage(`{"a":1}`)
-	r.ClientNotificationToken = "tok"
-	r.AuthRequestID = "raw-id"
-	r.SetAuthRequestIDSignature("sig")
-	r.SetStatus(oauth2.CIBAStatusPending)
-	r.SetLastPolled(time.Now().UTC().Truncate(time.Second))
-	r.SetPollingInterval(5 * time.Second)
-	r.SetSlowDownCount(2)
-	r.SetFailureCause("cause")
-
-	return r
-}
-
 func TestMemoryStoreCIBA(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() cibaTestStore
-	}{
-		{"MemoryStore", func() cibaTestStore { return NewMemoryStore() }},
-		{"HydratingMemoryStore", func() cibaTestStore { return NewHydratingMemoryStore() }},
-	}
-
-	for _, sc := range stores {
+	for _, sc := range testStoreCases[cibaTestStore]() {
 		t.Run(sc.name, func(t *testing.T) {
 			ctx := t.Context()
 
@@ -406,17 +362,9 @@ func TestMemoryStoreCIBA(t *testing.T) {
 }
 
 func TestMemoryStoreCIBAKeepsTheRequestID(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() cibaTestStore
-	}{
-		{"MemoryStore", func() cibaTestStore { return NewMemoryStore() }},
-		{"HydratingMemoryStore", func() cibaTestStore { return NewHydratingMemoryStore() }},
-	}
-
-	for _, sc := range stores {
+	for _, sc := range testStoreCases[cibaTestStore]() {
 		t.Run(sc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			store := sc.new()
 
 			request := newCIBATestRequest()
@@ -465,11 +413,7 @@ func TestHydratingMemoryStoreCIBADecideConcurrently(t *testing.T) {
 	)
 
 	for i := range n {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			subject := "subject-" + strconv.Itoa(i)
 
 			r := newCIBATestRequest()
@@ -490,7 +434,7 @@ func TestHydratingMemoryStoreCIBADecideConcurrently(t *testing.T) {
 			assert.ErrorIs(t, err, oauth2.ErrCIBADecided)
 
 			losers++
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -502,4 +446,39 @@ func TestHydratingMemoryStoreCIBADecideConcurrently(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, oauth2.CIBAStatusApproved, got.GetStatus())
 	assert.Equal(t, winners[0], got.GetSession().GetSubject())
+}
+
+type cibaTestStore interface {
+	CreateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error)
+	GetCIBASession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error)
+	GetCIBASessionByRequestID(ctx context.Context, requestID string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error)
+	UpdateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error)
+	DecideCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error)
+	InvalidateCIBASession(ctx context.Context, signature string) (err error)
+}
+
+func newCIBATestRequest() *oauth2.BackChannelAuthenticationRequest {
+	r := oauth2.NewBackChannelAuthenticationRequest()
+	r.SetID("request-id")
+	r.SetRequestedAt(time.Now().UTC().Truncate(time.Second))
+	r.Session = &oauth2.DefaultSession{Subject: "john"}
+	r.Client = &oauth2.DefaultClient{ID: "client"}
+	r.DeliveryMode = "ping"
+	r.HintKind = oauth2.CIBAHintKindLoginHint
+	r.HintValue = "john"
+	r.IDTokenHintClaims = jwt.MapClaims{"sub": "john"}
+	r.BindingMessage = "bm"
+	r.UserCode = "uc"
+	r.RequestedExpiry = time.Minute
+	r.RequestContext = json.RawMessage(`{"a":1}`)
+	r.ClientNotificationToken = "tok"
+	r.AuthRequestID = "raw-id"
+	r.SetAuthRequestIDSignature("sig")
+	r.SetStatus(oauth2.CIBAStatusPending)
+	r.SetLastPolled(time.Now().UTC().Truncate(time.Second))
+	r.SetPollingInterval(5 * time.Second)
+	r.SetSlowDownCount(2)
+	r.SetFailureCause("cause")
+
+	return r
 }

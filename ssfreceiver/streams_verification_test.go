@@ -19,77 +19,16 @@ import (
 	"authelia.com/provider/oauth2/ssfreceiver"
 )
 
-// testVerificationStore is a store which can refuse to set or to withdraw the requested verification.
-type testVerificationStore struct {
-	ssfreceiver.Storage
-
-	failRequest  bool
-	failWithdraw bool
-}
-
-func (s testVerificationStore) SetSSFReceiverStreamVerificationState(ctx context.Context, issuer, streamID, state string, requestedAt time.Time) (err error) {
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-
-	if (requestedAt.IsZero() && s.failWithdraw) || (!requestedAt.IsZero() && s.failRequest) {
-		return errors.New("the store is not available")
-	}
-
-	return s.Storage.SetSSFReceiverStreamVerificationState(ctx, issuer, streamID, state, requestedAt)
-}
-
-func testVerificationBody(t *testing.T, call testStreamCall) (state string) {
-	t.Helper()
-
-	var body map[string]string
-
-	require.NoError(t, json.Unmarshal([]byte(call.body), &body))
-
-	// SSF Section 8.1.4.2: the request has the 'stream_id' and the 'state', and nothing else.
-	require.Len(t, body, 2)
-	assert.Equal(t, testStreamID, body["stream_id"])
-
-	return body["state"]
-}
-
-// requireVerificationRequested checks the record has only the requested verification changed, to the state.
-func requireVerificationRequested(t *testing.T, store ssfreceiver.Storage, record *ssfreceiver.StreamRecord, state string) {
-	t.Helper()
-
-	stored, err := store.GetSSFReceiverStream(t.Context(), record.Issuer, record.StreamID)
-	require.NoError(t, err)
-
-	assert.Equal(t, state, stored.VerificationState)
-
-	if state == "" {
-		assert.True(t, stored.VerificationRequestedAt.IsZero())
-	} else {
-		assert.WithinDuration(t, time.Now(), stored.VerificationRequestedAt, time.Minute)
-	}
-
-	expected := record.Clone()
-
-	expected.VerificationState, expected.VerificationRequestedAt = stored.VerificationState, stored.VerificationRequestedAt
-
-	assert.Equal(t, expected, stored)
-}
-
 func TestReceiverRequestStreamVerification(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
 			t.Run("ShouldStoreStateBeforeRequest", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				var during *ssfreceiver.StreamRecord
 
-				// The verification event may be delivered before the response to the request.
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-					during, _ = receiver.Store.GetSSFReceiverStream(context.Background(), tx.URL, testStreamID)
+					during, _ = receiver.Store.GetSSFReceiverStream(t.Context(), tx.URL, testStreamID)
 
 					w.WriteHeader(http.StatusNoContent)
 				})
@@ -106,12 +45,10 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 				assert.Equal(t, "application/json", call.contentType)
 				assert.Equal(t, "Bearer "+testStreamToken, call.authorization)
 
-				// Profile Section 2.7.3: the 'ssf.manage' scope allows Stream Verification.
 				assert.Equal(t, []string{oauth2.ScopeSSFManage}, tx.requestedScopes())
 
 				state := testVerificationBody(t, call)
 
-				// The state is 32 random bytes, and not the one of an earlier request.
 				assert.Len(t, state, 43)
 				assert.NotEqual(t, record.VerificationState, state)
 
@@ -121,7 +58,6 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 
 				requireVerificationRequested(t, receiver.Store, record, state)
 
-				// The verification event with the state verifies the stream.
 				require.NoError(t, receiver.Store.ConsumeSSFReceiverStreamVerificationState(t.Context(), tx.URL, testStreamID, state, time.Now()))
 			})
 
@@ -198,7 +134,6 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 							return
 						}
 
-						// SSF Section 8.1.1: the request is refused before it is made, and the pending one is kept.
 						require.ErrorIs(t, err, ssfreceiver.ErrVerificationInterval)
 						assert.Empty(t, tx.received())
 
@@ -217,7 +152,6 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 
 				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
 
-				// Metadata which is not valid fails a discovery, which is not made.
 				tx.metadata = map[string]any{"issuer": "https://other.example.com"}
 
 				require.ErrorIs(t, receiver.RequestStreamVerification(t.Context(), tx.URL, testStreamID), ssfreceiver.ErrVerificationInterval)
@@ -225,11 +159,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldReturnThrottledOn429", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 					w.Header().Set("Retry-After", "30")
@@ -266,11 +196,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(tc.status, nil)
 
@@ -290,7 +216,6 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 						require.Len(t, tx.received(), 1)
 						assert.NotContains(t, err.Error(), testVerificationBody(t, tx.received()[0]))
 
-						// The time of the last verification is kept.
 						requireVerificationRequested(t, receiver.Store, record, "")
 					})
 				}
@@ -299,13 +224,8 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			t.Run("ShouldAcceptAny2xxAndKeepState", func(t *testing.T) {
 				for _, status := range []int{http.StatusOK, http.StatusAccepted, http.StatusNoContent} {
 					t.Run(http.StatusText(status), func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
+						tx, receiver, record := newTestStoredStream(t, st)
 
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-						// A Transmitter which answers with another 2xx accepted the request, and sends the event.
 						tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 							w.WriteHeader(status)
 
@@ -326,13 +246,8 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			t.Run("ShouldKeepStateWhenRequestMayBeProcessed", func(t *testing.T) {
 				for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
 					t.Run(http.StatusText(status), func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
+						tx, receiver, record := newTestStoredStream(t, st)
 
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-						// The server behind a gateway may have processed the request.
 						tx.answer(status, nil)
 
 						err := receiver.RequestStreamVerification(t.Context(), tx.URL, testStreamID)
@@ -342,7 +257,6 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 						require.ErrorAs(t, err, &e)
 						assert.Equal(t, status, e.Status)
 
-						// A POST is not sent again.
 						require.Len(t, tx.received(), 1)
 
 						state := testVerificationBody(t, tx.received()[0])
@@ -355,13 +269,8 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldKeepStateWhenResponseIsNotRead", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
+				tx, receiver, record := newTestStoredStream(t, st)
 
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-				// The metadata is read before the limit is lowered.
 				_, err := receiver.Discover(t.Context(), tx.URL)
 				require.NoError(t, err)
 
@@ -379,11 +288,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldClearStateWhenRequestFailsThoughContextIsDone", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				ctx := tx.cancelAfterResponse(t, receiver)
 
@@ -397,13 +302,8 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldClearStateWhenRequestIsNotSent", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
+				tx, receiver, record := newTestStoredStream(t, st)
 
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-				// The metadata is read before the token is asked for.
 				_, err := receiver.Discover(t.Context(), tx.URL)
 				require.NoError(t, err)
 
@@ -419,13 +319,8 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldKeepStateWhenRequestIsNotAnswered", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
+				tx, receiver, record := newTestStoredStream(t, st)
 
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-				// The Transmitter has the request, and may send the verification event though it gave no response.
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 					conn, _, err := w.(http.Hijacker).Hijack()
 					if err == nil {
@@ -441,7 +336,6 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 
 				require.NotErrorAs(t, err, &e)
 
-				// A POST is not sent again.
 				require.Len(t, tx.received(), 1)
 
 				state := testVerificationBody(t, tx.received()[0])
@@ -505,11 +399,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldNotRequestWhenStateIsNotStored", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				receiver.Store = testVerificationStore{Storage: receiver.Store, failRequest: true}
 
@@ -521,11 +411,7 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 
 			t.Run("ShouldReturnBothErrorsWhenStateIsNotCleared", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, _ := newTestStoredStream(t, st)
 
 				receiver.Store = testVerificationStore{Storage: receiver.Store, failWithdraw: true}
 
@@ -538,4 +424,57 @@ func TestReceiverRequestStreamVerification(t *testing.T) {
 			})
 		})
 	}
+}
+
+type testVerificationStore struct {
+	ssfreceiver.Storage
+
+	failRequest  bool
+	failWithdraw bool
+}
+
+func (s testVerificationStore) SetSSFReceiverStreamVerificationState(ctx context.Context, issuer, streamID, state string, requestedAt time.Time) (err error) {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+
+	if (requestedAt.IsZero() && s.failWithdraw) || (!requestedAt.IsZero() && s.failRequest) {
+		return errors.New("the store is not available")
+	}
+
+	return s.Storage.SetSSFReceiverStreamVerificationState(ctx, issuer, streamID, state, requestedAt)
+}
+
+func testVerificationBody(t *testing.T, call testStreamCall) (state string) {
+	t.Helper()
+
+	var body map[string]string
+
+	require.NoError(t, json.Unmarshal([]byte(call.body), &body))
+
+	require.Len(t, body, 2)
+	assert.Equal(t, testStreamID, body["stream_id"])
+
+	return body["state"]
+}
+
+func requireVerificationRequested(t *testing.T, store ssfreceiver.Storage, record *ssfreceiver.StreamRecord, state string) {
+	t.Helper()
+
+	stored, err := store.GetSSFReceiverStream(t.Context(), record.Issuer, record.StreamID)
+	require.NoError(t, err)
+
+	assert.Equal(t, state, stored.VerificationState)
+
+	if state == "" {
+		assert.True(t, stored.VerificationRequestedAt.IsZero())
+	} else {
+		assert.WithinDuration(t, time.Now(), stored.VerificationRequestedAt, time.Minute)
+	}
+
+	expected := record.Clone()
+
+	expected.VerificationState, expected.VerificationRequestedAt = stored.VerificationState, stored.VerificationRequestedAt
+
+	assert.Equal(t, expected, stored)
 }

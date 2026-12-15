@@ -28,16 +28,10 @@ func (c *OpenIDConnectExplicitHandler) PopulateTokenEndpointResponse(ctx context
 
 	code := request.GetRequestForm().Get(consts.FormParameterAuthorizationCode)
 
-	authorize, err := c.OpenIDConnectRequestStorage.GetOpenIDConnectSession(ctx, code, request)
-	if oauth2.IsOutermostError(err, ErrNoSessionFound) {
-		// See: https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse
-		if request.GetGrantedScopes().Has(consts.ScopeOpenID) {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebug("The 'openid' scope was granted but no OpenID Connect session exists for the authorization code, so no ID Token can be issued."))
-		}
-
-		return errorsx.WithStack(oauth2.ErrUnknownRequest.WithWrap(err).WithDebugError(err))
-	} else if err != nil {
-		return errorsx.WithStack(oauth2.ServerFailureError(err))
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse
+	authorize, err := getOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, code, request, "The 'openid' scope was granted but no OpenID Connect session exists for the authorization code, so no ID Token can be issued.")
+	if err != nil {
+		return err
 	}
 
 	if !authorize.GetGrantedScopes().Has(consts.ScopeOpenID) {
@@ -54,12 +48,9 @@ func (c *OpenIDConnectExplicitHandler) PopulateTokenEndpointResponse(ctx context
 	}
 
 	claims := session.IDTokenClaims()
-	if claims.Subject == "" {
-		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because subject is an empty string."))
-	}
 
-	if err = c.OpenIDConnectRequestStorage.DeleteOpenIDConnectSession(ctx, code); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	if err = deleteOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, code, claims); err != nil {
+		return err
 	}
 
 	claims.AccessTokenHash = c.GetAccessTokenHash(ctx, request, response)

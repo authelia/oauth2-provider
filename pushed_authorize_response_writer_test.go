@@ -92,7 +92,7 @@ func TestNewPushedAuthorizeResponse(t *testing.T) {
 			handlers := make([]*mock.MockPushedAuthorizeEndpointHandler, tc.count)
 
 			endpointHandlers := make(PushedAuthorizeEndpointHandlers, tc.count)
-			for i := 0; i < tc.count; i++ {
+			for i := range tc.count {
 				handlers[i] = mock.NewMockPushedAuthorizeEndpointHandler(ctrl)
 				endpointHandlers[i] = handlers[i]
 			}
@@ -105,7 +105,7 @@ func TestNewPushedAuthorizeResponse(t *testing.T) {
 
 			tc.mock(handlers, ar)
 
-			responder, err := provider.NewPushedAuthorizeResponse(context.Background(), ar, new(DefaultSession))
+			responder, err := provider.NewPushedAuthorizeResponse(t.Context(), ar, new(DefaultSession))
 
 			if tc.expected != "" {
 				assert.Nil(t, responder)
@@ -215,7 +215,7 @@ func TestWritePushedAuthorizeResponse(t *testing.T) {
 			provider := &Fosite{Config: new(Config)}
 			rw := httptest.NewRecorder()
 
-			provider.WritePushedAuthorizeResponse(context.Background(), rw, nil, tc.responder)
+			provider.WritePushedAuthorizeResponse(t.Context(), rw, nil, tc.responder)
 
 			assert.Equal(t, http.StatusCreated, rw.Code)
 			assert.Equal(t, tc.headers, rw.Header())
@@ -250,7 +250,7 @@ func TestWritePushedAuthorizeResponseMarshalError(t *testing.T) {
 			provider := &Fosite{Config: &Config{SendDebugMessagesToClients: true}}
 			rw := httptest.NewRecorder()
 
-			provider.WritePushedAuthorizeResponse(context.Background(), rw, nil, tc.responder)
+			provider.WritePushedAuthorizeResponse(t.Context(), rw, nil, tc.responder)
 
 			assert.Equal(t, http.StatusInternalServerError, rw.Code)
 			assert.Contains(t, rw.Body.String(), "json: unsupported type")
@@ -325,7 +325,7 @@ func TestWritePushedAuthorizeError(t *testing.T) {
 			}}
 
 			rw := httptest.NewRecorder()
-			provider.WritePushedAuthorizeError(context.Background(), rw, nil, tc.err)
+			provider.WritePushedAuthorizeError(t.Context(), rw, nil, tc.err)
 
 			assert.EqualError(t, ErrorToDebugRFC6749Error(tc.err), tc.expected)
 			assert.Equal(t, tc.code, rw.Code)

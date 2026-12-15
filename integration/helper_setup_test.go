@@ -7,10 +7,15 @@ package integration_test
 import (
 	"context"
 	"crypto"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	xoauth2 "golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 
@@ -20,6 +25,7 @@ import (
 	"authelia.com/provider/oauth2/compose"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/integration/clients"
+	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/randx"
 	"authelia.com/provider/oauth2/token/jwt"
 )
@@ -154,4 +160,41 @@ func mockServer(t *testing.T, f oauth2.Provider, session oauth2.Session) *httpte
 
 type defaultSession struct {
 	*openid.DefaultSession
+}
+
+func newFormRequest(t *testing.T, endpoint string, form url.Values) *http.Request {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	require.NoError(t, err)
+
+	req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+
+	return req
+}
+
+func doRequest(t *testing.T, req *http.Request) (status int, body []byte) {
+	t.Helper()
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+
+	defer resp.Body.Close()
+
+	body, err = io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	return resp.StatusCode, body
+}
+
+func decodeTokenResponse[T any](t *testing.T, status int, body []byte) (token T, errBody oidckbErrorResponse) {
+	t.Helper()
+
+	if status >= http.StatusBadRequest {
+		require.NoError(t, json.Unmarshal(body, &errBody), "error response: %s", body)
+	} else {
+		require.NoError(t, json.Unmarshal(body, &token), "token response: %s", body)
+	}
+
+	return token, errBody
 }

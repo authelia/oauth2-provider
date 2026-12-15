@@ -14,24 +14,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// The member names of a Complex Subject.
-//
-// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-3.3
-const (
-	subjectMemberUser        = "user"
-	subjectMemberDevice      = "device"
-	subjectMemberSession     = "session"
-	subjectMemberApplication = "application"
-	subjectMemberTenant      = "tenant"
-	subjectMemberOrgUnit     = "org_unit"
-	subjectMemberGroup       = "group"
-)
-
-var (
-	errHandler         = errors.New("ssfreceiver: the event handler is not configured")
-	errHandlerSetError = errors.New("ssfreceiver: the event handler returned a *SetError without a code")
-)
-
 // resolveError is a failure of the SubjectResolver. It does not unwrap, so a *SetError of the resolver is never
 // reported to the Transmitter.
 //
@@ -118,7 +100,7 @@ func (e *ReceivedEvent) handed() (event *ReceivedEvent) {
 //
 // See: https://www.rfc-editor.org/rfc/rfc8935#section-2.3
 func handlerFault(cause error) (err error) {
-	if serr := new(SetError); errors.As(cause, &serr) && (serr == nil || serr.Code == "") {
+	if serr, ok := errors.AsType[*SetError](cause); ok && (serr == nil || serr.Code == "") {
 		return errHandlerSetError
 	}
 

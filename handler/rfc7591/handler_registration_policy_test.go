@@ -6,7 +6,6 @@ package rfc7591
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -20,15 +19,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	policyHandlerKey      = "session:example"
-	policyHandlerOtherKey = "session:other"
-	policyHandlerRedirect = "https://a.apps.example.com/oauth/callback"
-	policyHandlerPattern  = "^https://[a-z0-9-]+\\.apps\\.example\\.com/oauth/callback$"
-
-	policyHintLimitReached = "The presented Client Registration Token has reached its registration limit."
-)
-
 func TestClientRegistrationHandlerPolicy(t *testing.T) {
 	for name, factory := range policyTestStores() {
 		t.Run(name, func(t *testing.T) {
@@ -37,7 +27,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 
 				responder := oauth2.NewClientRegistrationResponse()
 
-				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), responder))
+				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), responder))
 				assert.Equal(t, http.StatusCreated, responder.GetStatusCode())
 				assert.NotEmpty(t, responder.ClientID)
 			})
@@ -48,14 +38,13 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 				requester := policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey)
 				requester.Metadata.GrantTypes = []string{consts.GrantTypeAuthorizationCode, consts.GrantTypeClientCredentials}
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, oauth2.NewClientRegistrationResponse())
 
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), policyErrorPrefix+"The 'grant_types' value 'client_credentials' is not permitted by the registration policy.")
 				assert.Empty(t, memory.Clients)
 				assert.Zero(t, memory.ClientRegistrationCounts[policyHandlerKey])
 			})
 
-			// RFC 10027 Section 6.1.7.
 			t.Run("ShouldNotPermitACrossDeviceGrantTypeByPolicyAlone", func(t *testing.T) {
 				newRequest := func() *oauth2.ClientRegistrationRequest {
 					claim := policyHandlerExample(1)
@@ -69,7 +58,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 
 				handler, _, memory := newPolicyRegistrationHandler(t, factory)
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), newRequest(), oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), newRequest(), oauth2.NewClientRegistrationResponse())
 
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), policyErrorPrefix+"The 'grant_types' value 'urn:ietf:params:oauth:grant-type:device_code' is not permitted for registration.")
 				assert.Empty(t, memory.Clients)
@@ -79,14 +68,14 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 
 				responder := oauth2.NewClientRegistrationResponse()
 
-				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), newRequest(), responder))
+				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), newRequest(), responder))
 				assert.Equal(t, http.StatusCreated, responder.GetStatusCode())
 			})
 
 			t.Run("ShouldEnforceMaxRegistrationsPerKey", func(t *testing.T) {
 				handler, _, memory := newPolicyRegistrationHandler(t, factory)
 
-				ctx := context.Background()
+				ctx := t.Context()
 
 				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(ctx, policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse()))
 
@@ -113,14 +102,10 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 				)
 
 				for range attempts {
-					wg.Add(1)
-
-					go func() {
-						defer wg.Done()
-
+					wg.Go(func() {
 						responder := oauth2.NewClientRegistrationResponse()
 
-						err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), responder)
+						err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), responder)
 
 						mu.Lock()
 						defer mu.Unlock()
@@ -131,7 +116,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 						case err != nil && oauth2.ErrorToDebugRFC6749Error(err).Error() == invalidTokenPrefix+policyHintLimitReached:
 							limited++
 						}
-					}()
+					})
 				}
 
 				wg.Wait()
@@ -150,7 +135,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 				requester := policyRegistrationRequest(claim, policyHandlerKey)
 				requester.Metadata.Scope = consts.ScopeOpenID + " " + consts.ScopeClientRegistration
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, oauth2.NewClientRegistrationResponse())
 
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), policyErrorPrefix+"The request requested the scopes 'authelia:oauth2:dynamic-client-registration' which the presented Client Registration Token is not permitted to grant.")
 				assert.Empty(t, memory.Clients)
@@ -162,7 +147,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 				claim := policyHandlerExample(1)
 				claim[consts.ClientMetadataScope] = map[string]any{}
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(claim, policyHandlerKey), oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(claim, policyHandlerKey), oauth2.NewClientRegistrationResponse())
 
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), policyErrorPrefix+policyHintScopeExactlyOne)
 				assert.Empty(t, memory.Clients)
@@ -172,7 +157,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 			t.Run("ShouldMintManagementTokenCarryingThePolicy", func(t *testing.T) {
 				handler, store, _ := newPolicyRegistrationHandler(t, factory)
 
-				ctx := context.Background()
+				ctx := t.Context()
 				responder := oauth2.NewClientRegistrationResponse()
 
 				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(ctx, policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), responder))
@@ -205,7 +190,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 				requester := policyRegistrationRequest(nil, policyHandlerKey)
 				requester.Authenticated = &policyRequester{Requester: grantableFixture("", oauth2.Arguments{consts.ScopeClientRegistration}), key: policyHandlerKey}
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, oauth2.NewClientRegistrationResponse())
 
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), policyErrorPrefix+"The request requested the scopes 'openid', 'email' which the presented Client Registration Token is not permitted to grant.")
 				assert.Empty(t, memory.Clients)
@@ -215,7 +200,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 				handler, _, memory := newPolicyRegistrationHandler(t, factory)
 				handler.Store = &uncountedStore{Storage: handler.Store}
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse())
 
 				require.ErrorIs(t, err, oauth2.ErrServerError)
 				assert.Empty(t, memory.Clients)
@@ -228,7 +213,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 					requester := policyRegistrationRequest(claim, policyHandlerKey)
 					requester.Metadata.Scope = consts.ScopeOpenID + " " + policyTestEmail + " " + policyTestProfile
 
-					require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, oauth2.NewClientRegistrationResponse()))
+					require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, oauth2.NewClientRegistrationResponse()))
 					require.Len(t, memory.Clients, 1)
 
 					handler, _, memory = newPolicyRegistrationHandler(t, factory)
@@ -236,7 +221,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 					requester = policyRegistrationRequest(claim, policyHandlerKey)
 					requester.Metadata.Scope = consts.ScopeOpenID + " " + consts.ScopeClientRegistration
 
-					err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, oauth2.NewClientRegistrationResponse())
+					err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, oauth2.NewClientRegistrationResponse())
 
 					assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), policyErrorPrefix+"The request requested the scopes 'authelia:oauth2:dynamic-client-registration' which the presented Client Registration Token is not permitted to grant.")
 					assert.Empty(t, memory.Clients)
@@ -246,7 +231,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 			t.Run("ShouldFailWithoutACounterKey", func(t *testing.T) {
 				handler, _, memory := newPolicyRegistrationHandler(t, factory)
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(1), ""), oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(1), ""), oauth2.NewClientRegistrationResponse())
 
 				require.ErrorIs(t, err, oauth2.ErrServerError)
 				assert.Empty(t, memory.Clients)
@@ -257,7 +242,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 				handler, _, memory := newPolicyRegistrationHandler(t, factory)
 				handler.Store = &uncountedStore{Storage: handler.Store}
 
-				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(0), policyHandlerKey), oauth2.NewClientRegistrationResponse()))
+				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(0), policyHandlerKey), oauth2.NewClientRegistrationResponse()))
 				assert.Len(t, memory.Clients, 1)
 			})
 
@@ -268,7 +253,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 					ClientRegistrationCounterStorage: store.(oauth2.ClientRegistrationCounterStorage),
 				}
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse())
 
 				require.ErrorIs(t, err, oauth2.ErrServerError)
 				assert.Empty(t, memory.Clients)
@@ -276,7 +261,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 
 				handler.Store = store
 
-				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse()))
+				require.NoError(t, handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse()))
 			})
 
 			t.Run("ShouldRetainTheSlotWhenDeletionFails", func(t *testing.T) {
@@ -286,7 +271,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 					ClientRegistrationCounterStorage: store.(oauth2.ClientRegistrationCounterStorage),
 				}}
 
-				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse())
+				err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse())
 
 				require.ErrorIs(t, err, oauth2.ErrServerError)
 				assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "The registration counter slot was retained.")
@@ -295,7 +280,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 
 				handler.Store = store
 
-				err = handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse())
+				err = handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), policyRegistrationRequest(policyHandlerExample(1), policyHandlerKey), oauth2.NewClientRegistrationResponse())
 
 				require.ErrorIs(t, err, oauth2.ErrInvalidToken)
 			})
@@ -303,7 +288,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 			t.Run("ShouldReleaseTheSlotWhenCreateFailsAfterCancellation", func(t *testing.T) {
 				handler, store, memory := newPolicyRegistrationHandler(t, factory)
 
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 
 				handler.Store = &cancellingStore{Storage: store, cancel: cancel, failCreate: true}
@@ -320,7 +305,7 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 			t.Run("ShouldCompensateWhenMintingFailsAfterCancellation", func(t *testing.T) {
 				handler, store, memory := newPolicyRegistrationHandler(t, factory)
 
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 
 				handler.Store = &cancellingStore{Storage: store, cancel: cancel}
@@ -353,13 +338,13 @@ func TestClientRegistrationHandlerPolicyResponseModes(t *testing.T) {
 
 							responder := oauth2.NewClientRegistrationResponse()
 
-							err := handler.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, responder)
+							err := handler.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, responder)
 
 							if tc.expected == "" {
 								require.NoError(t, err)
 								assert.Equal(t, http.StatusCreated, responder.GetStatusCode())
 
-								client, getErr := store.GetClient(context.Background(), responder.ClientID)
+								client, getErr := store.GetClient(t.Context(), responder.ClientID)
 								require.NoError(t, getErr)
 
 								registered, ok := client.(oauth2.ResponseModeClient)
@@ -384,8 +369,8 @@ func newPolicyRegistrationHandler(t *testing.T, factory func() Storage) (handler
 	t.Helper()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 		RFC7591ClientRegistrationStrategy:     NewDefaultClientRegistrationStrategy(),
 		ScopeStrategy:                         oauth2.ExactScopeStrategy,
@@ -493,10 +478,6 @@ type failingCountedStore struct {
 	*failingSessionStore
 	oauth2.ClientRegistrationCounterStorage
 }
-
-var errTestCreateClientFailed = errors.New("create client failed")
-
-var errTestDeleteClientFailed = errors.New("delete client failed")
 
 type undeletableStore struct {
 	*failingCountedStore

@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -70,7 +69,7 @@ func TestJWTSessionConfirmationRoundTrip(t *testing.T) {
 
 	claims := map[string]any{}
 
-	oauth2.ApplyConfirmation(context.Background(), &oauth2.Config{DPoPEnabled: true, MTLSEnabled: true}, claims, source.(oauth2.Session))
+	oauth2.ApplyConfirmation(t.Context(), &oauth2.Config{DPoPEnabled: true, MTLSEnabled: true}, claims, source.(oauth2.Session))
 
 	cnf, ok := claims[jwt.ClaimConfirmation].(map[string]any)
 	require.True(t, ok, "expected cnf to be present and a map, got %#v", claims[jwt.ClaimConfirmation])

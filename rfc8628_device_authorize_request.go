@@ -12,24 +12,6 @@ import (
 // persisted by storage implementations, so new values are appended rather than inserted.
 type DeviceAuthorizeStatus int
 
-const (
-	// DeviceAuthorizeStatusNew marks a request the device authorization endpoint has issued but no end user has acted
-	// on. It is undecided, so the device keeps receiving 'authorization_pending'.
-	DeviceAuthorizeStatusNew DeviceAuthorizeStatus = iota
-
-	// DeviceAuthorizeStatusApproved marks a request the end user has approved. The device receives tokens on its next
-	// poll of the token endpoint.
-	DeviceAuthorizeStatusApproved
-
-	// DeviceAuthorizeStatusDenied marks a request the end user has denied. The device receives 'access_denied' on its
-	// next poll of the token endpoint.
-	DeviceAuthorizeStatusDenied
-
-	// DeviceAuthorizeStatusClaimed marks a request whose user code an end user has entered but not yet approved or
-	// denied. Like DeviceAuthorizeStatusNew it is undecided, so the device keeps receiving 'authorization_pending'.
-	DeviceAuthorizeStatusClaimed
-)
-
 // DeviceAuthorizePollingRequester is a DeviceAuthorizeRequester which carries the polling state the token endpoint
 // keeps beyond the time of the last poll.
 //

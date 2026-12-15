@@ -72,24 +72,9 @@ func TestAccessTokenTypeHandlerCarriesTheSubjectTokenAuthorizationDetails(t *tes
 						form.Set(consts.FormParameterRequestedTokenType, tc.requestedTokenType)
 					}
 
-					request := &oauth2.AccessRequest{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-						Request: oauth2.Request{
-							ID:      uuid.New().String(),
-							Client:  client,
-							Form:    form,
-							Session: NewDefaultSession(),
-						},
-					}
+					request := newExchangeRequest(t, client, NewDefaultSession(), form)
 
-					handler := &AccessTokenTypeHandler{
-						Config:               config,
-						AccessTokenLifespan:  5 * time.Minute,
-						RefreshTokenLifespan: 5 * time.Minute,
-						CoreStrategy:         coreStrategy,
-						ScopeStrategy:        config.ScopeStrategy,
-						Storage:              store,
-					}
+					handler := newAccessTokenTypeHandler(config, store, coreStrategy)
 
 					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
 					require.NoError(t, oauth2.ErrorToDebugRFC6749Error((&TokenExchangeGrantHandler{Config: config}).PopulateTokenEndpointResponse(t.Context(), request, oauth2.NewAccessResponse())))

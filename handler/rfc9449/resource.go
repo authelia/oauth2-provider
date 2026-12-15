@@ -76,7 +76,7 @@ func (s *DefaultStrategy) ValidateResourceAccess(ctx context.Context, r *http.Re
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The request to the protected resource requires a DPoP proof but none was provided."))
 	}
 
-	if parsed, err = s.ValidateDPoPProof(ctx, r.Method, requestURL(r), header, requireNonce, alternates...); err != nil {
+	if parsed, err = s.ValidateDPoPProof(ctx, r.Method, oauth2.RequestURL(r), header, requireNonce, alternates...); err != nil {
 		return nil, err
 	}
 

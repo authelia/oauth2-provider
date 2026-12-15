@@ -345,4 +345,6 @@ func (c *IDTokenTypeHandler) issues(identifier string) bool {
 	return identifier == consts.TokenTypeRFC8693IDToken
 }
 
-var _ oauth2.TokenEndpointHandler = (*IDTokenTypeHandler)(nil)
+var (
+	_ oauth2.TokenEndpointHandler = (*IDTokenTypeHandler)(nil)
+)

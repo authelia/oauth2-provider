@@ -18,10 +18,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// backChannelLogoutResponseBodyLimit bounds how much of a Relying Party's response body is drained. The body is
-// discarded, but draining it lets the connection be reused.
-const backChannelLogoutResponseBodyLimit = 1 << 16
-
 // SendBackChannelLogout delivers a Logout Token to each of the supplied clients, as per OpenID Connect
 // Back-Channel Logout 1.0.
 //
@@ -88,11 +84,7 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 	sem := make(chan struct{}, concurrency)
 
 	for i, c := range clients {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			sem <- struct{}{}
 
 			defer func() { <-sem }()
@@ -117,7 +109,7 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 			}
 
 			results[i] = f.sendBackChannelLogout(ctx, strategy, httpClient, c, subject, sid, extra)
-		}()
+		})
 	}
 
 	wg.Wait()

@@ -241,7 +241,6 @@ func TestAuthorizeResponseModes(t *testing.T) {
 
 			delivered := tc.responseMode
 
-			// An error refusing the response mode is delivered in the default response mode of the response type.
 			if tc.delivered != "" {
 				delivered = tc.delivered
 			}

@@ -444,7 +444,6 @@ func TestCommitAccessRequestMergeKeepsOverlappingMerges(t *testing.T) {
 
 			requests[1].SetID("r4")
 
-			// Both authorizations were bound to the grant before either was redeemed (Section 5.2).
 			for _, request := range requests {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.BindAccessRequest(t.Context(), request)))
 			}
@@ -511,7 +510,6 @@ func TestCommitAccessRequestMergeAdvancesTheGenerationWhenItRemovesAPermission(t
 
 	store.refreshErr = nil
 
-	// The merge is not refused for the generation it advanced itself when it is repeated.
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(tokenTestBindAndCommit(t, handler, removing)))
 
 	grant, err = store.GetGrant(t.Context(), "stored")
@@ -541,7 +539,6 @@ func TestCommitAccessRequestRepeated(t *testing.T) {
 
 				first := newTokenTestRequest(newTokenTestSession("stored", tc.repeated), consts.GrantTypeAuthorizationCode)
 
-				// The repeat passes every check before the first request is redeemed.
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.BindAccessRequest(t.Context(), first)))
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.CommitAccessRequest(t.Context(), first)))
 
@@ -643,7 +640,6 @@ func TestCommitAccessRequestRefusesAGrantWhichExpiresMeanwhile(t *testing.T) {
 		t.Run(string(action), func(t *testing.T) {
 			handler, store := newTokenTestHandler(t, bindTestStores[0].new())
 
-			// The grant expires between the first attempt to update it and the next.
 			store.onUpdate = func() {
 				store.onUpdate = nil
 
@@ -969,7 +965,6 @@ func TestGrantIsNotClaimedWithARefreshTokenAMergeInvalidates(t *testing.T) {
 
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(tokenTestBindAndCommit(t, handler, request)))
 
-	// The merge commits after the grant was read and before it is claimed.
 	store.onUpdate = func() {
 		store.onUpdate = nil
 
@@ -1038,7 +1033,6 @@ func TestBindAccessRequestRefresh(t *testing.T) {
 
 				tc.setup(t, store)
 
-				// A refresh token of a token exchange records the grant without an action, and its client may be another.
 				request := newTokenTestRequest(&oauth2.DefaultSession{Subject: "alice", GrantID: "stored"}, consts.GrantTypeRefreshToken)
 				request.Client = &oauth2.DefaultClient{ID: "other"}
 				request.SetID("r1")
@@ -1157,8 +1151,6 @@ func (s *tokenTestStore) RevokeAccessToken(ctx context.Context, requestID string
 
 	return s.accessErr
 }
-
-var tokenTestCreatedAt = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 func newTokenTestHandler(t *testing.T, storage oauth2.GrantManagementStorage) (*Handler, *tokenTestStore) {
 	t.Helper()

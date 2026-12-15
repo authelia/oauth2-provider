@@ -11,7 +11,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,74 +19,8 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-const (
-	testProfileKID      = "rsa-2048"
-	testProfileSmallKID = "rsa-1024"
-)
-
-var (
-	testProfileKey = sync.OnceValue(gen.MustRSAKey)
-
-	testProfileSmallKey = sync.OnceValue(func() *rsa.PrivateKey {
-		key, err := rsa.GenerateKey(rand.Reader, 1024)
-		if err != nil {
-			panic(err)
-		}
-
-		return key
-	})
-)
-
-func testProfileMetadata() map[string]any {
-	return map[string]any{
-		"delivery_methods_supported": []string{oauth2.SSFDeliveryMethodPush, oauth2.SSFDeliveryMethodPoll},
-		"authorization_schemes":      []map[string]any{{"spec_urn": oauth2.SSFAuthorizationSchemeOAuth2}},
-	}
-}
-
-// newTestProfileTransmitter is a Transmitter which meets the CAEP Interoperability Profile, with a 2048 bit and a 1024
-// bit RSA key beside the ES256 key, and a Receiver which enforces the profile when enforce is true.
-func newTestProfileTransmitter(t *testing.T, enforce bool) *testTransmitter {
-	x := newTestTransmitter(t)
-
-	metadata := testProfileMetadata()
-
-	x.server.extra.Store(&metadata)
-	x.server.setKeys(
-		jose.JSONWebKey{Key: &x.key.PublicKey, KeyID: testSignatureKID, Use: "sig", Algorithm: string(jose.ES256)},
-		jose.JSONWebKey{Key: &testProfileKey().PublicKey, KeyID: testProfileKID, Use: "sig", Algorithm: string(jose.RS256)},
-		jose.JSONWebKey{Key: &testProfileSmallKey().PublicKey, KeyID: testProfileSmallKID, Use: "sig", Algorithm: string(jose.RS256)},
-	)
-
-	x.receiver.Config.EnforceCAEPInteroperabilityProfile = enforce
-
-	return x
-}
-
-func (x *testTransmitter) profileSET() testSET {
-	return testSET{typ: testTypeSET, kid: testProfileKID, alg: jose.RS256, key: testProfileKey()}
-}
-
-// testSignSmall returns a SET with an RS256 signature of the 1024 bit key, which the JOSE library refuses to produce.
-func testSignSmall(t *testing.T, claims map[string]any) string {
-	header, err := json.Marshal(map[string]any{"alg": "RS256", "typ": testTypeSET, "kid": testProfileSmallKID})
-	require.NoError(t, err)
-
-	payload, err := json.Marshal(claims)
-	require.NoError(t, err)
-
-	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
-	digest := sha256.Sum256([]byte(input))
-
-	signature, err := rsa.SignPKCS1v15(rand.Reader, testProfileSmallKey(), crypto.SHA256, digest[:])
-	require.NoError(t, err)
-
-	return input + "." + base64.RawURLEncoding.EncodeToString(signature)
-}
 
 func TestReceiverInteroperabilityProfile(t *testing.T) {
 	t.Run("ShouldAcceptRS256UnderProfile", func(t *testing.T) {
@@ -215,7 +148,6 @@ func TestReceiverInteroperabilityProfile(t *testing.T) {
 				assert.ErrorContains(t, err, "'authorization_schemes' does not meet the CAEP Interoperability Profile")
 				assert.Empty(t, x.receiver.metadata.entries)
 
-				// A SET is not validated against keys of metadata that is refused, and it is not a fault of the SET.
 				event, serr, err := x.receiver.validate(t.Context(), x.record, x.profileSET().sign(t, x.claims()))
 				require.Error(t, err)
 
@@ -258,11 +190,54 @@ func TestReceiverInteroperabilityProfile(t *testing.T) {
 		require.Nil(t, serr)
 		require.NotNil(t, event)
 
-		// The JOSE library does not verify with an RSA key of less than 2048 bits, and the key itself is not refused.
 		event, serr, err = x.receiver.validate(t.Context(), x.record, testSignSmall(t, x.claims()))
 		require.NoError(t, err)
 
 		assert.Nil(t, event)
 		assert.Equal(t, errSetSignature, serr)
 	})
+}
+
+func testProfileMetadata() map[string]any {
+	return map[string]any{
+		"delivery_methods_supported": []string{oauth2.SSFDeliveryMethodPush, oauth2.SSFDeliveryMethodPoll},
+		"authorization_schemes":      []map[string]any{{"spec_urn": oauth2.SSFAuthorizationSchemeOAuth2}},
+	}
+}
+
+func newTestProfileTransmitter(t *testing.T, enforce bool) *testTransmitter {
+	x := newTestTransmitter(t)
+
+	metadata := testProfileMetadata()
+
+	x.server.extra.Store(&metadata)
+	x.server.setKeys(
+		jose.JSONWebKey{Key: &x.key.PublicKey, KeyID: testSignatureKID, Use: "sig", Algorithm: string(jose.ES256)},
+		jose.JSONWebKey{Key: &testProfileKey().PublicKey, KeyID: testProfileKID, Use: "sig", Algorithm: string(jose.RS256)},
+		jose.JSONWebKey{Key: &testProfileSmallKey().PublicKey, KeyID: testProfileSmallKID, Use: "sig", Algorithm: string(jose.RS256)},
+	)
+
+	x.receiver.Config.EnforceCAEPInteroperabilityProfile = enforce
+
+	return x
+}
+
+func (x *testTransmitter) profileSET() testSET {
+	return testSET{typ: testTypeSET, kid: testProfileKID, alg: jose.RS256, key: testProfileKey()}
+}
+
+func testSignSmall(t *testing.T, claims map[string]any) string {
+	header, err := json.Marshal(map[string]any{"alg": "RS256", "typ": testTypeSET, "kid": testProfileSmallKID})
+	require.NoError(t, err)
+
+	payload, err := json.Marshal(claims)
+	require.NoError(t, err)
+
+	input := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
+	digest := sha256.Sum256([]byte(input))
+
+	signature, err := rsa.SignPKCS1v15(rand.Reader, testProfileSmallKey(), crypto.SHA256, digest[:])
+	require.NoError(t, err)
+
+	return input + "." + base64.RawURLEncoding.EncodeToString(signature)
 }

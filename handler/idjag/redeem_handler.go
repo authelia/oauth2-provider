@@ -56,10 +56,6 @@ type RedeemHandler struct {
 	*hoauth2.HandleHelper
 }
 
-const (
-	grantName = "Identity Assertion JWT Authorization Grant"
-)
-
 // HandleTokenEndpointRequest validates the grant. A 'jwt-dpop' grant MUST carry a 'cnf' claim and a DPoP proof. A
 // request that requires a DPoP proof, because of the 'jwt-dpop' grant type, because the grant carries a 'cnf' claim
 // or because DPoP bound access tokens are required, and carries no DPoP header is rejected here with invalid_grant,
@@ -779,12 +775,12 @@ func (c *RedeemHandler) RFC8693TokenTypesSupported(ctx context.Context) (types [
 	return nil
 }
 
-var (
-	_ oauth2.TokenEndpointHandler        = (*RedeemHandler)(nil)
-	_ oauth2.TokenEndpointBindingHandler = (*RedeemHandler)(nil)
-)
-
 // IsIDJAGRedeemHandler marks this handler as the Identity Assertion JWT Authorization Grant redeem handler.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-7.2
 func (c *RedeemHandler) IsIDJAGRedeemHandler() {}
+
+var (
+	_ oauth2.TokenEndpointHandler        = (*RedeemHandler)(nil)
+	_ oauth2.TokenEndpointBindingHandler = (*RedeemHandler)(nil)
+)

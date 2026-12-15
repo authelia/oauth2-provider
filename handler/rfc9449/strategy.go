@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"time"
 
 	"authelia.com/provider/jose"
@@ -136,17 +137,15 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 }
 
 func matchesAlternate(expected string, alternates []string) bool {
-	for _, alternate := range alternates {
+	return slices.ContainsFunc(alternates, func(alternate string) bool {
 		if alternate == "" {
-			continue
+			return false
 		}
 
-		if normalized, err := normalizeHTU(alternate); err == nil && normalized == expected {
-			return true
-		}
-	}
+		normalized, err := normalizeHTU(alternate)
 
-	return false
+		return err == nil && normalized == expected
+	})
 }
 
 // NewDPoPNonce generates a DPoP nonce valid for the configured nonce lifespan. A stateless nonce carries the time at

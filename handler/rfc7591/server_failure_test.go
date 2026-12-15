@@ -34,9 +34,10 @@ func TestAuthenticateClientRegistrationReportsTokenStoreFailures(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					ctx := t.Context()
 
-					auth, base, tokens := newServerFailureAuth(build())
+					base := build()
+					auth, _, tokens := newAuthStrategy(base)
 
-					token := mintServerFailureAccessToken(t, ctx, base, tokens)
+					token := mintAccessToken(t, ctx, base, tokens, []string{testRegistrationScope}, []string{testEndpoint})
 
 					_, err := auth.AuthenticateClientRegistrationRequest(ctx, authRequest(t, http.MethodPost, testEndpoint, token), "")
 					require.NoError(t, err)
@@ -59,7 +60,8 @@ func TestAuthenticateClientConfigurationReportsTokenStoreFailures(t *testing.T) 
 				t.Run(tc.name, func(t *testing.T) {
 					ctx := t.Context()
 
-					auth, base, tokens := newServerFailureAuth(build())
+					base := build()
+					auth, _, tokens := newAuthStrategy(base)
 
 					uri := testEndpoint + "/c1"
 
@@ -67,12 +69,12 @@ func TestAuthenticateClientConfigurationReportsTokenStoreFailures(t *testing.T) 
 
 					token := mintServerFailureManagementToken(t, ctx, base, tokens, uri, "c1")
 
-					_, err := auth.AuthenticateClientRegistrationRequest(ctx, request(http.MethodGet, uri, token), "c1")
+					_, err := auth.AuthenticateClientRegistrationRequest(ctx, authRequest(t, http.MethodGet, uri, token), "c1")
 					require.NoError(t, err)
 
 					auth.Store = &failingLookupStore{Storage: base, registration: tc.have}
 
-					_, err = auth.AuthenticateClientRegistrationRequest(ctx, request(http.MethodGet, uri, token), "c1")
+					_, err = auth.AuthenticateClientRegistrationRequest(ctx, authRequest(t, http.MethodGet, uri, token), "c1")
 
 					assert.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
 				})
@@ -101,13 +103,14 @@ func TestAuthenticateClientRegistrationReportsTokenValidationFailures(t *testing
 				t.Run(tc.name, func(t *testing.T) {
 					ctx := t.Context()
 
-					auth, base, tokens := newServerFailureAuth(build())
+					base := build()
+					auth, _, tokens := newAuthStrategy(base)
 
 					uri := testEndpoint + "/c1"
 
 					require.NoError(t, base.CreateClient(ctx, &oauth2.DefaultClient{ID: "c1"}))
 
-					access := mintServerFailureAccessToken(t, ctx, base, tokens)
+					access := mintAccessToken(t, ctx, base, tokens, []string{testRegistrationScope}, []string{testEndpoint})
 					management := mintServerFailureManagementToken(t, ctx, base, tokens, uri, "c1")
 
 					failing := &failingValidationStrategy{HMACCoreStrategy: tokens, err: tc.have}
@@ -119,7 +122,7 @@ func TestAuthenticateClientRegistrationReportsTokenValidationFailures(t *testing
 
 					assert.True(t, oauth2.IsOutermostError(err, tc.registration), "%v", err)
 
-					_, err = auth.AuthenticateClientRegistrationRequest(ctx, request(http.MethodGet, uri, management), "c1")
+					_, err = auth.AuthenticateClientRegistrationRequest(ctx, authRequest(t, http.MethodGet, uri, management), "c1")
 
 					assert.True(t, oauth2.IsOutermostError(err, tc.configuration), "%v", err)
 				})
@@ -514,7 +517,8 @@ func TestClientRegistrationTokenIntrospectorClassifiesStoreFailures(t *testing.T
 				t.Run(tc.name, func(t *testing.T) {
 					ctx := t.Context()
 
-					auth, base, tokens := newServerFailureAuth(build())
+					base := build()
+					auth, _, tokens := newAuthStrategy(base)
 
 					token := mintServerFailureManagementToken(t, ctx, base, tokens, testEndpoint+"/c1", "c1")
 
@@ -552,39 +556,6 @@ func serverFailureTestStores() map[string]func() Storage {
 		"MemoryStore":          func() Storage { return storage.NewMemoryStore() },
 		"HydratingMemoryStore": func() Storage { return storage.NewHydratingMemoryStore() },
 	}
-}
-
-func newServerFailureAuth(store Storage) (*DefaultEndpointAuthStrategy, Storage, *hoauth2.HMACCoreStrategy) {
-	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
-	}
-
-	tokens := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
-
-	return NewDefaultEndpointAuthStrategy(config, store, tokens, tokens), store, tokens
-}
-
-func mintServerFailureAccessToken(t *testing.T, ctx context.Context, store Storage, strategy hoauth2.AccessTokenStrategy) string {
-	t.Helper()
-
-	requester := oauth2.NewRequest()
-	requester.Client = &oauth2.DefaultClient{ID: testOnboardingClientID}
-	requester.Session = &oauth2.DefaultSession{
-		ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
-	}
-
-	requester.GrantScope(testRegistrationScope)
-	requester.GrantAudience(testEndpoint)
-
-	token, signature, err := strategy.GenerateAccessToken(ctx, requester)
-	require.NoError(t, err)
-	require.NoError(t, store.CreateAccessTokenSession(ctx, signature, requester))
-
-	registerTokenClient(t, ctx, store, requester.Client)
-
-	return token
 }
 
 func mintServerFailureManagementToken(t *testing.T, ctx context.Context, store Storage, tokens ClientRegistrationTokenStrategy, audience, id string) string {

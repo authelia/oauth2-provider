@@ -17,10 +17,7 @@ import (
 func TestDefaultStrategyDecodeClientSecretAlgorithmWithKeyID(t *testing.T) {
 	secret := []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoob")
 
-	strategy := &DefaultStrategy{
-		Config: &testConfig{},
-		Issuer: NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{}),
-	}
+	strategy := newTestStrategy()
 
 	testCases := []struct {
 		name string

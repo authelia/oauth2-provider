@@ -5,7 +5,6 @@
 package rfc7523
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -37,7 +36,7 @@ func TestDecoyKeyReachesSignatureVerification(t *testing.T) {
 	_, ed, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 
-	algs := oauth2jwt.ToSignatureAlgorithms((&oauth2.Config{}).GetRFC7523AssertionSigningAlgValues(context.Background()))
+	algs := oauth2jwt.ToSignatureAlgorithms((&oauth2.Config{}).GetRFC7523AssertionSigningAlgValues(t.Context()))
 
 	keys := map[jose.SignatureAlgorithm]any{
 		jose.EdDSA:   ed,

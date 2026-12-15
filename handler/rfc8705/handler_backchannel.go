@@ -56,8 +56,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 
 	var cert *x509.Certificate
 
-	if cert, err = oauth2.ClientCertificateFromRequest(r, h.Config.GetMTLSClientCertificateHeader(ctx)); err != nil {
-		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The client certificate could not be read.").WithWrap(err).WithDebugError(err))
+	if cert, err = h.clientCertificate(ctx, r); err != nil {
+		return err
 	}
 
 	if cert == nil {
@@ -81,9 +81,7 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 // hasDPoPKeyMaterial returns true when DPoP is enabled and the request carries DPoP key material: a thumbprint already
 // recorded on the session, a 'dpop_jkt' parameter, or a DPoP proof.
 func (h *Handler) hasDPoPKeyMaterial(ctx context.Context, request oauth2.BackChannelAuthenticationRequester, r *http.Request) bool {
-	if c, ok := h.Config.(interface {
-		GetDPoPEnabled(ctx context.Context) bool
-	}); !ok || !c.GetDPoPEnabled(ctx) {
+	if !h.dpopEnabled(ctx) {
 		return false
 	}
 
@@ -115,7 +113,3 @@ func isMutualTLSAuthenticated(client oauth2.Client) bool {
 		return false
 	}
 }
-
-var (
-	_ oauth2.BackChannelAuthenticationEndpointBindingHandler = (*Handler)(nil)
-)

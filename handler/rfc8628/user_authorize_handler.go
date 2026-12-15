@@ -6,9 +6,9 @@ package rfc8628
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"time"
-
-	"github.com/pkg/errors"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -123,13 +123,9 @@ func (d *UserAuthorizeHandler) HandleRFC8628UserAuthorizeEndpointRequest(ctx con
 	// The parameters of the authorization request are those the client sent in the device authorization request.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.3
-	form := request.GetRequestForm()
-
-	for key := range form {
-		if key != consts.FormParameterUserCode {
-			delete(form, key)
-		}
-	}
+	maps.DeleteFunc(request.GetRequestForm(), func(key string, _ []string) bool {
+		return key != consts.FormParameterUserCode
+	})
 
 	request.Merge(storedReq)
 
@@ -149,7 +145,7 @@ func (d *UserAuthorizeHandler) HandleRFC8628UserAuthorizeEndpointRequest(ctx con
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Cannot process the request, user code signature mismatch."))
 	}
 
-	if status := request.GetStatus(); status != oauth2.DeviceAuthorizeStatusNew && status != oauth2.DeviceAuthorizeStatusClaimed {
+	if !isUndecided(request.GetStatus()) {
 		return errUserCode(oauth2.ErrUserCodeDecided)
 	}
 
@@ -180,9 +176,7 @@ func (d *UserAuthorizeHandler) allowUserCodeAttempt(ctx context.Context, request
 		return nil
 	}
 
-	var rfc *oauth2.RFC6749Error
-
-	if errors.As(err, &rfc) {
+	if _, ok := errors.AsType[*oauth2.RFC6749Error](err); ok {
 		return err
 	}
 
@@ -217,6 +211,10 @@ func (d *UserAuthorizeHandler) claim(ctx context.Context, storage ClaimStorage, 
 	}
 
 	return nil
+}
+
+func isUndecided(status oauth2.DeviceAuthorizeStatus) bool {
+	return status == oauth2.DeviceAuthorizeStatusNew || status == oauth2.DeviceAuthorizeStatusClaimed
 }
 
 func errUserCode(cause error) (err error) {

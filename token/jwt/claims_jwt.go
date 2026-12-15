@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"authelia.com/provider/oauth2/internal/claimvalue"
 	"authelia.com/provider/oauth2/internal/clone"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -20,17 +18,6 @@ import (
 
 // JWTScopeFieldEnum is the enum for different types of scope encoding.
 type JWTScopeFieldEnum int
-
-const (
-	// JWTScopeFieldUnset indicates the scope encoding is not set.
-	JWTScopeFieldUnset JWTScopeFieldEnum = iota
-	// JWTScopeFieldList encodes the scope as a list of strings.
-	JWTScopeFieldList
-	// JWTScopeFieldString encodes the scope as a single space delimited string.
-	JWTScopeFieldString
-	// JWTScopeFieldBoth encodes the scope as both a list and a string.
-	JWTScopeFieldBoth
-)
 
 // JWTClaimsDefaults holds default values applied to JWT claims when they are unset.
 type JWTClaimsDefaults struct {
@@ -135,48 +122,15 @@ func (c *JWTClaims) WithScopeField(scopeField JWTScopeFieldEnum) JWTClaimsContai
 func (c *JWTClaims) ToMap() map[string]any {
 	var ret = Copy(c.Extra)
 
-	if c.Subject != "" {
-		ret[ClaimSubject] = c.Subject
-	} else {
-		delete(ret, ClaimSubject)
-	}
-
-	if c.Issuer != "" {
-		ret[ClaimIssuer] = c.Issuer
-	} else {
-		delete(ret, ClaimIssuer)
-	}
-
-	if c.JTI != "" {
-		ret[ClaimJWTID] = c.JTI
-	} else {
-		ret[ClaimJWTID] = uuid.New().String()
-	}
+	setClaim(ret, ClaimSubject, c.Subject)
+	setClaim(ret, ClaimIssuer, c.Issuer)
+	setClaimJTI(ret, c.JTI)
 
 	// An empty 'aud' is omitted rather than emitted as an empty array. See RFC 7519 Section 4.1.3.
-	if len(c.Audience) > 0 {
-		ret[ClaimAudience] = c.Audience
-	} else {
-		delete(ret, ClaimAudience)
-	}
-
-	if !c.IssuedAt.IsZero() {
-		ret[ClaimIssuedAt] = c.IssuedAt.Unix()
-	} else {
-		delete(ret, ClaimIssuedAt)
-	}
-
-	if !c.NotBefore.IsZero() {
-		ret[ClaimNotBefore] = c.NotBefore.Unix()
-	} else {
-		delete(ret, ClaimNotBefore)
-	}
-
-	if !c.ExpiresAt.IsZero() {
-		ret[ClaimExpirationTime] = c.ExpiresAt.Unix()
-	} else {
-		delete(ret, ClaimExpirationTime)
-	}
+	setClaim(ret, ClaimAudience, c.Audience)
+	setClaimTime(ret, ClaimIssuedAt, c.IssuedAt)
+	setClaimTime(ret, ClaimNotBefore, c.NotBefore)
+	setClaimTime(ret, ClaimExpirationTime, c.ExpiresAt)
 
 	if c.Scope != nil {
 		// ScopeField default (when value is JWTScopeFieldUnset) is the list for backwards compatibility with old versions of oauth2.
@@ -196,90 +150,73 @@ func (c *JWTClaims) ToMap() map[string]any {
 }
 
 // FromMap will set the claims based on a mapping.
-//
-// TODO: Refactor time permitting.
-//
-//nolint:gocyclo
 func (c *JWTClaims) FromMap(m map[string]any) {
 	c.Extra = make(map[string]any)
 
 	for k, v := range m {
 		switch k {
 		case consts.ClaimJWTID:
-			if s, ok := v.(string); ok {
-				c.JTI = s
-			}
+			fromClaim(&c.JTI, v)
 		case consts.ClaimSubject:
-			if s, ok := v.(string); ok {
-				c.Subject = s
-			}
+			fromClaim(&c.Subject, v)
 		case consts.ClaimIssuer:
-			if s, ok := v.(string); ok {
-				c.Issuer = s
-			}
+			fromClaim(&c.Issuer, v)
 		case consts.ClaimAudience:
-			if aud, ok := StringSliceFromMap(v); ok {
-				c.Audience = aud
-			}
+			fromClaimStrings(&c.Audience, v)
 		case consts.ClaimIssuedAt:
-			if t, ok := claimvalue.Time(v); ok {
-				c.IssuedAt = t
-			}
+			fromClaimTime(&c.IssuedAt, v)
 		case consts.ClaimNotBefore:
-			if t, ok := claimvalue.Time(v); ok {
-				c.NotBefore = t
-			}
+			fromClaimTime(&c.NotBefore, v)
 		case consts.ClaimExpirationTime:
-			if t, ok := claimvalue.Time(v); ok {
-				c.ExpiresAt = t
-			}
+			fromClaimTime(&c.ExpiresAt, v)
 		case consts.ClaimScopeNonStandard:
-			switch s := v.(type) {
-			case []string:
-				c.Scope = s
-
-				switch c.ScopeField {
-				case JWTScopeFieldString:
-					c.ScopeField = JWTScopeFieldBoth
-				case JWTScopeFieldUnset:
-					c.ScopeField = JWTScopeFieldList
-				default:
-					break
-				}
-			case []any:
-				c.Scope = make([]string, len(s))
-
-				for i, vi := range s {
-					if s, ok := vi.(string); ok {
-						c.Scope[i] = s
-					}
-				}
-
-				switch c.ScopeField {
-				case JWTScopeFieldString:
-					c.ScopeField = JWTScopeFieldBoth
-				case JWTScopeFieldUnset:
-					c.ScopeField = JWTScopeFieldList
-				default:
-					break
-				}
-			}
+			c.fromScopeList(v)
 		case consts.ClaimScope:
 			if s, ok := v.(string); ok {
 				c.Scope = strings.Split(s, " ")
-
-				switch c.ScopeField {
-				case JWTScopeFieldList:
-					c.ScopeField = JWTScopeFieldBoth
-				case JWTScopeFieldUnset:
-					c.ScopeField = JWTScopeFieldString
-				default:
-					break
-				}
+				c.ScopeField = c.ScopeField.with(JWTScopeFieldString)
 			}
 		default:
 			c.Extra[k] = v
 		}
+	}
+}
+
+func (c *JWTClaims) fromScopeList(v any) {
+	switch s := v.(type) {
+	case []string:
+		c.Scope = s
+	case []any:
+		c.Scope = make([]string, len(s))
+
+		for i, vi := range s {
+			if s, ok := vi.(string); ok {
+				c.Scope[i] = s
+			}
+		}
+	default:
+		return
+	}
+
+	c.ScopeField = c.ScopeField.with(JWTScopeFieldList)
+}
+
+func (field JWTScopeFieldEnum) with(other JWTScopeFieldEnum) JWTScopeFieldEnum {
+	switch field {
+	case JWTScopeFieldUnset:
+		return other
+	case JWTScopeFieldList, JWTScopeFieldString:
+		if field != other {
+			return JWTScopeFieldBoth
+		}
+	}
+
+	return field
+}
+
+func fromClaimTime(dst *time.Time, value any) {
+	if t, ok := claimvalue.Time(value); ok {
+		*dst = t
 	}
 }
 
@@ -331,11 +268,7 @@ func mapString(m map[string]any, key string) (value string, err error) {
 
 // Add will add a key-value pair to the extra field.
 func (c *JWTClaims) Add(key string, value any) {
-	if c.Extra == nil {
-		c.Extra = make(map[string]any)
-	}
-
-	c.Extra[key] = value
+	addExtra(&c.Extra, key, value)
 }
 
 // Get will get a value from the extra field based on a given key.

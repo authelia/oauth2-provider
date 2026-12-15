@@ -129,8 +129,6 @@ func (c *OpenIDConnectCIBAHandler) HandleTokenEndpointRequest(_ context.Context,
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1.1
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3.1
-//
-//nolint:gocyclo
 func (c *OpenIDConnectCIBAHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -164,14 +162,8 @@ func (c *OpenIDConnectCIBAHandler) PopulateTokenEndpointResponse(ctx context.Con
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	if ar, err = c.OpenIDConnectRequestStorage.GetOpenIDConnectSession(ctx, signature, request); oauth2.IsOutermostError(err, ErrNoSessionFound) {
-		if request.GetGrantedScopes().Has(consts.ScopeOpenID) {
-			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebug("OpenID Connect session missing for an approved CIBA request that granted openid"))
-		}
-
-		return errorsx.WithStack(oauth2.ErrUnknownRequest.WithWrap(err).WithDebugError(err))
-	} else if err != nil {
-		return errorsx.WithStack(oauth2.ServerFailureError(err))
+	if ar, err = getOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, signature, request, "OpenID Connect session missing for an approved CIBA request that granted openid"); err != nil {
+		return err
 	}
 
 	if !ar.GetGrantedScopes().Has(consts.ScopeOpenID) {
@@ -188,12 +180,8 @@ func (c *OpenIDConnectCIBAHandler) PopulateTokenEndpointResponse(ctx context.Con
 
 	claims := session.IDTokenClaims()
 
-	if claims.Subject == "" {
-		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because subject is an empty string."))
-	}
-
-	if err = c.OpenIDConnectRequestStorage.DeleteOpenIDConnectSession(ctx, signature); err != nil {
-		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	if err = deleteOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, signature, claims); err != nil {
+		return err
 	}
 
 	claims.AccessTokenHash = c.GetAccessTokenHash(ctx, request, response)
@@ -280,14 +268,6 @@ func (c *OpenIDConnectCIBAHandler) CodeChallengeMethodsSupported(_ context.Conte
 // See: https://datatracker.ietf.org/doc/html/rfc8693#section-3
 func (c *OpenIDConnectCIBAHandler) RFC8693TokenTypesSupported(_ context.Context) (types []string) {
 	return nil
-}
-
-var cibaIDTokenParameters = []string{
-	consts.FormParameterGrantType,
-	consts.FormParameterMaximumAge,
-	consts.FormParameterPrompt,
-	consts.FormParameterAuthenticationContextClassReferenceValues,
-	consts.FormParameterNonce,
 }
 
 var (

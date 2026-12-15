@@ -394,12 +394,6 @@ func (c *Handler) RFC8693TokenTypesSupported(ctx context.Context) (types []strin
 	return nil
 }
 
-var (
-	_ oauth2.AuthorizeRequestValidator = (*Handler)(nil)
-	_ oauth2.AuthorizeEndpointHandler  = (*Handler)(nil)
-	_ oauth2.TokenEndpointHandler      = (*Handler)(nil)
-)
-
 // sessionCopy returns a copy of the session of the request, as the stored PKCE request is only read and hydrating it
 // into the session of the token request would overwrite what the token request recorded.
 func sessionCopy(request oauth2.Requester) oauth2.Session {
@@ -441,3 +435,9 @@ func validateVerifier(verifier, challenge string, missingInvalidRequest bool) (e
 		return nil
 	}
 }
+
+var (
+	_ oauth2.AuthorizeRequestValidator = (*Handler)(nil)
+	_ oauth2.AuthorizeEndpointHandler  = (*Handler)(nil)
+	_ oauth2.TokenEndpointHandler      = (*Handler)(nil)
+)

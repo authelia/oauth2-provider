@@ -20,11 +20,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	slowDownIncrement   = 5 * time.Second
-	longPollingInterval = 500 * time.Millisecond
-)
-
 // TokenHandler redeems the 'auth_req_id' of an OpenID Connect CIBA authentication request at the token endpoint for
 // poll and ping clients.
 //
@@ -127,10 +122,7 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 		return code, signature, r, err
 	}
 
-	now := request.GetRequestedAt()
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
+	now := requestedAt(request)
 
 	interval := stored.GetPollingInterval()
 	if interval <= 0 {
@@ -367,6 +359,14 @@ func dpopNonceExpiry(ctx context.Context, strategy oauth2.DPoPStrategy, nonce st
 	}, nil
 }
 
+func requestedAt(request oauth2.AccessRequester) time.Time {
+	if at := request.GetRequestedAt(); !at.IsZero() {
+		return at
+	}
+
+	return time.Now().UTC()
+}
+
 func withDPoPNonce(err *oauth2.RFC6749Error, nonce bool) *oauth2.RFC6749Error {
 	if nonce {
 		return err.WithDPoPNonce()
@@ -479,12 +479,7 @@ func (c *TokenHandler) UpdateLastChecked(ctx context.Context, request oauth2.Acc
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to update the backchannel authentication request because it is not of the right type."))
 	}
 
-	lastPolled := request.GetRequestedAt()
-	if lastPolled.IsZero() {
-		lastPolled = time.Now().UTC()
-	}
-
-	r.SetLastPolled(lastPolled)
+	r.SetLastPolled(requestedAt(request))
 	r.SetPollID(uuid.NewString())
 
 	return c.Storage.UpdateCIBASession(ctx, r.GetAuthRequestIDSignature(), r)

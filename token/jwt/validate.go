@@ -149,55 +149,6 @@ func ValidateRequireNotBefore() ClaimValidationOption {
 	}
 }
 
-func verifyAud(aud []string, cmp string, required bool) bool {
-	if len(aud) == 0 {
-		return !required
-	}
-
-	for _, a := range aud {
-		if subtle.ConstantTimeCompare([]byte(a), []byte(cmp)) == 1 {
-			return true
-		}
-	}
-
-	return false
-}
-
-func verifyAudAny(aud []string, cmp []string, required bool) bool {
-	if len(aud) == 0 {
-		return !required
-	}
-
-	for _, c := range cmp {
-		for _, a := range aud {
-			if subtle.ConstantTimeCompare([]byte(a), []byte(c)) == 1 {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-func verifyAudAll(aud []string, cmp []string, required bool) bool {
-	if len(aud) == 0 {
-		return !required
-	}
-
-outer:
-	for _, c := range cmp {
-		for _, a := range aud {
-			if subtle.ConstantTimeCompare([]byte(a), []byte(c)) == 1 {
-				continue outer
-			}
-		}
-
-		return false
-	}
-
-	return true
-}
-
 func validInt64Future(value, now int64, required bool) bool {
 	if value == 0 {
 		return !required
@@ -259,4 +210,64 @@ func validDate(valid validDateFunc, now int64, required bool, date *NumericDate,
 	}
 
 	return false
+}
+
+func newClaimValidationOptions(opts []ClaimValidationOption) (vopts *ClaimValidationOptions, now int64) {
+	vopts = &ClaimValidationOptions{}
+
+	for _, opt := range opts {
+		opt(vopts)
+	}
+
+	if vopts.timef != nil {
+		now = vopts.timef().UTC().Unix()
+	} else {
+		now = TimeFunc().UTC().Unix()
+	}
+
+	return vopts, now
+}
+
+func (opts *ClaimValidationOptions) skewed(now int64) int64 {
+	return now + int64(opts.clockSkew/time.Second)
+}
+
+func (opts *ClaimValidationOptions) validateIssuer(vErr *ValidationError, iss string) {
+	if len(opts.iss) != 0 && !validString(iss, opts.iss, !opts.issNotRequired) {
+		vErr.add("Token has invalid issuer", ValidationErrorIssuer)
+	}
+}
+
+func (opts *ClaimValidationOptions) validateSubject(vErr *ValidationError, sub string) {
+	if len(opts.sub) != 0 && !validString(sub, opts.sub, true) {
+		vErr.add("Token has invalid subject", ValidationErrorSubject)
+	}
+}
+
+func (opts *ClaimValidationOptions) validateAudience(vErr *ValidationError, aud ClaimStrings) {
+	if len(opts.aud) != 0 && (aud == nil || !aud.ValidAny(opts.aud, !opts.audNotRequired)) {
+		vErr.add("Token has invalid audience", ValidationErrorAudience)
+	}
+
+	if len(opts.audAll) != 0 && (aud == nil || !aud.ValidAll(opts.audAll, !opts.audNotRequired)) {
+		vErr.add("Token has invalid audience", ValidationErrorAudience)
+	}
+}
+
+func (opts *ClaimValidationOptions) validateExpirationTime(vErr *ValidationError, now int64, exp *NumericDate, err error) {
+	if !validDate(validInt64Future, now, opts.expRequired, exp, err) {
+		vErr.add("Token is expired", ValidationErrorExpired)
+	}
+}
+
+func (opts *ClaimValidationOptions) validateIssuedAt(vErr *ValidationError, now int64, required bool, iat *NumericDate, err error) {
+	if !validDate(validInt64Past, opts.skewed(now), required, iat, err) {
+		vErr.add("Token used before issued", ValidationErrorIssuedAt)
+	}
+}
+
+func (opts *ClaimValidationOptions) validateNotBefore(vErr *ValidationError, now int64, nbf *NumericDate, err error) {
+	if !validDate(validInt64Past, opts.skewed(now), opts.nbfRequired, nbf, err) {
+		vErr.add("Token is not valid yet", ValidationErrorNotValidYet)
+	}
 }

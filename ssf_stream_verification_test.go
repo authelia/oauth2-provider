@@ -22,66 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const ssfVerifyURL = "https://ssf.example.com/ssf/verify"
-
-type ssfVerifyRecorder struct {
-	calls   int
-	stream  *SSFStream
-	state   *string
-	failure error
-	onCall  func()
-}
-
-func (v *ssfVerifyRecorder) HandleSSFVerification(_ context.Context, stream *SSFStream, state *string) (err error) {
-	v.calls++
-	v.stream = stream
-	v.state = state
-
-	if v.onCall != nil {
-		v.onCall()
-	}
-
-	return v.failure
-}
-
-type ssfFailUpdateStore struct {
-	*ssfCountingStore
-}
-
-func (s *ssfFailUpdateStore) UpdateSSFStreamLastVerification(context.Context, string, string, time.Time) error {
-	return errors.New("update failed")
-}
-
-type ssfReadCountingStore struct {
-	*ssfCountingStore
-	gets int
-}
-
-func (s *ssfReadCountingStore) GetSSFStream(ctx context.Context, clientID, streamID string) (*SSFStream, error) {
-	s.gets++
-
-	return s.ssfCountingStore.GetSSFStream(ctx, clientID, streamID)
-}
-
-func (h *ssfHandlerHarness) doVerify(t *testing.T, client, method, contentType, body string) (rw *httptest.ResponseRecorder, err error) {
-	t.Helper()
-
-	r := httptest.NewRequest(method, ssfVerifyURL, strings.NewReader(body))
-	r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
-
-	if contentType != "" {
-		r.Header.Set(consts.HeaderContentType, contentType)
-	}
-
-	rw = httptest.NewRecorder()
-
-	if err = h.provider.HandleSSFVerificationRequest(context.Background(), r, &DefaultSession{}); err != nil {
-		h.provider.WriteSSFError(context.Background(), rw, r, err)
-	}
-
-	return rw, err
-}
-
 func TestSSFVerification(t *testing.T) {
 	newHarness := func(t *testing.T, interval time.Duration) (*ssfHandlerHarness, *ssfVerifyRecorder, string) {
 		t.Helper()
@@ -203,7 +143,7 @@ func TestSSFVerification(t *testing.T) {
 	t.Run("ShouldAllowPausedStream", func(t *testing.T) {
 		h, rec, id := newHarness(t, 0)
 
-		require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, SSFStreamStatusPaused, ""))
+		require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, SSFStreamStatusPaused, ""))
 
 		_, err := h.doVerify(t, "a", http.MethodPost, "application/json", `{"stream_id":"`+id+`"}`)
 		require.NoError(t, err)
@@ -214,7 +154,7 @@ func TestSSFVerification(t *testing.T) {
 	t.Run("ShouldRefuseDisabledStream", func(t *testing.T) {
 		h, rec, id := newHarness(t, time.Minute)
 
-		require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, SSFStreamStatusDisabled, ""))
+		require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, SSFStreamStatusDisabled, ""))
 
 		rw, err := h.doVerify(t, "a", http.MethodPost, "application/json", `{"stream_id":"`+id+`"}`)
 		require.ErrorIs(t, err, ErrInvalidRequest)
@@ -228,7 +168,7 @@ func TestSSFVerification(t *testing.T) {
 	t.Run("ShouldHideDisabledStreamOfAnotherClient", func(t *testing.T) {
 		h, rec, id := newHarness(t, 0)
 
-		require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, SSFStreamStatusDisabled, ""))
+		require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, SSFStreamStatusDisabled, ""))
 
 		rw, err := h.doVerify(t, "b", http.MethodPost, "application/json", `{"stream_id":"`+id+`"}`)
 		require.Error(t, err)
@@ -306,7 +246,7 @@ func TestSSFVerification(t *testing.T) {
 		_, err := h.doVerify(t, "a", http.MethodPost, "application/json", `{"stream_id":"`+id+`"}`)
 		require.NoError(t, err)
 
-		require.NoError(t, h.store.UpdateSSFStreamLastVerification(context.Background(), "a", id, time.Now().UTC().Add(-2*time.Minute)))
+		require.NoError(t, h.store.UpdateSSFStreamLastVerification(t.Context(), "a", id, time.Now().UTC().Add(-2*time.Minute)))
 
 		_, err = h.doVerify(t, "a", http.MethodPost, "application/json", `{"stream_id":"`+id+`"}`)
 		require.NoError(t, err)
@@ -362,7 +302,7 @@ func TestSSFVerification(t *testing.T) {
 		h, rec, id := newHarness(t, time.Minute)
 
 		rec.onCall = func() {
-			require.NoError(t, h.store.UpdateSSFStreamStatus(context.Background(), "a", id, SSFStreamStatusDisabled, "stopped"))
+			require.NoError(t, h.store.UpdateSSFStreamStatus(t.Context(), "a", id, SSFStreamStatusDisabled, "stopped"))
 		}
 
 		_, err := h.doVerify(t, "a", http.MethodPost, "application/json", `{"stream_id":"`+id+`"}`)
@@ -406,9 +346,9 @@ func TestSSFVerification(t *testing.T) {
 
 		rw := httptest.NewRecorder()
 
-		err := h.provider.HandleSSFVerificationRequest(context.Background(), r, &DefaultSession{})
+		err := h.provider.HandleSSFVerificationRequest(t.Context(), r, &DefaultSession{})
 		require.Error(t, err)
-		h.provider.WriteSSFError(context.Background(), rw, r, err)
+		h.provider.WriteSSFError(t.Context(), rw, r, err)
 
 		assert.Equal(t, http.StatusUnauthorized, rw.Code)
 		assert.Equal(t, consts.AuthSchemeBearer, rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -455,4 +395,57 @@ func TestNewSSFVerificationSubject(t *testing.T) {
 
 	_, err = NewSSFVerificationSubject("")
 	assert.Error(t, err)
+}
+
+type ssfVerifyRecorder struct {
+	calls   int
+	stream  *SSFStream
+	state   *string
+	failure error
+	onCall  func()
+}
+
+func (v *ssfVerifyRecorder) HandleSSFVerification(_ context.Context, stream *SSFStream, state *string) (err error) {
+	v.calls++
+	v.stream = stream
+	v.state = state
+
+	if v.onCall != nil {
+		v.onCall()
+	}
+
+	return v.failure
+}
+
+type ssfFailUpdateStore struct {
+	*ssfCountingStore
+}
+
+func (s *ssfFailUpdateStore) UpdateSSFStreamLastVerification(context.Context, string, string, time.Time) error {
+	return errors.New("update failed")
+}
+
+type ssfReadCountingStore struct {
+	*ssfCountingStore
+	gets int
+}
+
+func (s *ssfReadCountingStore) GetSSFStream(ctx context.Context, clientID, streamID string) (*SSFStream, error) {
+	s.gets++
+
+	return s.ssfCountingStore.GetSSFStream(ctx, clientID, streamID)
+}
+
+func (h *ssfHandlerHarness) doVerify(t *testing.T, client, method, contentType, body string) (rw *httptest.ResponseRecorder, err error) {
+	t.Helper()
+
+	r := h.newRequest(client, method, ssfVerifyURL, contentType, body)
+
+	rw = httptest.NewRecorder()
+
+	if err = h.provider.HandleSSFVerificationRequest(t.Context(), r, &DefaultSession{}); err != nil {
+		h.provider.WriteSSFError(t.Context(), rw, r, err)
+	}
+
+	return rw, err
 }

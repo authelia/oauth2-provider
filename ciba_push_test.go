@@ -31,158 +31,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	cibaPushTestClientID  = "push-client"
-	cibaPushTestRequestID = "push-request-id"
-	cibaPushTestToken     = "push-notification-token"
-	cibaPushTestEndpoint  = "https://client.example.com/cb"
-)
-
-// cibaPushTestStores builds each store with the memory store it is backed by, so a test can register clients and
-// inspect what was persisted.
-var cibaPushTestStores = []struct {
-	name string
-	new  func() (any, *storage.MemoryStore)
-}{
-	{"MemoryStore", func() (any, *storage.MemoryStore) {
-		s := storage.NewMemoryStore()
-
-		return s, s
-	}},
-	{"HydratingMemoryStore", func() (any, *storage.MemoryStore) {
-		s := storage.NewHydratingMemoryStore()
-
-		return s, s.MemoryStore
-	}},
-}
-
-func newCIBAPushTestProvider(t *testing.T, store any, memory *storage.MemoryStore, notifier oauth2.BackChannelNotifier) (provider *oauth2.Fosite) {
-	t.Helper()
-
-	memory.Clients[cibaPushTestClientID] = &oauth2.DefaultCIBAClient{
-		BackChannelTokenDeliveryMode:          consts.CIBAModePush,
-		BackChannelClientNotificationEndpoint: cibaPushTestEndpoint,
-		DefaultClient: &oauth2.DefaultClient{
-			ID:         cibaPushTestClientID,
-			GrantTypes: oauth2.Arguments{consts.GrantTypeRefreshToken},
-			Scopes:     oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOffline},
-		},
-	}
-
-	config := &oauth2.Config{
-		GlobalSecret:        []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar"),
-		Issuer:              "https://op.example.com",
-		AccessTokenLifespan: time.Hour,
-		IDTokenLifespan:     time.Hour,
-		BackChannelNotifier: notifier,
-	}
-
-	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
-
-	composed := compose.Compose(
-		config,
-		store,
-		&compose.CommonStrategy{
-			CoreStrategy:               compose.NewOAuth2HMACStrategy(config),
-			OpenIDConnectTokenStrategy: compose.NewOpenIDConnectStrategy(nil, strategy, config),
-			Strategy:                   strategy,
-		},
-		compose.OAuth2RefreshTokenGrantFactory,
-		compose.OAuth2TokenIntrospectionFactory,
-		compose.CIBADecisionFactory,
-		compose.CIBATokenFactory,
-		compose.OpenIDConnectCIBAFactory,
-		compose.CIBAEndpointFactory,
-		compose.OpenIDConnectRefreshFactory,
-	)
-
-	provider, ok := composed.(*oauth2.Fosite)
-	require.True(t, ok)
-
-	return provider
-}
-
-// newCIBAPushTestRequest stores a pending push request for the scopes and returns its raw 'auth_req_id'.
-func newCIBAPushTestRequest(t *testing.T, provider *oauth2.Fosite, scopes oauth2.Arguments) (authReqID string) {
-	t.Helper()
-
-	client, err := provider.Store.GetClient(t.Context(), cibaPushTestClientID)
-	require.NoError(t, err)
-
-	session := openid.NewDefaultSession()
-	session.Subject = "john"
-	session.Claims.Subject = "john"
-
-	request := oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID(cibaPushTestRequestID)
-	request.Client = client
-	request.DeliveryMode = consts.CIBAModePush
-	request.ClientNotificationToken = cibaPushTestToken
-	request.RequestedAt = time.Now().UTC()
-	request.RequestedScope = scopes
-	request.Session = session
-
-	response, err := provider.NewBackChannelAuthenticationResponse(t.Context(), request)
-	require.NoError(t, err)
-
-	require.NotEmpty(t, response.GetAuthRequestID())
-
-	return response.GetAuthRequestID()
-}
-
-func loadCIBAPushTestRequest(t *testing.T, provider *oauth2.Fosite, scopes oauth2.Arguments) oauth2.BackChannelAuthenticationRequester {
-	t.Helper()
-
-	loaded, err := provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), cibaPushTestRequestID, openid.NewDefaultSession())
-	require.NoError(t, err)
-
-	for _, scope := range scopes {
-		loaded.GrantScope(scope)
-	}
-
-	return loaded
-}
-
-func newCIBAPushTestApproval() *openid.DefaultSession {
-	approval := openid.NewDefaultSession()
-	approval.Subject = "john"
-	approval.Claims.Subject = "john"
-	approval.Claims.AuthTime = jwt.NewNumericDate(time.Now().Add(-time.Minute))
-
-	return approval
-}
-
-func decodeCIBAPushTestBody(t *testing.T, notification *oauth2.BackChannelNotification) (body map[string]any) {
-	t.Helper()
-
-	body = map[string]any{}
-	require.NoError(t, json.Unmarshal(notification.Body, &body))
-
-	return body
-}
-
-func decodeCIBAPushTestClaims(t *testing.T, token string) (claims map[string]any) {
-	t.Helper()
-
-	parts := strings.Split(token, ".")
-	require.Len(t, parts, 3)
-
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	require.NoError(t, err)
-
-	claims = map[string]any{}
-	require.NoError(t, json.Unmarshal(payload, &claims))
-
-	return claims
-}
-
-// leftHalfSHA256 is the hash for the RS256 ID Token alg: the left-most half of the SHA-256 digest.
-func leftHalfSHA256(value string) string {
-	sum := sha256.Sum256([]byte(value))
-
-	return base64.RawURLEncoding.EncodeToString(sum[:len(sum)/2])
-}
-
 func TestPushApproveDeliversTokens(t *testing.T) {
 	scopes := oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOffline}
 
@@ -221,12 +69,12 @@ func TestPushApproveDeliversTokens(t *testing.T) {
 
 			access, refresh := body[consts.AccessResponseAccessToken].(string), body[consts.AccessResponseRefreshToken].(string)
 
-			claims := decodeCIBAPushTestClaims(t, body[consts.AccessResponseIDToken].(string))
+			claims := testDecodeJWTPayload(t, body[consts.AccessResponseIDToken].(string))
 			assert.Equal(t, body[consts.FormParameterAuthReqID], claims[consts.ClaimCIBAAuthReqID])
 			assert.Equal(t, leftHalfSHA256(access), claims[consts.ClaimAccessTokenHash])
 			assert.Equal(t, leftHalfSHA256(refresh), claims[consts.ClaimRefreshTokenHash])
 
-			_, requester, err := provider.IntrospectToken(context.Background(), access, oauth2.AccessToken, openid.NewDefaultSession())
+			_, requester, err := provider.IntrospectToken(t.Context(), access, oauth2.AccessToken, openid.NewDefaultSession())
 			require.NoError(t, err)
 			assert.Equal(t, cibaPushTestClientID, requester.GetClient().GetID())
 
@@ -236,65 +84,6 @@ func TestPushApproveDeliversTokens(t *testing.T) {
 			assert.Equal(t, oauth2.CIBAStatusApproved, stored.GetStatus())
 		})
 	}
-}
-
-// cibaPushRollbackStore simulates a transaction over the memory store: BeginTX snapshots the maps push issuance
-// writes, and Rollback restores them.
-type cibaPushRollbackStore struct {
-	*mock.MockTransactional
-
-	memory   *storage.MemoryStore
-	snapshot func()
-}
-
-func newCIBAPushRollbackStore(ctrl *gomock.Controller, memory *storage.MemoryStore) *cibaPushRollbackStore {
-	s := &cibaPushRollbackStore{MockTransactional: mock.NewMockTransactional(ctrl), memory: memory}
-
-	s.MockTransactional.EXPECT().BeginTX(gomock.Any()).DoAndReturn(func(ctx context.Context) (context.Context, error) {
-		cibaSessions, invalidated := maps.Clone(memory.CIBASessions), maps.Clone(memory.InvalidatedCIBASessions)
-		accessTokens, accessIDs := maps.Clone(memory.AccessTokens), maps.Clone(memory.AccessTokenRequestIDs)
-		refreshTokens, refreshIDs := maps.Clone(memory.RefreshTokens), maps.Clone(memory.RefreshTokenRequestIDs)
-		idSessions := maps.Clone(memory.IDSessions)
-
-		s.snapshot = func() {
-			memory.CIBASessions, memory.InvalidatedCIBASessions = cibaSessions, invalidated
-			memory.AccessTokens, memory.AccessTokenRequestIDs = accessTokens, accessIDs
-			memory.RefreshTokens, memory.RefreshTokenRequestIDs = refreshTokens, refreshIDs
-			memory.IDSessions = idSessions
-		}
-
-		return ctx, nil
-	}).Times(1)
-
-	s.MockTransactional.EXPECT().Rollback(gomock.Any()).DoAndReturn(func(_ context.Context) error {
-		s.snapshot()
-
-		return nil
-	}).Times(1)
-
-	s.MockTransactional.EXPECT().Commit(gomock.Any()).Times(0)
-
-	return s
-}
-
-var errCIBAPushTestRefresh = errors.New("refresh token storage unavailable")
-
-type cibaPushFailingMemoryStore struct {
-	*storage.MemoryStore
-	*cibaPushRollbackStore
-}
-
-func (s *cibaPushFailingMemoryStore) CreateRefreshTokenSession(_ context.Context, _ string, _ string, _ oauth2.Requester) error {
-	return errCIBAPushTestRefresh
-}
-
-type cibaPushFailingHydratingStore struct {
-	*storage.HydratingMemoryStore
-	*cibaPushRollbackStore
-}
-
-func (s *cibaPushFailingHydratingStore) CreateRefreshTokenSession(_ context.Context, _ string, _ string, _ oauth2.Requester) error {
-	return errCIBAPushTestRefresh
 }
 
 func TestPushIssuanceFailureRollsBackAndFails(t *testing.T) {
@@ -384,16 +173,6 @@ func TestPushIssuanceFailureInJoinedTransactionReturnsError(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, oauth2.CIBAStatusPending, stored.GetStatus())
 	assert.Empty(t, memory.AccessTokens)
-}
-
-type cibaPushJoinedMemoryStore struct {
-	*storage.MemoryStore
-	*mock.MockTransactional
-}
-
-type cibaPushJoinedHydratingStore struct {
-	*storage.HydratingMemoryStore
-	*mock.MockTransactional
 }
 
 func TestPushApproveInJoinedTransactionLeavesDeliveryToTheOwner(t *testing.T) {
@@ -515,14 +294,6 @@ func TestPushDenyInJoinedTransactionLeavesDeliveryToTheOwner(t *testing.T) {
 	}
 }
 
-type cibaPushFailingNonTransactionalStore struct {
-	*storage.MemoryStore
-}
-
-func (s *cibaPushFailingNonTransactionalStore) CreateRefreshTokenSession(_ context.Context, _ string, _ string, _ oauth2.Requester) error {
-	return errCIBAPushTestRefresh
-}
-
 func TestPushIssuanceFailureWithoutTransactionNotifiesAndReturnsError(t *testing.T) {
 	scopes := oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOffline}
 
@@ -563,7 +334,6 @@ func TestPushIssuanceFailureWithoutTransactionNotifiesAndReturnsError(t *testing
 			assert.ErrorIs(t, result.IssuanceError, tc.cause)
 			assert.NoError(t, result.DeliveryError)
 
-			// The token sessions written before the failure stay persisted, but no token is delivered.
 			assert.Len(t, memory.AccessTokens, tc.access)
 			assert.Len(t, memory.RefreshTokens, tc.refresh)
 
@@ -577,22 +347,12 @@ func TestPushIssuanceFailureWithoutTransactionNotifiesAndReturnsError(t *testing
 			assert.Equal(t, "transaction_failed", body[consts.FormParameterError])
 			assert.NotContains(t, body, consts.AccessResponseAccessToken)
 
-			// The approval and the invalidation written before the failure are not rolled back.
 			stored, err := memory.GetCIBASessionByRequestID(t.Context(), cibaPushTestRequestID, openid.NewDefaultSession())
 			assert.ErrorIs(t, err, oauth2.ErrInvalidatedCIBASession)
 			require.NotNil(t, stored)
 			assert.Equal(t, oauth2.CIBAStatusApproved, stored.GetStatus())
 		})
 	}
-}
-
-// cibaPushNilNotifierConfig resolves no notifier, as a Configurator other than *oauth2.Config may.
-type cibaPushNilNotifierConfig struct {
-	*oauth2.Config
-}
-
-func (c *cibaPushNilNotifierConfig) GetBackChannelNotifier(_ context.Context) oauth2.BackChannelNotifier {
-	return nil
 }
 
 func TestPushApproveWithoutNotifierRecordsNothing(t *testing.T) {
@@ -661,15 +421,11 @@ func TestPushConcurrentApproveIssuesOnce(t *testing.T) {
 			)
 
 			for i := range requests {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					<-start
 
-					results[i], errs[i] = provider.ApproveBackChannelAuthentication(context.Background(), requests[i], newCIBAPushTestApproval())
-				}()
+					results[i], errs[i] = provider.ApproveBackChannelAuthentication(t.Context(), requests[i], newCIBAPushTestApproval())
+				})
 			}
 
 			close(start)
@@ -936,7 +692,6 @@ func TestPushApproveWithoutIDTokenFails(t *testing.T) {
 
 			authReqID := newCIBAPushTestRequest(t, provider, scopes)
 
-			// The memory stores are not transactional, so the recorded approval is not rolled back.
 			result, err := provider.ApproveBackChannelAuthentication(t.Context(), loadCIBAPushTestRequest(t, provider, scopes), newCIBAPushTestApproval())
 			assert.ErrorIs(t, err, oauth2.ErrServerError)
 			require.NotNil(t, result)
@@ -952,24 +707,6 @@ func TestPushApproveWithoutIDTokenFails(t *testing.T) {
 			assert.NotContains(t, body, consts.AccessResponseAccessToken)
 		})
 	}
-}
-
-type cibaDecisionRollbackMemoryStore struct {
-	*storage.MemoryStore
-	*cibaPushRollbackStore
-}
-
-type cibaDecisionRollbackHydratingStore struct {
-	*storage.HydratingMemoryStore
-	*cibaPushRollbackStore
-}
-
-var errCIBADecisionTestHandler = errors.New("openid connect session storage unavailable")
-
-type cibaFailingDecisionHandler struct{}
-
-func (cibaFailingDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, _ oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
-	return errCIBADecisionTestHandler
 }
 
 func TestPingDecisionHandlerFailureRollsBack(t *testing.T) {
@@ -1055,23 +792,6 @@ func TestPushSweepExpiresALoadedRequest(t *testing.T) {
 	}
 }
 
-// cibaPushCompetingDecisionHandler records a competing denial of the request in storage before the expiry is recorded,
-// as a decision which passed validation before the request expired would.
-type cibaPushCompetingDecisionHandler struct {
-	store     ciba.Storage
-	competing oauth2.BackChannelAuthenticationRequester
-}
-
-func (h *cibaPushCompetingDecisionHandler) HandleBackChannelAuthenticationDecision(ctx context.Context, request oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) (err error) {
-	if request.GetStatus() != oauth2.CIBAStatusExpired {
-		return nil
-	}
-
-	h.competing.SetStatus(oauth2.CIBAStatusDenied)
-
-	return h.store.DecideCIBASession(ctx, h.competing.GetAuthRequestIDSignature(), h.competing)
-}
-
 func TestExpireBackChannelAuthenticationRacesADecision(t *testing.T) {
 	t.Run("ShouldNotNotifyWhenADecisionIsRecordedFirst", func(t *testing.T) {
 		for _, sc := range cibaPushTestStores {
@@ -1084,7 +804,6 @@ func TestExpireBackChannelAuthenticationRacesADecision(t *testing.T) {
 
 				competing := loadCIBAPushTestRequest(t, provider, nil)
 
-				// The MemoryStore returns the stored session itself, so each copy is given its own.
 				request := loadCIBAPushTestRequest(t, provider, nil)
 				request.SetSession(request.GetSession().Clone())
 				request.GetSession().SetExpiresAt(oauth2.CIBAAuthRequestID, time.Now().Add(-time.Second))
@@ -1115,8 +834,6 @@ func TestExpireBackChannelAuthenticationRacesADecision(t *testing.T) {
 
 				newCIBAPushTestRequest(t, provider, oauth2.Arguments{consts.ScopeOpenID})
 
-				// The decision was loaded and validated while the request was unexpired.
-				// The MemoryStore returns the stored session itself, so each copy is given its own.
 				deciding := loadCIBAPushTestRequest(t, provider, nil)
 				deciding.SetSession(deciding.GetSession().Clone())
 				deciding.GetSession().SetExpiresAt(oauth2.CIBAAuthRequestID, time.Now().Add(time.Minute))
@@ -1139,7 +856,6 @@ func TestExpireBackChannelAuthenticationRacesADecision(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, oauth2.CIBAStatusExpired, stored.GetStatus())
 
-				// A repeated sweep with a stale pending copy sends nothing more.
 				expiring.SetStatus(oauth2.CIBAStatusPending)
 
 				_, err = provider.ExpireBackChannelAuthentication(t.Context(), expiring)
@@ -1159,7 +875,6 @@ func TestPushApproveCommitFailure(t *testing.T) {
 		notify bool
 		err    error
 	}{
-		// The memory stores write at once, so the approval persists whatever the commit returns.
 		{name: "ShouldReturnTransactionFailedWhenTheApprovalMayHavePersisted", commit: errors.New("connection lost"), notify: true, err: oauth2.ErrServerError},
 		{name: "ShouldSendNothingWhenACompetingDecisionWon", commit: oauth2.ErrSerializationFailure, err: oauth2.ErrInvalidRequest},
 	}
@@ -1212,7 +927,6 @@ func TestPushApproveCommitFailure(t *testing.T) {
 					assert.ErrorIs(t, result.IssuanceError, tc.commit)
 					assert.NoError(t, result.DeliveryError)
 
-					// Storage cannot tell this approval from a competing one, so the caller decides whether to deliver it.
 					assert.Empty(t, notifier.notifications)
 					require.NotNil(t, result.Notification)
 					assert.Equal(t, consts.CIBAModePush, result.Notification.Mode)
@@ -1263,7 +977,6 @@ func TestPushApproveCommitFailureWithACompetingDecision(t *testing.T) {
 			signature := competing.GetAuthRequestIDSignature()
 			pending := memory.CIBASessions[signature]
 
-			// The commit fails without persisting the approval, and a competing denial is recorded before the failure is.
 			tx.EXPECT().Commit(gomock.Any()).DoAndReturn(func(ctx context.Context) error {
 				memory.CIBASessions[signature] = pending
 				delete(memory.InvalidatedCIBASessions, signature)
@@ -1284,4 +997,226 @@ func TestPushApproveCommitFailureWithACompetingDecision(t *testing.T) {
 			assert.Equal(t, oauth2.CIBAStatusDenied, stored.GetStatus())
 		})
 	}
+}
+
+func newCIBAPushTestProvider(t *testing.T, store any, memory *storage.MemoryStore, notifier oauth2.BackChannelNotifier) (provider *oauth2.Fosite) {
+	t.Helper()
+
+	memory.Clients[cibaPushTestClientID] = &oauth2.DefaultCIBAClient{
+		BackChannelTokenDeliveryMode:          consts.CIBAModePush,
+		BackChannelClientNotificationEndpoint: cibaPushTestEndpoint,
+		DefaultClient: &oauth2.DefaultClient{
+			ID:         cibaPushTestClientID,
+			GrantTypes: oauth2.Arguments{consts.GrantTypeRefreshToken},
+			Scopes:     oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOffline},
+		},
+	}
+
+	config := &oauth2.Config{
+		GlobalSecret:        []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar"),
+		Issuer:              "https://op.example.com",
+		AccessTokenLifespan: time.Hour,
+		IDTokenLifespan:     time.Hour,
+		BackChannelNotifier: notifier,
+	}
+
+	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
+
+	composed := compose.Compose(
+		config,
+		store,
+		&compose.CommonStrategy{
+			CoreStrategy:               compose.NewOAuth2HMACStrategy(config),
+			OpenIDConnectTokenStrategy: compose.NewOpenIDConnectStrategy(nil, strategy, config),
+			Strategy:                   strategy,
+		},
+		compose.OAuth2RefreshTokenGrantFactory,
+		compose.OAuth2TokenIntrospectionFactory,
+		compose.CIBADecisionFactory,
+		compose.CIBATokenFactory,
+		compose.OpenIDConnectCIBAFactory,
+		compose.CIBAEndpointFactory,
+		compose.OpenIDConnectRefreshFactory,
+	)
+
+	provider, ok := composed.(*oauth2.Fosite)
+	require.True(t, ok)
+
+	return provider
+}
+
+func newCIBAPushTestRequest(t *testing.T, provider *oauth2.Fosite, scopes oauth2.Arguments) (authReqID string) {
+	t.Helper()
+
+	client, err := provider.Store.GetClient(t.Context(), cibaPushTestClientID)
+	require.NoError(t, err)
+
+	session := openid.NewDefaultSession()
+	session.Subject = "john"
+	session.Claims.Subject = "john"
+
+	request := oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID(cibaPushTestRequestID)
+	request.Client = client
+	request.DeliveryMode = consts.CIBAModePush
+	request.ClientNotificationToken = cibaPushTestToken
+	request.RequestedAt = time.Now().UTC()
+	request.RequestedScope = scopes
+	request.Session = session
+
+	response, err := provider.NewBackChannelAuthenticationResponse(t.Context(), request)
+	require.NoError(t, err)
+
+	require.NotEmpty(t, response.GetAuthRequestID())
+
+	return response.GetAuthRequestID()
+}
+
+func loadCIBAPushTestRequest(t *testing.T, provider *oauth2.Fosite, scopes oauth2.Arguments) oauth2.BackChannelAuthenticationRequester {
+	t.Helper()
+
+	loaded, err := provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), cibaPushTestRequestID, openid.NewDefaultSession())
+	require.NoError(t, err)
+
+	for _, scope := range scopes {
+		loaded.GrantScope(scope)
+	}
+
+	return loaded
+}
+
+func newCIBAPushTestApproval() *openid.DefaultSession {
+	approval := openid.NewDefaultSession()
+	approval.Subject = "john"
+	approval.Claims.Subject = "john"
+	approval.Claims.AuthTime = jwt.NewNumericDate(time.Now().Add(-time.Minute))
+
+	return approval
+}
+
+func decodeCIBAPushTestBody(t *testing.T, notification *oauth2.BackChannelNotification) (body map[string]any) {
+	t.Helper()
+
+	body = map[string]any{}
+	require.NoError(t, json.Unmarshal(notification.Body, &body))
+
+	return body
+}
+
+func leftHalfSHA256(value string) string {
+	sum := sha256.Sum256([]byte(value))
+
+	return base64.RawURLEncoding.EncodeToString(sum[:len(sum)/2])
+}
+
+type cibaPushRollbackStore struct {
+	*mock.MockTransactional
+
+	memory   *storage.MemoryStore
+	snapshot func()
+}
+
+func newCIBAPushRollbackStore(ctrl *gomock.Controller, memory *storage.MemoryStore) *cibaPushRollbackStore {
+	s := &cibaPushRollbackStore{MockTransactional: mock.NewMockTransactional(ctrl), memory: memory}
+
+	s.MockTransactional.EXPECT().BeginTX(gomock.Any()).DoAndReturn(func(ctx context.Context) (context.Context, error) {
+		cibaSessions, invalidated := maps.Clone(memory.CIBASessions), maps.Clone(memory.InvalidatedCIBASessions)
+		accessTokens, accessIDs := maps.Clone(memory.AccessTokens), maps.Clone(memory.AccessTokenRequestIDs)
+		refreshTokens, refreshIDs := maps.Clone(memory.RefreshTokens), maps.Clone(memory.RefreshTokenRequestIDs)
+		idSessions := maps.Clone(memory.IDSessions)
+
+		s.snapshot = func() {
+			memory.CIBASessions, memory.InvalidatedCIBASessions = cibaSessions, invalidated
+			memory.AccessTokens, memory.AccessTokenRequestIDs = accessTokens, accessIDs
+			memory.RefreshTokens, memory.RefreshTokenRequestIDs = refreshTokens, refreshIDs
+			memory.IDSessions = idSessions
+		}
+
+		return ctx, nil
+	}).Times(1)
+
+	s.MockTransactional.EXPECT().Rollback(gomock.Any()).DoAndReturn(func(_ context.Context) error {
+		s.snapshot()
+
+		return nil
+	}).Times(1)
+
+	s.MockTransactional.EXPECT().Commit(gomock.Any()).Times(0)
+
+	return s
+}
+
+type cibaPushFailingMemoryStore struct {
+	*storage.MemoryStore
+	*cibaPushRollbackStore
+}
+
+func (s *cibaPushFailingMemoryStore) CreateRefreshTokenSession(_ context.Context, _ string, _ string, _ oauth2.Requester) error {
+	return errCIBAPushTestRefresh
+}
+
+type cibaPushFailingHydratingStore struct {
+	*storage.HydratingMemoryStore
+	*cibaPushRollbackStore
+}
+
+func (s *cibaPushFailingHydratingStore) CreateRefreshTokenSession(_ context.Context, _ string, _ string, _ oauth2.Requester) error {
+	return errCIBAPushTestRefresh
+}
+
+type cibaPushJoinedMemoryStore struct {
+	*storage.MemoryStore
+	*mock.MockTransactional
+}
+
+type cibaPushJoinedHydratingStore struct {
+	*storage.HydratingMemoryStore
+	*mock.MockTransactional
+}
+
+type cibaPushFailingNonTransactionalStore struct {
+	*storage.MemoryStore
+}
+
+func (s *cibaPushFailingNonTransactionalStore) CreateRefreshTokenSession(_ context.Context, _ string, _ string, _ oauth2.Requester) error {
+	return errCIBAPushTestRefresh
+}
+
+type cibaPushNilNotifierConfig struct {
+	*oauth2.Config
+}
+
+func (c *cibaPushNilNotifierConfig) GetBackChannelNotifier(_ context.Context) oauth2.BackChannelNotifier {
+	return nil
+}
+
+type cibaDecisionRollbackMemoryStore struct {
+	*storage.MemoryStore
+	*cibaPushRollbackStore
+}
+
+type cibaDecisionRollbackHydratingStore struct {
+	*storage.HydratingMemoryStore
+	*cibaPushRollbackStore
+}
+
+type cibaFailingDecisionHandler struct{}
+
+func (cibaFailingDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, _ oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
+	return errCIBADecisionTestHandler
+}
+
+type cibaPushCompetingDecisionHandler struct {
+	store     ciba.Storage
+	competing oauth2.BackChannelAuthenticationRequester
+}
+
+func (h *cibaPushCompetingDecisionHandler) HandleBackChannelAuthenticationDecision(ctx context.Context, request oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) (err error) {
+	if request.GetStatus() != oauth2.CIBAStatusExpired {
+		return nil
+	}
+
+	h.competing.SetStatus(oauth2.CIBAStatusDenied)
+
+	return h.store.DecideCIBASession(ctx, h.competing.GetAuthRequestIDSignature(), h.competing)
 }

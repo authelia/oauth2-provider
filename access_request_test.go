@@ -64,8 +64,3 @@ func TestSanitizeRestoreRefreshTokenOriginalRequesterRestoresAuthorizationDetail
 	assert.Equal(t, original.GetRequestedAuthorizationDetails(), restored.GetRequestedAuthorizationDetails())
 	assert.Equal(t, original.GetGrantedAuthorizationDetails(), restored.GetGrantedAuthorizationDetails())
 }
-
-const (
-	testRARActionRead  = "read"
-	testRARActionWrite = "write"
-)

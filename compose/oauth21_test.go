@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -15,9 +14,7 @@ import (
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
-	"authelia.com/provider/oauth2/token/jwt"
 )
 
 func TestValidateOAuth21Profile(t *testing.T) {
@@ -182,7 +179,7 @@ func TestValidateOAuth21Profile(t *testing.T) {
 
 			composeOAuth21(t, config, tc.factories...)
 
-			err := ValidateOAuth21Profile(context.Background(), config)
+			err := ValidateOAuth21Profile(t.Context(), config)
 
 			if len(tc.expected) == 0 {
 				assert.NoError(t, err)
@@ -291,7 +288,7 @@ func TestValidateOAuth21ProfileClient(t *testing.T) {
 				maximum: tc.maximum,
 			}
 
-			err := ValidateOAuth21ProfileClient(context.Background(), config, client)
+			err := ValidateOAuth21ProfileClient(t.Context(), config, client)
 
 			if tc.expected == "" {
 				assert.NoError(t, err)
@@ -309,25 +306,10 @@ func TestValidateOAuth21ProfileWithoutTheProfile(t *testing.T) {
 	config.AuthorizeCodeLifespan = time.Hour
 	config.EnablePKCEPlainChallengeMethod = true
 
-	key := gen.MustRSAKey()
-
-	keyGetter := func(context.Context) (any, error) {
-		return key, nil
-	}
-
-	strategy := &jwt.DefaultStrategy{
-		Config: config,
-		Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-	}
-
 	Compose(
 		config,
 		storage.NewMemoryStore(),
-		&CommonStrategy{
-			CoreStrategy:               NewOAuth2HMACStrategy(config),
-			OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(keyGetter, strategy, config),
-			Strategy:                   strategy,
-		},
+		newTestCommonStrategy(config),
 		OAuth2AuthorizeExplicitFactory,
 		OAuth2AuthorizeImplicitFactory,
 		OAuth2RefreshTokenGrantFactory,
@@ -337,7 +319,7 @@ func TestValidateOAuth21ProfileWithoutTheProfile(t *testing.T) {
 		OAuth2PKCEFactory,
 	)
 
-	err := ValidateOAuth21Profile(context.Background(), config)
+	err := ValidateOAuth21Profile(t.Context(), config)
 	require.Error(t, err)
 
 	for _, expected := range []string{
@@ -361,7 +343,7 @@ func TestValidateOAuth21ProfileMissingHandlers(t *testing.T) {
 
 	config.AuthorizeEndpointHandlers = oauth2.AuthorizeEndpointHandlers{&hoauth2.AuthorizeExplicitGrantHandler{}}
 
-	err := ValidateOAuth21Profile(context.Background(), config)
+	err := ValidateOAuth21Profile(t.Context(), config)
 	require.Error(t, err)
 
 	for _, expected := range []string{
@@ -382,7 +364,7 @@ func TestValidateOAuth21ProfileWithoutTheAuthorizationCodeGrant(t *testing.T) {
 
 	Compose(config, storage.NewMemoryStore(), NewOAuth2HMACStrategy(config), OAuth2ClientCredentialsGrantFactory)
 
-	assert.NoError(t, ValidateOAuth21Profile(context.Background(), config))
+	assert.NoError(t, ValidateOAuth21Profile(t.Context(), config))
 }
 
 func TestApplyOAuth21Profile(t *testing.T) {
@@ -483,17 +465,6 @@ func newOAuth21Config() *oauth2.Config {
 func composeOAuth21(t *testing.T, config *oauth2.Config, extra ...Factory) oauth2.Provider {
 	t.Helper()
 
-	key := gen.MustRSAKey()
-
-	keyGetter := func(context.Context) (any, error) {
-		return key, nil
-	}
-
-	strategy := &jwt.DefaultStrategy{
-		Config: config,
-		Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-	}
-
 	factories := append([]Factory{
 		OAuth2AuthorizeExplicitFactory,
 		OAuth2ClientCredentialsGrantFactory,
@@ -524,11 +495,7 @@ func composeOAuth21(t *testing.T, config *oauth2.Config, extra ...Factory) oauth
 	return Compose(
 		config,
 		storage.NewMemoryStore(),
-		&CommonStrategy{
-			CoreStrategy:               NewOAuth2HMACStrategy(config),
-			OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(keyGetter, strategy, config),
-			Strategy:                   strategy,
-		},
+		newTestCommonStrategy(config),
 		factories...,
 	)
 }

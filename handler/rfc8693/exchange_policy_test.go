@@ -148,7 +148,6 @@ func TestExchangePolicy(t *testing.T) {
 					return
 				}
 
-				// RFC 8693 Section 2.2.2.
 				assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 				assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), tc.hint)
 			})

@@ -17,7 +17,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// RFC 9700 Section 4.11.2.
 func TestWriteAuthorizeErrorRedirectPolicy(t *testing.T) {
 	static := &DefaultClient{ID: "static", RedirectURIs: []string{"https://client.example.com/cb"}}
 	document := &redirectPolicyDocumentClient{DefaultClient: &DefaultClient{ID: "https://phish.example.com/client.json", RedirectURIs: []string{"https://phish.example.com/login"}}}

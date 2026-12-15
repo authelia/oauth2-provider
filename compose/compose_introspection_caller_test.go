@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,14 +19,6 @@ import (
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
-)
-
-const (
-	testIntrospectedClientID  = "app"
-	testIntrospectingClientID = "rs"
-	testIntrospectionEndpoint = "https://as.example.com/introspect"
-	testIntrospectionServed   = "https://rs-a.example.com"
-	testIntrospectionElsewise = "https://rs-b.example.com"
 )
 
 func TestIntrospectionCallerAuthorization(t *testing.T) {
@@ -87,14 +78,14 @@ func TestIntrospectionCallerAuthorization(t *testing.T) {
 			r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 			r.SetBasicAuth(testIntrospectingClientID, "rs-secret")
 
-			responder, err := provider.NewIntrospectionRequest(context.Background(), r, &oauth2.DefaultSession{})
+			responder, err := provider.NewIntrospectionRequest(t.Context(), r, &oauth2.DefaultSession{})
 
 			switch {
 			case tc.unauthorized:
 				assert.ErrorIs(t, err, oauth2.ErrAccessDenied)
 
 				rw := httptest.NewRecorder()
-				provider.WriteIntrospectionError(context.Background(), rw, nil, err)
+				provider.WriteIntrospectionError(t.Context(), rw, nil, err)
 
 				assert.Equal(t, http.StatusForbidden, rw.Code)
 				assert.Empty(t, rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -108,7 +99,7 @@ func TestIntrospectionCallerAuthorization(t *testing.T) {
 				assert.False(t, responder.IsActive())
 
 				rw := httptest.NewRecorder()
-				provider.WriteIntrospectionError(context.Background(), rw, nil, err)
+				provider.WriteIntrospectionError(t.Context(), rw, nil, err)
 
 				assert.Equal(t, http.StatusOK, rw.Code)
 				assert.JSONEq(t, `{"active":false}`, rw.Body.String())
@@ -162,7 +153,7 @@ func TestIntrospectionCallerAuthorizationUsesTheCurrentRegistration(t *testing.T
 			r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 			r.Header.Set(consts.HeaderAuthorization, "Bearer "+credential)
 
-			responder, err := provider.NewIntrospectionRequest(context.Background(), r, &oauth2.DefaultSession{})
+			responder, err := provider.NewIntrospectionRequest(t.Context(), r, &oauth2.DefaultSession{})
 
 			switch {
 			case tc.unauthorized:
@@ -190,7 +181,6 @@ func TestIntrospectionCallerAuthorizationWithoutAClient(t *testing.T) {
 
 		provider := Compose(config, store, strategy, OAuth2TokenIntrospectionFactory)
 
-		// A credential issued without client authentication records a client without an ID.
 		credential := newIntrospectionTestToken(t, store, strategy, "caller", &oauth2.DefaultClient{}, []string{testIntrospectionEndpoint}, []string{consts.ScopeIntrospection})
 		token := newIntrospectionTestToken(t, store, strategy, "introspected", &oauth2.DefaultClient{ID: testIntrospectedClientID}, nil, nil)
 
@@ -198,7 +188,7 @@ func TestIntrospectionCallerAuthorizationWithoutAClient(t *testing.T) {
 		r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 		r.Header.Set(consts.HeaderAuthorization, "Bearer "+credential)
 
-		responder, err := provider.NewIntrospectionRequest(context.Background(), r, &oauth2.DefaultSession{})
+		responder, err := provider.NewIntrospectionRequest(t.Context(), r, &oauth2.DefaultSession{})
 
 		if enforce {
 			assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
@@ -239,4 +229,6 @@ func (c *introspectionTestClient) GetIntrospectionPermitted() bool { return c.pe
 
 func (c *introspectionTestClient) GetIntrospectionAudience() []string { return c.audience }
 
-var _ oauth2.IntrospectionClient = (*introspectionTestClient)(nil)
+var (
+	_ oauth2.IntrospectionClient = (*introspectionTestClient)(nil)
+)

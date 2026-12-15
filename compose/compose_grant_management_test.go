@@ -53,11 +53,11 @@ func TestGrantManagementFactory(t *testing.T) {
 	t.Run("ShouldRegisterTheHandlerInEveryListItImplements", func(t *testing.T) {
 		_, _, config := newGrantManagementProvider(t, true)
 
-		assert.True(t, grantManagementRegistered(config.AuthorizeEndpointBindingHandlers))
-		assert.True(t, grantManagementRegistered(config.RFC8628DeviceAuthorizeEndpointBindingHandlers))
-		assert.True(t, grantManagementRegistered(config.BackChannelAuthenticationEndpointBindingHandlers))
-		assert.True(t, grantManagementRegistered(config.BackChannelAuthenticationDecisionHandlers))
-		assert.True(t, grantManagementRegistered(config.TokenEndpointBindingHandlers))
+		assert.True(t, registered[*grantmgmt.Handler](config.AuthorizeEndpointBindingHandlers))
+		assert.True(t, registered[*grantmgmt.Handler](config.RFC8628DeviceAuthorizeEndpointBindingHandlers))
+		assert.True(t, registered[*grantmgmt.Handler](config.BackChannelAuthenticationEndpointBindingHandlers))
+		assert.True(t, registered[*grantmgmt.Handler](config.BackChannelAuthenticationDecisionHandlers))
+		assert.True(t, registered[*grantmgmt.Handler](config.TokenEndpointBindingHandlers))
 	})
 
 	t.Run("ShouldNotBePartOfComposeAllEnabled", func(t *testing.T) {
@@ -68,11 +68,11 @@ func TestGrantManagementFactory(t *testing.T) {
 
 		_ = ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-		assert.False(t, grantManagementRegistered(config.AuthorizeEndpointBindingHandlers))
-		assert.False(t, grantManagementRegistered(config.RFC8628DeviceAuthorizeEndpointBindingHandlers))
-		assert.False(t, grantManagementRegistered(config.BackChannelAuthenticationEndpointBindingHandlers))
-		assert.False(t, grantManagementRegistered(config.BackChannelAuthenticationDecisionHandlers))
-		assert.False(t, grantManagementRegistered(config.TokenEndpointBindingHandlers))
+		assert.False(t, registered[*grantmgmt.Handler](config.AuthorizeEndpointBindingHandlers))
+		assert.False(t, registered[*grantmgmt.Handler](config.RFC8628DeviceAuthorizeEndpointBindingHandlers))
+		assert.False(t, registered[*grantmgmt.Handler](config.BackChannelAuthenticationEndpointBindingHandlers))
+		assert.False(t, registered[*grantmgmt.Handler](config.BackChannelAuthenticationDecisionHandlers))
+		assert.False(t, registered[*grantmgmt.Handler](config.TokenEndpointBindingHandlers))
 	})
 
 	t.Run("ShouldPrecedeTheCIBADecisionHandler", func(t *testing.T) {
@@ -89,7 +89,7 @@ func TestGrantManagementFactory(t *testing.T) {
 		config := &oauth2.Config{GlobalSecret: []byte("some-cool-secret-that-is-32bytes")}
 
 		assert.Panics(t, func() {
-			_ = Compose(config, storage.NewMemoryStore(), newCIBATestStrategy(config), append(CIBAFactories(), GrantManagementFactory)...)
+			_ = Compose(config, storage.NewMemoryStore(), newTestCommonStrategy(config), append(CIBAFactories(), GrantManagementFactory)...)
 		})
 	})
 }
@@ -222,7 +222,7 @@ func TestGrantMergeRevokesPriorRefreshTokens(t *testing.T) {
 func TestGrantMergeDoesNotGrantOpenIDWhenNotRequested(t *testing.T) {
 	for _, sc := range grantManagementTestStores {
 		t.Run(sc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			store, memory := sc.new()
 
@@ -273,7 +273,6 @@ func TestGrantMergeDoesNotGrantOpenIDWhenNotRequested(t *testing.T) {
 			id, ok := created.GetExtra(consts.AccessResponseGrantID).(string)
 			require.True(t, ok)
 
-			// The merged authorization does not request 'openid', so it is not an authentication request (Section 5.2).
 			merged := issue(url.Values{
 				consts.FormParameterScope:                 []string{"write"},
 				consts.FormParameterGrantManagementAction: []string{"merge"},
@@ -553,7 +552,7 @@ func TestMergeReachesRefreshedTokens(t *testing.T) {
 
 	for _, sc := range grantManagementTestStores {
 		t.Run(sc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			store, memory := sc.new()
 
@@ -667,7 +666,7 @@ func TestGrantManagementBackChannelApproval(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
-					ctx := context.Background()
+					ctx := t.Context()
 
 					store, memory := sc.new()
 
@@ -831,7 +830,7 @@ func TestGrantManagementRequestValidation(t *testing.T) {
 			t.Run("AuthorizationRequest", func(t *testing.T) {
 				provider, _, _ := newGrantManagementProvider(t, tc.factory)
 
-				_, err := provider.NewAuthorizeRequest(context.Background(), newGrantManagementAuthorizeRequest(unknown))
+				_, err := provider.NewAuthorizeRequest(t.Context(), newGrantManagementAuthorizeRequest(unknown))
 
 				check(t, err)
 			})
@@ -839,7 +838,7 @@ func TestGrantManagementRequestValidation(t *testing.T) {
 			t.Run("PushedAuthorizationRequest", func(t *testing.T) {
 				provider, _, _ := newGrantManagementProvider(t, tc.factory)
 
-				_, err := provider.NewPushedAuthorizeRequest(context.Background(), newGrantManagementPushedRequest(unknown))
+				_, err := provider.NewPushedAuthorizeRequest(t.Context(), newGrantManagementPushedRequest(unknown))
 
 				check(t, err)
 			})
@@ -855,7 +854,7 @@ func TestGrantManagementRequestValidation(t *testing.T) {
 
 				r := httptest.NewRequest(http.MethodGet, "https://as.example.com/authorize?"+form.Encode(), nil)
 
-				requester, err := provider.NewAuthorizeRequest(context.Background(), r)
+				requester, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 				check(t, err)
 
@@ -871,7 +870,7 @@ func TestGrantManagementRequestValidation(t *testing.T) {
 					consts.FormParameterRequest: []string{signGrantManagementRequestObject(t, unknown)},
 				}
 
-				_, err := provider.NewPushedAuthorizeRequest(context.Background(), newGrantManagementClientRequest("https://as.example.com/par", form))
+				_, err := provider.NewPushedAuthorizeRequest(t.Context(), newGrantManagementClientRequest("https://as.example.com/par", form))
 
 				check(t, err)
 			})
@@ -891,7 +890,7 @@ func TestGrantManagementRequestValidationThroughRequestURI(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			provider, store, _ := newGrantManagementProvider(t, true)
 
@@ -951,10 +950,10 @@ func TestGrantManagementDeviceAuthorizationRequest(t *testing.T) {
 				consts.FormParameterGrantManagementAction: []string{"create"},
 			}
 
-			requester, err := provider.NewRFC862DeviceAuthorizeRequest(context.Background(), newGrantManagementClientRequest("https://as.example.com/device", form))
+			requester, err := provider.NewRFC862DeviceAuthorizeRequest(t.Context(), newGrantManagementClientRequest("https://as.example.com/device", form))
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
-			_, err = provider.NewRFC862DeviceAuthorizeResponse(context.Background(), requester, &oauth2.DefaultSession{})
+			_, err = provider.NewRFC862DeviceAuthorizeResponse(t.Context(), requester, &oauth2.DefaultSession{})
 
 			if tc.err == nil {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -976,7 +975,7 @@ func TestGrantManagementBackChannelApprovalRetry(t *testing.T) {
 
 	for _, sc := range grantManagementTestStores {
 		t.Run(sc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			store, memory := sc.new()
 
@@ -1077,7 +1076,7 @@ func TestGrantManagementPushMergeIssuesForTheTargetsOfTheRequest(t *testing.T) {
 	for _, sc := range grantManagementTestStores {
 		for _, granted := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/Granted=%t", sc.name, granted), func(t *testing.T) {
-				ctx := context.Background()
+				ctx := t.Context()
 
 				store, memory := sc.new()
 
@@ -1139,7 +1138,6 @@ func TestGrantManagementPushMergeIssuesForTheTargetsOfTheRequest(t *testing.T) {
 					require.Len(t, notifier.notifications, 1)
 					assert.Contains(t, string(notifier.notifications[0].Body), `"error":"transaction_failed"`)
 
-					// The approval cannot be rolled back as the store is not transactional.
 					stored, err := provider.(*oauth2.Fosite).Store.(oauth2.CIBADecisionStorage).GetCIBASessionByRequestID(ctx, request.GetID(), openid.NewDefaultSession())
 					require.NoError(t, err)
 					assert.Equal(t, oauth2.CIBAStatusApproved, stored.GetStatus())
@@ -1159,53 +1157,6 @@ func TestGrantManagementPushMergeIssuesForTheTargetsOfTheRequest(t *testing.T) {
 			})
 		}
 	}
-}
-
-const (
-	grantManagementClientID     = "grant-client"
-	grantManagementClientSecret = "grant-client-secret"
-	grantManagementRedirectURI  = "https://client.example.com/cb"
-)
-
-var grantManagementClientKey = gen.MustRSAKey()
-
-type grantManagementRejectingBinder struct {
-	err error
-}
-
-func (b *grantManagementRejectingBinder) BindAccessRequest(context.Context, oauth2.AccessRequester) error {
-	return b.err
-}
-
-func (b *grantManagementRejectingBinder) PopulateBoundTokenEndpointResponse(context.Context, oauth2.AccessRequester, oauth2.AccessResponder) error {
-	return nil
-}
-
-type grantManagementFailingDecisionHandler struct {
-	err   error
-	calls int
-}
-
-func (h *grantManagementFailingDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, _ oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
-	h.calls++
-
-	return h.err
-}
-
-var grantManagementTestStores = []struct {
-	name string
-	new  func() (any, *storage.MemoryStore)
-}{
-	{"MemoryStore", func() (any, *storage.MemoryStore) {
-		store := storage.NewMemoryStore()
-
-		return store, store
-	}},
-	{"HydratingMemoryStore", func() (any, *storage.MemoryStore) {
-		store := storage.NewHydratingMemoryStore()
-
-		return store, store.MemoryStore
-	}},
 }
 
 func TestGrantMergeLimitsTheScopesOfAnAccessTokenToItsTargets(t *testing.T) {
@@ -1251,7 +1202,6 @@ func TestGrantMergeLimitsTheScopesOfAnAccessTokenToItsTargets(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, oauth2.Arguments{"offline_access", "read"}, requester.GetGrantedScopes())
 
-				// The refresh token stays bound to the whole grant.
 				refresh := grantManagementRefreshToken(t, merged)
 
 				for _, tc := range []struct{ target, scope string }{{b, "write offline_access"}, {a, "offline_access read"}} {
@@ -1312,7 +1262,6 @@ func TestGrantMergeRequiresATargetWhenNoScopeAppliesToAll(t *testing.T) {
 			_, err := flow.exchange(form)
 			require.ErrorIs(t, err, oauth2.ErrInvalidTarget)
 
-			// The refusal changes neither the code nor the grant.
 			grant, err := flow.memory.GetGrant(flow.ctx, grantID)
 			require.NoError(t, err)
 			assert.Equal(t, []string{first}, grant.RequestIDs())
@@ -1468,14 +1417,6 @@ func TestGrantMergeRetriedAfterAFailedAuthorizationKeepsTheTargets(t *testing.T)
 	}
 }
 
-type grantManagementFailingAuthorizeHandler struct {
-	oauth2.AuthorizeEndpointHandler
-}
-
-func (grantManagementFailingAuthorizeHandler) HandleAuthorizeEndpointRequest(context.Context, oauth2.AuthorizeRequester, oauth2.AuthorizeResponder) error {
-	return oauth2.ErrServerError
-}
-
 func TestGrantReplaceKeepsTheNewestApproval(t *testing.T) {
 	for _, sc := range grantManagementTestStores {
 		for _, newestFirst := range []bool{false, true} {
@@ -1528,6 +1469,37 @@ func TestGrantReplaceKeepsTheNewestApproval(t *testing.T) {
 	}
 }
 
+type grantManagementRejectingBinder struct {
+	err error
+}
+
+func (b *grantManagementRejectingBinder) BindAccessRequest(context.Context, oauth2.AccessRequester) error {
+	return b.err
+}
+
+func (b *grantManagementRejectingBinder) PopulateBoundTokenEndpointResponse(context.Context, oauth2.AccessRequester, oauth2.AccessResponder) error {
+	return nil
+}
+
+type grantManagementFailingDecisionHandler struct {
+	err   error
+	calls int
+}
+
+func (h *grantManagementFailingDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, _ oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
+	h.calls++
+
+	return h.err
+}
+
+type grantManagementFailingAuthorizeHandler struct {
+	oauth2.AuthorizeEndpointHandler
+}
+
+func (grantManagementFailingAuthorizeHandler) HandleAuthorizeEndpointRequest(context.Context, oauth2.AuthorizeRequester, oauth2.AuthorizeResponder) error {
+	return oauth2.ErrServerError
+}
+
 type grantManagementFlow struct {
 	t        *testing.T
 	ctx      context.Context
@@ -1542,7 +1514,7 @@ func newGrantManagementFlow(t *testing.T, stores func() (any, *storage.MemorySto
 
 	return &grantManagementFlow{
 		t:      t,
-		ctx:    context.Background(),
+		ctx:    t.Context(),
 		memory: memory,
 		provider: newGrantManagementFlowProvider(t, store, memory,
 			OAuth2AuthorizeExplicitFactory,
@@ -1657,7 +1629,7 @@ func newGrantManagementFlowProvider(t *testing.T, store any, memory *storage.Mem
 		},
 	}
 
-	provider := Compose(config, store, newCIBATestStrategy(config), factories...)
+	provider := Compose(config, store, newTestCommonStrategy(config), factories...)
 
 	memory.Clients[grantManagementClientID] = &oauth2.DefaultCIBAClient{
 		BackChannelTokenDeliveryMode: consts.CIBAModePoll,
@@ -1730,16 +1702,6 @@ func newGrantManagementProvider(t *testing.T, factory bool) (oauth2.Provider, *s
 	}
 
 	return provider, store, config
-}
-
-func grantManagementRegistered[H any](handlers []H) bool {
-	for _, h := range handlers {
-		if _, ok := any(h).(*grantmgmt.Handler); ok {
-			return true
-		}
-	}
-
-	return false
 }
 
 func newGrantManagementAuthorizeForm(extra url.Values) url.Values {

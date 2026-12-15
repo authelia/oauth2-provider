@@ -78,7 +78,7 @@ func TestIDTokenSubjectTokenIssuer(t *testing.T) {
 				consts.ClaimIssuedAt:       time.Now().Unix(),
 			})
 
-			err := newIDTokenSubjectHandler(config, strategy, store).HandleTokenEndpointRequest(t.Context(), newIDTokenSubjectRequest(client, token))
+			err := newIDTokenSubjectHandler(config, strategy, store).HandleTokenEndpointRequest(t.Context(), newIDTokenSubjectRequest(t, client, token))
 
 			if tc.expected == "" {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -111,7 +111,7 @@ func TestIDTokenSubjectTokenSignedWithClientSecretIsRefused(t *testing.T) {
 	}, jwt.WithIDTokenClient(client))
 	require.NoError(t, err)
 
-	err = newIDTokenSubjectHandler(config, strategy, store).HandleTokenEndpointRequest(t.Context(), newIDTokenSubjectRequest(client, token))
+	err = newIDTokenSubjectHandler(config, strategy, store).HandleTokenEndpointRequest(t.Context(), newIDTokenSubjectRequest(t, client, token))
 
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 }
@@ -173,14 +173,14 @@ func TestCustomJWTIsNotAcceptedAsIDTokenSubjectToken(t *testing.T) {
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
-			err = newIDTokenSubjectHandler(config, strategy, store).HandleTokenEndpointRequest(t.Context(), newIDTokenSubjectRequest(client, response.AccessToken))
+			err = newIDTokenSubjectHandler(config, strategy, store).HandleTokenEndpointRequest(t.Context(), newIDTokenSubjectRequest(t, client, response.AccessToken))
 
 			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Claim 'iss' from token must match the 'https://as.example.com'.")
 		})
 	}
 }
 
-func newIDTokenSubjectHandler(config *oauth2.Config, strategy jwt.Strategy, store *storage.MemoryStore) *IDTokenTypeHandler {
+func newIDTokenSubjectHandler(config *oauth2.Config, strategy jwt.Strategy, store Storage) *IDTokenTypeHandler {
 	return &IDTokenTypeHandler{
 		Config:             config,
 		Strategy:           strategy,
@@ -190,18 +190,11 @@ func newIDTokenSubjectHandler(config *oauth2.Config, strategy jwt.Strategy, stor
 	}
 }
 
-func newIDTokenSubjectRequest(client oauth2.Client, token string) *oauth2.AccessRequest {
-	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: client,
-			Form: url.Values{
-				consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693IDToken},
-				consts.FormParameterSubjectToken:     {token},
-			},
-			Session: newSpecSession("peter"),
-		},
-	}
+func newIDTokenSubjectRequest(t *testing.T, client oauth2.Client, token string) *oauth2.AccessRequest {
+	t.Helper()
+
+	return newExchangeRequest(t, client, newSpecSession("peter"), url.Values{
+		consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693IDToken},
+		consts.FormParameterSubjectToken:     {token},
+	})
 }

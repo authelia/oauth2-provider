@@ -22,123 +22,6 @@ import (
 	"authelia.com/provider/oauth2/ssfreceiver"
 )
 
-const (
-	testOtherPushURL    = "https://rx.example.com/push/2"
-	testOtherPushSecret = "Bearer bmV3LXB1c2gtc2VjcmV0"
-)
-
-// testStreamChange is an update or a replace of the stream of a record.
-type testStreamChange struct {
-	name   string
-	method string
-	change func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error)
-}
-
-func testStreamChanges() []testStreamChange {
-	return []testStreamChange{
-		{
-			name:   "Update",
-			method: http.MethodPatch,
-			change: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error) {
-				description := "new"
-
-				return receiver.UpdateStream(ctx, issuer, testStreamID, ssfreceiver.StreamUpdate{Description: &description})
-			},
-		},
-		{
-			name:   "Replace",
-			method: http.MethodPut,
-			change: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error) {
-				return receiver.ReplaceStream(ctx, issuer, testStreamID, ssfreceiver.StreamReplacement{
-					Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testPushSecret},
-					EventsRequested: []string{testEventType2, testEventType3, testEventType4},
-					Description:     "new",
-				})
-			},
-		},
-	}
-}
-
-// newTestStreamRecord returns the record of a push stream of the Transmitter, with every member the Transmitter
-// supplied and every member a change must keep.
-func newTestStreamRecord(issuer string) *ssfreceiver.StreamRecord {
-	return &ssfreceiver.StreamRecord{
-		Issuer:                  issuer,
-		StreamID:                testStreamID,
-		Audience:                []string{testStreamAudience},
-		Delivery:                oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testPushSecret},
-		EventsRequested:         []string{testEventType2, testEventType3, testEventType4},
-		Description:             "old",
-		EventsSupported:         []string{testEventType2, testEventType3},
-		EventsDelivered:         []string{testEventType2, testEventType3},
-		Status:                  oauth2.SSFStreamStatusPaused,
-		StatusReason:            "maintenance",
-		State:                   ssfreceiver.StreamRecordActive,
-		VerificationState:       "state-1",
-		VerificationRequestedAt: time.Unix(1700000000, 0).UTC(),
-		VerifiedAt:              time.Unix(1600000000, 0).UTC(),
-		MinVerificationInterval: 60,
-		InactivityTimeout:       3600,
-	}
-}
-
-func newTestPollStreamRecord(tx *testStreamTransmitter) *ssfreceiver.StreamRecord {
-	record := newTestStreamRecord(tx.URL)
-
-	record.Delivery = oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll, EndpointURL: tx.URL + "/poll"}
-
-	return record
-}
-
-// testUnreadResponse arranges for the Transmitter to answer with a 200 whose body the Receiver can not read.
-type testUnreadResponse struct {
-	name    string
-	arrange func(t *testing.T, tx *testStreamTransmitter, receiver *ssfreceiver.Receiver)
-}
-
-func testUnreadResponses() []testUnreadResponse {
-	return []testUnreadResponse{
-		{
-			name: "ShouldTreatTooLargeBodyAsApplied",
-			arrange: func(t *testing.T, tx *testStreamTransmitter, receiver *ssfreceiver.Receiver) {
-				t.Helper()
-
-				// The metadata is read before the limit is lowered.
-				_, err := receiver.Discover(t.Context(), tx.URL)
-				require.NoError(t, err)
-
-				receiver.Config.MaxResponseBytes = 8
-
-				tx.answer(http.StatusOK, tx.configuration(nil))
-			},
-		},
-		{
-			name: "ShouldTreatTruncatedBodyAsApplied",
-			arrange: func(_ *testing.T, tx *testStreamTransmitter, _ *ssfreceiver.Receiver) {
-				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-					conn, buffer, err := w.(http.Hijacker).Hijack()
-					if err != nil {
-						return
-					}
-
-					_, _ = buffer.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
-					_ = buffer.Flush()
-					_ = conn.Close()
-				})
-			},
-		},
-	}
-}
-
-func requireStreamRecord(t *testing.T, store ssfreceiver.Storage, expected *ssfreceiver.StreamRecord) {
-	t.Helper()
-
-	stored, err := store.GetSSFReceiverStream(t.Context(), expected.Issuer, expected.StreamID)
-	require.NoError(t, err)
-
-	assert.Equal(t, expected, stored)
-}
-
 func TestReceiverUpdateStream(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -185,13 +68,8 @@ func TestReceiverUpdateStream(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
+						tx, receiver, record := newTestStoredStream(t, st)
 
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-						// The response has what the Transmitter kept of the request, which is not what is stored.
 						tx.answer(http.StatusOK, tx.configuration(map[string]any{
 							"events_requested":   []string{testEventType2},
 							"events_delivered":   []string{testEventType2},
@@ -212,8 +90,6 @@ func TestReceiverUpdateStream(t *testing.T) {
 						assert.JSONEq(t, tc.body, call.body)
 						assert.Equal(t, []string{oauth2.ScopeSSFManage}, tx.requestedScopes())
 
-						// The Transmitter-Supplied members are stored from the response, and the status and the
-						// verification are kept.
 						record.EventsDelivered = []string{testEventType2}
 						record.EventsSupported = []string{testEventType2}
 						record.MinVerificationInterval = 0
@@ -244,11 +120,7 @@ func TestReceiverUpdateStream(t *testing.T) {
 			})
 
 			t.Run("ShouldSendChangedPushDelivery", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, _ := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, tx.configuration(map[string]any{"delivery": map[string]any{"method": oauth2.SSFDeliveryMethodPush, "endpoint_url": testOtherPushURL}}))
 
@@ -262,7 +134,6 @@ func TestReceiverUpdateStream(t *testing.T) {
 
 				assert.Equal(t, delivery, updated.Delivery)
 
-				// The update shares no memory with the stored record.
 				delivery.AuthorizationHeader = "mutated"
 
 				stored, err := receiver.Store.GetSSFReceiverStreamByPushEndpoint(t.Context(), testOtherPushURL)
@@ -276,11 +147,7 @@ func TestReceiverUpdateStream(t *testing.T) {
 			})
 
 			t.Run("ShouldStoreThePollEndpointWhenTheDeliveryBecomesPoll", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, tx.configuration(map[string]any{"delivery": tx.pollDelivery()}))
 
@@ -292,7 +159,6 @@ func TestReceiverUpdateStream(t *testing.T) {
 				require.Len(t, tx.received(), 1)
 				assert.JSONEq(t, `{"stream_id":"`+testStreamID+`","delivery":{"method":"urn:ietf:rfc:8936"}}`, tx.received()[0].body)
 
-				// The secret of the push delivery is not kept for a poll stream.
 				assert.Equal(t, oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll, EndpointURL: tx.URL + "/poll"}, updated.Delivery)
 
 				record.Delivery = updated.Delivery
@@ -314,11 +180,7 @@ func TestReceiverUpdateStream(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						updated, err := receiver.UpdateStream(t.Context(), tx.URL, testStreamID, tc.update)
 
@@ -338,11 +200,7 @@ func TestReceiverReplaceStream(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
 			t.Run("ShouldSendFullDeliveryOnReplace", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, tx.configuration(map[string]any{
 					"delivery":         map[string]any{"method": oauth2.SSFDeliveryMethodPush, "endpoint_url": testOtherPushURL},
@@ -363,7 +221,6 @@ func TestReceiverReplaceStream(t *testing.T) {
 
 				call := tx.received()[0]
 
-				// SSF Section 8.1.1.4: a missing member is deleted, so the secret is sent again.
 				assert.Equal(t, http.MethodPut, call.method)
 				assert.Empty(t, call.query)
 				assert.JSONEq(t, `{"stream_id":"`+testStreamID+`","delivery":{"method":"urn:ietf:rfc:8935","endpoint_url":"`+testOtherPushURL+`","authorization_header":"`+testOtherPushSecret+`"},"events_requested":["`+testEventType3+`","`+testEventType4+`"],"description":"Stream for Receiver C"}`, call.body)
@@ -378,18 +235,13 @@ func TestReceiverReplaceStream(t *testing.T) {
 
 				assert.Equal(t, record, replaced)
 
-				// The replacement shares no memory with the stored record.
 				replacement.EventsRequested[0] = "mutated"
 
 				requireStreamRecord(t, receiver.Store, record)
 			})
 
 			t.Run("ShouldSendTheStoredDeliveryAgain", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 
 				tx.answer(http.StatusOK, tx.configuration(nil))
 
@@ -399,7 +251,6 @@ func TestReceiverReplaceStream(t *testing.T) {
 				_, err = receiver.ReplaceStream(t.Context(), tx.URL, testStreamID, ssfreceiver.StreamReplacement{Delivery: stored.Delivery})
 				require.NoError(t, err)
 
-				// The 'events_requested' and the 'description' are not sent, which asks for them to be deleted.
 				require.Len(t, tx.received(), 1)
 				assert.JSONEq(t, `{"stream_id":"`+testStreamID+`","delivery":{"method":"urn:ietf:rfc:8935","endpoint_url":"`+testPushURL+`","authorization_header":"`+testPushSecret+`"}}`, tx.received()[0].body)
 
@@ -420,7 +271,6 @@ func TestReceiverReplaceStream(t *testing.T) {
 
 				tx.answer(http.StatusOK, tx.configuration(map[string]any{"delivery": map[string]any{"method": oauth2.SSFDeliveryMethodPoll, "endpoint_url": tx.URL + "/poll/2"}}))
 
-				// The delivery of the record is given back as it was read, with the endpoint URL of the Transmitter.
 				replaced, err := receiver.ReplaceStream(t.Context(), tx.URL, testStreamID, ssfreceiver.StreamReplacement{
 					Delivery:        record.Delivery,
 					EventsRequested: []string{testEventType2},
@@ -453,11 +303,7 @@ func TestReceiverReplaceStream(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						replaced, err := receiver.ReplaceStream(t.Context(), tx.URL, testStreamID, tc.replacement)
 
@@ -507,13 +353,8 @@ func TestReceiverChangeStreamRefusedResponse(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
+						tx, receiver, record := newTestStoredStream(t, st)
 
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-						// The Transmitter rotated the secret and answers with a configuration which is refused.
 						tx.answer(http.StatusOK, tx.configuration(map[string]any{
 							"iss":                "https://other.example.com",
 							"delivery":           map[string]any{"method": oauth2.SSFDeliveryMethodPush, "endpoint_url": testOtherPushURL},
@@ -529,8 +370,6 @@ func TestReceiverChangeStreamRefusedResponse(t *testing.T) {
 						require.ErrorIs(t, err, ssfreceiver.ErrIssuerMismatch)
 						assert.NotContains(t, err.Error(), testOtherPushSecret)
 
-						// The record has the secret the Transmitter now sends, and its Transmitter-Supplied members
-						// as they were.
 						record.Delivery = delivery
 
 						tc.stored(record)
@@ -559,7 +398,6 @@ func TestReceiverChangeStreamRefusedResponse(t *testing.T) {
 				_, err := receiver.ReplaceStream(t.Context(), tx.URL, testStreamID, ssfreceiver.StreamReplacement{Delivery: oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll}, Description: "replaced"})
 				require.ErrorIs(t, err, ssfreceiver.ErrStreamChangeApplied)
 
-				// The endpoint URL is supplied by the Transmitter, so the one of the record is kept.
 				record.EventsRequested = nil
 				record.Description = "replaced"
 
@@ -567,15 +405,10 @@ func TestReceiverChangeStreamRefusedResponse(t *testing.T) {
 			})
 
 			t.Run("ShouldReturnAppliedWhenTheRecordIsNotStored", func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, _ := newTestStoredStream(t, st)
 
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-					// The record is gone by the time the Transmitter answers.
-					_ = receiver.Store.DeleteSSFReceiverStream(context.Background(), tx.URL, testStreamID)
+					_ = receiver.Store.DeleteSSFReceiverStream(t.Context(), tx.URL, testStreamID)
 
 					writeTestStream(w, http.StatusOK, tx.configuration(nil))
 				})
@@ -590,17 +423,12 @@ func TestReceiverChangeStreamRefusedResponse(t *testing.T) {
 	}
 }
 
-// TestReceiverChangeStream has what an update and a replace share.
 func TestReceiverChangeStream(t *testing.T) {
 	for _, st := range testStores() {
 		for _, change := range testStreamChanges() {
 			t.Run(st.name+"/"+change.name, func(t *testing.T) {
 				t.Run("ShouldCheckIssuerOnUpdateAndReplace", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
-
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+					tx, receiver, record := newTestStoredStream(t, st)
 
 					tx.answer(http.StatusOK, tx.configuration(map[string]any{"iss": "https://other.example.com", "events_delivered": []string{testEventType4}}))
 
@@ -615,7 +443,6 @@ func TestReceiverChangeStream(t *testing.T) {
 					require.Len(t, tx.received(), 1)
 					assert.Equal(t, change.method, tx.received()[0].method)
 
-					// The Transmitter applied the change, so what was sent is stored, and nothing of the response is.
 					record.Description = "new"
 
 					requireStreamRecord(t, receiver.Store, record)
@@ -624,11 +451,7 @@ func TestReceiverChangeStream(t *testing.T) {
 				t.Run("ShouldStoreSentMembersWhenResponseIsNotRead", func(t *testing.T) {
 					for _, unread := range testUnreadResponses() {
 						t.Run(unread.name, func(t *testing.T) {
-							tx := newTestStreamTransmitter(t)
-							receiver := tx.receiver(st)
-							record := newTestStreamRecord(tx.URL)
-
-							require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+							tx, receiver, record := newTestStoredStream(t, st)
 
 							unread.arrange(t, tx, receiver)
 
@@ -639,7 +462,6 @@ func TestReceiverChangeStream(t *testing.T) {
 
 							require.Len(t, tx.received(), 1)
 
-							// The 200 means the Transmitter applied the change, so what was sent is stored.
 							record.Description = "new"
 
 							requireStreamRecord(t, receiver.Store, record)
@@ -648,11 +470,7 @@ func TestReceiverChangeStream(t *testing.T) {
 				})
 
 				t.Run("ShouldKeepRecordWhenRequestIsNotAnswered", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
-
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+					tx, receiver, record := newTestStoredStream(t, st)
 
 					tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 						if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
@@ -662,7 +480,6 @@ func TestReceiverChangeStream(t *testing.T) {
 
 					changed, err := change.change(t.Context(), receiver, tx.URL)
 
-					// The Transmitter may have applied the change.
 					assert.Nil(t, changed)
 					require.ErrorIs(t, err, ssfreceiver.ErrTransmitterUnconfirmed)
 					assert.NotErrorIs(t, err, ssfreceiver.ErrStreamChangeApplied)
@@ -671,13 +488,8 @@ func TestReceiverChangeStream(t *testing.T) {
 				})
 
 				t.Run("ShouldReturnPendingOn202AndKeepRecord", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
+					tx, receiver, record := newTestStoredStream(t, st)
 
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-					// The body of a 202 is not the configuration of the stream.
 					tx.answer(http.StatusAccepted, tx.configuration(map[string]any{"events_delivered": []string{testEventType4}}))
 
 					changed, err := change.change(t.Context(), receiver, tx.URL)
@@ -747,8 +559,6 @@ func TestReceiverChangeStream(t *testing.T) {
 
 							require.NoError(t, json.Unmarshal([]byte(tx.received()[0].body), &body))
 
-							// SSF Sections 8.1.1.3 and 8.1.1.4: a Transmitter-Supplied member must match the value of
-							// the Transmitter, which the record may no longer have, so none but the 'stream_id' is sent.
 							names := make([]string, 0, len(body))
 
 							for name := range body {
@@ -777,7 +587,6 @@ func TestReceiverChangeStream(t *testing.T) {
 	}
 }
 
-// TestReceiverChangeStreamRecord has how an update and a replace read the record of the stream.
 func TestReceiverChangeStreamRecord(t *testing.T) {
 	for _, st := range testStores() {
 		for _, change := range testStreamChanges() {
@@ -806,15 +615,10 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 				})
 
 				t.Run("ShouldReturnTheStoredRecord", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
+					tx, receiver, _ := newTestStoredStream(t, st)
 
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
-
-					// A stream updated event is stored while the request is made, and the store keeps it.
 					tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-						assert.NoError(t, receiver.Store.UpdateSSFReceiverStreamStatus(context.Background(), tx.URL, testStreamID, oauth2.SSFStreamStatusPaused, "event"))
+						assert.NoError(t, receiver.Store.UpdateSSFReceiverStreamStatus(t.Context(), tx.URL, testStreamID, oauth2.SSFStreamStatusPaused, "event"))
 
 						writeTestStream(w, http.StatusOK, tx.configuration(nil))
 					})
@@ -831,15 +635,10 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 				})
 
 				t.Run("ShouldStoreWhenTheContextIsDoneAfterTheResponse", func(t *testing.T) {
-					tx := newTestStreamTransmitter(t)
-					receiver := tx.receiver(st)
-					record := newTestStreamRecord(tx.URL)
-
-					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+					tx, receiver, _ := newTestStoredStream(t, st)
 
 					tx.answer(http.StatusOK, tx.configuration(nil))
 
-					// The Transmitter changed the stream, so the record is stored though the caller gave up.
 					changed, err := change.change(tx.cancelAfterResponse(t, receiver), receiver, tx.URL)
 					require.NoError(t, err)
 
@@ -848,8 +647,6 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 					requireStreamRecord(t, receiver.Store, changed)
 				})
 
-				// A 200 means the Transmitter applied the change: the members that were sent are stored and the
-				// Transmitter-Supplied members are not. Any other response keeps the record.
 				t.Run("ShouldStoreOnlyTheSentMembersWhenTheResponseIsRefused", func(t *testing.T) {
 					testCases := []struct {
 						name   string
@@ -902,11 +699,7 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 
 					for _, tc := range testCases {
 						t.Run(tc.name, func(t *testing.T) {
-							tx := newTestStreamTransmitter(t)
-							receiver := tx.receiver(st)
-							record := newTestStreamRecord(tx.URL)
-
-							require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+							tx, receiver, record := newTestStoredStream(t, st)
 
 							status := http.StatusOK
 							extra := map[string]any{}
@@ -963,7 +756,6 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 					receiver := tx.receiver(st)
 					record := newTestStreamRecord(tx.URL)
 
-					// A record without a delivery method is one of a push stream.
 					record.Delivery.Method = ""
 
 					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
@@ -1022,7 +814,6 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 								record.InactivityTimeout = 0
 							}
 
-							// SSF Section 8.1.1: the 'aud' cannot be updated, so the stored audience is kept as it is.
 							requireStreamRecord(t, receiver.Store, record)
 						})
 					}
@@ -1032,111 +823,6 @@ func TestReceiverChangeStreamRecord(t *testing.T) {
 	}
 }
 
-// testSecretChanges is an update and a replace which change the secret of the push stream of a record.
-func testSecretChanges() []testStreamChange {
-	delivery := oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testOtherPushSecret}
-
-	return []testStreamChange{
-		{
-			name:   "Update",
-			method: http.MethodPatch,
-			change: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error) {
-				return receiver.UpdateStream(ctx, issuer, testStreamID, ssfreceiver.StreamUpdate{Delivery: &delivery})
-			},
-		},
-		{
-			name:   "Replace",
-			method: http.MethodPut,
-			change: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error) {
-				return receiver.ReplaceStream(ctx, issuer, testStreamID, ssfreceiver.StreamReplacement{
-					Delivery:        delivery,
-					EventsRequested: []string{testEventType2, testEventType3, testEventType4},
-					Description:     "old",
-				})
-			},
-		},
-	}
-}
-
-// testPendingSecretStore is a store which does not store a pending secret, or does not clear one.
-type testPendingSecretStore struct {
-	ssfreceiver.Storage
-
-	err       error
-	clearOnly bool
-}
-
-func (s testPendingSecretStore) SetSSFReceiverStreamPendingAuthorizationHeader(ctx context.Context, issuer, streamID, header string) (err error) {
-	if s.clearOnly && header != "" {
-		return s.Storage.SetSSFReceiverStreamPendingAuthorizationHeader(ctx, issuer, streamID, header)
-	}
-
-	return s.err
-}
-
-// testPushSecrets is the secrets of the stored record of the stream, and the ones of the candidates a push delivery
-// request is authorized with.
-type testPushSecrets struct {
-	secret, pending string
-	authorized      []string
-}
-
-func readTestPushSecrets(receiver *ssfreceiver.Receiver, issuer string) (secrets testPushSecrets, err error) {
-	record, err := receiver.Store.GetSSFReceiverStream(context.Background(), issuer, testStreamID)
-	if err != nil {
-		return secrets, err
-	}
-
-	secrets.secret, secrets.pending = record.Delivery.AuthorizationHeader, record.PendingAuthorizationHeader
-
-	for _, candidate := range []string{testPushSecret, testOtherPushSecret, "Bearer bmVpdGhlcg"} {
-		request := httptest.NewRequest(http.MethodPost, testPushURL, strings.NewReader("not a SET"))
-
-		request.Header.Set("Content-Type", "application/secevent+jwt")
-		request.Header.Set("Authorization", candidate)
-
-		rw := httptest.NewRecorder()
-
-		// A request which is authorized fails later, as its body is not a SET.
-		_ = receiver.HandlePush(context.Background(), rw, request, record)
-
-		if rw.Code == http.StatusAccepted {
-			return secrets, errors.New("the push was not refused")
-		}
-
-		if !strings.Contains(rw.Body.String(), ssfreceiver.SetErrorAuthenticationFailed) {
-			secrets.authorized = append(secrets.authorized, candidate)
-		}
-	}
-
-	return secrets, nil
-}
-
-// requirePushSecrets requires the stored record of the stream to have the secret and the pending secret, and a push
-// delivery request to be authorized with exactly the ones of them which are not empty.
-func requirePushSecrets(t *testing.T, receiver *ssfreceiver.Receiver, issuer, secret, pending string) {
-	t.Helper()
-
-	secrets, err := readTestPushSecrets(receiver, issuer)
-	require.NoError(t, err)
-
-	requireTestPushSecrets(t, secrets, secret, pending)
-}
-
-func requireTestPushSecrets(t *testing.T, secrets testPushSecrets, secret, pending string) {
-	t.Helper()
-
-	expected := testPushSecrets{secret: secret, pending: pending, authorized: []string{secret}}
-
-	if pending != "" {
-		expected.authorized = append(expected.authorized, pending)
-	}
-
-	assert.Equal(t, expected, secrets)
-}
-
-// TestReceiverChangeStreamPushSecret has the secrets a push is authorized with while and after the secret of a push
-// stream is changed.
 func TestReceiverChangeStreamPushSecret(t *testing.T) {
 	for _, st := range testStores() {
 		for _, change := range testSecretChanges() {
@@ -1158,7 +844,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 					changed, err := change.change(t.Context(), receiver, tx.URL)
 					require.NoError(t, err)
 
-					// The Transmitter may send the new secret before it answers.
 					requireTestPushSecrets(t, during, testPushSecret, testOtherPushSecret)
 
 					assert.Equal(t, testOtherPushSecret, changed.Delivery.AuthorizationHeader)
@@ -1187,7 +872,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 						requirePushSecrets(t, receiver, tx.URL, testPushSecret, testOtherPushSecret)
 					}
 
-					// The same request is repeated until the Transmitter answers with a 200.
 					tx.answer(http.StatusOK, tx.configuration(nil))
 
 					_, err := change.change(t.Context(), receiver, tx.URL)
@@ -1263,7 +947,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 					}
 				})
 
-				// RFC 9110 Sections 15.3 and 15.6: neither rules out that the Transmitter applied the change.
 				t.Run("ShouldKeepBothSecretsWhenTheOutcomeIsUncertain", func(t *testing.T) {
 					for _, status := range []int{http.StatusNoContent, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
 						t.Run(http.StatusText(status), func(t *testing.T) {
@@ -1305,7 +988,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 
 					changed, err := change.change(t.Context(), receiver, tx.URL)
 
-					// The Transmitter may have applied the change.
 					assert.Nil(t, changed)
 					require.ErrorIs(t, err, ssfreceiver.ErrTransmitterUnconfirmed)
 					assert.NotErrorIs(t, err, ssfreceiver.ErrStreamChangeApplied)
@@ -1321,7 +1003,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 
 					require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), newTestStreamRecord(tx.URL)))
 
-					// The refusal of a second attempt would hide that the first may have been applied.
 					var n atomic.Int32
 
 					tx.on(func(w http.ResponseWriter, _ testStreamCall) {
@@ -1355,7 +1036,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 					_, err := change.change(t.Context(), receiver, tx.URL)
 					require.ErrorIs(t, err, ssfreceiver.ErrStreamUpdatePending)
 
-					// The Transmitter may still process the change it accepted.
 					tx.answer(http.StatusTooManyRequests, nil)
 
 					_, err = change.change(t.Context(), receiver, tx.URL)
@@ -1422,7 +1102,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 					require.ErrorIs(t, err, ssfreceiver.ErrStreamChangeApplied)
 					require.ErrorIs(t, err, failed)
 
-					// The record has the new secret, which is the one the Transmitter sends.
 					secrets, err := readTestPushSecrets(receiver, tx.URL)
 					require.NoError(t, err)
 
@@ -1462,7 +1141,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 					w.WriteHeader(http.StatusAccepted)
 				})
 
-				// The stored secret is sent again, and an update without a delivery has none.
 				for _, change := range testStreamChanges() {
 					_, err := change.change(t.Context(), receiver, tx.URL)
 					require.ErrorIs(t, err, ssfreceiver.ErrStreamUpdatePending)
@@ -1489,7 +1167,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 				_, err := testSecretChanges()[0].change(t.Context(), receiver, tx.URL)
 				require.ErrorIs(t, err, ssfreceiver.ErrStreamUpdatePending)
 
-				// The Transmitter has not said that it processed the change of the secret.
 				for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
 					tx.answer(status, tx.configuration(nil))
 
@@ -1512,7 +1189,6 @@ func TestReceiverChangeStreamPushSecret(t *testing.T) {
 				_, err := testSecretChanges()[0].change(t.Context(), receiver, tx.URL)
 				require.ErrorIs(t, err, ssfreceiver.ErrStreamUpdatePending)
 
-				// A 200 to a delivery with the stored secret means the Transmitter sends that one.
 				tx.answer(http.StatusOK, tx.configuration(nil))
 
 				_, err = testStreamChanges()[1].change(t.Context(), receiver, tx.URL)
@@ -1548,11 +1224,7 @@ func TestReceiverChangeStreamPushEndpointConflict(t *testing.T) {
 	for _, st := range testStores() {
 		for _, tc := range testCases {
 			t.Run(st.name+"/"+tc.name, func(t *testing.T) {
-				tx := newTestStreamTransmitter(t)
-				receiver := tx.receiver(st)
-				record := newTestStreamRecord(tx.URL)
-
-				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+				tx, receiver, record := newTestStoredStream(t, st)
 				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), newTestRecord(testIssuer, "other", testOtherPushURL)))
 
 				changed, err := tc.change(t.Context(), receiver, tx.URL)
@@ -1560,7 +1232,6 @@ func TestReceiverChangeStreamPushEndpointConflict(t *testing.T) {
 				assert.Nil(t, changed)
 				require.ErrorIs(t, err, ssfreceiver.ErrStreamRecordConflict)
 
-				// The Transmitter is not asked for a change the Receiver could not store.
 				assert.Empty(t, tx.received())
 
 				requireStreamRecord(t, receiver.Store, record)
@@ -1587,7 +1258,6 @@ func TestReceiverDeleteStream(t *testing.T) {
 
 				call := tx.received()[0]
 
-				// SSF Section 8.1.1.5: the 'stream_id' is a query parameter.
 				assert.Equal(t, http.MethodDelete, call.method)
 				assert.Equal(t, "stream_id="+testStreamID, call.query)
 				assert.Empty(t, call.body)
@@ -1606,7 +1276,6 @@ func TestReceiverDeleteStream(t *testing.T) {
 				assert.Equal(t, "other", records[0].StreamID)
 			})
 
-			// SSF Section 8.1.1.5: a 404 is no such stream for this Receiver, as after a 204 which was lost.
 			t.Run("ShouldDeleteRecordOn404", func(t *testing.T) {
 				tx := newTestStreamTransmitter(t)
 				receiver := tx.receiver(st)
@@ -1624,7 +1293,6 @@ func TestReceiverDeleteStream(t *testing.T) {
 				_, err := receiver.Store.GetSSFReceiverStreamByPushEndpoint(t.Context(), testPushURL)
 				require.ErrorIs(t, err, oauth2.ErrNotFound)
 
-				// A stream neither side has is deleted without an error too.
 				require.NoError(t, receiver.DeleteStream(t.Context(), tx.URL, testStreamID))
 			})
 
@@ -1634,7 +1302,6 @@ func TestReceiverDeleteStream(t *testing.T) {
 
 				tx.answer(http.StatusNoContent, nil)
 
-				// A stream this Receiver has no record of is deleted too.
 				require.NoError(t, receiver.DeleteStream(t.Context(), tx.URL, "a b&c=d"))
 
 				require.Len(t, tx.received(), 1)
@@ -1656,11 +1323,7 @@ func TestReceiverDeleteStream(t *testing.T) {
 
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
-						tx := newTestStreamTransmitter(t)
-						receiver := tx.receiver(st)
-						record := newTestStreamRecord(tx.URL)
-
-						require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
+						tx, receiver, record := newTestStoredStream(t, st)
 
 						tx.answer(tc.status, nil)
 
@@ -1712,4 +1375,207 @@ func TestReceiverDeleteStream(t *testing.T) {
 			})
 		})
 	}
+}
+
+type testStreamChange struct {
+	name   string
+	method string
+	change func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error)
+}
+
+func testStreamChanges() []testStreamChange {
+	return []testStreamChange{
+		{
+			name:   "Update",
+			method: http.MethodPatch,
+			change: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error) {
+				description := "new"
+
+				return receiver.UpdateStream(ctx, issuer, testStreamID, ssfreceiver.StreamUpdate{Description: &description})
+			},
+		},
+		{
+			name:   "Replace",
+			method: http.MethodPut,
+			change: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error) {
+				return receiver.ReplaceStream(ctx, issuer, testStreamID, ssfreceiver.StreamReplacement{
+					Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testPushSecret},
+					EventsRequested: []string{testEventType2, testEventType3, testEventType4},
+					Description:     "new",
+				})
+			},
+		},
+	}
+}
+
+func newTestStreamRecord(issuer string) *ssfreceiver.StreamRecord {
+	return &ssfreceiver.StreamRecord{
+		Issuer:                  issuer,
+		StreamID:                testStreamID,
+		Audience:                []string{testStreamAudience},
+		Delivery:                oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testPushSecret},
+		EventsRequested:         []string{testEventType2, testEventType3, testEventType4},
+		Description:             "old",
+		EventsSupported:         []string{testEventType2, testEventType3},
+		EventsDelivered:         []string{testEventType2, testEventType3},
+		Status:                  oauth2.SSFStreamStatusPaused,
+		StatusReason:            "maintenance",
+		State:                   ssfreceiver.StreamRecordActive,
+		VerificationState:       "state-1",
+		VerificationRequestedAt: time.Unix(1700000000, 0).UTC(),
+		VerifiedAt:              time.Unix(1600000000, 0).UTC(),
+		MinVerificationInterval: 60,
+		InactivityTimeout:       3600,
+	}
+}
+
+func newTestPollStreamRecord(tx *testStreamTransmitter) *ssfreceiver.StreamRecord {
+	record := newTestStreamRecord(tx.URL)
+
+	record.Delivery = oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll, EndpointURL: tx.URL + "/poll"}
+
+	return record
+}
+
+type testUnreadResponse struct {
+	name    string
+	arrange func(t *testing.T, tx *testStreamTransmitter, receiver *ssfreceiver.Receiver)
+}
+
+func testUnreadResponses() []testUnreadResponse {
+	return []testUnreadResponse{
+		{
+			name: "ShouldTreatTooLargeBodyAsApplied",
+			arrange: func(t *testing.T, tx *testStreamTransmitter, receiver *ssfreceiver.Receiver) {
+				t.Helper()
+
+				_, err := receiver.Discover(t.Context(), tx.URL)
+				require.NoError(t, err)
+
+				receiver.Config.MaxResponseBytes = 8
+
+				tx.answer(http.StatusOK, tx.configuration(nil))
+			},
+		},
+		{
+			name: "ShouldTreatTruncatedBodyAsApplied",
+			arrange: func(_ *testing.T, tx *testStreamTransmitter, _ *ssfreceiver.Receiver) {
+				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
+					conn, buffer, err := w.(http.Hijacker).Hijack()
+					if err != nil {
+						return
+					}
+
+					_, _ = buffer.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
+					_ = buffer.Flush()
+					_ = conn.Close()
+				})
+			},
+		},
+	}
+}
+
+func requireStreamRecord(t *testing.T, store ssfreceiver.Storage, expected *ssfreceiver.StreamRecord) {
+	t.Helper()
+
+	stored, err := store.GetSSFReceiverStream(t.Context(), expected.Issuer, expected.StreamID)
+	require.NoError(t, err)
+
+	assert.Equal(t, expected, stored)
+}
+
+func testSecretChanges() []testStreamChange {
+	delivery := oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testOtherPushSecret}
+
+	return []testStreamChange{
+		{
+			name:   "Update",
+			method: http.MethodPatch,
+			change: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error) {
+				return receiver.UpdateStream(ctx, issuer, testStreamID, ssfreceiver.StreamUpdate{Delivery: &delivery})
+			},
+		},
+		{
+			name:   "Replace",
+			method: http.MethodPut,
+			change: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (record *ssfreceiver.StreamRecord, err error) {
+				return receiver.ReplaceStream(ctx, issuer, testStreamID, ssfreceiver.StreamReplacement{
+					Delivery:        delivery,
+					EventsRequested: []string{testEventType2, testEventType3, testEventType4},
+					Description:     "old",
+				})
+			},
+		},
+	}
+}
+
+type testPendingSecretStore struct {
+	ssfreceiver.Storage
+
+	err       error
+	clearOnly bool
+}
+
+func (s testPendingSecretStore) SetSSFReceiverStreamPendingAuthorizationHeader(ctx context.Context, issuer, streamID, header string) (err error) {
+	if s.clearOnly && header != "" {
+		return s.Storage.SetSSFReceiverStreamPendingAuthorizationHeader(ctx, issuer, streamID, header)
+	}
+
+	return s.err
+}
+
+type testPushSecrets struct {
+	secret, pending string
+	authorized      []string
+}
+
+func readTestPushSecrets(receiver *ssfreceiver.Receiver, issuer string) (secrets testPushSecrets, err error) {
+	record, err := receiver.Store.GetSSFReceiverStream(context.Background(), issuer, testStreamID)
+	if err != nil {
+		return secrets, err
+	}
+
+	secrets.secret, secrets.pending = record.Delivery.AuthorizationHeader, record.PendingAuthorizationHeader
+
+	for _, candidate := range []string{testPushSecret, testOtherPushSecret, "Bearer bmVpdGhlcg"} {
+		request := httptest.NewRequest(http.MethodPost, testPushURL, strings.NewReader("not a SET"))
+
+		request.Header.Set("Content-Type", "application/secevent+jwt")
+		request.Header.Set("Authorization", candidate)
+
+		rw := httptest.NewRecorder()
+
+		_ = receiver.HandlePush(context.Background(), rw, request, record)
+
+		if rw.Code == http.StatusAccepted {
+			return secrets, errors.New("the push was not refused")
+		}
+
+		if !strings.Contains(rw.Body.String(), ssfreceiver.SetErrorAuthenticationFailed) {
+			secrets.authorized = append(secrets.authorized, candidate)
+		}
+	}
+
+	return secrets, nil
+}
+
+func requirePushSecrets(t *testing.T, receiver *ssfreceiver.Receiver, issuer, secret, pending string) {
+	t.Helper()
+
+	secrets, err := readTestPushSecrets(receiver, issuer)
+	require.NoError(t, err)
+
+	requireTestPushSecrets(t, secrets, secret, pending)
+}
+
+func requireTestPushSecrets(t *testing.T, secrets testPushSecrets, secret, pending string) {
+	t.Helper()
+
+	expected := testPushSecrets{secret: secret, pending: pending, authorized: []string{secret}}
+
+	if pending != "" {
+		expected.authorized = append(expected.authorized, pending)
+	}
+
+	assert.Equal(t, expected, secrets)
 }

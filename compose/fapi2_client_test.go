@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"slices"
 	"testing"
 
@@ -156,7 +155,7 @@ func TestValidateFAPI2SecurityProfileClientSupport(t *testing.T) {
 				strategies = tc.strategies(config)
 			}
 
-			err := ValidateFAPI2SecurityProfileClientSupport(context.Background(), config, strategies...)
+			err := ValidateFAPI2SecurityProfileClientSupport(t.Context(), config, strategies...)
 
 			if len(tc.expected) == 0 {
 				assert.NoError(t, err)

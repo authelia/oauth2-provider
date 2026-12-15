@@ -166,33 +166,14 @@ func (c *CoreValidator) errUnresolvedToken(ctx context.Context, token string) er
 // so Fosite.IntrospectToken continues to the next oauth2.TokenIntrospector, which aborts on any other error. Every other
 // failure MUST NOT be downgraded to ErrUnknownRequest.
 func (c *CoreValidator) introspectAccessToken(ctx context.Context, token string, request oauth2.AccessRequester, scopes []string) (err error) {
-	signature := c.AccessTokenSignature(ctx, token)
-
-	if len(signature) == 0 {
-		return errorsx.WithStack(oauth2.ErrUnknownRequest)
-	}
-
-	var original oauth2.Requester
-
-	if original, err = c.GetAccessTokenSession(ctx, signature, request.GetSession()); err != nil {
-		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
-			return errorsx.WithStack(oauth2.ErrUnknownRequest)
-		}
-
-		return errorsx.WithStack(IntrospectionStorageError(err))
-	}
-
-	if err = c.ValidateAccessToken(ctx, original, token); err != nil {
-		return err
-	}
-
-	if err = matchScopes(oauth2.GetScopeStrategy(ctx, c.Config, original.GetClient()), original.GetGrantedScopes(), scopes); err != nil {
-		return err
-	}
-
-	request.Merge(original)
-
-	return nil
+	return c.introspectStoredToken(ctx, c.AccessTokenSignature(ctx, token), request, scopes,
+		func(signature string) (oauth2.Requester, error) {
+			return c.GetAccessTokenSession(ctx, signature, request.GetSession())
+		},
+		func(original oauth2.Requester) error {
+			return c.ValidateAccessToken(ctx, original, token)
+		},
+	)
 }
 
 // introspectRefreshToken resolves and validates a refresh token for introspection. See introspectAccessToken for why
@@ -201,15 +182,24 @@ func (c *CoreValidator) introspectAccessToken(ctx context.Context, token string,
 // reasoning applies here. Both paths need the check: IntrospectToken calls each in turn and a definite rejection
 // from either aborts the dispatch loop.
 func (c *CoreValidator) introspectRefreshToken(ctx context.Context, token string, request oauth2.AccessRequester, scopes []string) (err error) {
-	signature := c.RefreshTokenSignature(ctx, token)
+	return c.introspectStoredToken(ctx, c.RefreshTokenSignature(ctx, token), request, scopes,
+		func(signature string) (oauth2.Requester, error) {
+			return c.GetRefreshTokenSession(ctx, signature, request.GetSession())
+		},
+		func(original oauth2.Requester) error {
+			return c.ValidateRefreshToken(ctx, original, token)
+		},
+	)
+}
 
+func (c *CoreValidator) introspectStoredToken(ctx context.Context, signature string, request oauth2.AccessRequester, scopes []string, get func(signature string) (oauth2.Requester, error), validate func(original oauth2.Requester) error) (err error) {
 	if len(signature) == 0 {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
 	var original oauth2.Requester
 
-	if original, err = c.GetRefreshTokenSession(ctx, signature, request.GetSession()); err != nil {
+	if original, err = get(signature); err != nil {
 		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 			return errorsx.WithStack(oauth2.ErrUnknownRequest)
 		}
@@ -217,7 +207,7 @@ func (c *CoreValidator) introspectRefreshToken(ctx context.Context, token string
 		return errorsx.WithStack(IntrospectionStorageError(err))
 	}
 
-	if err = c.ValidateRefreshToken(ctx, original, token); err != nil {
+	if err = validate(original); err != nil {
 		return err
 	}
 

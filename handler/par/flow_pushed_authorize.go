@@ -16,10 +16,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	defaultPARKeyLength = 32
-)
-
 // PushedAuthorizeHandler implements oauth2.PushedAuthorizeEndpointHandler, the RFC 9126 pushed authorization request
 // endpoint. Storage must implement oauth2.PARStorage and Config must implement
 // oauth2.PushedAuthorizeRequestConfigProvider.

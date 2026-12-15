@@ -27,9 +27,9 @@ func TestSetError(t *testing.T) {
 	t.Run("ShouldMatchThroughWrapping", func(t *testing.T) {
 		err := fmt.Errorf("handler: %w", &SetError{Code: "invalid_key"})
 
-		var target *SetError
+		target, ok := errors.AsType[*SetError](err)
 
-		require.True(t, errors.As(err, &target))
+		require.True(t, ok)
 		assert.Equal(t, "invalid_key", target.Code)
 	})
 

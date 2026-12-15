@@ -5,7 +5,6 @@
 package hmac
 
 import (
-	"context"
 	"crypto/sha512"
 	"testing"
 
@@ -52,7 +51,7 @@ func TestHMACStrategyGenerate(t *testing.T) {
 				TokenEntropy: tc.entropy,
 			}}
 
-			token, signature, err := cg.Generate(context.Background())
+			token, signature, err := cg.Generate(t.Context())
 
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
@@ -67,7 +66,7 @@ func TestHMACStrategyGenerate(t *testing.T) {
 			assert.NotEmpty(t, signature)
 			assert.Equal(t, signature, cg.Signature(token))
 
-			require.NoError(t, cg.Validate(context.Background(), token))
+			require.NoError(t, cg.Validate(t.Context(), token))
 		})
 	}
 }
@@ -144,7 +143,7 @@ func TestHMACStrategyValidate(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			cg := HMACStrategy{Config: tc.config}
-			actual := cg.Validate(context.Background(), tc.token)
+			actual := cg.Validate(t.Context(), tc.token)
 			require.Error(t, actual)
 			assert.EqualError(t, actual, tc.err)
 		})
@@ -167,9 +166,9 @@ func TestHMACStrategyValidateRotatedSecrets(t *testing.T) {
 				},
 			},
 			check: func(t *testing.T, current, signer *HMACStrategy) {
-				token, _, err := signer.Generate(context.Background())
+				token, _, err := signer.Generate(t.Context())
 				require.NoError(t, err)
-				require.NoError(t, current.Validate(context.Background(), token))
+				require.NoError(t, current.Validate(t.Context(), token))
 			},
 		},
 		{
@@ -183,7 +182,7 @@ func TestHMACStrategyValidateRotatedSecrets(t *testing.T) {
 			},
 			check: func(t *testing.T, current, _ *HMACStrategy) {
 				assert.EqualError(t,
-					current.Validate(context.Background(), "thisisatoken.withaninvalidsignature"),
+					current.Validate(t.Context(), "thisisatoken.withaninvalidsignature"),
 					oauth2.ErrTokenSignatureMismatch.Error(),
 				)
 			},
@@ -198,9 +197,9 @@ func TestHMACStrategyValidateRotatedSecrets(t *testing.T) {
 				},
 			},
 			check: func(t *testing.T, current, signer *HMACStrategy) {
-				token, _, err := signer.Generate(context.Background())
+				token, _, err := signer.Generate(t.Context())
 				require.NoError(t, err)
-				assert.EqualError(t, current.Validate(context.Background(), token),
+				assert.EqualError(t, current.Validate(t.Context(), token),
 					"secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got 31 byte")
 			},
 		},
@@ -223,25 +222,25 @@ func TestHMACStrategyCustomHMAC(t *testing.T) {
 		{
 			name: "ShouldFailValidatingDefaultTokenWithCustomHasher",
 			check: func(t *testing.T, def, sha *HMACStrategy) {
-				token, _, err := def.Generate(context.Background())
+				token, _, err := def.Generate(t.Context())
 				require.NoError(t, err)
-				assert.EqualError(t, sha.Validate(context.Background(), token), oauth2.ErrTokenSignatureMismatch.Error())
+				assert.EqualError(t, sha.Validate(t.Context(), token), oauth2.ErrTokenSignatureMismatch.Error())
 			},
 		},
 		{
 			name: "ShouldValidateCustomHashedTokenWithSameHasher",
 			check: func(t *testing.T, def, sha *HMACStrategy) {
-				token, _, err := sha.Generate(context.Background())
+				token, _, err := sha.Generate(t.Context())
 				require.NoError(t, err)
-				require.NoError(t, sha.Validate(context.Background(), token))
+				require.NoError(t, sha.Validate(t.Context(), token))
 			},
 		},
 		{
 			name: "ShouldFailValidatingCustomTokenWithDefaultHasher",
 			check: func(t *testing.T, def, sha *HMACStrategy) {
-				token, _, err := sha.Generate(context.Background())
+				token, _, err := sha.Generate(t.Context())
 				require.NoError(t, err)
-				assert.EqualError(t, def.Validate(context.Background(), token), oauth2.ErrTokenSignatureMismatch.Error())
+				assert.EqualError(t, def.Validate(t.Context(), token), oauth2.ErrTokenSignatureMismatch.Error())
 			},
 		},
 	}
@@ -286,7 +285,7 @@ func TestHMACStrategyGenerateHMACForString(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			cg := HMACStrategy{Config: tc.config}
-			actual, err := cg.GenerateHMACForString(context.Background(), tc.text)
+			actual, err := cg.GenerateHMACForString(t.Context(), tc.text)
 
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
@@ -298,7 +297,7 @@ func TestHMACStrategyGenerateHMACForString(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotEmpty(t, actual)
 
-			again, err := cg.GenerateHMACForString(context.Background(), tc.text)
+			again, err := cg.GenerateHMACForString(t.Context(), tc.text)
 			require.NoError(t, err)
 			assert.Equal(t, actual, again)
 		})
@@ -341,10 +340,3 @@ func TestHMACStrategySignature(t *testing.T) {
 		})
 	}
 }
-
-const (
-	validSecret   = "1234567890123456789012345678901234567890"
-	otherSecret   = "abcdefgh90123456789012345678901234567890"
-	rotatedSecret = "0000000090123456789012345678901234567890"
-	shortSecret   = "abcdefgh90123456789012345678901"
-)

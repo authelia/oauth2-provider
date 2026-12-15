@@ -5,7 +5,6 @@
 package storage_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -21,7 +20,7 @@ import (
 )
 
 func TestMemoryStoreIDJAG(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store := storage.NewMemoryStore()
 	client := &oauth2.DefaultClient{ID: idjagTestClient}
 	request := &oauth2.AccessRequest{Request: oauth2.Request{Client: client}}
@@ -68,7 +67,6 @@ func TestMemoryStoreIDJAG(t *testing.T) {
 	_, err = store.GetIDJAGRelationship(ctx, request, otherIssuer)
 	assert.ErrorIs(t, err, oauth2.ErrAccessDenied)
 
-	// Section 4.3: the audience may be the issuer identifier of a relationship registered under an alias.
 	store.IDJAGRelationships[storage.IDJAGRelationshipKey{ClientID: "another-client", Audience: "urn:example:other-chat"}] = oauth2.IDJAGRelationship{Issuer: "https://chat.example/", ClientID: "a4"}
 
 	relationship, err = store.GetIDJAGRelationship(ctx, request, "https://chat.example/")
@@ -186,10 +184,8 @@ func TestMemoryStoreResolveIDJAGSubject(t *testing.T) {
 		err      error
 	}{
 		{name: "ShouldResolveTheIssuerSubject", claims: map[string]any{consts.ClaimIssuer: idjagTestIssuer, consts.ClaimSubject: idjagTestSubject}, expected: idjagTestAlice},
-		// Section 3.1: a multi-tenant issuer scopes the subject by tenant.
 		{name: "ShouldResolveTheTenantSubject", claims: map[string]any{consts.ClaimIssuer: idjagTestIssuer, consts.ClaimTenant: idjagTestTenant, consts.ClaimSubject: idjagTestSubject}, expected: idjagTestBob},
 		{name: "ShouldNotResolveAnotherTenant", claims: map[string]any{consts.ClaimIssuer: idjagTestIssuer, consts.ClaimTenant: "other", consts.ClaimSubject: idjagTestSubject}, err: oauth2.ErrNotFound},
-		// Section 9.8: an issuer is trusted only for its own subjects.
 		{name: "ShouldNotResolveAnotherIssuer", claims: map[string]any{consts.ClaimIssuer: "https://other.example/", consts.ClaimSubject: idjagTestSubject}, err: oauth2.ErrNotFound},
 		{name: "ShouldNotResolveAnUnmappedSubject", claims: map[string]any{consts.ClaimIssuer: idjagTestIssuer, consts.ClaimSubject: "U2"}, err: oauth2.ErrNotFound},
 		{name: "ShouldNotResolveANonStringTenant", claims: map[string]any{consts.ClaimIssuer: idjagTestIssuer, consts.ClaimTenant: 1, consts.ClaimSubject: idjagTestSubject}, err: oauth2.ErrNotFound},
@@ -212,14 +208,3 @@ func TestMemoryStoreResolveIDJAGSubject(t *testing.T) {
 		})
 	}
 }
-
-const (
-	idjagTestIssuer  = "https://idp.example/"
-	idjagTestClient  = "wiki"
-	idjagTestSubject = "U1"
-	idjagTestMutated = "mutated"
-	idjagTestTenant  = "t1"
-	idjagTestAlice   = "alice"
-	idjagTestBob     = "bob"
-	idjagTestEmail   = "peter@example.com"
-)

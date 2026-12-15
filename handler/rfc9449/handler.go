@@ -105,7 +105,7 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 
 	urls := h.Config.GetEndpointURLs(ctx)
 
-	proof, err := h.Strategy.ValidateDPoPProof(oauth2.NewDPoPProofClientContext(ctx, request.GetClient()), r.Method, requestURL(r), header, h.Config.GetDPoPNonceRequired(ctx), urls.URLs(oauth2.EndpointToken)...)
+	proof, err := h.Strategy.ValidateDPoPProof(oauth2.NewDPoPProofClientContext(ctx, request.GetClient()), r.Method, oauth2.RequestURL(r), header, h.Config.GetDPoPNonceRequired(ctx), urls.URLs(oauth2.EndpointToken)...)
 	if err != nil {
 		return err
 	}
@@ -175,11 +175,12 @@ func (h *Handler) required(ctx context.Context, client oauth2.Client) bool {
 	return false
 }
 
-var (
-	_ oauth2.TokenEndpointBindingHandler = (*Handler)(nil)
-)
-
 // IsRFC9449DPoPHandler marks this handler as the RFC 9449 token endpoint DPoP handler.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9449#section-5.1
 func (h *Handler) IsRFC9449DPoPHandler() {}
+
+var (
+	_ oauth2.TokenEndpointBindingHandler                     = (*Handler)(nil)
+	_ oauth2.BackChannelAuthenticationEndpointBindingHandler = (*Handler)(nil)
+)

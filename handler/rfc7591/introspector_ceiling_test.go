@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -38,12 +37,12 @@ func TestIntrospectionDoesNotReportTheCeilingsOfAManagementToken(t *testing.T) {
 
 	for name, newStore := range stores {
 		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			base, store, memory := newStore()
 
 			config := &oauth2.Config{
-				GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-				RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+				GlobalSecret:                          []byte(testGlobalSecret),
+				RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 				EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 				TokenEntropy:                          32,
 			}
@@ -87,7 +86,7 @@ func TestIntrospectionDoesNotReportTheCeilingsOfAManagementToken(t *testing.T) {
 }
 
 func TestManagementTokenKeepsItsCeilingsAfterIntrospection(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	introspector, _, store, strategy, _ := newIntrospectionFixture(t)
 
@@ -105,7 +104,7 @@ func TestManagementTokenKeepsItsCeilingsAfterIntrospection(t *testing.T) {
 }
 
 func TestIntrospectionDoesNotReportThePolicyOfAManagementToken(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	policy := map[string]any{"client_name": map[string]any{"one_of": []any{"a"}}}
 
@@ -115,8 +114,8 @@ func TestIntrospectionDoesNotReportThePolicyOfAManagementToken(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			config := &oauth2.Config{
-				GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-				RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+				GlobalSecret:                          []byte(testGlobalSecret),
+				RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 				EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 				TokenEntropy:                          32,
 			}

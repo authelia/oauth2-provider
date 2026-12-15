@@ -14,8 +14,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const ssfVerificationAllowedMethods = http.MethodPost
-
 // SSFVerificationRequestBody is the decoded body of a verification request.
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4.2

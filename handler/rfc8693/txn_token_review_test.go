@@ -23,35 +23,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-func txnSignedClaims(extra map[string]any) map[string]any {
-	now := time.Now()
-
-	claims := map[string]any{
-		consts.ClaimIssuedAt:           now.Unix(),
-		consts.ClaimExpirationTime:     now.Add(time.Minute).Unix(),
-		consts.ClaimAudience:           txnTrustDomain,
-		consts.ClaimTransaction:        uuid.New().String(),
-		consts.ClaimSubject:            "alice",
-		consts.ClaimScope:              "trade.stocks",
-		consts.ClaimRequestingWorkload: txnClientID,
-	}
-
-	for name, value := range extra {
-		claims[name] = value
-	}
-
-	return claims
-}
-
-func (f *txnIssueFixture) signTxnToken(t *testing.T, extra map[string]any) string {
-	t.Helper()
-
-	f.txnDomain.Replacement.KeyFunc = func(*jwt.Token) (any, error) { return &f.workloadKey.PublicKey, nil }
-
-	return signToken(t, jose.ES256, f.workloadKey, txnKeyID, txnSignedClaims(extra), map[string]any{consts.JSONWebTokenHeaderType: consts.JSONWebTokenTypeTxnToken})
-}
-
-// §13.3: a refresh token must not be used to request a Transaction Token, in either role.
 func TestTxnTokenRefusesRefreshTokenActor(t *testing.T) {
 	store := storage.NewExampleStore()
 
@@ -155,7 +126,6 @@ func TestTxnTokenMayAct(t *testing.T) {
 	})
 }
 
-// §9.2.3: 'tctx' is immutable through the Call Chain, so a replacing workload cannot supply one.
 func TestCopyTxnTokenRequestParametersSkipsAReplacement(t *testing.T) {
 	f := newTxnIssueFixture(t, storage.NewExampleStore())
 	f.enableReplacement()
@@ -175,7 +145,6 @@ func TestCopyTxnTokenRequestParametersSkipsAReplacement(t *testing.T) {
 	assert.NotContains(t, claims, consts.ClaimTransactionContext)
 }
 
-// §13.15: dropping 'nbf' would make the replacement usable earlier than the token it replaces.
 func TestTxnTokenReplacementCarriesNotBefore(t *testing.T) {
 	f := newTxnIssueFixture(t, storage.NewExampleStore())
 	f.enableReplacement()
@@ -191,7 +160,6 @@ func TestTxnTokenReplacementCarriesNotBefore(t *testing.T) {
 	assert.NotContains(t, claims, consts.ClaimJWTID)
 }
 
-// A server that cannot mark a 'jti' is refused before the hook runs and a token is signed.
 func TestTxnTokenMissingJTIStorageIsFoundFirst(t *testing.T) {
 	f := newTxnIssueFixture(t, storage.NewExampleStore())
 	f.scopes.scopes = []string{"trade.stocks"}
@@ -209,4 +177,32 @@ func TestTxnTokenMissingJTIStorageIsFoundFirst(t *testing.T) {
 	_, err := f.exchange(t, txnExchange{subjectType: consts.TokenTypeRFC8693SelfSigned, subjectToken: signToken(t, jose.ES256, f.workloadKey, txnKeyID, claims, nil), scopes: []string{"trade.stocks"}})
 
 	require.ErrorIs(t, err, oauth2.ErrServerError)
+}
+
+func txnSignedClaims(extra map[string]any) map[string]any {
+	now := time.Now()
+
+	claims := map[string]any{
+		consts.ClaimIssuedAt:           now.Unix(),
+		consts.ClaimExpirationTime:     now.Add(time.Minute).Unix(),
+		consts.ClaimAudience:           txnTrustDomain,
+		consts.ClaimTransaction:        uuid.New().String(),
+		consts.ClaimSubject:            "alice",
+		consts.ClaimScope:              "trade.stocks",
+		consts.ClaimRequestingWorkload: txnClientID,
+	}
+
+	for name, value := range extra {
+		claims[name] = value
+	}
+
+	return claims
+}
+
+func (f *txnIssueFixture) signTxnToken(t *testing.T, extra map[string]any) string {
+	t.Helper()
+
+	f.txnDomain.Replacement.KeyFunc = func(*jwt.Token) (any, error) { return &f.workloadKey.PublicKey, nil }
+
+	return signToken(t, jose.ES256, f.workloadKey, txnKeyID, txnSignedClaims(extra), map[string]any{consts.JSONWebTokenHeaderType: consts.JSONWebTokenTypeTxnToken})
 }

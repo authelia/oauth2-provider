@@ -18,47 +18,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const testUnknownType = "https://events.example.com/unknown"
-
-// testSubjectResolver is the SubjectResolver of a Receiver under test.
-type testSubjectResolver struct {
-	records   []*StreamRecord
-	subjects  []*jwt.SubjectIdentifier
-	principal any
-	err       error
-}
-
-func (s *testSubjectResolver) ResolveSubject(_ context.Context, record *StreamRecord, subject *jwt.SubjectIdentifier) (principal any, err error) {
-	s.records = append(s.records, record)
-	s.subjects = append(s.subjects, subject)
-
-	return s.principal, s.err
-}
-
-func (p *testPush) resolver(principal any, err error) *testSubjectResolver {
-	resolver := &testSubjectResolver{principal: principal, err: err}
-
-	p.x.receiver.Config.Subjects = resolver
-
-	return resolver
-}
-
-func (p *testPush) push(t *testing.T, claims map[string]any) (code int, body string, err error) {
-	rw, err := p.do(t, p.request(strings.NewReader(p.x.set().sign(t, claims))))
-
-	return rw.Code, rw.Body.String(), err
-}
-
-func testComplexSubject(members ...string) map[string]any {
-	subject := map[string]any{"format": "complex"}
-
-	for _, member := range members {
-		subject[member] = map[string]any{"format": "opaque", "id": member + "-1"}
-	}
-
-	return subject
-}
-
 func TestReceiverDispatch(t *testing.T) {
 	t.Run("ShouldDispatchTypedEventAndPrincipal", func(t *testing.T) {
 		p := newTestPush(t)
@@ -125,7 +84,6 @@ func TestReceiverDispatch(t *testing.T) {
 		assert.Empty(t, body)
 		assert.Empty(t, p.store.marks)
 
-		// The Transmitter delivers the SET again, and it is dispatched again.
 		p.handler.err = nil
 
 		code, _, err = p.push(t, p.x.claims())
@@ -267,7 +225,6 @@ func TestReceiverDispatch(t *testing.T) {
 
 				code, body, err := p.push(t, claims)
 
-				// SSF Section 3.6 with RFC 8936 Section 2: discarded, and not reported as an error.
 				require.NoError(t, err)
 				assert.Equal(t, http.StatusAccepted, code)
 				assert.Empty(t, body)
@@ -367,7 +324,6 @@ func TestReceiverDispatch(t *testing.T) {
 		assert.NotSame(t, p.x.record, handled)
 		assert.NotSame(t, resolved, handled)
 
-		// The secrets of the stream are not handed to the application.
 		assert.Empty(t, resolved.Delivery.AuthorizationHeader)
 		assert.Empty(t, handled.Delivery.AuthorizationHeader)
 		assert.Empty(t, resolved.PendingAuthorizationHeader)
@@ -432,6 +388,44 @@ func TestReceiverDispatch(t *testing.T) {
 		assert.Equal(t, http.StatusAccepted, code)
 		assert.Len(t, p.store.marks, 1)
 	})
+}
+
+type testSubjectResolver struct {
+	records   []*StreamRecord
+	subjects  []*jwt.SubjectIdentifier
+	principal any
+	err       error
+}
+
+func (s *testSubjectResolver) ResolveSubject(_ context.Context, record *StreamRecord, subject *jwt.SubjectIdentifier) (principal any, err error) {
+	s.records = append(s.records, record)
+	s.subjects = append(s.subjects, subject)
+
+	return s.principal, s.err
+}
+
+func (p *testPush) resolver(principal any, err error) *testSubjectResolver {
+	resolver := &testSubjectResolver{principal: principal, err: err}
+
+	p.x.receiver.Config.Subjects = resolver
+
+	return resolver
+}
+
+func (p *testPush) push(t *testing.T, claims map[string]any) (code int, body string, err error) {
+	rw, err := p.do(t, p.request(strings.NewReader(p.x.set().sign(t, claims))))
+
+	return rw.Code, rw.Body.String(), err
+}
+
+func testComplexSubject(members ...string) map[string]any {
+	subject := map[string]any{"format": "complex"}
+
+	for _, member := range members {
+		subject[member] = map[string]any{"format": "opaque", "id": member + "-1"}
+	}
+
+	return subject
 }
 
 type testEventHandlerFunc func(event *ReceivedEvent) error

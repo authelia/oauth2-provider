@@ -21,11 +21,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	testBackChannelURL      = "https://as.example.com/bc-authorize"
-	testBackChannelAliasURL = "https://mtls.as.example.com/bc-authorize"
-)
-
 func TestBackChannelDPoPProof(t *testing.T) {
 	const otherJKT = "dnfb1T9jil_gOhti60baHs_WD_a4D8JN9VDJXbmBmGw"
 
@@ -60,7 +55,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session := &oauth2.DefaultSession{}
 				request := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, "")
 
-				ctx := ctxWithDPoP(testBackChannelURL, signBackChannelProof(t, key, "bc-1", testBackChannelURL))
+				ctx := ctxWithDPoP(t, testBackChannelURL, signPostProof(t, key, "bc-1", testBackChannelURL))
 
 				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctx, request))
 
@@ -82,7 +77,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session := &oauth2.DefaultSession{}
 				request := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, "")
 
-				ctx := ctxWithDPoP(testBackChannelURL, signBackChannelProof(t, key, "bc-alias", testBackChannelAliasURL))
+				ctx := ctxWithDPoP(t, testBackChannelURL, signPostProof(t, key, "bc-alias", testBackChannelAliasURL))
 
 				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctx, request))
 				assert.Equal(t, thumbprint(t, key), session.GetDPoPJWKThumbprint())
@@ -93,14 +88,12 @@ func TestBackChannelDPoPProof(t *testing.T) {
 					h := newHandler()
 					h.Config.(*testHandlerConfig).algs = []string{"ES256", "ES384"}
 
-					raw := signProof(t, newTestProofKeyWithAlgorithm(t, jose.ES384), jwt.JSONWebTokenTypeDPoP, map[string]any{
-						jwt.ClaimJWTID: "bc-fapi2", jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: testBackChannelURL, jwt.ClaimIssuedAt: time.Now().Unix(),
-					})
+					raw := signPostProof(t, newTestProofKeyWithAlgorithm(t, jose.ES384), "bc-fapi2", testBackChannelURL)
 
 					session := &oauth2.DefaultSession{}
 					request := newTestBackChannelRequest(session, consts.CIBAModePoll, client, "")
 
-					err := h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, raw), request)
+					err := h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, raw), request)
 
 					if i == 0 {
 						require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -121,7 +114,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session := &oauth2.DefaultSession{}
 				request := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, "")
 
-				ctx := ctxWithDPoP(testBackChannelURL, signBackChannelProof(t, key, "bc-htu", "https://as.example.com/token"))
+				ctx := ctxWithDPoP(t, testBackChannelURL, signPostProof(t, key, "bc-htu", "https://as.example.com/token"))
 
 				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctx, request), oauth2.ErrInvalidDPoPProof)
 				assert.Empty(t, session.GetDPoPJWKThumbprint())
@@ -138,7 +131,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session := &oauth2.DefaultSession{}
 				request := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, "")
 
-				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, raw), request), oauth2.ErrInvalidDPoPProof)
+				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, raw), request), oauth2.ErrInvalidDPoPProof)
 				assert.Empty(t, session.GetDPoPJWKThumbprint())
 			})
 
@@ -146,24 +139,24 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				h := newHandler()
 				key := newTestProofKey(t)
 
-				raw := signBackChannelProof(t, key, "bc-replay", testBackChannelURL)
+				raw := signPostProof(t, key, "bc-replay", testBackChannelURL)
 
 				first := newTestBackChannelRequest(&oauth2.DefaultSession{}, consts.CIBAModePoll, &oauth2.DefaultClient{}, "")
-				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, raw), first))
+				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, raw), first))
 
 				session := &oauth2.DefaultSession{}
 				second := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, "")
 
-				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, raw), second), oauth2.ErrInvalidDPoPProof)
+				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, raw), second), oauth2.ErrInvalidDPoPProof)
 				assert.Empty(t, session.GetDPoPJWKThumbprint())
 			})
 
 			t.Run("ShouldRejectMultipleProofs", func(t *testing.T) {
 				h := newHandler()
 				key := newTestProofKey(t)
-				raw := signBackChannelProof(t, key, "bc-multi", testBackChannelURL)
+				raw := signPostProof(t, key, "bc-multi", testBackChannelURL)
 
-				ctx := ctxWithDPoP(testBackChannelURL, raw)
+				ctx := ctxWithDPoP(t, testBackChannelURL, raw)
 				ctx.Value(oauth2.RequestContextKey).(*http.Request).Header.Add(consts.HeaderDPoP, raw)
 
 				request := newTestBackChannelRequest(&oauth2.DefaultSession{}, consts.CIBAModePoll, &oauth2.DefaultClient{}, "")
@@ -178,7 +171,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session.SetDPoPPublicKeyJWK([]byte(`{"kty":"EC"}`))
 				request := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, otherJKT)
 
-				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, ""), request))
+				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, ""), request))
 
 				assert.Equal(t, otherJKT, session.GetDPoPJWKThumbprint())
 				assert.Equal(t, otherJKT, session.GetRequestedDPoPJWKThumbprint())
@@ -202,7 +195,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session := &oauth2.DefaultSession{}
 				request := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, thumbprint(t, key))
 
-				ctx := ctxWithDPoP(testBackChannelURL, signBackChannelProof(t, key, "bc-match", testBackChannelURL))
+				ctx := ctxWithDPoP(t, testBackChannelURL, signPostProof(t, key, "bc-match", testBackChannelURL))
 
 				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctx, request))
 				assert.Equal(t, thumbprint(t, key), session.GetDPoPJWKThumbprint())
@@ -215,7 +208,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session := &oauth2.DefaultSession{}
 				request := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, otherJKT)
 
-				ctx := ctxWithDPoP(testBackChannelURL, signBackChannelProof(t, key, "bc-mismatch", testBackChannelURL))
+				ctx := ctxWithDPoP(t, testBackChannelURL, signPostProof(t, key, "bc-mismatch", testBackChannelURL))
 
 				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctx, request), oauth2.ErrInvalidDPoPProof)
 				assert.Empty(t, session.GetDPoPJWKThumbprint())
@@ -227,7 +220,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 
 				request := newTestBackChannelRequest(&oauth2.DefaultSession{}, consts.CIBAModePoll, &oauth2.DefaultClient{}, "short")
 
-				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, ""), request), oauth2.ErrInvalidRequest)
+				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, ""), request), oauth2.ErrInvalidRequest)
 			})
 
 			t.Run("ShouldSkipWhenDisabled", func(t *testing.T) {
@@ -239,7 +232,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session := &oauth2.DefaultSession{}
 				request := newTestBackChannelRequest(session, consts.CIBAModePoll, &oauth2.DefaultClient{}, otherJKT)
 
-				ctx := ctxWithDPoP(testBackChannelURL, signBackChannelProof(t, key, "bc-disabled", testBackChannelURL))
+				ctx := ctxWithDPoP(t, testBackChannelURL, signPostProof(t, key, "bc-disabled", testBackChannelURL))
 
 				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctx, request))
 				assert.Empty(t, session.GetDPoPJWKThumbprint())
@@ -251,7 +244,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 				session := &oauth2.DefaultSession{}
 				request := newTestBackChannelRequest(session, consts.CIBAModePush, &oauth2.DefaultClient{}, "")
 
-				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, ""), request))
+				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, ""), request))
 				assert.Empty(t, session.GetDPoPJWKThumbprint())
 			})
 
@@ -260,7 +253,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 
 				request := newTestBackChannelRequest(&oauth2.DefaultSession{}, consts.CIBAModePoll, &oauth2.DefaultClient{DPoPBoundAccessTokens: true}, "")
 
-				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, ""), request))
+				require.NoError(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, ""), request))
 			})
 
 			t.Run("ShouldRequireKeyMaterialForABoundPushClient", func(t *testing.T) {
@@ -268,7 +261,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 
 				request := newTestBackChannelRequest(&oauth2.DefaultSession{}, consts.CIBAModePush, &oauth2.DefaultClient{DPoPBoundAccessTokens: true}, "")
 
-				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, ""), request), oauth2.ErrInvalidRequest)
+				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, ""), request), oauth2.ErrInvalidRequest)
 			})
 
 			t.Run("ShouldRequireKeyMaterialForAPushClientWhenEnforced", func(t *testing.T) {
@@ -277,7 +270,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 
 				request := newTestBackChannelRequest(&oauth2.DefaultSession{}, consts.CIBAModePush, &oauth2.DefaultClient{}, "")
 
-				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, ""), request), oauth2.ErrInvalidRequest)
+				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, ""), request), oauth2.ErrInvalidRequest)
 			})
 
 			t.Run("ShouldRejectASessionWithoutDPoPSupport", func(t *testing.T) {
@@ -285,7 +278,7 @@ func TestBackChannelDPoPProof(t *testing.T) {
 
 				request := newTestBackChannelRequest(nonDPoPSession{}, consts.CIBAModePoll, &oauth2.DefaultClient{}, otherJKT)
 
-				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(testBackChannelURL, ""), request), oauth2.ErrServerError)
+				assert.ErrorIs(t, h.BindBackChannelAuthenticationRequest(ctxWithDPoP(t, testBackChannelURL, ""), request), oauth2.ErrServerError)
 			})
 		})
 	}
@@ -303,12 +296,4 @@ func newTestBackChannelRequest(session oauth2.Session, mode string, client oauth
 	}
 
 	return request
-}
-
-func signBackChannelProof(t *testing.T, key *jose.JSONWebKey, jti, htu string) string {
-	t.Helper()
-
-	return signProof(t, key, jwt.JSONWebTokenTypeDPoP, map[string]any{
-		jwt.ClaimJWTID: jti, jwt.ClaimHTTPMethod: http.MethodPost, jwt.ClaimHTTPURI: htu, jwt.ClaimIssuedAt: time.Now().Unix(),
-	})
 }

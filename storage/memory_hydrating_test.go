@@ -5,7 +5,6 @@
 package storage
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,7 +14,7 @@ import (
 )
 
 func TestHydratingMemoryStoreHydratesTheSuppliedSession(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store := NewHydratingMemoryStore()
 
 	request := &oauth2.Request{ID: "req-id", Session: &oauth2.DefaultSession{Subject: "abc"}}
@@ -39,7 +38,7 @@ func TestHydratingMemoryStoreHydratesTheSuppliedSession(t *testing.T) {
 }
 
 func TestHydratingMemoryStoreHydratesClientRegistrationTokenSessions(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store := NewHydratingMemoryStore()
 
 	const sharedSignature = "shared-sig"
@@ -68,7 +67,7 @@ func TestHydratingMemoryStoreHydratesClientRegistrationTokenSessions(t *testing.
 }
 
 func TestHydratingMemoryStoreHydratesRefreshTokenSessions(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	store := NewHydratingMemoryStore()
 
 	const issued, rebound = "issued-subject", "rebound-subject"
@@ -108,7 +107,7 @@ func TestHydratingMemoryStoreHydratesRefreshTokenSessions(t *testing.T) {
 }
 
 func TestHydratingMemoryStoreHydratesAuthorizeCodeAndPKCESessions(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	testCases := []struct {
 		name   string

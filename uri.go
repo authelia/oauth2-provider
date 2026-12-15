@@ -491,8 +491,6 @@ func isLoopbackAddress(uri *url.URL) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-const hostLocalhost = "localhost"
-
 func isNativeAppLoopbackHost(uri *url.URL) bool {
 	return uri.Hostname() == hostLocalhost || isLoopbackAddress(uri)
 }

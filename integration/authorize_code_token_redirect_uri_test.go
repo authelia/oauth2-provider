@@ -7,7 +7,6 @@ package integration_test
 import (
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -65,19 +64,12 @@ func TestAuthorizeCodeTokenRequestRedirectURIOptional(t *testing.T) {
 				form.Set(consts.FormParameterCodeVerifier, verifier)
 			}
 
-			req, err := http.NewRequest(http.MethodPost, ts.URL+"/token", strings.NewReader(form.Encode()))
-			require.NoError(t, err)
-
-			req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+			req := newFormRequest(t, ts.URL+"/token", form)
 			req.SetBasicAuth(oauthClient.ClientID, oauthClient.ClientSecret)
 
-			res, err := http.DefaultClient.Do(req)
-			require.NoError(t, err)
+			status, _ := doRequest(t, req)
 
-			defer res.Body.Close()
-
-			// OAuth 2.1 Section 10.2.
-			assert.Equal(t, tc.expected, res.StatusCode)
+			assert.Equal(t, tc.expected, status)
 		})
 	}
 }

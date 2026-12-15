@@ -18,11 +18,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// WellKnownOAuthProtectedResourceSuffix is the well-known URI suffix of the protected resource metadata.
-//
-// See: https://datatracker.ietf.org/doc/html/rfc9728#section-3
-const WellKnownOAuthProtectedResourceSuffix = consts.WellKnownOAuthProtectedResourceSuffix
-
 // ProtectedResourcesProvider is optionally implemented by the Configurator to list the protected resources advertised
 // in the 'protected_resources' authorization server metadata parameter.
 //

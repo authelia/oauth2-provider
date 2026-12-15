@@ -342,18 +342,18 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 	other := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: "other"}, SerialNumber: 2})
 
 	t.Run("ShouldMatchARegisteredCertificate", func(t *testing.T) {
-		assert.NoError(t, matchSelfSignedCertificate(context.TODO(), newMTLSJWKSClient([]*x509.Certificate{other, registered}, ""), registered, nil, "token"))
+		assert.NoError(t, matchSelfSignedCertificate(t.Context(), newMTLSJWKSClient([]*x509.Certificate{other, registered}, ""), registered, nil, "token"))
 	})
 
 	t.Run("ShouldNotMatchAnUnregisteredCertificate", func(t *testing.T) {
-		err := matchSelfSignedCertificate(context.TODO(), newMTLSJWKSClient([]*x509.Certificate{other}, ""), registered, nil, "token")
+		err := matchSelfSignedCertificate(t.Context(), newMTLSJWKSClient([]*x509.Certificate{other}, ""), registered, nil, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
 	})
 
 	t.Run("ShouldErrorWhenNoKeysAreRegistered", func(t *testing.T) {
-		err := matchSelfSignedCertificate(context.TODO(), newMTLSJWKSClient(nil, ""), registered, nil, "token")
+		err := matchSelfSignedCertificate(t.Context(), newMTLSJWKSClient(nil, ""), registered, nil, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "has no 'jwks' or 'jwks_uri'")
@@ -363,7 +363,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
 		fetcher := &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: registered.PublicKey, Certificates: []*x509.Certificate{registered}}}}}
 
-		assert.NoError(t, matchSelfSignedCertificate(context.TODO(), client, registered, fetcher, "token"))
+		assert.NoError(t, matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token"))
 		assert.Equal(t, "https://client.example.com/jwks.json", fetcher.location)
 	})
 
@@ -374,7 +374,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 			refreshed: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: registered.PublicKey, Certificates: []*x509.Certificate{registered}}}},
 		}
 
-		assert.NoError(t, matchSelfSignedCertificate(context.TODO(), client, registered, fetcher, "token"))
+		assert.NoError(t, matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token"))
 		assert.Equal(t, 1, fetcher.refreshes)
 	})
 
@@ -382,7 +382,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
 		fetcher := &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: registered.PublicKey, Certificates: []*x509.Certificate{registered}}}}}
 
-		assert.NoError(t, matchSelfSignedCertificate(context.TODO(), client, registered, fetcher, "token"))
+		assert.NoError(t, matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token"))
 		assert.Equal(t, 0, fetcher.refreshes)
 	})
 
@@ -390,7 +390,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
 		fetcher := &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: other.PublicKey, Certificates: []*x509.Certificate{other}}}}}
 
-		err := matchSelfSignedCertificate(context.TODO(), client, registered, fetcher, "token")
+		err := matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
@@ -398,7 +398,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 	})
 
 	t.Run("ShouldRejectANilCertificate", func(t *testing.T) {
-		err := matchSelfSignedCertificate(context.TODO(), newMTLSJWKSClient([]*x509.Certificate{registered}, ""), nil, nil, "token")
+		err := matchSelfSignedCertificate(t.Context(), newMTLSJWKSClient([]*x509.Certificate{registered}, ""), nil, nil, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "did not include a client certificate")
@@ -410,7 +410,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 			JSONWebKeys:   &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Certificates: []*x509.Certificate{nil}}}},
 		}}
 
-		err := matchSelfSignedCertificate(context.TODO(), client, registered, nil, "token")
+		err := matchSelfSignedCertificate(t.Context(), client, registered, nil, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
@@ -422,7 +422,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 			JSONWebKeys:   &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Certificates: []*x509.Certificate{nil}}}},
 		}}
 
-		err := matchSelfSignedCertificate(context.TODO(), client, nil, nil, "token")
+		err := matchSelfSignedCertificate(t.Context(), client, nil, nil, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "did not include a client certificate")
@@ -431,7 +431,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 	t.Run("ShouldRejectWhenNoFetcherIsConfigured", func(t *testing.T) {
 		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
 
-		err := matchSelfSignedCertificate(context.TODO(), client, registered, nil, "token")
+		err := matchSelfSignedCertificate(t.Context(), client, registered, nil, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "no JWKS fetcher strategy")
@@ -441,7 +441,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
 		fetcher := &staticJWKSFetcher{err: errors.New("network unreachable")}
 
-		err := matchSelfSignedCertificate(context.TODO(), client, registered, fetcher, "token")
+		err := matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "could not be resolved")
@@ -451,7 +451,7 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
 		fetcher := &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{}}
 
-		err := matchSelfSignedCertificate(context.TODO(), client, registered, fetcher, "token")
+		err := matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token")
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "has no 'jwks' or 'jwks_uri' keys")
@@ -542,7 +542,7 @@ func TestAuthenticateClientMTLS(t *testing.T) {
 				}
 			}
 
-			client, method, err := strategy.AuthenticateClient(context.TODO(), r, tc.form, &TokenEndpointClientAuthStrategy{})
+			client, method, err := strategy.AuthenticateClient(t.Context(), r, tc.form, &TokenEndpointClientAuthStrategy{})
 
 			if tc.err != "" {
 				assert.Nil(t, client)
@@ -604,7 +604,7 @@ func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
 	}
 
 	t.Run("ShouldAuthenticateTheForwardedClientRatherThanTheProxy", func(t *testing.T) {
-		client, method, err := newStrategy(roots).AuthenticateClient(context.TODO(), newRequest(proxy, encodeTraefikV3(cert)), form, &TokenEndpointClientAuthStrategy{})
+		client, method, err := newStrategy(roots).AuthenticateClient(t.Context(), newRequest(proxy, encodeTraefikV3(cert)), form, &TokenEndpointClientAuthStrategy{})
 
 		require.NoError(t, err)
 		require.NotNil(t, client)
@@ -612,7 +612,7 @@ func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
 	})
 
 	t.Run("ShouldRejectTheForwardedClientWithoutConfiguredRoots", func(t *testing.T) {
-		client, _, err := newStrategy(nil).AuthenticateClient(context.TODO(), newRequest(proxy, encodeTraefikV3(cert)), form, &TokenEndpointClientAuthStrategy{})
+		client, _, err := newStrategy(nil).AuthenticateClient(t.Context(), newRequest(proxy, encodeTraefikV3(cert)), form, &TokenEndpointClientAuthStrategy{})
 
 		assert.Nil(t, client)
 		require.Error(t, err)
@@ -626,7 +626,7 @@ func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
 		r := newRequest(proxy, encodeTraefikV3(cert))
 		r.Header.Set("Client-Cert-Chain", "!!!")
 
-		client, _, err := strategy.AuthenticateClient(context.TODO(), r, form, &TokenEndpointClientAuthStrategy{})
+		client, _, err := strategy.AuthenticateClient(t.Context(), r, form, &TokenEndpointClientAuthStrategy{})
 
 		assert.Nil(t, client)
 		require.Error(t, err)
@@ -649,7 +649,7 @@ func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
 		r.Header.Set("Client-Cert-Chain", "!!!")
 		r.PostForm, r.Form = secretForm, secretForm
 
-		client, method, err := strategy.AuthenticateClient(context.TODO(), r, secretForm, &TokenEndpointClientAuthStrategy{})
+		client, method, err := strategy.AuthenticateClient(t.Context(), r, secretForm, &TokenEndpointClientAuthStrategy{})
 
 		require.NoError(t, err)
 		require.NotNil(t, client)
@@ -657,7 +657,7 @@ func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
 	})
 
 	t.Run("ShouldRejectASelfSignedForwardedCertificateWithAMatchingSubject", func(t *testing.T) {
-		client, _, err := newStrategy(roots).AuthenticateClient(context.TODO(), newRequest(proxy, encodeTraefikV3(selfSigned)), form, &TokenEndpointClientAuthStrategy{})
+		client, _, err := newStrategy(roots).AuthenticateClient(t.Context(), newRequest(proxy, encodeTraefikV3(selfSigned)), form, &TokenEndpointClientAuthStrategy{})
 
 		assert.Nil(t, client)
 		require.Error(t, err)
@@ -665,7 +665,7 @@ func TestAuthenticateClientMTLSViaForwardedHeader(t *testing.T) {
 	})
 
 	t.Run("ShouldRejectWhenOnlyTheProxyCertificateIsPresent", func(t *testing.T) {
-		client, _, err := newStrategy(roots).AuthenticateClient(context.TODO(), newRequest(proxy, ""), form, &TokenEndpointClientAuthStrategy{})
+		client, _, err := newStrategy(roots).AuthenticateClient(t.Context(), newRequest(proxy, ""), form, &TokenEndpointClientAuthStrategy{})
 
 		assert.Nil(t, client)
 		require.Error(t, err)
@@ -695,7 +695,7 @@ func TestAuthenticateClientSelfSignedMTLS(t *testing.T) {
 	t.Run("ShouldAuthenticateWithARegisteredCertificate", func(t *testing.T) {
 		r := &http.Request{Header: http.Header{}, PostForm: form, Form: form, TLS: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}}
 
-		actual, method, err := strategy.AuthenticateClient(context.TODO(), r, form, &TokenEndpointClientAuthStrategy{})
+		actual, method, err := strategy.AuthenticateClient(t.Context(), r, form, &TokenEndpointClientAuthStrategy{})
 
 		require.NoError(t, err)
 		require.NotNil(t, actual)
@@ -705,13 +705,12 @@ func TestAuthenticateClientSelfSignedMTLS(t *testing.T) {
 	t.Run("ShouldRejectAnUnregisteredCertificate", func(t *testing.T) {
 		r := &http.Request{Header: http.Header{}, PostForm: form, Form: form, TLS: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{other}}}
 
-		_, _, err := strategy.AuthenticateClient(context.TODO(), r, form, &TokenEndpointClientAuthStrategy{})
+		_, _, err := strategy.AuthenticateClient(t.Context(), r, form, &TokenEndpointClientAuthStrategy{})
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
 	})
 
-	// RFC 7517 Section 4.7: only the first 'x5c' certificate holds the key; the rest certify it.
 	t.Run("ShouldRejectACertificateAfterTheFirstInX5C", func(t *testing.T) {
 		chained := &DefaultMTLSClient{
 			DefaultJARClient: &DefaultJARClient{
@@ -727,14 +726,14 @@ func TestAuthenticateClientSelfSignedMTLS(t *testing.T) {
 
 		r := &http.Request{Header: http.Header{}, PostForm: chainedForm, Form: chainedForm, TLS: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{other}}}
 
-		_, _, err := strategy.AuthenticateClient(context.TODO(), r, chainedForm, &TokenEndpointClientAuthStrategy{})
+		_, _, err := strategy.AuthenticateClient(t.Context(), r, chainedForm, &TokenEndpointClientAuthStrategy{})
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
 
 		r = &http.Request{Header: http.Header{}, PostForm: chainedForm, Form: chainedForm, TLS: &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}}
 
-		actual, method, err := strategy.AuthenticateClient(context.TODO(), r, chainedForm, &TokenEndpointClientAuthStrategy{})
+		actual, method, err := strategy.AuthenticateClient(t.Context(), r, chainedForm, &TokenEndpointClientAuthStrategy{})
 
 		require.NoError(t, err)
 		require.NotNil(t, actual)
@@ -782,7 +781,7 @@ func TestAuthenticateClientMTLSRequiresVerifiedChain(t *testing.T) {
 
 	t.Run("ShouldRejectPKIMethodWhenTheChainWasNotValidated", func(t *testing.T) {
 		_, _, err := newStrategy(pkiClient).
-			AuthenticateClient(context.TODO(), newRequest(false), form, &TokenEndpointClientAuthStrategy{})
+			AuthenticateClient(t.Context(), newRequest(false), form, &TokenEndpointClientAuthStrategy{})
 
 		require.Error(t, err)
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "validated certificate chain")
@@ -790,7 +789,7 @@ func TestAuthenticateClientMTLSRequiresVerifiedChain(t *testing.T) {
 
 	t.Run("ShouldAuthenticatePKIMethodWhenTheChainWasValidated", func(t *testing.T) {
 		client, method, err := newStrategy(pkiClient).
-			AuthenticateClient(context.TODO(), newRequest(true), form, &TokenEndpointClientAuthStrategy{})
+			AuthenticateClient(t.Context(), newRequest(true), form, &TokenEndpointClientAuthStrategy{})
 
 		require.NoError(t, err)
 		require.NotNil(t, client)
@@ -799,7 +798,7 @@ func TestAuthenticateClientMTLSRequiresVerifiedChain(t *testing.T) {
 
 	t.Run("ShouldAuthenticateSelfSignedMethodWithoutAValidatedChain", func(t *testing.T) {
 		client, method, err := newStrategy(selfSignedClient).
-			AuthenticateClient(context.TODO(), newRequest(false), form, &TokenEndpointClientAuthStrategy{})
+			AuthenticateClient(t.Context(), newRequest(false), form, &TokenEndpointClientAuthStrategy{})
 
 		require.NoError(t, err)
 		require.NotNil(t, client)

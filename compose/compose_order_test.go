@@ -472,7 +472,7 @@ func TestComposeAllEnabledDeviceFlowRecordsTheDecisionLast(t *testing.T) {
 
 					request.SetStatus(oauth2.DeviceAuthorizeStatusApproved)
 
-					_, err := provider.NewRFC8628UserAuthorizeResponse(context.Background(), request, session)
+					_, err := provider.NewRFC8628UserAuthorizeResponse(t.Context(), request, session)
 
 					assert.ErrorIs(t, err, oauth2.ErrUserCodeClaimed, name)
 					assert.Equal(t, "invalid_grant", deviceOrderTestErrorCode(err), name)
@@ -489,7 +489,7 @@ func TestComposeAllEnabledDeviceFlowRecordsTheDecisionLast(t *testing.T) {
 
 				grant := newDeviceOrderTestGrant(t, provider, "")
 
-				request, err := provider.NewRFC8628UserAuthorizeRequest(context.Background(), newDeviceOrderTestRequest(url.Values{consts.FormParameterUserCode: {grant.userCode}}), newDeviceOrderTestSessionWithBinding("", "end-user"))
+				request, err := provider.NewRFC8628UserAuthorizeRequest(t.Context(), newDeviceOrderTestRequest(url.Values{consts.FormParameterUserCode: {grant.userCode}}), newDeviceOrderTestSessionWithBinding("", "end-user"))
 
 				require.NoError(t, err)
 
@@ -507,7 +507,7 @@ func TestComposeAllEnabledDeviceFlowRecordsTheDecisionLast(t *testing.T) {
 
 				grant := newDeviceOrderTestGrant(t, provider, "")
 
-				_, err := provider.NewRFC8628UserAuthorizeRequest(context.Background(), newDeviceOrderTestRequest(url.Values{consts.FormParameterUserCode: {grant.userCode}}), &oauth2.DefaultSession{Subject: deviceOrderTestSubject})
+				_, err := provider.NewRFC8628UserAuthorizeRequest(t.Context(), newDeviceOrderTestRequest(url.Values{consts.FormParameterUserCode: {grant.userCode}}), &oauth2.DefaultSession{Subject: deviceOrderTestSubject})
 
 				assert.Equal(t, "server_error", deviceOrderTestErrorCode(err))
 			})
@@ -522,7 +522,7 @@ func TestComposeAllEnabledDeviceFlowRecordsTheDecisionLast(t *testing.T) {
 
 				request.SetStatus(oauth2.DeviceAuthorizeStatusDenied)
 
-				_, err := provider.NewRFC8628UserAuthorizeResponse(context.Background(), request, newDeviceOrderTestSession("mallory"))
+				_, err := provider.NewRFC8628UserAuthorizeResponse(t.Context(), request, newDeviceOrderTestSession("mallory"))
 
 				require.NoError(t, err)
 
@@ -601,58 +601,6 @@ func TestComposePanicsWhenTheRFC8693GrantFactoryFollowsATypeFactory(t *testing.T
 	assert.PanicsWithError(t, "oauth2: handlers are registered in an order which does not work: the rfc8693.TokenExchangeGrantHandler (RFC8693TokenExchangeGrantFactory) must be registered before every RFC 8693 token type handler, as it writes the 'act' claim onto the session they issue the token from", func() {
 		_ = Compose(config, storage.NewMemoryStore(), NewOAuth2HMACStrategy(config), RFC8693AccessTokenTypeFactory, RFC8693TokenExchangeGrantFactory, RFC8693ActorTokenValidationFactory)
 	})
-}
-
-const (
-	deviceOrderTestClientID = "device"
-	deviceOrderTestSubject  = "peter"
-	deviceOrderTestNonce    = "1234567890abcdef1234567890abcdef"
-)
-
-var deviceOrderTestStores = []struct {
-	name    string
-	new     func() (store any, memory *storage.MemoryStore)
-	failing func(store any) any
-}{
-	{
-		name: "MemoryStore",
-		new: func() (any, *storage.MemoryStore) {
-			store := storage.NewMemoryStore()
-
-			store.Clients[deviceOrderTestClientID] = newDeviceOrderTestClient()
-
-			return store, store
-		},
-		failing: func(store any) any {
-			return &deviceOrderTestFailingMemoryStore{MemoryStore: store.(*storage.MemoryStore)}
-		},
-	},
-	{
-		name: "HydratingMemoryStore",
-		new: func() (any, *storage.MemoryStore) {
-			store := storage.NewHydratingMemoryStore()
-
-			store.Clients[deviceOrderTestClientID] = newDeviceOrderTestClient()
-
-			return store, store.MemoryStore
-		},
-		failing: func(store any) any {
-			return &deviceOrderTestFailingHydratingMemoryStore{HydratingMemoryStore: store.(*storage.HydratingMemoryStore)}
-		},
-	},
-	{
-		name: "SerializingStore",
-		new: func() (any, *storage.MemoryStore) {
-			store := &deviceOrderTestSerializingStore{HydratingMemoryStore: storage.NewHydratingMemoryStore(), sessions: map[string][]byte{}}
-
-			store.Clients[deviceOrderTestClientID] = newDeviceOrderTestClient()
-
-			return store, store.MemoryStore
-		},
-		failing: func(store any) any {
-			return &deviceOrderTestFailingSerializingStore{deviceOrderTestSerializingStore: store.(*deviceOrderTestSerializingStore)}
-		},
-	},
 }
 
 type deviceOrderTestSerializingStore struct {
@@ -814,7 +762,7 @@ func newDeviceOrderTestGrant(t *testing.T, provider oauth2.Provider, nonce strin
 		form.Set(consts.FormParameterNonce, nonce)
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	request, err := provider.NewRFC862DeviceAuthorizeRequest(ctx, newDeviceOrderTestRequest(form))
 
@@ -830,7 +778,7 @@ func newDeviceOrderTestGrant(t *testing.T, provider oauth2.Provider, nonce strin
 func (g deviceOrderTestGrant) present(t *testing.T, provider oauth2.Provider, subject string) (request oauth2.DeviceAuthorizeRequester) {
 	t.Helper()
 
-	request, err := provider.NewRFC8628UserAuthorizeRequest(context.Background(), newDeviceOrderTestRequest(url.Values{consts.FormParameterUserCode: {g.userCode}}), newDeviceOrderTestSession(subject))
+	request, err := provider.NewRFC8628UserAuthorizeRequest(t.Context(), newDeviceOrderTestRequest(url.Values{consts.FormParameterUserCode: {g.userCode}}), newDeviceOrderTestSession(subject))
 
 	require.NoError(t, err)
 
@@ -862,7 +810,7 @@ func (g deviceOrderTestGrant) approve(t *testing.T, provider oauth2.Provider) (e
 func (g deviceOrderTestGrant) poll(t *testing.T, provider oauth2.Provider) (response oauth2.AccessResponder, err error) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	form := url.Values{
 		consts.FormParameterClientID:   {deviceOrderTestClientID},

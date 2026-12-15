@@ -19,7 +19,7 @@ import (
 )
 
 func TestValidateBearerAuthorizationAudienceFallbackChain(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 
 	testCases := []struct {
@@ -95,7 +95,7 @@ func TestValidateBearerAuthorizationAudienceFallbackChain(t *testing.T) {
 }
 
 func TestValidateBearerAuthorizationScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 	auth := BearerAuthorization{Audiences: []string{"urn:aud"}, Scopes: []string{"urn:a", "urn:b"}}
 
@@ -140,7 +140,7 @@ func TestValidateBearerAuthorizationScope(t *testing.T) {
 }
 
 func TestValidateBearerAuthorizationCheckOrder(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 
 	_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(),
@@ -152,7 +152,7 @@ func TestValidateBearerAuthorizationCheckOrder(t *testing.T) {
 }
 
 func TestValidateBearerAuthorizationResourceIndicatorsCountAsAudience(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	config := &Config{}
 
 	requester := NewRequest()
@@ -166,7 +166,7 @@ func TestValidateBearerAuthorizationResourceIndicatorsCountAsAudience(t *testing
 }
 
 func TestValidateBearerAuthorizationBinding(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldFailClosedOnUnverifiableDPoPBinding", func(t *testing.T) {
 		config := &Config{DPoPEnabled: true}
@@ -210,7 +210,6 @@ func TestValidateBearerAuthorizationBinding(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	// RFC 9449 Section 4.3 step 12.
 	t.Run("ShouldRejectAnUnboundCredentialPresentedUsingTheDPoPScheme", func(t *testing.T) {
 		config := &Config{DPoPEnabled: true}
 
@@ -309,7 +308,7 @@ func TestValidateBearerAuthorizationBinding(t *testing.T) {
 }
 
 func TestValidateBearerAuthorizationBindingEnforcement(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	auth := BearerAuthorization{Audiences: []string{"urn:aud"}}
 
 	testCases := []struct {
@@ -514,6 +513,21 @@ func TestValidateBearerAuthorizationSenderConstrained(t *testing.T) {
 	}
 }
 
+func TestValidateBearerAuthorizationPassesEndpointsToTheDPoPCheck(t *testing.T) {
+	strategy := &bearerResourceStrategy{}
+	config := &Config{DPoPEnabled: true, DPoPStrategy: strategy}
+
+	requester := NewRequest()
+	requester.Session = &DefaultSession{JWKThumbprint: "some-jkt"}
+	requester.GrantAudience("https://auth.example.com/introspect")
+
+	endpoints := []string{"https://auth.example.com/introspect", "https://mtls.auth.example.com/introspect"}
+
+	_, err := ValidateBearerAuthorization(t.Context(), config, nil, newBearerRequest(), requester, "token", BearerAuthorization{Endpoints: endpoints})
+	require.NoError(t, err)
+	assert.Equal(t, endpoints, strategy.alternates)
+}
+
 type bearerEnforceWithoutEnableConfig struct {
 	Config
 }
@@ -525,21 +539,6 @@ func (c *bearerEnforceWithoutEnableConfig) GetDPoPEnforce(ctx context.Context) b
 func (c *bearerEnforceWithoutEnableConfig) GetMTLSEnabled(ctx context.Context) bool { return false }
 
 func (c *bearerEnforceWithoutEnableConfig) GetMTLSEnforce(ctx context.Context) bool { return true }
-
-func TestValidateBearerAuthorizationPassesEndpointsToTheDPoPCheck(t *testing.T) {
-	strategy := &bearerResourceStrategy{}
-	config := &Config{DPoPEnabled: true, DPoPStrategy: strategy}
-
-	requester := NewRequest()
-	requester.Session = &DefaultSession{JWKThumbprint: "some-jkt"}
-	requester.GrantAudience("https://auth.example.com/introspect")
-
-	endpoints := []string{"https://auth.example.com/introspect", "https://mtls.auth.example.com/introspect"}
-
-	_, err := ValidateBearerAuthorization(context.Background(), config, nil, newBearerRequest(), requester, "token", BearerAuthorization{Endpoints: endpoints})
-	require.NoError(t, err)
-	assert.Equal(t, endpoints, strategy.alternates)
-}
 
 type bearerResourceStrategy struct {
 	DPoPStrategy

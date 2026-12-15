@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -59,7 +58,6 @@ func TestDefaultJARClientTokenEndpointAuthDefaults(t *testing.T) {
 		err    string
 	}{
 		{
-			// RFC 7591 Section 2.
 			name:   "ShouldAuthenticateClientSecretBasicWithoutARegisteredMethod",
 			client: &DefaultJARClient{DefaultClient: &DefaultClient{ID: "test", ClientSecret: NewPlainTextClientSecret(secret)}},
 			header: clientBasicAuthHeader("test", secret),
@@ -73,7 +71,6 @@ func TestDefaultJARClientTokenEndpointAuthDefaults(t *testing.T) {
 			err:    "is configured to only support 'token_endpoint_auth_method' method 'client_secret_basic'",
 		},
 		{
-			// OpenID Connect Dynamic Client Registration 1.0 Section 2.
 			name: "ShouldAuthenticateClientSecretJWTWithoutARegisteredSigningAlg",
 			client: &DefaultJARClient{
 				DefaultClient:           &DefaultClient{ID: "test", ClientSecret: NewPlainTextClientSecret(secret)},
@@ -93,7 +90,6 @@ func TestDefaultJARClientTokenEndpointAuthDefaults(t *testing.T) {
 			method: consts.ClientAuthMethodPrivateKeyJWT,
 		},
 		{
-			// RFC 7517 Section 4.2 and Section 4.4.
 			name: "ShouldAuthenticatePrivateKeyJWTWithABareKey",
 			client: &DefaultJARClient{
 				DefaultClient:           &DefaultClient{ID: "test"},
@@ -104,7 +100,6 @@ func TestDefaultJARClientTokenEndpointAuthDefaults(t *testing.T) {
 			method: consts.ClientAuthMethodPrivateKeyJWT,
 		},
 		{
-			// RFC 7517 Section 4.2 and Section 4.4.
 			name: "ShouldAuthenticatePrivateKeyJWTWithAKeyWithoutUseOrAlg",
 			client: &DefaultJARClient{
 				DefaultClient:           &DefaultClient{ID: "test"},
@@ -115,7 +110,6 @@ func TestDefaultJARClientTokenEndpointAuthDefaults(t *testing.T) {
 			method: consts.ClientAuthMethodPrivateKeyJWT,
 		},
 		{
-			// RFC 7517 Section 4.2 and Section 4.4.
 			name: "ShouldAuthenticatePrivateKeyJWTWithAKeyWithoutUse",
 			client: &DefaultJARClient{
 				DefaultClient:           &DefaultClient{ID: "test"},
@@ -126,7 +120,6 @@ func TestDefaultJARClientTokenEndpointAuthDefaults(t *testing.T) {
 			method: consts.ClientAuthMethodPrivateKeyJWT,
 		},
 		{
-			// RFC 7517 Section 4.2 and Section 4.4.
 			name: "ShouldAuthenticatePrivateKeyJWTWithAKeyWithoutAlg",
 			client: &DefaultJARClient{
 				DefaultClient:           &DefaultClient{ID: "test"},
@@ -169,7 +162,7 @@ func TestDefaultJARClientTokenEndpointAuthDefaults(t *testing.T) {
 				r.Header = tc.header
 			}
 
-			client, method, err := provider.AuthenticateClientWithAuthHandler(context.Background(), r, tc.form, &TokenEndpointClientAuthStrategy{})
+			client, method, err := provider.AuthenticateClientWithAuthHandler(t.Context(), r, tc.form, &TokenEndpointClientAuthStrategy{})
 
 			if tc.err != "" {
 				assert.Nil(t, client)

@@ -37,7 +37,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// §13.6: the scope of an access token subject is its grant, and storage is not consulted.
 func TestTxnTokenScopeCeilingAccessToken(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -58,7 +57,6 @@ func TestTxnTokenScopeCeilingAccessToken(t *testing.T) {
 	}
 }
 
-// §13.14: a subject token that carries no scope takes its ceiling from storage, and an undeterminable scope is refused.
 func TestTxnTokenScopeCeilingFromStorage(t *testing.T) {
 	failure := errors.New("the database is down")
 
@@ -139,7 +137,6 @@ func TestTxnTokenScopeCeilingStorageCannotChangeTheSession(t *testing.T) {
 	}
 }
 
-// §13.6: a scope the workload wrote into its own subject token is not a ceiling.
 func TestTxnTokenScopeClaimOfAssertedSubjectIgnored(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -259,7 +256,6 @@ func TestTxnTokenScopeRelaxationOnlyForTxnTokenRequests(t *testing.T) {
 	}
 }
 
-// §9.1, §9.2: the header and the claims of an issued token.
 func TestTxnTokenIssuedToken(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -466,7 +462,6 @@ func TestTxnTokenSigning(t *testing.T) {
 	}
 }
 
-// §6: the lifetime of a token, which is short and here never outlives the subject token.
 func TestTxnTokenExpiry(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -482,7 +477,6 @@ func TestTxnTokenExpiry(t *testing.T) {
 				{name: "ShouldHonorTheExpiry", expiry: time.Minute, subject: time.Hour, want: time.Minute},
 				{name: "ShouldCapToASubjectTokenExpiringSooner", expiry: time.Hour, subject: 2 * time.Minute, want: 2 * time.Minute},
 				{name: "ShouldCapTheDefaultToASubjectTokenExpiringSooner", subject: 2 * time.Minute, want: 2 * time.Minute},
-				// §6: the lifetime MAY exceed the expiration time of the presented token, subject to policy.
 				{name: "ShouldNotCapWhenTheCapIsDisabled", expiry: 10 * time.Minute, subject: 2 * time.Minute, disableCap: true, want: 10 * time.Minute},
 				{
 					name: "ShouldCapToAnIDToken", expiry: time.Hour, subject: 2 * time.Minute, want: 2 * time.Minute,
@@ -537,7 +531,6 @@ func TestTxnTokenExpiry(t *testing.T) {
 	}
 }
 
-// A custom JWT refuses an expiry too far ahead before it can cap the issued token.
 func TestTxnTokenRefusesAnOverflowingCustomJWTExpiry(t *testing.T) {
 	f := newTxnIssueFixture(t, storage.NewExampleStore())
 	f.scopes.scopes = []string{"trade.stocks"}
@@ -583,7 +576,6 @@ func TestTxnTokenRefusesSubjectExpiringWithinTheSecond(t *testing.T) {
 	}
 }
 
-// §11.4: the response, which has no refresh token.
 func TestTxnTokenResponse(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -618,7 +610,6 @@ func TestTxnTokenPopulateIgnoresOtherRequests(t *testing.T) {
 	assert.Empty(t, response.GetAccessToken())
 }
 
-// §13.4: the credential presented in the request is not carried in the issued token.
 func TestTxnTokenCarriesNoPresentedCredential(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -746,7 +737,6 @@ func TestTxnTokenSenderConstrainedSubject(t *testing.T) {
 	}
 }
 
-// §13.12, §13.15: a Txn-Token is not accepted as any other token this library validates.
 func TestTxnTokenIsNotAcceptedElsewhere(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -828,11 +818,6 @@ func TestTxnTokenIsNotAcceptedElsewhere(t *testing.T) {
 		})
 	}
 }
-
-const (
-	txnJWTType   = "urn:txn:jwt"
-	txnJWTIssuer = "https://idp.example"
-)
 
 type txnIssueStore interface {
 	hoauth2.AccessTokenStorage

@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"net/http"
@@ -32,25 +31,25 @@ func TestTokenEndpointDPoPNonceRoundTripKeepsJWTBearerAssertion(t *testing.T) {
 
 	proofKey := newPARProofKey(t)
 
-	_, err := tokenRequest(t, provider, form(), signPARProof(t, proofKey, "assertion-proof-1", rtTokenEndpoint, nil))
+	_, err := tokenRequest(t, provider, form(), signPARProof(t, proofKey, "assertion-proof-1", testTokenEndpoint, nil))
 	require.Error(t, err)
 
 	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "Authorization server requires nonce in DPoP proof. The DPoP proof is missing the required 'nonce' claim.")
 
 	rw := httptest.NewRecorder()
-	provider.WriteAccessError(context.Background(), rw, nil, err)
+	provider.WriteAccessError(t.Context(), rw, nil, err)
 
 	nonce := rw.Header().Get(consts.HeaderDPoPNonce)
 	require.NotEmpty(t, nonce)
 
 	response, err := tokenRequest(t, provider, form(),
-		signPARProof(t, proofKey, "assertion-proof-2", rtTokenEndpoint, map[string]any{consts.ClaimNonce: nonce}))
+		signPARProof(t, proofKey, "assertion-proof-2", testTokenEndpoint, map[string]any{consts.ClaimNonce: nonce}))
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
 	assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
 
 	_, err = tokenRequest(t, provider, form(),
-		signPARProof(t, proofKey, "assertion-proof-3", rtTokenEndpoint, map[string]any{consts.ClaimNonce: nonce}))
+		signPARProof(t, proofKey, "assertion-proof-3", testTokenEndpoint, map[string]any{consts.ClaimNonce: nonce}))
 	require.Error(t, err)
 
 	assert.ErrorIs(t, err, oauth2.ErrInvalidGrant)
@@ -73,23 +72,20 @@ func TestTokenEndpointJWTBearerAssertionIsRedeemedOnceByConcurrentRequests(t *te
 		values.Set(consts.FormParameterClientID, rtClientID)
 		values.Set(consts.FormParameterClientSecret, rtSecret)
 
-		r := httptest.NewRequest(http.MethodPost, rtTokenEndpoint, strings.NewReader(values.Encode()))
+		r := httptest.NewRequest(http.MethodPost, testTokenEndpoint, strings.NewReader(values.Encode()))
 		r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 
-		requester, err := provider.NewAccessRequest(context.Background(), r, &oauth2.DefaultSession{})
+		requester, err := provider.NewAccessRequest(t.Context(), r, &oauth2.DefaultSession{})
 		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
 		ready.Add(1)
-		done.Add(1)
 
-		go func() {
-			defer done.Done()
-
+		done.Go(func() {
 			ready.Done()
 			<-start
 
-			responses[i], errs[i] = provider.NewAccessResponse(context.Background(), requester)
-		}()
+			responses[i], errs[i] = provider.NewAccessResponse(t.Context(), requester)
+		})
 	}
 
 	ready.Wait()
@@ -131,7 +127,7 @@ func newAssertionProvider(t *testing.T, nonceRequired bool) (provider oauth2.Pro
 		DPoPNonceRequired:                     nonceRequired,
 		GlobalSecret:                          []byte("some-cool-secret-that-is-32bytes"),
 		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
-		AllowedJWTAssertionAudiences:          []string{rtTokenEndpoint},
+		AllowedJWTAssertionAudiences:          []string{testTokenEndpoint},
 	}
 
 	provider = ComposeAllEnabled(config, store, key)
@@ -161,7 +157,7 @@ func newAssertionProvider(t *testing.T, nonceRequired bool) (provider oauth2.Pro
 	assertion, err := josejwt.Signed(signer).Claims(josejwt.Claims{
 		Issuer:   issuer,
 		Subject:  subject,
-		Audience: josejwt.Audience{rtTokenEndpoint},
+		Audience: josejwt.Audience{testTokenEndpoint},
 		Expiry:   josejwt.NewNumericDate(time.Now().Add(time.Hour)),
 		IssuedAt: josejwt.NewNumericDate(time.Now()),
 		ID:       "assertion-1",

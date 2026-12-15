@@ -101,7 +101,6 @@ func TestOwnTokenExchangeTargetDefaultsToTheGrant(t *testing.T) {
 					require.NoError(t, store.(hoauth2.AccessTokenStorage).CreateAccessTokenSession(t.Context(), signature, issued.Sanitize(nil)))
 				}
 
-				// The registration may change while the token remains valid.
 				if tc.registeredAudience != nil {
 					client.Audience = tc.registeredAudience
 				}
@@ -115,7 +114,6 @@ func TestOwnTokenExchangeTargetDefaultsToTheGrant(t *testing.T) {
 					consts.FormParameterSubjectToken:     {token},
 				})
 
-				// The grant handler grants the named targets before a token type handler runs.
 				request.RequestedAudience = tc.audience
 				request.GrantedAudience = tc.audience
 				request.RequestedResource = tc.resource
@@ -133,7 +131,6 @@ func TestOwnTokenExchangeTargetDefaultsToTheGrant(t *testing.T) {
 				err := handler.HandleTokenEndpointRequest(t.Context(), request)
 
 				if tc.err != nil {
-					// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.2.2
 					require.ErrorIs(t, err, tc.err)
 					assert.Empty(t, request.GetGrantedAudience())
 					assert.Empty(t, request.GetGrantedResource())
@@ -143,7 +140,6 @@ func TestOwnTokenExchangeTargetDefaultsToTheGrant(t *testing.T) {
 
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
-				// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
 				assert.Equal(t, tc.expectedAudience, request.GetRequestedAudience())
 				assert.Equal(t, tc.expectedAudience, request.GetGrantedAudience())
 				assert.Equal(t, tc.expectedResource, request.GetRequestedResource())
@@ -203,7 +199,6 @@ func TestExchangedRefreshTokenResponseScope(t *testing.T) {
 				stored, err := store.GetRefreshTokenSession(t.Context(), strategy.RefreshTokenSignature(t.Context(), response.GetAccessToken()), NewDefaultSession())
 				require.NoError(t, err)
 
-				// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2.1
 				assert.Equal(t, tc.expected, response.GetExtra(consts.AccessResponseScope))
 				assert.Equal(t, tc.expected, strings.Join(stored.GetGrantedScopes(), " "))
 			})
@@ -285,7 +280,6 @@ func TestExchangedRefreshTokenKeepsTheClaimsRequest(t *testing.T) {
 				stored, err := store.GetRefreshTokenSession(t.Context(), strategy.RefreshTokenSignature(t.Context(), exchanged), NewDefaultSession())
 				require.NoError(t, err)
 
-				// See: https://openid.net/specs/openid-connect-core-1_0.html#ClaimsParameter
 				assert.Equal(t, claims, stored.(oauth2.ClaimsRequester).GetClaims())
 
 				grant := &hoauth2.RefreshTokenGrantHandler{

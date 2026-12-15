@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,7 +20,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// RFC 6749 Section 4.1.3 and OAuth 2.1 Section 10.2.
 func TestTokenRequestRedirectURIWaiverRequiresPKCEAtBothEndpoints(t *testing.T) {
 	isPKCEToken := func(h oauth2.TokenEndpointHandler) bool { _, ok := h.(*pkce.Handler); return ok }
 	isPKCEAuthorize := func(h oauth2.AuthorizeEndpointHandler) bool { _, ok := h.(*pkce.Handler); return ok }
@@ -61,18 +59,12 @@ func TestTokenRequestRedirectURIWaiverRequiresPKCEAtBothEndpoints(t *testing.T) 
 
 			form := url.Values{consts.FormParameterAuthorizationCode: {code}, consts.FormParameterGrantType: {consts.GrantTypeAuthorizationCode}}
 
-			req, err := http.NewRequest(http.MethodPost, ts.URL+"/token", strings.NewReader(form.Encode()))
-			require.NoError(t, err)
-
-			req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+			req := newFormRequest(t, ts.URL+"/token", form)
 			req.SetBasicAuth(client.ClientID, client.ClientSecret)
 
-			res, err := http.DefaultClient.Do(req)
-			require.NoError(t, err)
+			status, _ := doRequest(t, req)
 
-			defer res.Body.Close()
-
-			assert.Equal(t, http.StatusBadRequest, res.StatusCode)
+			assert.Equal(t, http.StatusBadRequest, status)
 		})
 	}
 }

@@ -252,25 +252,6 @@ func TestCustomJWTTypeHandlerFAPI2SecurityProfileClient(t *testing.T) {
 	}
 }
 
-func newCustomJWTScopeRequest(client oauth2.Client, session oauth2.Session, granted oauth2.Arguments) *oauth2.AccessRequest {
-	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:              uuid.New().String(),
-			Client:          client,
-			Session:         session,
-			GrantedScope:    granted,
-			GrantedAudience: oauth2.Arguments{client.GetID()},
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-			},
-		},
-	}
-}
-
 func TestCustomJWTTypeHandlerExpiry(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -367,6 +348,25 @@ func TestCustomJWTTypeHandler_OnlyIssuesJWTType(t *testing.T) {
 		require.NoError(t, handler.PopulateTokenEndpointResponse(t.Context(), request, response))
 		assert.Empty(t, response.GetAccessToken())
 	})
+}
+
+func newCustomJWTScopeRequest(client oauth2.Client, session oauth2.Session, granted oauth2.Arguments) *oauth2.AccessRequest {
+	return &oauth2.AccessRequest{
+		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		Request: oauth2.Request{
+			ID:              uuid.New().String(),
+			Client:          client,
+			Session:         session,
+			GrantedScope:    granted,
+			GrantedAudience: oauth2.Arguments{client.GetID()},
+			Form: url.Values{
+				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
+				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
+			},
+		},
+	}
 }
 
 type foreignJWTTokenType struct {

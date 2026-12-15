@@ -88,4 +88,6 @@ func (c *grantIssuerTokenType) GetAuthorizationGrantIssuer(_ context.Context) (i
 	return c.issuer
 }
 
-var _ AuthorizationGrantIssuerProvider = (*grantIssuerTokenType)(nil)
+var (
+	_ AuthorizationGrantIssuerProvider = (*grantIssuerTokenType)(nil)
+)

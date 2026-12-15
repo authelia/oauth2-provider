@@ -39,7 +39,7 @@ func TestDPoPIntrospectionReflectsTheBinding(t *testing.T) {
 	jkt := thumbprintOf(t, key)
 
 	response, err := chainTokenRequest(t, provider, chainCodeExchangeForm(chainBoundCode(t, provider, key, "chain-introspect-1")),
-		signPARProof(t, key, "chain-introspect-1-ok", rtTokenEndpoint, nil))
+		signPARProof(t, key, "chain-introspect-1-ok", testTokenEndpoint, nil))
 	require.NoError(t, err)
 
 	accessToken := response.GetAccessToken()
@@ -82,7 +82,7 @@ func TestDPoPIntrospectionReflectsTheBinding(t *testing.T) {
 
 	t.Run("ShouldKeepReportingTheBindingAfterARefresh", func(t *testing.T) {
 		rotated, err := chainTokenRequest(t, provider, chainRefreshForm(refreshToken),
-			signPARProof(t, key, "chain-introspect-2", rtTokenEndpoint, nil))
+			signPARProof(t, key, "chain-introspect-2", testTokenEndpoint, nil))
 		require.NoError(t, err)
 
 		rotatedAccess := rotated.GetAccessToken()
@@ -145,7 +145,7 @@ func TestDPoPIntrospectionOmitsTheConfirmationWhenNotApplicable(t *testing.T) {
 		key := newPARProofKey(t)
 
 		response, err := chainTokenRequest(t, provider, chainCodeExchangeForm(chainBoundCode(t, provider, key, "chain-introspect-3")),
-			signPARProof(t, key, "chain-introspect-3-ok", rtTokenEndpoint, nil))
+			signPARProof(t, key, "chain-introspect-3-ok", testTokenEndpoint, nil))
 		require.NoError(t, err)
 
 		accessToken := response.GetAccessToken()
@@ -210,7 +210,7 @@ func TestDPoPIsEnforcedWhenAnAccessTokenAuthenticatesIntrospection(t *testing.T)
 
 	t.Run("ShouldRejectAProofMintedForAnotherURI", func(t *testing.T) {
 		_, err := chainIntrospectAs(t, provider, subject, "DPoP", caller,
-			chainProofWithATH(t, key, "auth-4", rtTokenEndpoint, caller))
+			chainProofWithATH(t, key, "auth-4", testTokenEndpoint, caller))
 
 		require.Error(t, err)
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof 'htu' claim 'https://as.example.com/token' does not match the request URI 'https://as.example.com/introspect'.")
@@ -423,7 +423,7 @@ func TestTokenEndpointEnforcementRequiresBinding(t *testing.T) {
 			key := newPARProofKey(t)
 
 			response, err := chainTokenRequest(t, provider, newExchange(t, provider),
-				signPARProof(t, key, "enforce-tok-1", rtTokenEndpoint, nil))
+				signPARProof(t, key, "enforce-tok-1", testTokenEndpoint, nil))
 			require.NoError(t, err)
 
 			assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
@@ -700,7 +700,7 @@ func TestDPoPPARStepEnforcement(t *testing.T) {
 		form := chainPARForm()
 		form.Set(consts.FormParameterDPoPJKT, thumbprintOf(t, newPARProofKey(t)))
 
-		_, err := provider.NewPushedAuthorizeRequest(context.Background(),
+		_, err := provider.NewPushedAuthorizeRequest(t.Context(),
 			chainPARRequest(form, signPARProof(t, newPARProofKey(t), "chain-par-2", parEndpoint, nil)))
 
 		require.Error(t, err)
@@ -713,7 +713,7 @@ func TestDPoPPARStepEnforcement(t *testing.T) {
 		form := chainPARForm()
 		form.Set(consts.FormParameterDPoPJKT, "not-a-thumbprint")
 
-		_, err := provider.NewPushedAuthorizeRequest(context.Background(), chainPARRequest(form))
+		_, err := provider.NewPushedAuthorizeRequest(t.Context(), chainPARRequest(form))
 
 		require.Error(t, err)
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is 43 characters long.")
@@ -777,7 +777,7 @@ func TestDPoPAuthorizeStepEnforcement(t *testing.T) {
 
 		r := httptest.NewRequest(http.MethodGet, "https://as.example.com/authorize?"+form.Encode(), nil)
 
-		ctx := context.Background()
+		ctx := t.Context()
 
 		requester, err := provider.NewAuthorizeRequest(ctx, r)
 		require.NoError(t, err)
@@ -810,7 +810,7 @@ func TestDPoPCodeExchangeStepEnforcement(t *testing.T) {
 		key := newPARProofKey(t)
 
 		_, err := chainTokenRequest(t, provider, chainCodeExchangeForm(chainBoundCode(t, provider, key, "chain-code-2")),
-			signPARProof(t, newPARProofKey(t), "chain-code-2-other", rtTokenEndpoint, nil))
+			signPARProof(t, newPARProofKey(t), "chain-code-2-other", testTokenEndpoint, nil))
 
 		require.Error(t, err)
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof key does not match the key the grant is bound to.")
@@ -822,7 +822,7 @@ func TestDPoPCodeExchangeStepEnforcement(t *testing.T) {
 		key := newPARProofKey(t)
 
 		response, err := chainTokenRequest(t, provider, chainCodeExchangeForm(chainBoundCode(t, provider, key, "chain-code-3")),
-			signPARProof(t, key, "chain-code-3-ok", rtTokenEndpoint, nil))
+			signPARProof(t, key, "chain-code-3-ok", testTokenEndpoint, nil))
 		require.NoError(t, err)
 
 		assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType(),
@@ -838,7 +838,7 @@ func TestRefreshValidatesTheDPoPProofItself(t *testing.T) {
 
 	key := newPARProofKey(t)
 
-	exchangeProof := signPARProof(t, key, "refresh-proof-exchange", rtTokenEndpoint, nil)
+	exchangeProof := signPARProof(t, key, "refresh-proof-exchange", testTokenEndpoint, nil)
 
 	exchanged, err := chainTokenRequest(t, provider, chainCodeExchangeForm(chainBoundCode(t, provider, key, "refresh-proof-code")), exchangeProof)
 	require.NoError(t, err)
@@ -865,14 +865,14 @@ func TestRefreshValidatesTheDPoPProofItself(t *testing.T) {
 		{
 			name: "ShouldRejectAProofForAnotherMethod",
 			proof: func(t *testing.T) string {
-				return signPARProof(t, key, "refresh-proof-htm", rtTokenEndpoint, map[string]any{consts.ClaimHTTPMethod: http.MethodGet})
+				return signPARProof(t, key, "refresh-proof-htm", testTokenEndpoint, map[string]any{consts.ClaimHTTPMethod: http.MethodGet})
 			},
 			expected: "The DPoP proof is missing or invalid. The DPoP proof 'htm' claim 'GET' does not match the request method 'POST'.",
 		},
 		{
 			name: "ShouldRejectAProofOutsideTheIssuedAtWindow",
 			proof: func(t *testing.T) string {
-				return signPARProof(t, key, "refresh-proof-iat", rtTokenEndpoint, map[string]any{consts.ClaimIssuedAt: time.Now().Add(-time.Hour).Unix()})
+				return signPARProof(t, key, "refresh-proof-iat", testTokenEndpoint, map[string]any{consts.ClaimIssuedAt: time.Now().Add(-time.Hour).Unix()})
 			},
 			pattern: `^The DPoP proof is missing or invalid\. The DPoP proof 'iat' claim is outside of the acceptable time window\. The proof was issued at '[^']+' and expired at '[^']+', being its lifespan of 10s plus the permitted clock skew of 10s\.$`,
 		},
@@ -895,7 +895,7 @@ func TestRefreshValidatesTheDPoPProofItself(t *testing.T) {
 	}
 
 	t.Run("ShouldAcceptAFreshProofAndRejectItsReuseOnTheRotatedToken", func(t *testing.T) {
-		fresh := signPARProof(t, key, "refresh-proof-fresh", rtTokenEndpoint, nil)
+		fresh := signPARProof(t, key, "refresh-proof-fresh", testTokenEndpoint, nil)
 
 		rotatedResponse, err := chainTokenRequest(t, provider, chainRefreshForm(refresh), fresh)
 		require.NoError(t, err)
@@ -918,7 +918,7 @@ func TestDPoPRefreshStepEnforcement(t *testing.T) {
 	key := newPARProofKey(t)
 
 	response, err := chainTokenRequest(t, provider, chainCodeExchangeForm(chainBoundCode(t, provider, key, "chain-refresh-1")),
-		signPARProof(t, key, "chain-refresh-1-ok", rtTokenEndpoint, nil))
+		signPARProof(t, key, "chain-refresh-1-ok", testTokenEndpoint, nil))
 	require.NoError(t, err)
 
 	refreshToken, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
@@ -933,7 +933,7 @@ func TestDPoPRefreshStepEnforcement(t *testing.T) {
 
 	t.Run("ShouldAcceptTheRefreshWithTheBoundKeyAndStayBound", func(t *testing.T) {
 		response, err := chainTokenRequest(t, provider, chainRefreshForm(refreshToken),
-			signPARProof(t, key, "chain-refresh-2", rtTokenEndpoint, nil))
+			signPARProof(t, key, "chain-refresh-2", testTokenEndpoint, nil))
 		require.NoError(t, err)
 
 		assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
@@ -947,7 +947,7 @@ func TestDPoPRefreshStepEnforcement(t *testing.T) {
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The request requires a DPoP proof but none was provided.")
 
 		response, err = chainTokenRequest(t, provider, chainRefreshForm(rotated),
-			signPARProof(t, key, "chain-refresh-3", rtTokenEndpoint, nil))
+			signPARProof(t, key, "chain-refresh-3", testTokenEndpoint, nil))
 		require.NoError(t, err)
 
 		assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
@@ -1016,7 +1016,7 @@ func chainIntrospectRecorded(t *testing.T, provider oauth2.Provider, token strin
 		opt(r)
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	rw := httptest.NewRecorder()
 
@@ -1045,7 +1045,7 @@ func chainIntrospect(t *testing.T, provider oauth2.Provider, token string) (body
 	r := httptest.NewRequest(http.MethodPost, "https://as.example.com/introspect", strings.NewReader(form.Encode()))
 	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	rw := httptest.NewRecorder()
 
@@ -1097,7 +1097,7 @@ func chainBothBoundToken(t *testing.T, provider oauth2.Provider, key *jose.JSONW
 	t.Helper()
 
 	response, err := chainTokenRequestWithCert(t, provider, chainCodeExchangeForm(chainBoundCode(t, provider, key, jti)),
-		signPARProof(t, key, jti+"-tok", rtTokenEndpoint, nil), cert)
+		signPARProof(t, key, jti+"-tok", testTokenEndpoint, nil), cert)
 	require.NoError(t, err)
 
 	token = response.GetAccessToken()
@@ -1164,7 +1164,7 @@ func chainIntrospectAsWithCert(t *testing.T, provider oauth2.Provider, subject, 
 		opt(r)
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	rw := httptest.NewRecorder()
 
@@ -1191,7 +1191,7 @@ func chainAccessToken(t *testing.T, provider oauth2.Provider, key *jose.JSONWebK
 
 	if key != nil {
 		response, err = chainTokenRequest(t, provider, chainCodeExchangeForm(chainBoundCode(t, provider, key, jti)),
-			signPARProof(t, key, jti+"-tok", rtTokenEndpoint, nil))
+			signPARProof(t, key, jti+"-tok", testTokenEndpoint, nil))
 	} else {
 		requestURI, _ := chainPushedRequestURI(t, provider, chainPARForm())
 
@@ -1298,7 +1298,7 @@ func chainPARRequest(form url.Values, proofs ...string) *http.Request {
 func chainPushedRequestURI(t *testing.T, provider oauth2.Provider, form url.Values, proofs ...string) (requestURI string, requester oauth2.AuthorizeRequester) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	requester, err := provider.NewPushedAuthorizeRequest(ctx, chainPARRequest(form, proofs...))
 	require.NoError(t, err)
@@ -1315,7 +1315,7 @@ func chainPushedRequestURI(t *testing.T, provider oauth2.Provider, form url.Valu
 func chainAuthorizeCode(t *testing.T, provider oauth2.Provider, requestURI string, extra url.Values) (code string, session *oauth2.DefaultSession, err error) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	form := url.Values{
 		consts.FormParameterClientID:   []string{chainClientID},
@@ -1356,25 +1356,9 @@ func chainTokenRequestWithCert(t *testing.T, provider oauth2.Provider, form url.
 	form.Set(consts.FormParameterClientID, chainClientID)
 	form.Set(consts.FormParameterClientSecret, chainSecret)
 
-	r := httptest.NewRequest(http.MethodPost, rtTokenEndpoint, strings.NewReader(form.Encode()))
-	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	responder, _, err = testAccessResponse(t.Context(), provider, testTokenHTTPRequest(form, proof, cert))
 
-	if proof != "" {
-		r.Header.Set(consts.HeaderDPoP, proof)
-	}
-
-	if cert != nil {
-		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
-	}
-
-	ctx := context.Background()
-
-	requester, err := provider.NewAccessRequest(ctx, r, &oauth2.DefaultSession{})
-	if err != nil {
-		return nil, err
-	}
-
-	return provider.NewAccessResponse(ctx, requester)
+	return responder, err
 }
 
 func chainBoundCode(t *testing.T, provider oauth2.Provider, key *jose.JSONWebKey, jti string) (code string) {

@@ -13,25 +13,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-const (
-	// DefaultPollInterval is the wait after a poll response without a SET when Poller.Interval is not positive.
-	DefaultPollInterval = time.Second
-
-	// DefaultPollBackoffMin is the first delay after a failure when PollBackoff.Min is not positive.
-	DefaultPollBackoffMin = time.Second
-
-	// DefaultPollBackoffMax is the most the delay after a failure doubles to when PollBackoff.Max is not positive.
-	DefaultPollBackoffMax = 5 * time.Minute
-
-	// pollUnheldEnds is how many long polls in a row may end with a 504 which was not held before each one after
-	// them is a failure.
-	pollUnheldEnds = 3
-
-	// pollHeld is the least time a request is held for its 504 to be the end of a long poll, when the Interval is
-	// not shorter.
-	pollHeld = time.Second
-)
-
 // PollBackoff is the delay of a Poller after a failure: Min after the first, doubled by each one which follows it up
 // to Max, and started over by a poll which did not fail.
 type PollBackoff struct {
@@ -203,9 +184,7 @@ func (p *Poller) ended(err error, state *pollerState) (delay time.Duration) {
 
 	delay = max(p.interval(), retryAfter(err))
 
-	var terr *TransmitterError
-
-	if !errors.As(err, &terr) || terr.held >= min(p.interval(), pollHeld) {
+	if terr, ok := errors.AsType[*TransmitterError](err); !ok || terr.held >= min(p.interval(), pollHeld) {
 		state.unheld = 0
 
 		return delay
@@ -312,9 +291,7 @@ func (p *Poller) backoff(failures int, err error) (delay time.Duration) {
 //
 // See: https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3
 func retryAfter(err error) (delay time.Duration) {
-	var terr *TransmitterError
-
-	if errors.As(err, &terr) {
+	if terr, ok := errors.AsType[*TransmitterError](err); ok {
 		return terr.RetryAfter
 	}
 
@@ -369,13 +346,11 @@ func isPollPermanent(err error) (ok bool) {
 // See: https://www.rfc-editor.org/rfc/rfc8936#section-2.2
 // See: https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.5
 func isLongPollEnd(err error) (ok bool) {
-	var terr *TransmitterError
-
-	if errors.As(err, &terr) {
+	if terr, ok := errors.AsType[*TransmitterError](err); ok {
 		return terr.Status == http.StatusGatewayTimeout
 	}
 
-	var timeout *timeoutError
+	_, ok = errors.AsType[*timeoutError](err)
 
-	return errors.As(err, &timeout)
+	return ok
 }

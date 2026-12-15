@@ -18,15 +18,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	// StreamRecordPending is the StreamRecord State of a record stored before the Transmitter created the stream, so
-	// its StreamID may not be known yet.
-	StreamRecordPending = "pending"
-
-	// StreamRecordActive is the StreamRecord State of a record of a stream the Transmitter created.
-	StreamRecordActive = "active"
-)
-
 // Receiver is a Shared Signals Framework Receiver.
 type Receiver struct {
 	Config Config

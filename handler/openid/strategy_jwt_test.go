@@ -147,13 +147,7 @@ func TestJWTStrategy_GenerateIDToken(t *testing.T) {
 		MinParameterEntropy: oauth2.MinParameterEntropy,
 	}
 
-	var j = &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
+	var j = newRS256IDTokenStrategy(config)
 
 	second := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Second)
 
@@ -515,13 +509,7 @@ func TestJWTStrategy_GenerateIDTokenAuthTime(t *testing.T) {
 		MinParameterEntropy: oauth2.MinParameterEntropy,
 	}
 
-	j := &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
+	j := newRS256IDTokenStrategy(config)
 
 	const errAuthTimeMissing = "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. Unable to determine validity of prompt parameter because auth_time is missing in ID Token claims."
 
@@ -604,13 +592,7 @@ func TestJWTStrategy_GenerateIDTokenRefreshExemption(t *testing.T) {
 		MinParameterEntropy: oauth2.MinParameterEntropy,
 	}
 
-	strategy := &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
+	strategy := newRS256IDTokenStrategy(config)
 
 	newSession := func() *DefaultSession {
 		return &DefaultSession{
@@ -699,13 +681,7 @@ func TestJWTStrategy_GenerateIDTokenRefreshNonce(t *testing.T) {
 		MinParameterEntropy: oauth2.MinParameterEntropy,
 	}
 
-	strategy := &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
+	strategy := newRS256IDTokenStrategy(config)
 
 	testCases := []struct {
 		name     string
@@ -747,13 +723,7 @@ func TestJWTStrategy_GenerateIDTokenFAPI2SecurityProfileClient(t *testing.T) {
 		MinParameterEntropy: oauth2.MinParameterEntropy,
 	}
 
-	strategy := &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
+	strategy := newRS256IDTokenStrategy(config)
 
 	testCases := []struct {
 		name  string
@@ -802,13 +772,7 @@ func TestJWTStrategy_GenerateIDTokenClientAuthenticationTime(t *testing.T) {
 		MinParameterEntropy: oauth2.MinParameterEntropy,
 	}
 
-	strategy := &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
+	strategy := newRS256IDTokenStrategy(config)
 
 	const (
 		errMaxAgeAuthTimeMissing = "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. Failed to generate ID Token because authentication time claim is required when max_age is set."
@@ -978,13 +942,7 @@ func TestJWTStrategy_GenerateIDTokenEssentialAuthTime(t *testing.T) {
 				EnforceClaimsParameter: tc.enforce,
 			}
 
-			strategy := &DefaultStrategy{
-				Strategy: &jwt.DefaultStrategy{
-					Config: config,
-					Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-				},
-				Config: config,
-			}
+			strategy := newRS256IDTokenStrategy(config)
 
 			requester := tc.request()
 
@@ -1044,13 +1002,7 @@ func TestJWTStrategy_GenerateIDTokenMinimumACR(t *testing.T) {
 		MinParameterEntropy: oauth2.MinParameterEntropy,
 	}
 
-	strategy := &DefaultStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-		},
-		Config: config,
-	}
+	strategy := newRS256IDTokenStrategy(config)
 
 	testCases := []struct {
 		name     string
@@ -1305,13 +1257,17 @@ func newTestIDTokenStrategy(t *testing.T) (strategy *DefaultStrategy, config *oa
 		MinParameterEntropy: oauth2.MinParameterEntropy,
 	}
 
-	strategy = &DefaultStrategy{
+	strategy = newRS256IDTokenStrategy(config)
+
+	return strategy, config
+}
+
+func newRS256IDTokenStrategy(config *oauth2.Config) *DefaultStrategy {
+	return &DefaultStrategy{
 		Strategy: &jwt.DefaultStrategy{
 			Config: config,
 			Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
 		},
 		Config: config,
 	}
-
-	return strategy, config
 }

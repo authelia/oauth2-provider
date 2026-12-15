@@ -7,7 +7,6 @@ package compose
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/ciba"
@@ -21,9 +20,6 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/handler/rfc9449"
 )
-
-// ErrHandlerOrder is wrapped by every error ValidateHandlerOrder returns.
-var ErrHandlerOrder = errors.New("oauth2: handlers are registered in an order which does not work")
 
 // ValidateHandlerOrder returns an error for every handler in config which is registered in an order it does not work
 // in, each wrapping ErrHandlerOrder, or nil when there is none. Compose calls it and panics on an error, so a
@@ -98,7 +94,7 @@ func ValidateHandlerOrder(config *oauth2.Config) (err error) {
 
 func validateBackChannelAuthenticationBindingHandlerOrder(config *oauth2.Config) (err error) {
 	if handlerPrecedes[*oidckb.Handler, *rfc9449.Handler](config.BackChannelAuthenticationEndpointBindingHandlers) {
-		return fmt.Errorf("%w: the rfc9449.Handler (DPoPTokenFactory) must be registered before the oidckb.Handler (OpenIDConnectKeyBindingFactory) in the backchannel authentication endpoint binding handlers, as it reads the DPoP proof key the rfc9449.Handler records", ErrHandlerOrder)
+		return errHandlerOrder("the rfc9449.Handler (DPoPTokenFactory) must be registered before the oidckb.Handler (OpenIDConnectKeyBindingFactory) in the backchannel authentication endpoint binding handlers, as it reads the DPoP proof key the rfc9449.Handler records")
 	}
 
 	return nil
@@ -108,15 +104,15 @@ func validateAuthorizeEndpointHandlerOrder(config *oauth2.Config) (err error) {
 	handlers := config.AuthorizeEndpointHandlers
 
 	if handlerPrecedes[*openid.OpenIDConnectExplicitHandler, *hoauth2.AuthorizeExplicitGrantHandler](handlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the openid.OpenIDConnectExplicitHandler (OpenIDConnectExplicitFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory) in the authorize endpoint handlers, as it records the OpenID Connect session under the authorization code the hoauth2.AuthorizeExplicitGrantHandler issues", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the openid.OpenIDConnectExplicitHandler (OpenIDConnectExplicitFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory) in the authorize endpoint handlers, as it records the OpenID Connect session under the authorization code the hoauth2.AuthorizeExplicitGrantHandler issues"))
 	}
 
 	if handlerPrecedes[*pkce.Handler, *hoauth2.AuthorizeExplicitGrantHandler](handlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the pkce.Handler (OAuth2PKCEFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory) in the authorize endpoint handlers, as it records the PKCE request session under the authorization code the hoauth2.AuthorizeExplicitGrantHandler issues", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the pkce.Handler (OAuth2PKCEFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory) in the authorize endpoint handlers, as it records the PKCE request session under the authorization code the hoauth2.AuthorizeExplicitGrantHandler issues"))
 	}
 
 	if handlerPrecedes[*pkce.Handler, *openid.OpenIDConnectHybridHandler](handlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the pkce.Handler (OAuth2PKCEFactory) must be registered after the openid.OpenIDConnectHybridHandler (OpenIDConnectHybridFactory) in the authorize endpoint handlers, as it records the PKCE request session under the authorization code the openid.OpenIDConnectHybridHandler issues", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the pkce.Handler (OAuth2PKCEFactory) must be registered after the openid.OpenIDConnectHybridHandler (OpenIDConnectHybridFactory) in the authorize endpoint handlers, as it records the PKCE request session under the authorization code the openid.OpenIDConnectHybridHandler issues"))
 	}
 
 	return err
@@ -126,23 +122,23 @@ func validateTokenEndpointHandlerOrder(config *oauth2.Config) (err error) {
 	handlers := config.TokenEndpointHandlers
 
 	if handlerPrecedes[*pkce.Handler, *hoauth2.AuthorizeExplicitGrantHandler](handlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the pkce.Handler (OAuth2PKCEFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory), as it removes the PKCE request session which must outlive the authorization code", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the pkce.Handler (OAuth2PKCEFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory), as it removes the PKCE request session which must outlive the authorization code"))
 	}
 
 	if handlerPrecedes[*openid.OpenIDConnectExplicitHandler, *hoauth2.AuthorizeExplicitGrantHandler](handlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the openid.OpenIDConnectExplicitHandler (OpenIDConnectExplicitFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory), as it computes the ID Token 'at_hash' claim from the access token the hoauth2.AuthorizeExplicitGrantHandler issues, and requires an OpenID Connect session for the 'openid' scope among the granted scopes the hoauth2.AuthorizeExplicitGrantHandler populates", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the openid.OpenIDConnectExplicitHandler (OpenIDConnectExplicitFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory), as it computes the ID Token 'at_hash' claim from the access token the hoauth2.AuthorizeExplicitGrantHandler issues, and requires an OpenID Connect session for the 'openid' scope among the granted scopes the hoauth2.AuthorizeExplicitGrantHandler populates"))
 	}
 
 	if handlerPrecedes[*openid.OpenIDConnectRefreshHandler, *hoauth2.RefreshTokenGrantHandler](handlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the openid.OpenIDConnectRefreshHandler (OpenIDConnectRefreshFactory) must be registered after the hoauth2.RefreshTokenGrantHandler (OAuth2RefreshTokenGrantFactory), as it computes the ID Token 'at_hash' claim from the access token the hoauth2.RefreshTokenGrantHandler issues", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the openid.OpenIDConnectRefreshHandler (OpenIDConnectRefreshFactory) must be registered after the hoauth2.RefreshTokenGrantHandler (OAuth2RefreshTokenGrantFactory), as it computes the ID Token 'at_hash' claim from the access token the hoauth2.RefreshTokenGrantHandler issues"))
 	}
 
 	if handlerPrecedes[*openid.OpenIDConnectDeviceAuthorizeHandler, *rfc8628.DeviceAuthorizeTokenEndpointHandler](handlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the openid.OpenIDConnectDeviceAuthorizeHandler (OpenIDConnectDeviceAuthorizeFactory) must be registered after the rfc8628.DeviceAuthorizeTokenEndpointHandler (RFC8628DeviceAuthorizeTokenFactory), as it computes the ID Token 'at_hash' claim from the access token the rfc8628.DeviceAuthorizeTokenEndpointHandler issues", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the openid.OpenIDConnectDeviceAuthorizeHandler (OpenIDConnectDeviceAuthorizeFactory) must be registered after the rfc8628.DeviceAuthorizeTokenEndpointHandler (RFC8628DeviceAuthorizeTokenFactory), as it computes the ID Token 'at_hash' claim from the access token the rfc8628.DeviceAuthorizeTokenEndpointHandler issues"))
 	}
 
 	if handlerPrecedes[*openid.OpenIDConnectCIBAHandler, *ciba.TokenEndpointHandler](handlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the openid.OpenIDConnectCIBAHandler (OpenIDConnectCIBAFactory) must be registered after the ciba.TokenEndpointHandler (CIBATokenFactory), as it requires the scopes the ciba.TokenEndpointHandler grants and computes the ID Token 'at_hash' claim from the access token it issues", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the openid.OpenIDConnectCIBAHandler (OpenIDConnectCIBAFactory) must be registered after the ciba.TokenEndpointHandler (CIBATokenFactory), as it requires the scopes the ciba.TokenEndpointHandler grants and computes the ID Token 'at_hash' claim from the access token it issues"))
 	}
 
 	return err
@@ -212,20 +208,20 @@ func validateRFC8693HandlerOrder(config *oauth2.Config) (err error) {
 
 	switch {
 	case !grant:
-		err = errors.Join(err, fmt.Errorf("%w: the rfc8693.TokenExchangeGrantHandler (RFC8693TokenExchangeGrantFactory) must be registered with the other RFC 8693 handlers, as it validates the token exchange request and writes the 'act' claim", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the rfc8693.TokenExchangeGrantHandler (RFC8693TokenExchangeGrantFactory) must be registered with the other RFC 8693 handlers, as it validates the token exchange request and writes the 'act' claim"))
 	case grantUnordered:
-		err = errors.Join(err, fmt.Errorf("%w: the rfc8693.TokenExchangeGrantHandler (RFC8693TokenExchangeGrantFactory) must be registered before every RFC 8693 token type handler, as it writes the 'act' claim onto the session they issue the token from", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the rfc8693.TokenExchangeGrantHandler (RFC8693TokenExchangeGrantFactory) must be registered before every RFC 8693 token type handler, as it writes the 'act' claim onto the session they issue the token from"))
 	}
 
 	switch {
 	case !validator:
-		err = errors.Join(err, fmt.Errorf("%w: the rfc8693.ActorTokenValidationHandler (RFC8693ActorTokenValidationFactory) must be registered with the other RFC 8693 handlers, as it requires a validated subject token and enforces the 'may_act' claim", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the rfc8693.ActorTokenValidationHandler (RFC8693ActorTokenValidationFactory) must be registered with the other RFC 8693 handlers, as it requires a validated subject token and enforces the 'may_act' claim"))
 	case validatorUnordered:
-		err = errors.Join(err, fmt.Errorf("%w: the rfc8693.ActorTokenValidationHandler (RFC8693ActorTokenValidationFactory) must be registered after every RFC 8693 token type handler, as it enforces the 'may_act' claim on the tokens they validate", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the rfc8693.ActorTokenValidationHandler (RFC8693ActorTokenValidationFactory) must be registered after every RFC 8693 token type handler, as it enforces the 'may_act' claim on the tokens they validate"))
 	}
 
 	if txnUnordered {
-		err = errors.Join(err, fmt.Errorf("%w: the rfc8693.TxnTokenTypeHandler (RFC8693TxnTokenTypeFactory) must be registered after every other RFC 8693 token type handler, as it is the last to decline a request which is not for a Transaction Token", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the rfc8693.TxnTokenTypeHandler (RFC8693TxnTokenTypeFactory) must be registered after every other RFC 8693 token type handler, as it is the last to decline a request which is not for a Transaction Token"))
 	}
 
 	return err
@@ -263,53 +259,40 @@ func validateTokenEndpointBindingHandlerOrder(config *oauth2.Config) (err error)
 	}
 
 	if keyBindingUnordered {
-		err = errors.Join(err, fmt.Errorf("%w: the rfc9449.Handler (DPoPTokenFactory) must be registered before the oidckb.Handler (OpenIDConnectKeyBindingFactory), as it consumes the DPoP proof the rfc9449.Handler publishes", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the rfc9449.Handler (DPoPTokenFactory) must be registered before the oidckb.Handler (OpenIDConnectKeyBindingFactory), as it consumes the DPoP proof the rfc9449.Handler publishes"))
 	}
 
 	if idjagUnordered {
-		err = errors.Join(err, fmt.Errorf("%w: the rfc9449.Handler (DPoPTokenFactory) must be registered before the idjag.RedeemHandler (IDJAGRedeemFactory), as it enforces the ID-JAG 'cnf' claim against the DPoP proof the rfc9449.Handler publishes", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the rfc9449.Handler (DPoPTokenFactory) must be registered before the idjag.RedeemHandler (IDJAGRedeemFactory), as it enforces the ID-JAG 'cnf' claim against the DPoP proof the rfc9449.Handler publishes"))
 	}
 
 	return err
 }
 
 func validatePKCEHandlerRegistration(config *oauth2.Config) (err error) {
-	authorize := slices.ContainsFunc(config.AuthorizeEndpointHandlers, func(handler oauth2.AuthorizeEndpointHandler) bool {
-		_, ok := handler.(*pkce.Handler)
-
-		return ok
-	})
-
-	token := slices.ContainsFunc(config.TokenEndpointHandlers, func(handler oauth2.TokenEndpointHandler) bool {
-		_, ok := handler.(*pkce.Handler)
-
-		return ok
-	})
+	authorize := registered[*pkce.Handler](config.AuthorizeEndpointHandlers)
+	token := registered[*pkce.Handler](config.TokenEndpointHandlers)
 
 	switch {
 	case authorize && !token:
-		return fmt.Errorf("%w: the pkce.Handler (OAuth2PKCEFactory) must also be registered in the token endpoint handlers, as it checks the 'code_verifier' there", ErrHandlerOrder)
+		return errHandlerOrder("the pkce.Handler (OAuth2PKCEFactory) must also be registered in the token endpoint handlers, as it checks the 'code_verifier' there")
 	case token && !authorize:
-		return fmt.Errorf("%w: the pkce.Handler (OAuth2PKCEFactory) must also be registered in the authorize endpoint handlers, as it validates and records the 'code_challenge' there", ErrHandlerOrder)
+		return errHandlerOrder("the pkce.Handler (OAuth2PKCEFactory) must also be registered in the authorize endpoint handlers, as it validates and records the 'code_challenge' there")
 	default:
 		return nil
 	}
 }
 
 func validateIDJAGRedeemHandlerBinding(config *oauth2.Config) (err error) {
-	isRedeem := func(handler oauth2.TokenEndpointBindingHandler) bool {
-		_, ok := handler.(*idjag.RedeemHandler)
-
-		return ok
-	}
-
-	for _, handler := range config.TokenEndpointHandlers {
-		if _, ok := handler.(*idjag.RedeemHandler); ok && !slices.ContainsFunc(config.TokenEndpointBindingHandlers, isRedeem) {
-			return fmt.Errorf("%w: the idjag.RedeemHandler (IDJAGRedeemFactory) must also be registered in the token endpoint binding handlers, as it enforces the ID-JAG 'cnf' claim there", ErrHandlerOrder)
-		}
+	if registered[*idjag.RedeemHandler](config.TokenEndpointHandlers) && !registered[*idjag.RedeemHandler](config.TokenEndpointBindingHandlers) {
+		return errHandlerOrder("the idjag.RedeemHandler (IDJAGRedeemFactory) must also be registered in the token endpoint binding handlers, as it enforces the ID-JAG 'cnf' claim there")
 	}
 
 	return nil
+}
+
+func errHandlerOrder(reason string) error {
+	return fmt.Errorf("%w: %s", ErrHandlerOrder, reason)
 }
 
 // validateRFC8628UserAuthorizeHandlerOrder returns an error when an oidckb.UserAuthorizeHandler or an
@@ -344,15 +327,15 @@ func validateRFC8628UserAuthorizeHandlerOrder(config *oauth2.Config) (err error)
 	}
 
 	if bindingUnordered {
-		err = errors.Join(err, fmt.Errorf("%w: the oidckb.UserAuthorizeHandler (OpenIDConnectKeyBindingUserAuthorizeFactory) must be registered before the rfc8628.UserAuthorizeHandler (RFC8628UserAuthorizeFactory), as it records the granted key binding onto the device code session the rfc8628.UserAuthorizeHandler persists", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the oidckb.UserAuthorizeHandler (OpenIDConnectKeyBindingUserAuthorizeFactory) must be registered before the rfc8628.UserAuthorizeHandler (RFC8628UserAuthorizeFactory), as it records the granted key binding onto the device code session the rfc8628.UserAuthorizeHandler persists"))
 	}
 
 	if connectUnordered {
-		err = errors.Join(err, fmt.Errorf("%w: the openid.OpenIDConnectDeviceAuthorizeHandler (OpenIDConnectDeviceAuthorizeFactory) must be registered before the rfc8628.UserAuthorizeHandler (RFC8628UserAuthorizeFactory), as an approval it rejects must not be recorded by the rfc8628.UserAuthorizeHandler", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the openid.OpenIDConnectDeviceAuthorizeHandler (OpenIDConnectDeviceAuthorizeFactory) must be registered before the rfc8628.UserAuthorizeHandler (RFC8628UserAuthorizeFactory), as an approval it rejects must not be recorded by the rfc8628.UserAuthorizeHandler"))
 	}
 
 	if connectBindingUnordered {
-		err = errors.Join(err, fmt.Errorf("%w: the oidckb.UserAuthorizeHandler (OpenIDConnectKeyBindingUserAuthorizeFactory) must be registered before the openid.OpenIDConnectDeviceAuthorizeHandler (OpenIDConnectDeviceAuthorizeFactory), as it records the granted key binding onto the session the openid.OpenIDConnectDeviceAuthorizeHandler persists", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the oidckb.UserAuthorizeHandler (OpenIDConnectKeyBindingUserAuthorizeFactory) must be registered before the openid.OpenIDConnectDeviceAuthorizeHandler (OpenIDConnectDeviceAuthorizeFactory), as it records the granted key binding onto the session the openid.OpenIDConnectDeviceAuthorizeHandler persists"))
 	}
 
 	return err
@@ -363,15 +346,15 @@ func validateRFC8628UserAuthorizeHandlerOrder(config *oauth2.Config) (err error)
 // authentication decision handlers, or when a grantmgmt.Handler follows the ciba.DecisionHandler in them.
 func validateCIBAHandlerOrder(config *oauth2.Config) (err error) {
 	if handlerFollows[*openid.OpenIDConnectCIBAHandler, *ciba.EndpointHandler](config.BackChannelAuthenticationEndpointHandlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the openid.OpenIDConnectCIBAHandler (OpenIDConnectCIBAFactory) must be registered before the ciba.EndpointHandler (CIBAEndpointFactory) in the backchannel authentication endpoint handlers, as it rejects a reused 'nonce' before the ciba.EndpointHandler persists the request", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the openid.OpenIDConnectCIBAHandler (OpenIDConnectCIBAFactory) must be registered before the ciba.EndpointHandler (CIBAEndpointFactory) in the backchannel authentication endpoint handlers, as it rejects a reused 'nonce' before the ciba.EndpointHandler persists the request"))
 	}
 
 	if handlerPrecedes[*openid.OpenIDConnectCIBAHandler, *ciba.DecisionHandler](config.BackChannelAuthenticationDecisionHandlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the openid.OpenIDConnectCIBAHandler (OpenIDConnectCIBAFactory) must be registered after the ciba.DecisionHandler (CIBADecisionFactory) in the backchannel authentication decision handlers, as it writes the OpenID Connect session only for the decision the ciba.DecisionHandler records", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the openid.OpenIDConnectCIBAHandler (OpenIDConnectCIBAFactory) must be registered after the ciba.DecisionHandler (CIBADecisionFactory) in the backchannel authentication decision handlers, as it writes the OpenID Connect session only for the decision the ciba.DecisionHandler records"))
 	}
 
 	if handlerFollows[*grantmgmt.Handler, *ciba.DecisionHandler](config.BackChannelAuthenticationDecisionHandlers) {
-		err = errors.Join(err, fmt.Errorf("%w: the grantmgmt.Handler (GrantManagementFactory) must be registered before the ciba.DecisionHandler (CIBADecisionFactory) in the backchannel authentication decision handlers, as it grants the permissions of a merged grant on the request the ciba.DecisionHandler persists", ErrHandlerOrder))
+		err = errors.Join(err, errHandlerOrder("the grantmgmt.Handler (GrantManagementFactory) must be registered before the ciba.DecisionHandler (CIBADecisionFactory) in the backchannel authentication decision handlers, as it grants the permissions of a merged grant on the request the ciba.DecisionHandler persists"))
 	}
 
 	return err

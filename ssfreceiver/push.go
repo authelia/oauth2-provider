@@ -19,29 +19,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-const (
-	// DefaultMaxRequestBytes limits the body of a push delivery request when Config.MaxRequestBytes is not positive.
-	DefaultMaxRequestBytes = 1 << 20
-
-	mediaTypeSET  = "application/secevent+jwt"
-	mediaTypeJSON = "application/json"
-)
-
-// The descriptions of a SetError are fixed, and never hold a value of the request.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8935#section-2.4
-var (
-	errPushUnauthorized = &SetError{Code: SetErrorAuthenticationFailed, Description: "The request is not authorized to deliver on the stream."}
-	errPushContentType  = &SetError{Code: SetErrorInvalidRequest, Description: "The Content-Type of the request is not 'application/secevent+jwt'."}
-	errPushBody         = &SetError{Code: SetErrorInvalidRequest, Description: "The body of the request could not be read."}
-)
-
-var (
-	errPushRecord        = errors.New("ssfreceiver: the push delivery request has no stream record")
-	errPushRecordPending = errors.New("ssfreceiver: the stream of the record is pending")
-	errPushSecret        = errors.New("ssfreceiver: the Authorization header is not a secret of the stream record")
-)
-
 // HandlePush answers a push delivery request of the stream of the record, which the caller looked up from the request
 // URL and never from the SET. It always writes the response. The err is for the caller to log, and is not nil when the
 // response is a 503, which is the failure that is not a fault of the SET, and when the request is not authorized,
@@ -97,7 +74,7 @@ func (r *Receiver) HandlePush(ctx context.Context, rw http.ResponseWriter, reque
 	var token string
 
 	if token, err = r.readPush(rw, request); err != nil {
-		if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			rw.WriteHeader(http.StatusRequestEntityTooLarge)
 		} else {
 			writeSetError(rw, errPushBody)

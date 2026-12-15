@@ -51,3 +51,8 @@ var strategy = &DefaultStrategy{
 }
 
 var fooErr = errors.New("foo")
+
+const (
+	hintClientSecret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	hintOtherSecret  = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+)

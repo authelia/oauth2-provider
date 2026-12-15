@@ -25,7 +25,7 @@ import (
 func TestResourceOwnerPasswordCredentialsGrantHandlerSupported(t *testing.T) {
 	h := &ResourceOwnerPasswordCredentialsGrantHandler{}
 
-	assert.Equal(t, []string{consts.GrantTypeResourceOwnerPasswordCredentials}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.GrantTypeResourceOwnerPasswordCredentials}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestResourceOwnerFlow_HandleTokenEndpointRequest(t *testing.T) {
@@ -69,7 +69,6 @@ func TestResourceOwnerFlow_HandleTokenEndpointRequest(t *testing.T) {
 			err: "The client is not authorized to request a token using this method. The client is not allowed to use authorization grant 'password'.",
 		},
 		{
-			// FAPI 2.0 Security Profile Section 5.3.2.1.
 			name: "ShouldFailFAPI2SecurityProfileClient",
 			setup: func(areq *oauth2.AccessRequest, store *mock.MockResourceOwnerPasswordCredentialsGrantStorage, config *oauth2.Config) {
 				areq.GrantTypes = oauth2.Arguments{consts.GrantTypeResourceOwnerPasswordCredentials}

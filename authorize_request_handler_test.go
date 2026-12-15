@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -38,7 +37,7 @@ func TestParseResponseModeRejectsJWTWithoutJARM(t *testing.T) {
 			request := &AuthorizeRequest{}
 			request.Form = url.Values{consts.FormParameterResponseMode: {mode}}
 
-			err := f.ParseResponseMode(context.Background(), nil, request)
+			err := f.ParseResponseMode(t.Context(), nil, request)
 			require.Error(t, err)
 			assert.ErrorIs(t, err, ErrInvalidRequest)
 		})
@@ -53,11 +52,10 @@ func TestParseResponseModeAcceptsJWTWithJARM(t *testing.T) {
 	request := &AuthorizeRequest{}
 	request.Form = url.Values{consts.FormParameterResponseMode: {"query.jwt"}}
 
-	require.NoError(t, f.ParseResponseMode(context.Background(), nil, request))
+	require.NoError(t, f.ParseResponseMode(t.Context(), nil, request))
 	assert.Equal(t, ResponseModeQueryJWT, request.ResponseMode)
 }
 
-// See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#Terminology
 func TestNewAuthorizeRequest(t *testing.T) {
 	redir, _ := url.Parse("https://foo.bar/cb")
 	specialCharRedir, _ := url.Parse("web+application://callback")
@@ -214,9 +212,7 @@ func TestNewAuthorizeRequest(t *testing.T) {
 			expect: &AuthorizeRequest{
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: Request{
-					Client: &DefaultClient{RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{}},
-				},
+				Client:        &DefaultClient{RedirectURIs: []string{"https://foo.bar/cb"}, Scopes: []string{}},
 			},
 		},
 		{
@@ -305,15 +301,13 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:   []string{"foo", "bar"},
-						Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:   []string{"foo", "bar"},
+					Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -337,15 +331,13 @@ func TestNewAuthorizeRequest(t *testing.T) {
 			expect: &AuthorizeRequest{
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
-				Request: Request{
-					Client: &DefaultClient{
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:   []string{"foo", "bar"},
-						Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:   []string{"foo", "bar"},
+					Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -371,15 +363,13 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:   []string{"foo", "bar"},
-						Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:   []string{"foo", "bar"},
+					Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -405,15 +395,13 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:   []string{"foo", "bar"},
-						Audience: []string{"https://test/value"},
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://test/value"},
+				Client: &DefaultClient{
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:   []string{"foo", "bar"},
+					Audience: []string{"https://test/value"},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://test/value"},
 			},
 		},
 		{
@@ -439,15 +427,13 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				RedirectURI:   specialCharRedir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"web+application://callback"},
-						Scopes:   []string{"foo", "bar"},
-						Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"web+application://callback"},
+					Scopes:   []string{"foo", "bar"},
+					Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -473,15 +459,13 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultClient{
-						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
-						Scopes:   []string{"foo", "bar"},
-						Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+				Client: &DefaultClient{
+					ResponseTypes: []string{consts.ResponseTypeHybridFlowToken}, RedirectURIs: []string{"https://foo.bar/cb"},
+					Scopes:   []string{"foo", "bar"},
+					Audience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -566,19 +550,17 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultResponseModeClient{
-						DefaultClient: &DefaultClient{
-							RedirectURIs:  []string{"https://foo.bar/cb"},
-							Scopes:        []string{"foo", "bar"},
-							ResponseTypes: []string{consts.ResponseTypeHybridFlowToken},
-							Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-						},
-						ResponseModes: []ResponseModeType{ResponseModeFormPost},
+				Client: &DefaultResponseModeClient{
+					DefaultClient: &DefaultClient{
+						RedirectURIs:  []string{"https://foo.bar/cb"},
+						Scopes:        []string{"foo", "bar"},
+						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken},
+						Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ResponseModes: []ResponseModeType{ResponseModeFormPost},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -607,19 +589,17 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultResponseModeClient{
-						DefaultClient: &DefaultClient{
-							RedirectURIs:  []string{"https://foo.bar/cb"},
-							Scopes:        []string{"foo", "bar"},
-							ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
-							Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-						},
-						ResponseModes: []ResponseModeType{ResponseModeQuery},
+				Client: &DefaultResponseModeClient{
+					DefaultClient: &DefaultClient{
+						RedirectURIs:  []string{"https://foo.bar/cb"},
+						Scopes:        []string{"foo", "bar"},
+						ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
+						Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ResponseModes: []ResponseModeType{ResponseModeQuery},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -648,19 +628,17 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				RedirectURI:   redir,
 				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken},
 				State:         "strong-state",
-				Request: Request{
-					Client: &DefaultResponseModeClient{
-						DefaultClient: &DefaultClient{
-							RedirectURIs:  []string{"https://foo.bar/cb"},
-							Scopes:        []string{"foo", "bar"},
-							ResponseTypes: []string{consts.ResponseTypeHybridFlowToken},
-							Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
-						},
-						ResponseModes: []ResponseModeType{ResponseModeFragment},
+				Client: &DefaultResponseModeClient{
+					DefaultClient: &DefaultClient{
+						RedirectURIs:  []string{"https://foo.bar/cb"},
+						Scopes:        []string{"foo", "bar"},
+						ResponseTypes: []string{consts.ResponseTypeHybridFlowToken},
+						Audience:      []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 					},
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
+					ResponseModes: []ResponseModeType{ResponseModeFragment},
 				},
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api", "https://www.authelia.com/api"},
 			},
 		},
 		{
@@ -822,14 +800,12 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				store.EXPECT().DeletePARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:valid").Return(nil)
 			},
 			expect: &AuthorizeRequest{
-				RedirectURI:   redir,
-				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
-				State:         "strong-enough-state",
-				Request: Request{
-					Client:            parClientCurrent,
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api"},
-				},
+				RedirectURI:       redir,
+				ResponseTypes:     []string{consts.ResponseTypeAuthorizationCodeFlow},
+				State:             "strong-enough-state",
+				Client:            parClientCurrent,
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api"},
 			},
 		},
 		{
@@ -1001,14 +977,12 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				store.EXPECT().DeletePARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:valid").Return(nil)
 			},
 			expect: &AuthorizeRequest{
-				RedirectURI:   redir,
-				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
-				State:         "strong-enough-state",
-				Request: Request{
-					Client:            parClient,
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api"},
-				},
+				RedirectURI:       redir,
+				ResponseTypes:     []string{consts.ResponseTypeAuthorizationCodeFlow},
+				State:             "strong-enough-state",
+				Client:            parClient,
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api"},
 			},
 		},
 		{
@@ -1035,14 +1009,12 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				store.EXPECT().DeletePARSession(gomock.Any(), "urn:ietf:params:oauth:request_uri:valid").Return(nil)
 			},
 			expect: &AuthorizeRequest{
-				RedirectURI:   redir,
-				ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
-				State:         "strong-enough-state",
-				Request: Request{
-					Client:            parClient,
-					RequestedScope:    []string{"foo", "bar"},
-					RequestedAudience: []string{"https://cloud.authelia.com/api"},
-				},
+				RedirectURI:       redir,
+				ResponseTypes:     []string{consts.ResponseTypeAuthorizationCodeFlow},
+				State:             "strong-enough-state",
+				Client:            parClient,
+				RequestedScope:    []string{"foo", "bar"},
+				RequestedAudience: []string{"https://cloud.authelia.com/api"},
 			},
 			form: url.Values{
 				consts.FormParameterRequestURI: {"urn:ietf:params:oauth:request_uri:valid"},
@@ -1076,7 +1048,7 @@ func TestNewAuthorizeRequest(t *testing.T) {
 				provider.Store = &parStorage{MockStorage: store, MockPARStorage: par}
 			}
 
-			actual, err := provider.NewAuthorizeRequest(context.Background(), tc.r)
+			actual, err := provider.NewAuthorizeRequest(t.Context(), tc.r)
 
 			if tc.err != "" {
 				assert.EqualError(t, ErrorToDebugRFC6749Error(err), tc.err)
@@ -1194,7 +1166,7 @@ func TestNewAuthorizeRequestAuthorizationDetails(t *testing.T) {
 				},
 			}
 
-			ar, err := provider.NewAuthorizeRequest(context.Background(), r)
+			ar, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 			if tc.err != nil {
 				require.Error(t, err)
@@ -1269,7 +1241,7 @@ func TestNewAuthorizeRequestAuthorizationDetailsFromRequestObject(t *testing.T) 
 
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-	ar, err := provider.NewAuthorizeRequest(context.Background(), r)
+	ar, err := provider.NewAuthorizeRequest(t.Context(), r)
 	require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 	details := ar.GetRequestedAuthorizationDetails()
@@ -1346,7 +1318,7 @@ func TestAuthorizeRequestFromPARRevalidatesAuthorizationDetails(t *testing.T) {
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			ar, err := provider.NewAuthorizeRequest(context.Background(), r)
+			ar, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 			if tc.err {
 				require.Error(t, err)
@@ -1463,7 +1435,7 @@ func TestNewAuthorizeRequestRejectsInsecureRedirectURI(t *testing.T) {
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			ar, err := provider.NewAuthorizeRequest(context.Background(), r)
+			ar, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 			if tc.err != nil {
 				require.ErrorIs(t, err, tc.err)
@@ -1530,7 +1502,7 @@ func TestNewAuthorizeRequestClaims(t *testing.T) {
 				form[consts.FormParameterClaims] = tc.raw
 			}
 
-			ar, err := provider.NewAuthorizeRequest(context.Background(), &http.Request{Method: http.MethodGet, Header: http.Header{}, Form: form})
+			ar, err := provider.NewAuthorizeRequest(t.Context(), &http.Request{Method: http.MethodGet, Header: http.Header{}, Form: form})
 
 			if tc.err != nil {
 				require.Error(t, err)
@@ -1605,10 +1577,9 @@ func TestNewAuthorizeRequestClaimsFromRequestObject(t *testing.T) {
 
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-	ar, err := provider.NewAuthorizeRequest(context.Background(), r)
+	ar, err := provider.NewAuthorizeRequest(t.Context(), r)
 	require.NoError(t, ErrorToDebugRFC6749Error(err))
 
-	// The request object value replaces the query value.
 	assert.Equal(t, &ClaimsRequest{IDToken: map[string]*ClaimRequest{"acr": {Essential: true, Values: []any{"gold"}}}}, ar.GetClaims())
 }
 
@@ -1669,7 +1640,7 @@ func TestNewAuthorizeRequestMalformedClaimsFromRequestObject(t *testing.T) {
 
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-	_, err = provider.NewAuthorizeRequest(context.Background(), r)
+	_, err = provider.NewAuthorizeRequest(t.Context(), r)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidRequest)
 }
@@ -1719,7 +1690,7 @@ func TestAuthorizeRequestFromPARCarriesClaims(t *testing.T) {
 
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-	ar, err := provider.NewAuthorizeRequest(context.Background(), r)
+	ar, err := provider.NewAuthorizeRequest(t.Context(), r)
 	require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 	assert.Equal(t, claims, ar.GetClaims())
@@ -1770,7 +1741,7 @@ func TestAuthorizeRequestFromPARParsesClaimsFromForm(t *testing.T) {
 
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-	ar, err := provider.NewAuthorizeRequest(context.Background(), r)
+	ar, err := provider.NewAuthorizeRequest(t.Context(), r)
 	require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 	assert.Equal(t, &ClaimsRequest{IDToken: map[string]*ClaimRequest{"acr": {Essential: true, Values: []any{"gold"}}}}, ar.GetClaims())
@@ -1848,12 +1819,12 @@ func TestNewAuthorizeRequestEarlyErrorResponseMode(t *testing.T) {
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			requester, err := provider.NewAuthorizeRequest(context.Background(), r)
+			requester, err := provider.NewAuthorizeRequest(t.Context(), r)
 			require.Error(t, err)
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteAuthorizeError(context.Background(), rw, requester, err)
+			provider.WriteAuthorizeError(t.Context(), rw, requester, err)
 
 			require.Equal(t, http.StatusSeeOther, rw.Code)
 
@@ -1929,12 +1900,12 @@ func TestNewAuthorizeRequestErrorDescriptionDoesNotReflectParameters(t *testing.
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			requester, err := provider.NewAuthorizeRequest(context.Background(), r)
+			requester, err := provider.NewAuthorizeRequest(t.Context(), r)
 			require.Error(t, err)
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteAuthorizeError(context.Background(), rw, requester, err)
+			provider.WriteAuthorizeError(t.Context(), rw, requester, err)
 
 			require.Equal(t, http.StatusSeeOther, rw.Code)
 
@@ -1951,7 +1922,6 @@ func TestNewAuthorizeRequestErrorDescriptionDoesNotReflectParameters(t *testing.
 			assert.NotContains(t, description, tc.payload)
 			assert.NotContains(t, description, "<")
 
-			// RFC 6749 Section 4.1.2.1.
 			for _, c := range description {
 				assert.True(t, c == 0x20 || c == 0x21 || (c >= 0x23 && c <= 0x5B) || (c >= 0x5D && c <= 0x7E), "character %q is outside the permitted set", c)
 			}
@@ -2017,7 +1987,7 @@ func TestNewAuthorizeRequestOmittedResponseMode(t *testing.T) {
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			_, err := provider.NewAuthorizeRequest(context.Background(), r)
+			_, err := provider.NewAuthorizeRequest(t.Context(), r)
 
 			if tc.err {
 				assert.ErrorIs(t, err, ErrInvalidRequest)
@@ -2072,7 +2042,7 @@ func TestAuthorizeRequestFromPARRevalidatesOmittedResponseMode(t *testing.T) {
 
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-	_, err := provider.NewAuthorizeRequest(context.Background(), r)
+	_, err := provider.NewAuthorizeRequest(t.Context(), r)
 	assert.ErrorIs(t, err, ErrInvalidRequest)
 }
 
@@ -2117,13 +2087,13 @@ func TestNewAuthorizeRequestRedirectURIAuthorizationResponseParameter(t *testing
 
 			r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-			requester, err := provider.NewAuthorizeRequest(context.Background(), r)
+			requester, err := provider.NewAuthorizeRequest(t.Context(), r)
 			require.ErrorIs(t, err, ErrInvalidRequest)
 			assert.False(t, requester.IsRedirectURIValid())
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteAuthorizeError(context.Background(), rw, requester, err)
+			provider.WriteAuthorizeError(t.Context(), rw, requester, err)
 
 			assert.Equal(t, http.StatusBadRequest, rw.Code)
 			assert.Empty(t, rw.Header().Get(consts.HeaderLocation))
@@ -2157,7 +2127,7 @@ func TestNewAuthorizeRequestRedirectURIBenignQuery(t *testing.T) {
 
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-	requester, err := provider.NewAuthorizeRequest(context.Background(), r)
+	requester, err := provider.NewAuthorizeRequest(t.Context(), r)
 	require.NoError(t, ErrorToDebugRFC6749Error(err))
 	assert.True(t, requester.IsRedirectURIValid())
 
@@ -2167,7 +2137,7 @@ func TestNewAuthorizeRequestRedirectURIBenignQuery(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteAuthorizeResponse(context.Background(), rw, requester, response)
+	provider.WriteAuthorizeResponse(t.Context(), rw, requester, response)
 
 	require.Equal(t, http.StatusSeeOther, rw.Code)
 
@@ -2274,12 +2244,12 @@ func TestAuthorizeRequestFromPARRejectsRedirectURIAuthorizationResponseParameter
 
 	r := &http.Request{Header: http.Header{}, Method: http.MethodGet, URL: &url.URL{RawQuery: query.Encode()}}
 
-	requester, err := provider.NewAuthorizeRequest(context.Background(), r)
+	requester, err := provider.NewAuthorizeRequest(t.Context(), r)
 	require.ErrorIs(t, err, ErrInvalidRequest)
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteAuthorizeError(context.Background(), rw, requester, err)
+	provider.WriteAuthorizeError(t.Context(), rw, requester, err)
 
 	assert.Equal(t, http.StatusBadRequest, rw.Code)
 	assert.Empty(t, rw.Header().Get(consts.HeaderLocation))

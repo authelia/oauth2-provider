@@ -60,7 +60,6 @@ func TestProtectedResourceRequestWithoutCredential(t *testing.T) {
 
 	for _, ec := range endpoints {
 		t.Run(ec.name, func(t *testing.T) {
-			// RFC 6750 Section 3.1.
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
 					rw := ec.do(t, tc.dpop, tc.header)
@@ -102,21 +101,21 @@ func TestWriteErrorWithoutRequestShouldKeepErrorInformation(t *testing.T) {
 		{
 			name: "Introspection",
 			write: func(rw http.ResponseWriter, err error) {
-				provider.WriteIntrospectionError(context.Background(), rw, nil, err)
+				provider.WriteIntrospectionError(t.Context(), rw, nil, err)
 			},
 			challenge: `error="invalid_token"`,
 		},
 		{
 			name: "ClientRegistration",
 			write: func(rw http.ResponseWriter, err error) {
-				provider.WriteRFC7591ClientRegistrationError(context.Background(), rw, nil, nil, err)
+				provider.WriteRFC7591ClientRegistrationError(t.Context(), rw, nil, nil, err)
 			},
 			challenge: `error="invalid_token"`,
 		},
 		{
 			name: "ClientConfiguration",
 			write: func(rw http.ResponseWriter, err error) {
-				provider.WriteRFC7592ClientConfigurationError(context.Background(), rw, nil, nil, err)
+				provider.WriteRFC7592ClientConfigurationError(t.Context(), rw, nil, nil, err)
 			},
 			challenge: "Bearer",
 		},
@@ -138,7 +137,7 @@ func TestWriteErrorWithoutRequestShouldKeepErrorInformation(t *testing.T) {
 func TestWriteErrorShouldIgnoreTheRequestInTheContext(t *testing.T) {
 	provider := &Fosite{Config: new(Config)}
 
-	ctx := context.WithValue(context.Background(), RequestContextKey, withoutCredentialRequest(http.MethodGet, "https://auth.example.com/register/abc", "", ""))
+	ctx := context.WithValue(t.Context(), RequestContextKey, withoutCredentialRequest(http.MethodGet, "https://auth.example.com/register/abc", "", ""))
 
 	testCases := []struct {
 		name  string
@@ -193,11 +192,11 @@ func doUserinfoWithoutCredential(t *testing.T, dpop bool, header string) (rw *ht
 	config := provider.Config.(*Config)
 	config.DPoPEnabled, config.DPoPAllowedJWSAlgorithms = dpop, []string{"ES256"}
 
-	requester, err := provider.NewUserinfoRequest(context.Background(), withoutCredentialRequest(http.MethodGet, userinfoURL, "", header), &DefaultSession{})
+	requester, err := provider.NewUserinfoRequest(t.Context(), withoutCredentialRequest(http.MethodGet, userinfoURL, "", header), &DefaultSession{})
 	require.Error(t, err)
 
 	rw = httptest.NewRecorder()
-	provider.WriteUserinfoError(context.Background(), rw, requester, err)
+	provider.WriteUserinfoError(t.Context(), rw, requester, err)
 
 	return rw
 }
@@ -217,11 +216,11 @@ func doSSFStreamWithoutCredential(t *testing.T, dpop bool, header string) (rw *h
 
 	r := withoutCredentialRequest(http.MethodGet, ssfHandlerURL, "", header)
 
-	_, err := provider.NewSSFStreamRequest(context.Background(), r, &DefaultSession{})
+	_, err := provider.NewSSFStreamRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
 	rw = httptest.NewRecorder()
-	provider.WriteSSFError(context.Background(), rw, r, err)
+	provider.WriteSSFError(t.Context(), rw, r, err)
 
 	return rw
 }
@@ -232,11 +231,11 @@ func doSSFPollWithoutCredential(t *testing.T, dpop bool, header string) (rw *htt
 	r := withoutCredentialRequest(http.MethodPost, ssfPollURL, `{}`, header)
 	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
-	_, err := provider.NewSSFPollRequest(context.Background(), r, &DefaultSession{}, "stream")
+	_, err := provider.NewSSFPollRequest(t.Context(), r, &DefaultSession{}, "stream")
 	require.Error(t, err)
 
 	rw = httptest.NewRecorder()
-	provider.WriteSSFPollError(context.Background(), rw, r, err)
+	provider.WriteSSFPollError(t.Context(), rw, r, err)
 
 	return rw
 }
@@ -252,11 +251,11 @@ func doIntrospectionWithoutCredential(t *testing.T, dpop bool, header string) (r
 	r := withoutCredentialRequest(http.MethodPost, "https://auth.example.com/introspect", url.Values{consts.FormParameterToken: {"introspected"}}.Encode(), header)
 	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
 
-	_, err := provider.NewIntrospectionRequest(context.Background(), r, &DefaultSession{})
+	_, err := provider.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
 	rw = httptest.NewRecorder()
-	provider.WriteIntrospectionError(context.Background(), rw, r, err)
+	provider.WriteIntrospectionError(t.Context(), rw, r, err)
 
 	return rw
 }

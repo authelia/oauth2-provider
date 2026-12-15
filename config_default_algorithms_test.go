@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,7 +17,7 @@ import (
 
 func TestConfigAlgorithmDefaults(t *testing.T) {
 	c := &Config{}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sigs := algorithmStrings(jwt.SignatureAlgorithms)
 	sigsNone := algorithmStrings(jwt.SignatureAlgorithmsNone)
@@ -62,13 +61,13 @@ func TestConfigRequestObjectEncryptionAlgDefaultsFromDecryptionKeys(t *testing.T
 		{Key: gen.MustES256Key(), KeyID: "c", Algorithm: string(jose.ECDH_ES_A128KW), Use: jwt.JSONWebTokenUseEncryption},
 	}})}
 
-	actual := c.GetRequestObjectEncryptionAlgValues(context.Background())
+	actual := c.GetRequestObjectEncryptionAlgValues(t.Context())
 
 	assert.ElementsMatch(t, append(symmetricKeyAlgorithms(), string(jose.RSA_OAEP_256), string(jose.ECDH_ES_A128KW)), actual)
 }
 
 func TestConfigAlgorithmOverrides(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	c := &Config{
 		ClientAssertionSigningAlgValues:      []string{"ES256"},
@@ -135,7 +134,7 @@ func TestConfigRSA15KeyManagement(t *testing.T) {
 	}
 
 	t.Run("ShouldExcludeRSA15ByDefault", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		c := newConfig(false)
 
 		assert.False(t, c.GetEnableRSA15KeyManagement(ctx))
@@ -149,7 +148,7 @@ func TestConfigRSA15KeyManagement(t *testing.T) {
 	})
 
 	t.Run("ShouldRemoveConfiguredRSA15ByDefault", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		c := configured(newConfig(false))
 
 		assert.Equal(t, []string{string(jose.RSA_OAEP)}, c.GetClientAssertionEncryptionAlgValues(ctx))
@@ -161,7 +160,7 @@ func TestConfigRSA15KeyManagement(t *testing.T) {
 	})
 
 	t.Run("ShouldIncludeRSA15WhenEnabled", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		c := newConfig(true)
 
 		assert.True(t, c.GetEnableRSA15KeyManagement(ctx))
@@ -174,7 +173,7 @@ func TestConfigRSA15KeyManagement(t *testing.T) {
 	})
 
 	t.Run("ShouldKeepConfiguredRSA15WhenEnabled", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		c := configured(newConfig(true))
 
 		assert.Equal(t, []string{rsa15, string(jose.RSA_OAEP)}, c.GetClientAssertionEncryptionAlgValues(ctx))

@@ -33,17 +33,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// noSSFStore hides the SSFStreamStorage methods of the embedded Storage.
-type noSSFStore struct {
-	Storage
-}
-
-type ssfDocumentClient struct {
-	*DefaultClient
-}
-
-func (c *ssfDocumentClient) IsClientIDMetadataDocumentClient() bool { return true }
-
 func TestAuthorizeSSFRequest(t *testing.T) {
 	const (
 		issuer      = "https://ssf.example.com"
@@ -162,7 +151,7 @@ func TestAuthorizeSSFRequest(t *testing.T) {
 					}).Return(cmpUse(tc.use), nil).AnyTimes()
 			}
 
-			requester, ss, err := provider.AuthorizeSSFRequestForTest(context.Background(), r, &DefaultSession{}, tc.write)
+			requester, ss, err := provider.AuthorizeSSFRequestForTest(t.Context(), r, &DefaultSession{}, tc.write)
 
 			if tc.code == 0 {
 				require.NoError(t, err)
@@ -184,14 +173,6 @@ func TestAuthorizeSSFRequest(t *testing.T) {
 	}
 }
 
-func cmpUse(use TokenUse) TokenUse {
-	if use == "" {
-		return AccessToken
-	}
-
-	return use
-}
-
 func TestAuthorizeSSFRequestShouldNotRevealIntrospectionFailure(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -208,7 +189,7 @@ func TestAuthorizeSSFRequestShouldNotRevealIntrospectionFailure(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "https://ssf.example.com/ssf/stream", nil)
 	r.Header.Set(consts.HeaderAuthorization, "Bearer some-token")
 
-	_, _, err := provider.AuthorizeSSFRequestForTest(context.Background(), r, &DefaultSession{}, false)
+	_, _, err := provider.AuthorizeSSFRequestForTest(t.Context(), r, &DefaultSession{}, false)
 
 	require.Error(t, err)
 
@@ -234,13 +215,13 @@ func TestAuthorizeSSFRequestShouldReportStorageFailure(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "https://ssf.example.com/ssf/stream", nil)
 	r.Header.Set(consts.HeaderAuthorization, "Bearer some-token")
 
-	_, _, err := provider.AuthorizeSSFRequestForTest(context.Background(), r, &DefaultSession{}, false)
+	_, _, err := provider.AuthorizeSSFRequestForTest(t.Context(), r, &DefaultSession{}, false)
 
 	require.ErrorIs(t, err, ErrServerError)
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteSSFError(context.Background(), rw, r, err)
+	provider.WriteSSFError(t.Context(), rw, r, err)
 
 	assert.Equal(t, http.StatusInternalServerError, rw.Code)
 	assert.Empty(t, rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -249,17 +230,11 @@ func TestAuthorizeSSFRequestShouldReportStorageFailure(t *testing.T) {
 func TestGetSSFConfigRetainsHooks(t *testing.T) {
 	policy := &testSSFPolicy{}
 
-	config := (&Config{SSF: &SSFConfig{Policy: policy, MinVerificationInterval: 5}}).GetSSFConfig(context.Background())
+	config := (&Config{SSF: &SSFConfig{Policy: policy, MinVerificationInterval: 5}}).GetSSFConfig(t.Context())
 
 	require.NotNil(t, config)
 	assert.Same(t, policy, config.Policy)
 	assert.EqualValues(t, 5, config.MinVerificationInterval)
-}
-
-type testSSFPolicy struct{}
-
-func (*testSSFPolicy) SSFStreamPolicy(ctx context.Context, client Client) (policy *SSFClientPolicy, err error) {
-	return nil, nil
 }
 
 func TestAuthorizeSSFRequestDPoP(t *testing.T) {
@@ -345,7 +320,7 @@ func TestAuthorizeSSFRequestDPoP(t *testing.T) {
 				r.Header.Set(consts.HeaderDPoP, proof)
 			}
 
-			requester, _, err := provider.AuthorizeSSFRequestForTest(context.Background(), r, &DefaultSession{}, false)
+			requester, _, err := provider.AuthorizeSSFRequestForTest(t.Context(), r, &DefaultSession{}, false)
 
 			if tc.allowed {
 				require.NoError(t, err)
@@ -401,11 +376,11 @@ func TestAuthorizeSSFRequestHeaderOnly(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			requester, err := h.provider.NewSSFStreamRequest(context.Background(), r, &DefaultSession{})
+			requester, err := h.provider.NewSSFStreamRequest(t.Context(), r, &DefaultSession{})
 
 			if tc.code != http.StatusOK {
 				require.Error(t, err)
-				h.provider.WriteSSFError(context.Background(), rw, r, err)
+				h.provider.WriteSSFError(t.Context(), rw, r, err)
 				assert.Equal(t, tc.code, rw.Code)
 				assert.Empty(t, rw.Body.Bytes())
 				assert.Empty(t, rw.Header().Get(consts.HeaderContentType))
@@ -418,7 +393,7 @@ func TestAuthorizeSSFRequestHeaderOnly(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.listed, requester.GetClient().GetID())
 
-			responder, err := h.provider.NewSSFStreamResponse(context.Background(), requester)
+			responder, err := h.provider.NewSSFStreamResponse(t.Context(), requester)
 			require.NoError(t, err)
 
 			streams, ok := responder.GetBody().([]*SSFStream)
@@ -436,12 +411,12 @@ func TestAuthorizeSSFRequestHeaderOnly(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, target+"?access_token=tok-b", nil)
 			r.Header.Set(consts.HeaderAuthorization, scheme+" tok-a")
 
-			_, err := h.provider.NewSSFStreamRequest(context.Background(), r, &DefaultSession{})
+			_, err := h.provider.NewSSFStreamRequest(t.Context(), r, &DefaultSession{})
 			require.ErrorIs(t, err, ErrInvalidRequest, scheme)
 
 			rw := httptest.NewRecorder()
 
-			h.provider.WriteSSFError(context.Background(), rw, r, err)
+			h.provider.WriteSSFError(t.Context(), rw, r, err)
 
 			assert.Equal(t, http.StatusBadRequest, rw.Code, scheme)
 			assert.Empty(t, rw.Header().Get(consts.HeaderWWWAuthenticate), scheme)
@@ -456,7 +431,7 @@ func TestAuthorizeSSFRequestHeaderOnly(t *testing.T) {
 		r.Header.Set(consts.HeaderAuthorization, "Bearer tok-a")
 		r.Form = url.Values{"access_token": {"tok-b"}}
 
-		_, err := h.provider.NewSSFStreamRequest(context.Background(), r, &DefaultSession{})
+		_, err := h.provider.NewSSFStreamRequest(t.Context(), r, &DefaultSession{})
 		assert.ErrorIs(t, err, ErrInvalidRequest)
 	})
 
@@ -467,20 +442,9 @@ func TestAuthorizeSSFRequestHeaderOnly(t *testing.T) {
 		r.Header.Add(consts.HeaderAuthorization, "Bearer tok-a")
 		r.Header.Add(consts.HeaderAuthorization, "Bearer tok-b")
 
-		_, err := h.provider.NewSSFStreamRequest(context.Background(), r, &DefaultSession{})
+		_, err := h.provider.NewSSFStreamRequest(t.Context(), r, &DefaultSession{})
 		assert.ErrorIs(t, err, ErrInvalidRequest)
 	})
-}
-
-// ssfRawConfig is a provider returning its SSFConfig as is, without defaults.
-type ssfRawConfig struct {
-	*Config
-
-	raw *SSFConfig
-}
-
-func (c *ssfRawConfig) GetSSFConfig(ctx context.Context) (config *SSFConfig) {
-	return c.raw
 }
 
 func TestSSFConfigWithDefaults(t *testing.T) {
@@ -504,7 +468,6 @@ func TestSSFRawConfigProvider(t *testing.T) {
 
 	base := h.provider.Config.(*Config)
 
-	// The token audience of the harness is ssfHandlerAudience, reached here only through the issuer default.
 	base.Issuer = ssfHandlerAudience
 	raw := &SSFConfig{Policy: base.SSF.Policy, PollEndpointURL: base.SSF.PollEndpointURL}
 
@@ -528,4 +491,38 @@ func TestSSFRawConfigProvider(t *testing.T) {
 		rw := h.do(t, "c", http.MethodGet, ssfHandlerURL, "", "")
 		assert.Equal(t, http.StatusInternalServerError, rw.Code)
 	})
+}
+
+type noSSFStore struct {
+	Storage
+}
+
+type ssfDocumentClient struct {
+	*DefaultClient
+}
+
+func (c *ssfDocumentClient) IsClientIDMetadataDocumentClient() bool { return true }
+
+func cmpUse(use TokenUse) TokenUse {
+	if use == "" {
+		return AccessToken
+	}
+
+	return use
+}
+
+type testSSFPolicy struct{}
+
+func (*testSSFPolicy) SSFStreamPolicy(ctx context.Context, client Client) (policy *SSFClientPolicy, err error) {
+	return nil, nil
+}
+
+type ssfRawConfig struct {
+	*Config
+
+	raw *SSFConfig
+}
+
+func (c *ssfRawConfig) GetSSFConfig(ctx context.Context) (config *SSFConfig) {
+	return c.raw
 }

@@ -21,14 +21,6 @@ import (
 	"authelia.com/provider/oauth2/internal/ssfjson"
 )
 
-const (
-	// DefaultMetadataTTL is how long Transmitter Configuration Metadata is cached when Config.MetadataTTL is not
-	// positive.
-	DefaultMetadataTTL = time.Hour
-
-	maxCachedIssuers = 256
-)
-
 // Discover returns the Transmitter Configuration Metadata of the issuer, which must come from a trusted source such as
 // the configuration of the administrator and never from a SET or a request. The document is fetched from the location
 // oauth2.SSFConfigurationURL derives, without following a redirect, and must be a 200 response with the

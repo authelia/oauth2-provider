@@ -2,18 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// This file is a spec compliance test suite for the RFC 7591 client registration endpoint, the RFC
-// 7592 client configuration endpoint, and the OpenID Connect Dynamic Client Registration 1.0 metadata they both carry.
-// Each test name carries the relevant section reference and a description.
-//
-// https://datatracker.ietf.org/doc/html/rfc7591
-// https://datatracker.ietf.org/doc/html/rfc7592
-// https://openid.net/specs/openid-connect-registration-1_0.html
-
 package rfc7591
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -25,9 +16,8 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-// §3.2.1: 'client_id' is REQUIRED; 'client_id_issued_at' is the time of issuance in seconds since the epoch.
 func TestSpec_RFC7591_3_2_1_ResponseCarriesClientIDAndIssuedAt(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, registrar, _, _ := newConfigurationHandler(t)
 
 	before := time.Now().UTC().Unix()
@@ -47,9 +37,8 @@ func TestSpec_RFC7591_3_2_1_ResponseCarriesClientIDAndIssuedAt(t *testing.T) {
 	assert.LessOrEqual(t, issued, after, "'client_id_issued_at' must be the time of issuance")
 }
 
-// §3.2.1: 'client_secret_expires_at' is REQUIRED if 'client_secret' is issued, and is 0 if it will not expire.
 func TestSpec_RFC7591_3_2_1_ClientSecretExpiresAtRequiredWithSecret(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("NeverExpiresByDefault", func(t *testing.T) {
 		_, registrar, _, _ := newConfigurationHandler(t)
@@ -83,9 +72,8 @@ func TestSpec_RFC7591_3_2_1_ClientSecretExpiresAtRequiredWithSecret(t *testing.T
 	})
 }
 
-// §3.2.2: an HTTP 400 with an 'error' of 'invalid_redirect_uri' or 'invalid_client_metadata'.
 func TestSpec_RFC7591_3_2_2_ErrorResponseShape(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("InvalidClientMetadata", func(t *testing.T) {
 		_, registrar, config, _ := newConfigurationHandler(t)
@@ -124,9 +112,8 @@ func TestSpec_RFC7591_3_2_2_ErrorResponseShape(t *testing.T) {
 	})
 }
 
-// RFC 7591 §2: 'scope' is OPTIONAL.
 func TestSpec_RFC7591_ScopeOmittedGrantsNone(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, registrar, _, store := newConfigurationHandler(t)
 
 	requester := oauth2.NewClientRegistrationRequest()
@@ -146,9 +133,8 @@ func TestSpec_RFC7591_ScopeOmittedGrantsNone(t *testing.T) {
 	assert.Empty(t, client.GetScopes(), "a client registered with no 'scope' must be persisted with no scopes")
 }
 
-// §2.1: the response body includes all of the client metadata currently associated with the client.
 func TestSpec_RFC7592_2_1_ReadReturnsCurrentMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, registrar, _, _ := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -178,9 +164,8 @@ func TestSpec_RFC7592_2_1_ReadReturnsCurrentMetadata(t *testing.T) {
 	assert.Equal(t, ClientConfigurationURL(testEndpoint, id), values["registration_client_uri"])
 }
 
-// §2.1: an invalid or revoked registration access token is answered with an HTTP 401.
 func TestSpec_RFC7592_3_InvalidTokenReturns401(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assertUnauthorized := func(t *testing.T, err error) {
 		t.Helper()
@@ -213,9 +198,8 @@ func TestSpec_RFC7592_3_InvalidTokenReturns401(t *testing.T) {
 	})
 }
 
-// OpenID Connect Dynamic Client Registration 1.0 §2: 'token_endpoint_auth_method' defaults to 'client_secret_basic'.
 func TestSpec_OIDCDCR_2_DefaultTokenEndpointAuthMethod(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, registrar, _, store := newConfigurationHandler(t)
 
 	created := registerClient(t, ctx, registrar)
@@ -228,7 +212,6 @@ func TestSpec_OIDCDCR_2_DefaultTokenEndpointAuthMethod(t *testing.T) {
 	assert.Equal(t, "client_secret_basic", authMethodClient.GetTokenEndpointAuthMethod())
 }
 
-// §2: 'application_type' defaults to 'web'.
 func TestSpec_OIDCDCR_2_DefaultApplicationTypeIsWeb(t *testing.T) {
 	config := withTestCapabilities(&oauth2.Config{ScopeStrategy: oauth2.ExactScopeStrategy, AudienceStrategy: oauth2.DefaultAudienceStrategy})
 	validator := NewLocalValidator(config)
@@ -237,14 +220,13 @@ func TestSpec_OIDCDCR_2_DefaultApplicationTypeIsWeb(t *testing.T) {
 		RedirectURIs: []string{"http://127.0.0.1:8080/cb"},
 	}
 
-	err := validator.ValidateClientRegistrationMetadata(context.Background(), nil, metadata)
+	err := validator.ValidateClientRegistrationMetadata(t.Context(), nil, metadata)
 	require.Error(t, err, "an omitted 'application_type' must default to 'web' and therefore reject a non-https redirect URI")
 	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The value of one or more redirection URIs is invalid. The 'redirect_uris' value 'http://127.0.0.1:8080/cb' must use the 'https' scheme.")
 }
 
-// OIDC DCR §2: web clients MUST NOT use a loopback host; native clients may use loopback URLs with the http scheme.
 func TestSpec_OIDCDCR_2_WebClientMustNotTargetLoopback(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := withTestCapabilities(&oauth2.Config{ScopeStrategy: oauth2.ExactScopeStrategy, AudienceStrategy: oauth2.DefaultAudienceStrategy})
 	validator := NewLocalValidator(config)
@@ -278,9 +260,8 @@ func TestSpec_OIDCDCR_2_WebClientMustNotTargetLoopback(t *testing.T) {
 	require.NoError(t, validator.ValidateClientRegistrationMetadata(ctx, nil, native), "a 'native' client must keep the loopback redirect URI RFC 8252 §7.3 requires of it")
 }
 
-// RFC 7591 §2: an omitted 'grant_types' defaults to 'authorization_code'.
 func TestSpec_RFC7591_2_OmittedGrantTypesDefaultToAuthorizationCode(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := withTestCapabilities(&oauth2.Config{ScopeStrategy: oauth2.ExactScopeStrategy, AudienceStrategy: oauth2.DefaultAudienceStrategy})
 	validator := NewLocalValidator(config)

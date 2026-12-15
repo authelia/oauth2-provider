@@ -22,7 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// FAPI 2.0 Security Profile Section 5.3.4.
 func TestEncryptedJWTProfileAccessTokenFAPI2SecurityProfile(t *testing.T) {
 	ctx := t.Context()
 
@@ -105,10 +104,10 @@ func TestEncryptedJWTProfileAccessTokenStorage(t *testing.T) {
 		assert.Equal(t, signature, request.GetSession().(EncryptedAccessTokenSession).GetAccessTokenDigest())
 	})
 
-	for name, store := range map[string]interface {
-		CoreStorage
-	}{"MemoryStore": storage.NewMemoryStore(), "HydratingMemoryStore": storage.NewHydratingMemoryStore()} {
-		t.Run("ShouldIntrospectFromStorage/"+name, func(t *testing.T) {
+	for _, s := range memoryStoreCases[CoreStorage]() {
+		t.Run("ShouldIntrospectFromStorage/"+s.name, func(t *testing.T) {
+			store := s.new()
+
 			request, token, signature := newRequest(t)
 
 			require.NoError(t, store.CreateAccessTokenSession(ctx, signature, request))
@@ -211,21 +210,6 @@ func TestEncryptedJWTProfileAccessTokenStorage(t *testing.T) {
 	})
 }
 
-type sessionlessAccessTokenStore struct {
-	*storage.MemoryStore
-}
-
-func (s *sessionlessAccessTokenStore) GetAccessTokenSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error) {
-	if request, err = s.MemoryStore.GetAccessTokenSession(ctx, signature, session); err != nil {
-		return nil, err
-	}
-
-	stored := *request.(*oauth2.Request)
-	stored.Session = nil
-
-	return &stored, nil
-}
-
 func TestEncryptedJWTProfileAccessTokenStatelessIntrospection(t *testing.T) {
 	ctx := t.Context()
 
@@ -326,4 +310,19 @@ func TestEncryptedJWTProfileAccessTokenStatelessIntrospection(t *testing.T) {
 			}
 		})
 	}
+}
+
+type sessionlessAccessTokenStore struct {
+	*storage.MemoryStore
+}
+
+func (s *sessionlessAccessTokenStore) GetAccessTokenSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error) {
+	if request, err = s.MemoryStore.GetAccessTokenSession(ctx, signature, session); err != nil {
+		return nil, err
+	}
+
+	stored := *request.(*oauth2.Request)
+	stored.Session = nil
+
+	return &stored, nil
 }

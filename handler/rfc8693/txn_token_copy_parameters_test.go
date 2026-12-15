@@ -67,18 +67,6 @@ func TestCopyTxnTokenRequestParameters(t *testing.T) {
 	}
 }
 
-func assertClaimOrAbsent(t *testing.T, payload map[string]any, name string, want any) {
-	t.Helper()
-
-	if want == nil {
-		assert.NotContains(t, payload, name)
-
-		return
-	}
-
-	assert.Equal(t, want, payload[name])
-}
-
 func TestCopyTxnTokenRequestParametersKeepsNumberPrecision(t *testing.T) {
 	f := newTxnIssueFixture(t, storageForCopyTest())
 	f.txnDomain.TranscribeClaims = CopyTxnTokenRequestParameters
@@ -89,7 +77,6 @@ func TestCopyTxnTokenRequestParametersKeepsNumberPrecision(t *testing.T) {
 	assert.Contains(t, txnRawPayload(t, response), `"quantity":9007199254740993`)
 }
 
-// A parameter that is absent leaves a value the deployer set, and one that is present replaces it.
 func TestCopyTxnTokenRequestParametersFromAHook(t *testing.T) {
 	f := newTxnIssueFixture(t, storageForCopyTest())
 	f.txnDomain.TranscribeClaims = func(ctx context.Context, request oauth2.AccessRequester, input *TxnTokenClaimsInput) error {
@@ -108,7 +95,6 @@ func TestCopyTxnTokenRequestParametersFromAHook(t *testing.T) {
 	assert.Equal(t, map[string]any{"source": "workload"}, payload[consts.ClaimTransactionContext])
 }
 
-// The helper is opt-in, so nothing is copied unless the deployer sets it.
 func TestTxnTokenParametersNotCopiedWithoutTheHelper(t *testing.T) {
 	f := newTxnIssueFixture(t, storageForCopyTest())
 	f.txnDomain.TranscribeClaims = func(context.Context, oauth2.AccessRequester, *TxnTokenClaimsInput) error { return nil }
@@ -120,6 +106,18 @@ func TestTxnTokenParametersNotCopiedWithoutTheHelper(t *testing.T) {
 
 	assert.NotContains(t, payload, consts.ClaimRequestContext)
 	assert.NotContains(t, payload, consts.ClaimTransactionContext)
+}
+
+func assertClaimOrAbsent(t *testing.T, payload map[string]any, name string, want any) {
+	t.Helper()
+
+	if want == nil {
+		assert.NotContains(t, payload, name)
+
+		return
+	}
+
+	assert.Equal(t, want, payload[name])
 }
 
 func storageForCopyTest() txnIssueStore {

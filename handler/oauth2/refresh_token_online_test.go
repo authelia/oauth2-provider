@@ -14,38 +14,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/storage"
 )
-
-func newOnlineRefreshTokenClient() *oauth2.DefaultClient {
-	return &oauth2.DefaultClient{
-		ID:         "foo",
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
-		Scopes:     []string{"foo", consts.ScopeOffline, consts.ScopeOfflineAccess, oauth2.ScopeOnlineAccess},
-	}
-}
-
-func onlineRefreshTokenStores() []struct {
-	name string
-	new  func() deadlineStore
-} {
-	return []struct {
-		name string
-		new  func() deadlineStore
-	}{
-		{"MemoryStore", func() deadlineStore { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() deadlineStore { return storage.NewHydratingMemoryStore() }},
-	}
-}
-
-func storedRefreshTokenMode(t *testing.T, requester oauth2.Requester) oauth2.RefreshTokenMode {
-	t.Helper()
-
-	session, ok := requester.GetSession().(oauth2.RefreshTokenModeSession)
-	require.True(t, ok)
-
-	return session.GetRefreshTokenMode()
-}
 
 func TestAuthorizeCodeGrantOnlineRefreshToken(t *testing.T) {
 	testCases := []struct {
@@ -64,7 +33,7 @@ func TestAuthorizeCodeGrantOnlineRefreshToken(t *testing.T) {
 		{"ShouldIssueOfflineWithoutRefreshTokenScopes", []string{}, oauth2.Arguments{"foo"}, nil, oauth2.RefreshTokenModeOffline},
 	}
 
-	for _, s := range onlineRefreshTokenStores() {
+	for _, s := range memoryStoreCases[deadlineStore]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := s.new()
@@ -161,7 +130,7 @@ func TestRefreshGrantOnlineRefreshToken(t *testing.T) {
 		{name: "ShouldRejectOnlineWithoutRotationWhenTheOnlineScopeIsNotConfigured", granted: oauth2.Arguments{"foo", oauth2.ScopeOnlineAccess}, disable: true, err: oauth2.ErrInvalidGrant},
 	}
 
-	for _, s := range onlineRefreshTokenStores() {
+	for _, s := range memoryStoreCases[deadlineStore]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/"+tc.name, func(t *testing.T) {
 				store := s.new()
@@ -245,4 +214,21 @@ func TestRefreshGrantOnlineRefreshToken(t *testing.T) {
 			})
 		}
 	}
+}
+
+func newOnlineRefreshTokenClient() *oauth2.DefaultClient {
+	return &oauth2.DefaultClient{
+		ID:         "foo",
+		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
+		Scopes:     []string{"foo", consts.ScopeOffline, consts.ScopeOfflineAccess, oauth2.ScopeOnlineAccess},
+	}
+}
+
+func storedRefreshTokenMode(t *testing.T, requester oauth2.Requester) oauth2.RefreshTokenMode {
+	t.Helper()
+
+	session, ok := requester.GetSession().(oauth2.RefreshTokenModeSession)
+	require.True(t, ok)
+
+	return session.GetRefreshTokenMode()
 }

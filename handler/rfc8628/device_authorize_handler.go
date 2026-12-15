@@ -133,8 +133,6 @@ func (d *DeviceAuthorizeHandler) createWithUniqueUserCode(ctx context.Context, d
 	return "", errorsx.WithStack(oauth2.ErrServerError.WithDebugf("Failed to generate a unique user code after %d attempts.", userCodeGenerationAttempts))
 }
 
-const userCodeGenerationAttempts = 3
-
 var (
 	_ oauth2.RFC8628DeviceAuthorizeEndpointHandler = (*DeviceAuthorizeHandler)(nil)
 )

@@ -304,7 +304,6 @@ func TestRevokingAGrantRevokesExchangedTokens(t *testing.T) {
 			t.Run(sc.name+"/"+tc.name, func(t *testing.T) {
 				flow := newGrantExchangeFlow(t, sc.new, tc.keep)
 
-				// The grant is created by an authorization with the action 'create' (Section 5.2).
 				code := flow.authorize(t)
 
 				redeemed, _ := flow.token(t, url.Values{
@@ -577,8 +576,6 @@ func TestMergingAGrantWhileARefreshTokenIsRotated(t *testing.T) {
 
 	var merged oauth2.AccessResponder
 
-	// The merge revokes the refresh tokens of the grant after the presented one was rotated and before the next one is
-	// stored.
 	hook.fn = func() { merged, _ = flow.token(t, grantExchangeCodeForm(code)) }
 
 	_, err = flow.provider.NewAccessResponse(flow.ctx, request)
@@ -617,7 +614,6 @@ func TestTokenExchangeRefusesASubjectTokenNoLongerOfTheGrant(t *testing.T) {
 
 	for _, sc := range bindingExchangeStores() {
 		for _, tc := range testCases {
-			// The grant changes before the exchange, or after it has validated the subject token.
 			for _, late := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/Late=%t", sc.name, tc.name, late), func(t *testing.T) {
 					store := sc.newStore()
@@ -718,7 +714,6 @@ func TestTokenExchangeOfAMergedRefreshTokenLimitsTheScopesToTheTargets(t *testin
 	exchanged, _ := flow.token(t, exchange("read offline_access", "https://rs1"))
 	assert.Equal(t, "read offline_access", exchanged.GetExtra(consts.AccessResponseScope))
 
-	// The refresh token of the exchange is bound to the whole grant, and so to the targets of its scopes.
 	refreshed, _ := flow.token(t, url.Values{
 		consts.FormParameterGrantType:    {consts.GrantTypeRefreshToken},
 		consts.FormParameterRefreshToken: {exchanged.GetExtra(consts.AccessResponseRefreshToken).(string)},
@@ -734,13 +729,6 @@ func grantExchangeCodeForm(code string) url.Values {
 		consts.FormParameterRedirectURI:       {grantExchangeRedirectURI},
 	}
 }
-
-const (
-	grantExchangeID          = "Zm9vYmFyZm9vYmFyZm9vYmFy"
-	grantExchangeClientID    = "grant-exchange-client"
-	grantExchangeSecret      = "foobarfoobarfoobarfoobarfoobar12"
-	grantExchangeRedirectURI = "https://client.example.com/cb"
-)
 
 type grantPropagation struct {
 	config    *oauth2.Config
@@ -928,8 +916,6 @@ func (s *grantExchangeSpyStore) DeleteGrant(ctx context.Context, id string) erro
 	return s.grants.DeleteGrant(ctx, id)
 }
 
-var _ oauth2.GrantManagementStorage = (*grantExchangeSpyStore)(nil)
-
 type grantExchangeRevokeHook struct {
 	fn func()
 }
@@ -1035,7 +1021,7 @@ func newGrantExchangeFlow(t *testing.T, stores func() (any, *storage.MemoryStore
 	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
 
 	return &grantExchangeFlow{
-		ctx:    context.Background(),
+		ctx:    t.Context(),
 		memory: memory,
 		provider: compose.Compose(config, store,
 			&compose.CommonStrategy{
@@ -1133,3 +1119,7 @@ func (f *grantExchangeFlow) active(token string) bool {
 
 	return err == nil
 }
+
+var (
+	_ oauth2.GrantManagementStorage = (*grantExchangeSpyStore)(nil)
+)

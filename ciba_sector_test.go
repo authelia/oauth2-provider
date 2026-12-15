@@ -11,16 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type cibaSectorTestClient struct {
-	*DefaultClient
-	*DefaultCIBAClient
-	*DefaultJARClient
-
-	sector string
-}
-
-func (c *cibaSectorTestClient) GetSectorIdentifierURI() string { return c.sector }
-
 func TestCIBASectorIdentifierHost(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -77,3 +67,13 @@ func TestCIBASectorIdentifierHost(t *testing.T) {
 		assert.Equal(t, "sector.example.com", host)
 	})
 }
+
+type cibaSectorTestClient struct {
+	*DefaultClient
+	*DefaultCIBAClient
+	*DefaultJARClient
+
+	sector string
+}
+
+func (c *cibaSectorTestClient) GetSectorIdentifierURI() string { return c.sector }

@@ -95,7 +95,6 @@ func TestBackChannelAuthenticationRequestMerge(t *testing.T) {
 	assert.Empty(t, GetClientNotificationToken(&nilCIBARequester{}))
 }
 
-// nilCIBARequester is a requester which is not a *BackChannelAuthenticationRequest.
 type nilCIBARequester struct {
 	BackChannelAuthenticationRequester
 }

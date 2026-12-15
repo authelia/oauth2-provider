@@ -21,48 +21,10 @@ import (
 // persisted by storage implementations, so new values are appended rather than inserted.
 type CIBAStatus int
 
-const (
-	// CIBAStatusPending marks a request the end user has not yet decided. The client keeps receiving
-	// 'authorization_pending'.
-	CIBAStatusPending CIBAStatus = iota
-
-	// CIBAStatusApproved marks a request the end user has approved.
-	CIBAStatusApproved
-
-	// CIBAStatusDenied marks a request the end user has denied. The client receives 'access_denied'.
-	CIBAStatusDenied
-
-	// CIBAStatusFailed marks a request which failed after it was accepted, such as a failed ping or push notification.
-	CIBAStatusFailed
-
-	// CIBAStatusExpired marks a push request which expired before the end user decided it, recorded by
-	// ExpireBackChannelAuthentication. The client receives 'expired_token'.
-	CIBAStatusExpired
-)
-
 // CIBAHintKind identifies which hint parameter of the authentication request identifies the end user.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#auth_request
 type CIBAHintKind string
-
-const (
-	// CIBAHintKindLoginHint is the 'login_hint' parameter. Under the FAPI-CIBA profile it should not convey an intent
-	// id or any other authorization metadata.
-	//
-	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
-	CIBAHintKindLoginHint CIBAHintKind = "login_hint"
-
-	// CIBAHintKindLoginHintToken is the 'login_hint_token' parameter. It SHOULD be signed by its issuer, and its
-	// signature verified before the end user it identifies is trusted. Under the FAPI-CIBA profile it should not convey
-	// an intent id or any other authorization metadata.
-	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.14
-	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
-	CIBAHintKindLoginHintToken CIBAHintKind = "login_hint_token" //nolint:gosec // This is a parameter name, not a credential.
-
-	// CIBAHintKindIDTokenHint is the 'id_token_hint' parameter.
-	CIBAHintKindIDTokenHint CIBAHintKind = "id_token_hint"
-)
 
 // BackChannelAuthenticationRequester represents an OpenID Connect CIBA authentication request and its state.
 //

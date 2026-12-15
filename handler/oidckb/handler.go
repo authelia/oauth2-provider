@@ -140,11 +140,12 @@ func (h *Handler) PopulateBoundTokenEndpointResponse(ctx context.Context, reques
 	return nil
 }
 
-var (
-	_ oauth2.TokenEndpointBindingHandler = (*Handler)(nil)
-)
-
 // IsOpenIDConnectKeyBindingHandler marks this handler as an OpenID Connect Key Binding handler.
 //
 // See: https://openid.net/specs/openid-connect-key-binding-1_0.html#section-4
 func (h *Handler) IsOpenIDConnectKeyBindingHandler() {}
+
+var (
+	_ oauth2.TokenEndpointBindingHandler                     = (*Handler)(nil)
+	_ oauth2.BackChannelAuthenticationEndpointBindingHandler = (*Handler)(nil)
+)

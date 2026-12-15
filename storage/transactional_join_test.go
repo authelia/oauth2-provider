@@ -16,8 +16,6 @@ import (
 	"authelia.com/provider/oauth2/testing/mock"
 )
 
-type joinTestKey struct{}
-
 func TestJoinOrBeginTxNested(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
@@ -86,3 +84,5 @@ func TestJoinOrBeginTxNotTransactional(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, owned)
 }
+
+type joinTestKey struct{}

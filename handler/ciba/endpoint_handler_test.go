@@ -20,32 +20,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-type testStore interface {
-	ciba.Storage
-}
-
-type failingStorage struct {
-	ciba.Storage
-}
-
-func (failingStorage) CreateCIBASession(_ context.Context, _ string, _ oauth2.BackChannelAuthenticationRequester) error {
-	return errors.New("create failed")
-}
-
-func newProvider(store ciba.Storage) (provider *oauth2.Fosite) {
-	config := &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}
-
-	handler := &ciba.EndpointHandler{
-		Strategy: hoauth2.NewHMACCoreStrategy(config, "authelia_%s_"),
-		Storage:  store,
-		Config:   config,
-	}
-
-	config.BackChannelAuthenticationEndpointHandlers.Append(handler)
-
-	return &oauth2.Fosite{Config: config}
-}
-
 func TestNewBackChannelAuthenticationResponse(t *testing.T) {
 	stores := []struct {
 		name string
@@ -192,12 +166,6 @@ func TestEndpointHandlerShouldFailWhenStorageFails(t *testing.T) {
 	assert.Equal(t, "server_error", oauth2.ErrorToRFC6749Error(err).ErrorField)
 }
 
-type bindingFunc func(request oauth2.BackChannelAuthenticationRequester) error
-
-func (b bindingFunc) BindBackChannelAuthenticationRequest(_ context.Context, request oauth2.BackChannelAuthenticationRequester) error {
-	return b(request)
-}
-
 func TestNewBackChannelAuthenticationResponseShouldRunBindingHandlersFirst(t *testing.T) {
 	store := storage.NewMemoryStore()
 	provider := newProvider(store)
@@ -240,4 +208,36 @@ func TestEndpointHandlerShouldRejectACustomRequestWithAUserCode(t *testing.T) {
 
 	_, err = store.GetCIBASessionByRequestID(t.Context(), "request-id", &oauth2.DefaultSession{})
 	assert.ErrorIs(t, err, oauth2.ErrNotFound)
+}
+
+type testStore interface {
+	ciba.Storage
+}
+
+type failingStorage struct {
+	ciba.Storage
+}
+
+func (failingStorage) CreateCIBASession(_ context.Context, _ string, _ oauth2.BackChannelAuthenticationRequester) error {
+	return errors.New("create failed")
+}
+
+func newProvider(store ciba.Storage) (provider *oauth2.Fosite) {
+	config := &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}
+
+	handler := &ciba.EndpointHandler{
+		Strategy: hoauth2.NewHMACCoreStrategy(config, "authelia_%s_"),
+		Storage:  store,
+		Config:   config,
+	}
+
+	config.BackChannelAuthenticationEndpointHandlers.Append(handler)
+
+	return &oauth2.Fosite{Config: config}
+}
+
+type bindingFunc func(request oauth2.BackChannelAuthenticationRequester) error
+
+func (b bindingFunc) BindBackChannelAuthenticationRequest(_ context.Context, request oauth2.BackChannelAuthenticationRequester) error {
+	return b(request)
 }

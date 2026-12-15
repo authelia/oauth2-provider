@@ -65,21 +65,6 @@ type distinguishedNameAttributeASN1 struct {
 
 type distinguishedNameRelativeSET []distinguishedNameAttributeASN1
 
-var distinguishedNameAttributeTypes = map[string]string{
-	"CN":           "2.5.4.3",
-	"SERIALNUMBER": "2.5.4.5",
-	"C":            "2.5.4.6",
-	"L":            "2.5.4.7",
-	"ST":           "2.5.4.8",
-	"STREET":       "2.5.4.9",
-	"O":            "2.5.4.10",
-	"OU":           "2.5.4.11",
-	"POSTALCODE":   "2.5.4.17",
-	"UID":          "0.9.2342.19200300.100.1.1",
-	"DC":           "0.9.2342.19200300.100.1.25",
-	"EMAILADDRESS": "1.2.840.113549.1.9.1",
-}
-
 func equalRelativeDistinguishedNames(x, y [][]distinguishedNameAttribute) (equal bool) {
 	return slices.EqualFunc(x, y, slices.Equal[[]distinguishedNameAttribute])
 }
@@ -216,16 +201,6 @@ func newDistinguishedNameAttribute(kind string, der []byte) (attribute distingui
 	return distinguishedNameAttribute{kind: kind, value: value}, true
 }
 
-var distinguishedNameStringTags = []int{
-	asn1.TagUTF8String,
-	asn1.TagNumericString,
-	asn1.TagPrintableString,
-	asn1.TagT61String,
-	asn1.TagIA5String,
-	asn1.TagGeneralString,
-	asn1.TagBMPString,
-}
-
 //nolint:gocyclo
 func normalizeBER(ber []byte, depth int) (der, rest []byte, ok bool) {
 	if depth > 16 || len(ber) < 2 {
@@ -344,22 +319,6 @@ func normalizeBER(ber []byte, depth int) (der, rest []byte, ok bool) {
 	return encodeDER(identifier, bytes.Join(children, nil)), rest, true
 }
 
-var berStringTags = []byte{
-	asn1.TagBitString,
-	asn1.TagOctetString,
-	asn1.TagUTF8String,
-	asn1.TagNumericString,
-	asn1.TagPrintableString,
-	asn1.TagT61String,
-	21,
-	asn1.TagIA5String,
-	25,
-	26,
-	asn1.TagGeneralString,
-	28,
-	asn1.TagBMPString,
-}
-
 func joinBERStringSegments(tag byte, segments [][]byte) (content []byte, ok bool) {
 	var unused byte
 
@@ -439,12 +398,12 @@ func isDottedObjectIdentifier(s string) (ok bool) {
 		return false
 	}
 
-	for _, arc := range strings.Split(s, ".") {
+	for arc := range strings.SplitSeq(s, ".") {
 		if arc == "" || (len(arc) > 1 && arc[0] == '0') {
 			return false
 		}
 
-		for i := 0; i < len(arc); i++ {
+		for i := range len(arc) {
 			if arc[i] < '0' || arc[i] > '9' {
 				return false
 			}

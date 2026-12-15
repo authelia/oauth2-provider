@@ -29,233 +29,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	cibaTestClientID     = "ciba-client"
-	cibaTestSubject      = "john"
-	cibaTestScopeProfile = "profile"
-	cibaTestNonce        = "nonce-value-0123456789"
-)
-
-type cibaOpenIDTestStore interface {
-	ciba.Storage
-	oauth2.Storage
-	hoauth2.CoreStorage
-	hoauth2.TokenRevocationStorage
-	openid.OpenIDConnectRequestStorage
-}
-
-var cibaOpenIDTestStores = []struct {
-	name string
-	new  func() (cibaOpenIDTestStore, *storage.MemoryStore)
-}{
-	{"MemoryStore", func() (cibaOpenIDTestStore, *storage.MemoryStore) {
-		store := storage.NewMemoryStore()
-
-		return store, store
-	}},
-	{"HydratingMemoryStore", func() (cibaOpenIDTestStore, *storage.MemoryStore) {
-		store := storage.NewHydratingMemoryStore()
-
-		return store, store.MemoryStore
-	}},
-}
-
-type cibaOpenIDFixture struct {
-	store    cibaOpenIDTestStore
-	config   *oauth2.Config
-	provider *oauth2.Fosite
-	handler  *openid.OpenIDConnectCIBAHandler
-	client   *oauth2.DefaultCIBAClient
-}
-
-func newCIBAOpenIDFixture(t *testing.T, newStore func() (cibaOpenIDTestStore, *storage.MemoryStore)) *cibaOpenIDFixture {
-	t.Helper()
-
-	store, memory := newStore()
-
-	config := &oauth2.Config{
-		GlobalSecret:        []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar"),
-		Issuer:              "https://op.example.com",
-		AccessTokenLifespan: time.Hour,
-		IDTokenLifespan:     time.Hour,
-		MinParameterEntropy: 8,
-	}
-
-	strategy := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
-
-	tokenHandler := &ciba.TokenHandler{Storage: store, Strategy: strategy, Config: config}
-
-	handler := &openid.OpenIDConnectCIBAHandler{
-		OpenIDConnectRequestStorage: store,
-		CodeTokenEndpointHandler:    tokenHandler,
-		Config:                      config,
-		IDTokenHandleHelper: &openid.IDTokenHandleHelper{
-			IDTokenStrategy: &openid.DefaultStrategy{
-				Strategy: &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())},
-				Config:   config,
-			},
-		},
-	}
-
-	config.TokenEndpointHandlers.Append(&ciba.TokenEndpointHandler{
-		GenericCodeTokenEndpointHandler: hoauth2.GenericCodeTokenEndpointHandler{
-			CodeTokenEndpointHandler: tokenHandler,
-			AccessTokenStrategy:      strategy,
-			RefreshTokenStrategy:     strategy,
-			CoreStorage:              store,
-			TokenRevocationStorage:   store,
-			Config:                   config,
-		},
-	})
-	config.TokenEndpointHandlers.Append(handler)
-
-	config.BackChannelAuthenticationEndpointHandlers.Append(handler)
-	config.BackChannelAuthenticationEndpointHandlers.Append(&ciba.EndpointHandler{Storage: store, Strategy: strategy, Config: config})
-	config.BackChannelAuthenticationDecisionHandlers.Append(&ciba.DecisionHandler{Storage: store, Strategy: strategy, Config: config})
-	config.BackChannelAuthenticationDecisionHandlers.Append(handler)
-
-	client := &oauth2.DefaultCIBAClient{
-		BackChannelTokenDeliveryMode: consts.CIBAModePoll,
-		DefaultClient: &oauth2.DefaultClient{
-			ID:         cibaTestClientID,
-			GrantTypes: oauth2.Arguments{consts.GrantTypeOpenIDCIBA},
-			Scopes:     oauth2.Arguments{consts.ScopeOpenID, cibaTestScopeProfile},
-		},
-	}
-
-	memory.Clients[client.GetID()] = client
-
-	return &cibaOpenIDFixture{
-		store:    store,
-		config:   config,
-		provider: &oauth2.Fosite{Store: store, Config: config},
-		handler:  handler,
-		client:   client,
-	}
-}
-
-// request stores a pending backchannel authentication request for the subject with the scopes and form, and returns
-// its 'auth_req_id' and request ID.
-func (f *cibaOpenIDFixture) request(t *testing.T, scopes oauth2.Arguments, form url.Values) (authReqID, requestID string) {
-	t.Helper()
-
-	response, err := f.requestWithID(t, "request-id", scopes, form)
-	require.NoError(t, err)
-
-	return response.GetAuthRequestID(), "request-id"
-}
-
-// requestWithID makes a backchannel authentication request with the given request ID.
-func (f *cibaOpenIDFixture) requestWithID(t *testing.T, requestID string, scopes oauth2.Arguments, form url.Values) (response oauth2.BackChannelAuthenticationResponder, err error) {
-	t.Helper()
-
-	session := openid.NewDefaultSession()
-	session.Subject = cibaTestSubject
-	session.Claims.Subject = cibaTestSubject
-
-	request := oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID(requestID)
-	request.Client = f.client
-	request.DeliveryMode = consts.CIBAModePoll
-	request.RequestedAt = time.Now().UTC()
-	request.RequestedScope = scopes
-	request.Session = session
-
-	if form != nil {
-		request.Form = form
-	}
-
-	return f.provider.NewBackChannelAuthenticationResponse(t.Context(), request)
-}
-
-// approve grants the scopes and approves the request with an approval session the configure function may change.
-func (f *cibaOpenIDFixture) approve(t *testing.T, requestID string, scopes oauth2.Arguments, configure func(session *openid.DefaultSession)) {
-	t.Helper()
-
-	require.NoError(t, f.approveLoaded(t, f.load(t, requestID, scopes), configure))
-}
-
-// load loads the pending request for a decision and grants the scopes.
-func (f *cibaOpenIDFixture) load(t *testing.T, requestID string, scopes oauth2.Arguments) oauth2.BackChannelAuthenticationRequester {
-	t.Helper()
-
-	loaded, err := f.provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), requestID, openid.NewDefaultSession())
-	require.NoError(t, err)
-
-	for _, scope := range scopes {
-		loaded.GrantScope(scope)
-	}
-
-	return loaded
-}
-
-// approveLoaded approves the loaded request with an approval session the configure function may change.
-func (f *cibaOpenIDFixture) approveLoaded(t *testing.T, loaded oauth2.BackChannelAuthenticationRequester, configure func(session *openid.DefaultSession)) (err error) {
-	t.Helper()
-
-	approval := openid.NewDefaultSession()
-	approval.Subject = cibaTestSubject
-	approval.Claims.Subject = cibaTestSubject
-	approval.Claims.AuthTime = jwt.NewNumericDate(time.Now().Add(-time.Minute))
-	approval.RequestedAt = time.Now().UTC()
-
-	if configure != nil {
-		configure(approval)
-	}
-
-	_, err = f.provider.ApproveBackChannelAuthentication(t.Context(), loaded, approval)
-
-	return err
-}
-
-// poll redeems the 'auth_req_id' at the token endpoint.
-func (f *cibaOpenIDFixture) poll(t *testing.T, authReqID string) oauth2.AccessResponder {
-	t.Helper()
-
-	response, err := f.pollErr(t, authReqID)
-	require.NoError(t, err)
-
-	return response
-}
-
-// pollErr redeems the 'auth_req_id' at the token endpoint and returns the error of the token response.
-func (f *cibaOpenIDFixture) pollErr(t *testing.T, authReqID string) (oauth2.AccessResponder, error) {
-	t.Helper()
-
-	request := oauth2.NewAccessRequest(openid.NewDefaultSession())
-	request.Client = f.client
-	request.GrantTypes = oauth2.Arguments{consts.GrantTypeOpenIDCIBA}
-	request.Form = url.Values{consts.FormParameterGrantType: {consts.GrantTypeOpenIDCIBA}, consts.FormParameterAuthReqID: {authReqID}}
-	request.RequestedAt = time.Now().UTC()
-
-	for _, handler := range f.config.GetTokenEndpointHandlers(t.Context()) {
-		if !handler.CanHandleTokenEndpointRequest(t.Context(), request) {
-			continue
-		}
-
-		if err := handler.HandleTokenEndpointRequest(t.Context(), request); err != nil && !errors.Is(err, oauth2.ErrUnknownRequest) {
-			require.NoError(t, err)
-		}
-	}
-
-	return f.provider.NewAccessResponse(t.Context(), request)
-}
-
-func decodeCIBATestIDToken(t *testing.T, token string) (claims map[string]any) {
-	t.Helper()
-
-	parts := strings.Split(token, ".")
-	require.Len(t, parts, 3)
-
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	require.NoError(t, err)
-
-	claims = map[string]any{}
-	require.NoError(t, json.Unmarshal(payload, &claims))
-
-	return claims
-}
-
 func TestOpenIDCIBAIssuesIDToken(t *testing.T) {
 	for _, sc := range cibaOpenIDTestStores {
 		t.Run(sc.name, func(t *testing.T) {
@@ -624,4 +397,200 @@ func TestOpenIDCIBAIgnoresIDTokenHintAtIssuance(t *testing.T) {
 			assert.Equal(t, cibaTestSubject, decodeCIBATestIDToken(t, token)[consts.ClaimSubject])
 		})
 	}
+}
+
+type cibaOpenIDTestStore interface {
+	ciba.Storage
+	oauth2.Storage
+	hoauth2.CoreStorage
+	hoauth2.TokenRevocationStorage
+	openid.OpenIDConnectRequestStorage
+}
+
+type cibaOpenIDFixture struct {
+	store    cibaOpenIDTestStore
+	config   *oauth2.Config
+	provider *oauth2.Fosite
+	handler  *openid.OpenIDConnectCIBAHandler
+	client   *oauth2.DefaultCIBAClient
+}
+
+func newCIBAOpenIDFixture(t *testing.T, newStore func() (cibaOpenIDTestStore, *storage.MemoryStore)) *cibaOpenIDFixture {
+	t.Helper()
+
+	store, memory := newStore()
+
+	config := &oauth2.Config{
+		GlobalSecret:        []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar"),
+		Issuer:              "https://op.example.com",
+		AccessTokenLifespan: time.Hour,
+		IDTokenLifespan:     time.Hour,
+		MinParameterEntropy: 8,
+	}
+
+	strategy := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
+
+	tokenHandler := &ciba.TokenHandler{Storage: store, Strategy: strategy, Config: config}
+
+	handler := &openid.OpenIDConnectCIBAHandler{
+		OpenIDConnectRequestStorage: store,
+		CodeTokenEndpointHandler:    tokenHandler,
+		Config:                      config,
+		IDTokenHandleHelper: &openid.IDTokenHandleHelper{
+			IDTokenStrategy: &openid.DefaultStrategy{
+				Strategy: &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())},
+				Config:   config,
+			},
+		},
+	}
+
+	config.TokenEndpointHandlers.Append(&ciba.TokenEndpointHandler{
+		GenericCodeTokenEndpointHandler: hoauth2.GenericCodeTokenEndpointHandler{
+			CodeTokenEndpointHandler: tokenHandler,
+			AccessTokenStrategy:      strategy,
+			RefreshTokenStrategy:     strategy,
+			CoreStorage:              store,
+			TokenRevocationStorage:   store,
+			Config:                   config,
+		},
+	})
+	config.TokenEndpointHandlers.Append(handler)
+
+	config.BackChannelAuthenticationEndpointHandlers.Append(handler)
+	config.BackChannelAuthenticationEndpointHandlers.Append(&ciba.EndpointHandler{Storage: store, Strategy: strategy, Config: config})
+	config.BackChannelAuthenticationDecisionHandlers.Append(&ciba.DecisionHandler{Storage: store, Strategy: strategy, Config: config})
+	config.BackChannelAuthenticationDecisionHandlers.Append(handler)
+
+	client := &oauth2.DefaultCIBAClient{
+		BackChannelTokenDeliveryMode: consts.CIBAModePoll,
+		DefaultClient: &oauth2.DefaultClient{
+			ID:         cibaTestClientID,
+			GrantTypes: oauth2.Arguments{consts.GrantTypeOpenIDCIBA},
+			Scopes:     oauth2.Arguments{consts.ScopeOpenID, cibaTestScopeProfile},
+		},
+	}
+
+	memory.Clients[client.GetID()] = client
+
+	return &cibaOpenIDFixture{
+		store:    store,
+		config:   config,
+		provider: &oauth2.Fosite{Store: store, Config: config},
+		handler:  handler,
+		client:   client,
+	}
+}
+
+func (f *cibaOpenIDFixture) request(t *testing.T, scopes oauth2.Arguments, form url.Values) (authReqID, requestID string) {
+	t.Helper()
+
+	response, err := f.requestWithID(t, "request-id", scopes, form)
+	require.NoError(t, err)
+
+	return response.GetAuthRequestID(), "request-id"
+}
+
+func (f *cibaOpenIDFixture) requestWithID(t *testing.T, requestID string, scopes oauth2.Arguments, form url.Values) (response oauth2.BackChannelAuthenticationResponder, err error) {
+	t.Helper()
+
+	session := openid.NewDefaultSession()
+	session.Subject = cibaTestSubject
+	session.Claims.Subject = cibaTestSubject
+
+	request := oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID(requestID)
+	request.Client = f.client
+	request.DeliveryMode = consts.CIBAModePoll
+	request.RequestedAt = time.Now().UTC()
+	request.RequestedScope = scopes
+	request.Session = session
+
+	if form != nil {
+		request.Form = form
+	}
+
+	return f.provider.NewBackChannelAuthenticationResponse(t.Context(), request)
+}
+
+func (f *cibaOpenIDFixture) approve(t *testing.T, requestID string, scopes oauth2.Arguments, configure func(session *openid.DefaultSession)) {
+	t.Helper()
+
+	require.NoError(t, f.approveLoaded(t, f.load(t, requestID, scopes), configure))
+}
+
+func (f *cibaOpenIDFixture) load(t *testing.T, requestID string, scopes oauth2.Arguments) oauth2.BackChannelAuthenticationRequester {
+	t.Helper()
+
+	loaded, err := f.provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), requestID, openid.NewDefaultSession())
+	require.NoError(t, err)
+
+	for _, scope := range scopes {
+		loaded.GrantScope(scope)
+	}
+
+	return loaded
+}
+
+func (f *cibaOpenIDFixture) approveLoaded(t *testing.T, loaded oauth2.BackChannelAuthenticationRequester, configure func(session *openid.DefaultSession)) (err error) {
+	t.Helper()
+
+	approval := openid.NewDefaultSession()
+	approval.Subject = cibaTestSubject
+	approval.Claims.Subject = cibaTestSubject
+	approval.Claims.AuthTime = jwt.NewNumericDate(time.Now().Add(-time.Minute))
+	approval.RequestedAt = time.Now().UTC()
+
+	if configure != nil {
+		configure(approval)
+	}
+
+	_, err = f.provider.ApproveBackChannelAuthentication(t.Context(), loaded, approval)
+
+	return err
+}
+
+func (f *cibaOpenIDFixture) poll(t *testing.T, authReqID string) oauth2.AccessResponder {
+	t.Helper()
+
+	response, err := f.pollErr(t, authReqID)
+	require.NoError(t, err)
+
+	return response
+}
+
+func (f *cibaOpenIDFixture) pollErr(t *testing.T, authReqID string) (oauth2.AccessResponder, error) {
+	t.Helper()
+
+	request := oauth2.NewAccessRequest(openid.NewDefaultSession())
+	request.Client = f.client
+	request.GrantTypes = oauth2.Arguments{consts.GrantTypeOpenIDCIBA}
+	request.Form = url.Values{consts.FormParameterGrantType: {consts.GrantTypeOpenIDCIBA}, consts.FormParameterAuthReqID: {authReqID}}
+	request.RequestedAt = time.Now().UTC()
+
+	for _, handler := range f.config.GetTokenEndpointHandlers(t.Context()) {
+		if !handler.CanHandleTokenEndpointRequest(t.Context(), request) {
+			continue
+		}
+
+		if err := handler.HandleTokenEndpointRequest(t.Context(), request); err != nil && !errors.Is(err, oauth2.ErrUnknownRequest) {
+			require.NoError(t, err)
+		}
+	}
+
+	return f.provider.NewAccessResponse(t.Context(), request)
+}
+
+func decodeCIBATestIDToken(t *testing.T, token string) (claims map[string]any) {
+	t.Helper()
+
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 3)
+
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	require.NoError(t, err)
+
+	claims = map[string]any{}
+	require.NoError(t, json.Unmarshal(payload, &claims))
+
+	return claims
 }

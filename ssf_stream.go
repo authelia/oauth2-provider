@@ -9,27 +9,6 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
-
-	"authelia.com/provider/oauth2/token/jwt"
-)
-
-const (
-	// SSFDeliveryMethodPush is the RFC 8935 push delivery method URI.
-	SSFDeliveryMethodPush = "urn:ietf:rfc:8935"
-
-	// SSFDeliveryMethodPoll is the RFC 8936 poll delivery method URI.
-	SSFDeliveryMethodPoll = "urn:ietf:rfc:8936"
-)
-
-const (
-	// SSFStreamStatusEnabled means the Transmitter delivers events on the stream.
-	SSFStreamStatusEnabled = jwt.SSFStreamStatusEnabled
-
-	// SSFStreamStatusPaused means the Transmitter does not deliver events on the stream.
-	SSFStreamStatusPaused = jwt.SSFStreamStatusPaused
-
-	// SSFStreamStatusDisabled means the Transmitter neither delivers nor holds events on the stream.
-	SSFStreamStatusDisabled = jwt.SSFStreamStatusDisabled
 )
 
 // SSFStreamStorage persists the streams of a Transmitter. Every method except create takes the owning client ID, and

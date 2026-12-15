@@ -36,14 +36,7 @@ func TestTokenExchangeReadsTheJWTSessionOfASubjectToken(t *testing.T) {
 			tokenType: consts.TokenTypeRFC8693AccessToken,
 			mint:      mintJWTSessionAccessToken,
 			handler: func(config *oauth2.Config, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore) oauth2.TokenEndpointHandler {
-				return &AccessTokenTypeHandler{
-					Config:               config,
-					AccessTokenLifespan:  5 * time.Minute,
-					RefreshTokenLifespan: 5 * time.Minute,
-					CoreStrategy:         strategy,
-					ScopeStrategy:        config.ScopeStrategy,
-					Storage:              store,
-				}
+				return newAccessTokenTypeHandler(config, store, strategy)
 			},
 		},
 		{
@@ -114,50 +107,6 @@ func TestTokenExchangeReadsTheJWTSessionOfASubjectToken(t *testing.T) {
 	}
 }
 
-func jwtSessionExpiry(expires time.Time) map[oauth2.TokenType]time.Time {
-	return map[oauth2.TokenType]time.Time{oauth2.AccessToken: expires, oauth2.RefreshToken: expires}
-}
-
-func mintJWTSessionAccessToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
-	client = permittingOwner(client)
-
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{"password"},
-		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client},
-	}
-
-	grantFixtureAudience(request)
-
-	token, signature, err := strategy.GenerateAccessToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	}
-
-	if err = store.(hoauth2.AccessTokenStorage).CreateAccessTokenSession(ctx, signature, request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
-}
-
-func mintJWTSessionRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{"password"},
-		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client},
-	}
-
-	token, signature, err := strategy.GenerateRefreshToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	}
-
-	if err = store.(hoauth2.TokenRevocationStorage).CreateRefreshTokenSession(ctx, signature, "", request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
-}
-
 func TestTokenExchangeValidatesAnEncryptedSubjectTokenOfAJWTSession(t *testing.T) {
 	for _, sc := range bindingExchangeStores() {
 		t.Run(sc.name, func(t *testing.T) {
@@ -190,17 +139,34 @@ func TestTokenExchangeValidatesAnEncryptedSubjectTokenOfAJWTSession(t *testing.T
 
 			exchange := newLifetimeExchangeRequest(store, consts.TokenTypeRFC8693AccessToken, token, "")
 
-			handler := &AccessTokenTypeHandler{
-				Config:               config,
-				AccessTokenLifespan:  5 * time.Minute,
-				RefreshTokenLifespan: 5 * time.Minute,
-				CoreStrategy:         strategy,
-				ScopeStrategy:        config.ScopeStrategy,
-				Storage:              store,
-			}
+			handler := newAccessTokenTypeHandler(config, store, strategy)
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), exchange)))
 			assert.Equal(t, "peter", exchange.GetSession().GetSubject())
 		})
 	}
+}
+
+func jwtSessionExpiry(expires time.Time) map[oauth2.TokenType]time.Time {
+	return map[oauth2.TokenType]time.Time{oauth2.AccessToken: expires, oauth2.RefreshToken: expires}
+}
+
+func mintJWTSessionAccessToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
+	request := &oauth2.AccessRequest{
+		GrantTypes: oauth2.Arguments{"password"},
+		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: permittingOwner(client)},
+	}
+
+	grantFixtureAudience(request)
+
+	return mustStoreAccessToken(ctx, strategy, store.(hoauth2.AccessTokenStorage), request)
+}
+
+func mintJWTSessionRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
+	request := &oauth2.AccessRequest{
+		GrantTypes: oauth2.Arguments{"password"},
+		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client},
+	}
+
+	return mustStoreRefreshToken(ctx, strategy, store, request)
 }

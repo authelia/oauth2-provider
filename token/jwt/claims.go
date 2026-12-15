@@ -5,10 +5,16 @@
 package jwt
 
 import (
+	"bytes"
 	"maps"
 	"time"
 
+	"github.com/google/uuid"
+
+	jjson "authelia.com/provider/jose/json"
+
 	"authelia.com/provider/oauth2/internal/claimvalue"
+	"authelia.com/provider/oauth2/x/errorsx"
 )
 
 // Claims is the set of registered claim accessors implemented by the claim types of this package.
@@ -94,4 +100,83 @@ func Copy(elements map[string]any) (result map[string]any) {
 // StringSliceFromMap asserts a map any value to a []string provided it has a good type.
 func StringSliceFromMap(value any) (values []string, ok bool) {
 	return claimvalue.Slice[string](value)
+}
+
+func setClaim[T string | []string | map[string]any](m map[string]any, key string, value T) {
+	if len(value) > 0 {
+		m[key] = value
+	} else {
+		delete(m, key)
+	}
+}
+
+func setClaimNumericDate(m map[string]any, key string, value *NumericDate) {
+	if value != nil {
+		m[key] = value.Unix()
+	} else {
+		delete(m, key)
+	}
+}
+
+func setClaimTime(m map[string]any, key string, value time.Time) {
+	if !value.IsZero() {
+		m[key] = value.Unix()
+	} else {
+		delete(m, key)
+	}
+}
+
+func setClaimJTI(m map[string]any, jti string) {
+	if jti != "" {
+		m[ClaimJWTID] = jti
+	} else {
+		m[ClaimJWTID] = uuid.New().String()
+	}
+}
+
+func fromClaim[T any](dst *T, value any) {
+	if v, ok := value.(T); ok {
+		*dst = v
+	}
+}
+
+func fromClaimStrings[S ~[]string](dst *S, value any) {
+	if v, ok := StringSliceFromMap(value); ok {
+		*dst = v
+	}
+}
+
+func decodeClaimNumericDate(value any) (date *NumericDate, ok bool) {
+	date, err := toNumericDate(value)
+
+	return date, err == nil
+}
+
+func decodeMapClaims(data []byte) (claims MapClaims, err error) {
+	claims = MapClaims{}
+
+	decoder := jjson.NewDecoder(bytes.NewReader(data))
+	decoder.SetNumberType(jjson.UnmarshalIntOrFloat)
+
+	if err = decoder.Decode(&claims); err != nil {
+		return nil, errorsx.WithStack(err)
+	}
+
+	return claims, nil
+}
+
+func addExtra(extra *map[string]any, key string, value any) {
+	if *extra == nil {
+		*extra = make(map[string]any)
+	}
+
+	(*extra)[key] = value
+}
+
+func timeOrEpoch(date *NumericDate) time.Time {
+	if date == nil {
+		return time.Unix(0, 0).UTC()
+	}
+
+	return date.UTC()
 }

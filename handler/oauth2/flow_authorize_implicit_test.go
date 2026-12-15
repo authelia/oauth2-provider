@@ -26,8 +26,8 @@ import (
 func TestAuthorizeImplicitGrantTypeHandlerSupported(t *testing.T) {
 	h := &AuthorizeImplicitGrantTypeHandler{}
 
-	assert.Equal(t, []string{consts.ResponseTypeImplicitFlowToken}, h.ResponseTypesSupported(context.Background()))
-	assert.Equal(t, []string{consts.GrantTypeImplicit}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.ResponseTypeImplicitFlowToken}, h.ResponseTypesSupported(t.Context()))
+	assert.Equal(t, []string{consts.GrantTypeImplicit}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestAuthorizeImplicit_EndpointHandler(t *testing.T) {

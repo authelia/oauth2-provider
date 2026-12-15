@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"authelia.com/provider/jose"
 
@@ -28,19 +27,6 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc8705"
 	"authelia.com/provider/oauth2/handler/rfc9449"
 	"authelia.com/provider/oauth2/internal/slicesx"
-)
-
-const (
-	fapi2SectionGeneral               = "5.3.2.1"
-	fapi2SectionAuthorizationEndpoint = "5.3.2.2"
-	fapi2SectionResourceServer        = "5.3.4"
-	fapi2SectionCryptography          = "5.4.1"
-
-	fapi2MaximumAuthorizeCodeLifespan = oauth2.FAPI2SecurityProfileMaximumAuthorizeCodeLifespan
-	fapi2MaximumPushedAuthorizeLife   = 10 * time.Minute
-	fapi2MinimumClockSkew             = oauth2.FAPI2SecurityProfileMinimumClockSkew
-	fapi2MaximumClockSkew             = oauth2.FAPI2SecurityProfileMaximumClockSkew
-	fapi2MaximumNonceLength           = 64
 )
 
 // ApplyFAPI2SecurityProfile sets the options of config which the FAPI 2.0 Security Profile requires of an authorization
@@ -80,39 +66,18 @@ func ApplyFAPI2SecurityProfile(config *oauth2.Config) {
 	config.RequestObjectSigningAlgValues = fapi2Permitted(config.RequestObjectSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
 	config.DPoPAllowedJWSAlgorithms = fapi2Permitted(config.DPoPAllowedJWSAlgorithms, oauth2.FAPI2SecurityProfileSigningAlgValues)
 	config.RFC7523AssertionSigningAlgValues = fapi2Permitted(config.RFC7523AssertionSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
-	config.IntrospectionEndpointAuthMethods = fapi2PermittedIntrospectionAuthMethods(config.IntrospectionEndpointAuthMethods)
+	config.IntrospectionEndpointAuthMethods = fapi2PermittedIntrospectionAuthMethods(config.IntrospectionEndpointAuthMethods, oauth2.FAPI2SecurityProfileClientAuthMethods)
 
-	if len(config.RevocationEndpointAuthSigningAlgValues) != 0 {
-		config.RevocationEndpointAuthSigningAlgValues = fapi2Permitted(config.RevocationEndpointAuthSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
-	}
+	config.IDJAGRedeemSigningAlgValues = fapi2Permitted(config.IDJAGRedeemSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
+	config.RFC7591TrustedIssuerSigningAlgValues = fapi2Permitted(config.RFC7591TrustedIssuerSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
 
-	if len(config.CIBARequestSigningAlgValues) != 0 {
-		config.CIBARequestSigningAlgValues = fapi2Permitted(config.CIBARequestSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
-	}
-
-	if len(config.IDJAGRedeemSigningAlgValues) == 0 {
-		config.IDJAGRedeemSigningAlgValues = slices.Clone(oauth2.FAPI2SecurityProfileSigningAlgValues)
-	} else {
-		config.IDJAGRedeemSigningAlgValues = fapi2Permitted(config.IDJAGRedeemSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
-	}
-
-	if len(config.RFC7591TrustedIssuerSigningAlgValues) == 0 {
-		config.RFC7591TrustedIssuerSigningAlgValues = slices.Clone(oauth2.FAPI2SecurityProfileSigningAlgValues)
-	} else {
-		config.RFC7591TrustedIssuerSigningAlgValues = fapi2Permitted(config.RFC7591TrustedIssuerSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
-	}
-
-	if len(config.AuthorizationSignedResponseAlgValues) != 0 {
-		config.AuthorizationSignedResponseAlgValues = fapi2Permitted(config.AuthorizationSignedResponseAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
-	}
-
-	if len(config.IntrospectionSignedResponseAlgValues) != 0 {
-		config.IntrospectionSignedResponseAlgValues = fapi2Permitted(config.IntrospectionSignedResponseAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
-	}
-
-	if len(config.IntrospectionEndpointAuthSigningAlgValues) != 0 {
-		config.IntrospectionEndpointAuthSigningAlgValues = fapi2Permitted(config.IntrospectionEndpointAuthSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
-	}
+	fapi2PermittedIfSet(oauth2.FAPI2SecurityProfileSigningAlgValues,
+		&config.RevocationEndpointAuthSigningAlgValues,
+		&config.CIBARequestSigningAlgValues,
+		&config.AuthorizationSignedResponseAlgValues,
+		&config.IntrospectionSignedResponseAlgValues,
+		&config.IntrospectionEndpointAuthSigningAlgValues,
+	)
 }
 
 func applyFAPI2SecurityProfileLimits(config *oauth2.Config) {
@@ -164,13 +129,30 @@ func ValidateFAPI2SecurityProfile(ctx context.Context, config oauth2.Configurato
 	v.extensionSigning(ctx, config)
 	v.grantSigning(ctx, config)
 
-	for _, signer := range fapi2Signers(ctx, config, strategies) {
-		if algs := signer.algs(ctx); len(algs) != 0 && !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-			v.fail(fapi2SectionCryptography, "the %s signing algorithms '%s' include one not permitted", signer.name, strings.Join(algs, "', '"))
-		}
-	}
+	v.signers(ctx, config, strategies, fapi2SectionCryptography, oauth2.FAPI2SecurityProfileSigningAlgValues, true)
 
 	return errors.Join(v.errs...)
+}
+
+func (v *fapi2Violations) signers(ctx context.Context, config oauth2.Configurator, strategies []any, section string, permitted []string, all bool) {
+	for _, signer := range fapi2Signers(ctx, config, strategies) {
+		algs := signer.algs(ctx)
+
+		switch {
+		case len(algs) == 0:
+			continue
+		case all && !fapi2Subset(algs, permitted):
+			v.fail(section, "the %s signing algorithms '%s' include one not permitted", signer.name, strings.Join(algs, "', '"))
+		case !all && !slices.ContainsFunc(algs, func(alg string) bool { return slices.Contains(permitted, alg) }):
+			v.fail(section, "the %s signing algorithms '%s' include none permitted", signer.name, strings.Join(algs, "', '"))
+		}
+	}
+}
+
+func (v *fapi2Violations) permittedAlgs(section, name string, algs, permitted []string) {
+	if !fapi2Subset(algs, permitted) {
+		v.fail(section, "the %s algorithms '%s' include one not permitted", name, strings.Join(algs, "', '"))
+	}
 }
 
 type fapi2Signer struct {
@@ -313,7 +295,7 @@ func (v *fapi2Violations) clientAssertionAudience(ctx context.Context, config oa
 }
 
 func (v *fapi2Violations) jwtBearerClientAuthentication(ctx context.Context, config oauth2.Configurator) {
-	if !fapi2Registered[*rfc7523.Handler](config.GetTokenEndpointHandlers(ctx)) {
+	if !registered[*rfc7523.Handler](config.GetTokenEndpointHandlers(ctx)) {
 		return
 	}
 
@@ -350,35 +332,41 @@ func (v *fapi2Violations) senderConstrained(ctx context.Context, config oauth2.C
 		v.fail(fapi2SectionGeneral, "only sender-constrained access tokens may be issued, but EnforceSenderConstrainedAccessTokens is not set")
 	}
 
-	dpop, mtls := config.GetDPoPEnabled(ctx), config.GetMTLSEnabled(ctx)
-
-	if !dpop && !mtls {
-		v.fail(fapi2SectionGeneral, "access tokens must be sender-constrained by DPoP or mTLS, but neither is enabled")
-	}
-
-	if mtls && !fapi2Registered[*rfc8705.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
-		v.fail(fapi2SectionGeneral, "mTLS is enabled, but the mTLS certificate-bound access token handler is not registered")
-	}
-
-	if !dpop {
+	if !v.senderConstrainedHandlers(ctx, config) {
 		return
-	}
-
-	if !fapi2Registered[*rfc9449.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
-		v.fail(fapi2SectionGeneral, "DPoP is enabled, but the DPoP token endpoint handler is not registered")
-	}
-
-	if p, ok := config.(oauth2.AuthorizeEndpointBindingHandlersProvider); !ok || !fapi2Registered[*rfc9449.AuthorizeHandler](p.GetAuthorizeEndpointBindingHandlers(ctx)) {
-		v.fail(fapi2SectionGeneral, "DPoP is enabled, but the DPoP authorization code binding handler is not registered")
 	}
 
 	if skew := config.GetDPoPClockSkew(ctx); skew < fapi2MinimumClockSkew || skew > fapi2MaximumClockSkew {
 		v.fail(fapi2SectionGeneral, "the DPoP clock skew must be between %s and %s, but is %s", fapi2MinimumClockSkew, fapi2MaximumClockSkew, skew)
 	}
 
-	if algs := config.GetDPoPAllowedJWSAlgorithms(ctx); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-		v.fail(fapi2SectionCryptography, "the DPoP proof algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
+	v.permittedAlgs(fapi2SectionCryptography, "DPoP proof", config.GetDPoPAllowedJWSAlgorithms(ctx), oauth2.FAPI2SecurityProfileSigningAlgValues)
+}
+
+func (v *fapi2Violations) senderConstrainedHandlers(ctx context.Context, config oauth2.Configurator) (dpop bool) {
+	dpop, mtls := config.GetDPoPEnabled(ctx), config.GetMTLSEnabled(ctx)
+
+	if !dpop && !mtls {
+		v.fail(fapi2SectionGeneral, "access tokens must be sender-constrained by DPoP or mTLS, but neither is enabled")
 	}
+
+	if mtls && !registered[*rfc8705.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
+		v.fail(fapi2SectionGeneral, "mTLS is enabled, but the mTLS certificate-bound access token handler is not registered")
+	}
+
+	if !dpop {
+		return false
+	}
+
+	if !registered[*rfc9449.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
+		v.fail(fapi2SectionGeneral, "DPoP is enabled, but the DPoP token endpoint handler is not registered")
+	}
+
+	if p, ok := config.(oauth2.AuthorizeEndpointBindingHandlersProvider); !ok || !registered[*rfc9449.AuthorizeHandler](p.GetAuthorizeEndpointBindingHandlers(ctx)) {
+		v.fail(fapi2SectionGeneral, "DPoP is enabled, but the DPoP authorization code binding handler is not registered")
+	}
+
+	return true
 }
 
 func (v *fapi2Violations) nonce(ctx context.Context, config oauth2.Configurator) {
@@ -395,7 +383,7 @@ func (v *fapi2Violations) authorizationEndpoint(ctx context.Context, config oaut
 		}
 	}
 
-	if !fapi2Registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx)) {
+	if !registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx)) {
 		v.fail(fapi2SectionAuthorizationEndpoint, "pushed authorization requests must be supported, but the pushed authorization request handler is not registered")
 	}
 
@@ -421,16 +409,20 @@ func (v *fapi2Violations) authorizationEndpoint(ctx context.Context, config oaut
 		v.fail(fapi2SectionAuthorizationEndpoint, "PKCE must use S256, but EnablePKCEPlainChallengeMethod is set")
 	}
 
+	v.issParameter(ctx, config, fapi2SectionAuthorizationEndpoint, true)
+}
+
+func (v *fapi2Violations) issParameter(ctx context.Context, config oauth2.Configurator, section string, identification bool) {
 	if config.GetIssuer(ctx) == "" {
-		v.fail(fapi2SectionAuthorizationEndpoint, "the 'iss' authorization response parameter must be returned, but Issuer is not set")
+		v.fail(section, "the 'iss' authorization response parameter must be returned, but Issuer is not set")
 	}
 
-	if !config.GetAuthorizationServerIdentificationEnabled(ctx) {
-		v.fail(fapi2SectionAuthorizationEndpoint, "the 'iss' authorization response parameter must be returned, but DisableAuthorizationServerIdentification is set")
+	if identification && !config.GetAuthorizationServerIdentificationEnabled(ctx) {
+		v.fail(section, "the 'iss' authorization response parameter must be returned, but DisableAuthorizationServerIdentification is set")
 	}
 
-	if p, ok := config.(oauth2.ResponseModeParameterHandlerProvider); !ok || !fapi2Registered[*oauth2.RFC9207ResponseModeParameterHandler](p.GetResponseModeParameterHandlers(ctx)) {
-		v.fail(fapi2SectionAuthorizationEndpoint, "the 'iss' authorization response parameter must be returned, but the RFC 9207 response mode parameter handler is not registered")
+	if p, ok := config.(oauth2.ResponseModeParameterHandlerProvider); !ok || !registered[*oauth2.RFC9207ResponseModeParameterHandler](p.GetResponseModeParameterHandlers(ctx)) {
+		v.fail(section, "the 'iss' authorization response parameter must be returned, but the RFC 9207 response mode parameter handler is not registered")
 	}
 }
 
@@ -439,32 +431,24 @@ func (v *fapi2Violations) cryptography(ctx context.Context, config oauth2.Config
 		v.fail(fapi2SectionCryptography, "the discovery metadata must list only the permitted algorithms, but FAPI2SecurityProfile is not set")
 	}
 
-	if algs := config.GetClientAssertionSigningAlgValues(ctx); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-		v.fail(fapi2SectionCryptography, "the client assertion algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-	}
+	v.permittedAlgs(fapi2SectionCryptography, "client assertion", config.GetClientAssertionSigningAlgValues(ctx), oauth2.FAPI2SecurityProfileSigningAlgValues)
 
-	if algs := oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointRevocation); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-		v.fail(fapi2SectionCryptography, "the revocation endpoint client assertion algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-	}
+	v.permittedAlgs(fapi2SectionCryptography, "revocation endpoint client assertion", oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointRevocation), oauth2.FAPI2SecurityProfileSigningAlgValues)
 
-	if algs := config.GetRequestObjectSigningAlgValues(ctx); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-		v.fail(fapi2SectionCryptography, "the request object algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-	}
+	v.permittedAlgs(fapi2SectionCryptography, "request object", config.GetRequestObjectSigningAlgValues(ctx), oauth2.FAPI2SecurityProfileSigningAlgValues)
 
 	if len(config.GetTokenIntrospectionHandlers(ctx)) != 0 {
-		if algs := oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointIntrospection); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-			v.fail(fapi2SectionCryptography, "the introspection endpoint client assertion algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-		}
+		v.permittedAlgs(fapi2SectionCryptography, "introspection endpoint client assertion", oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointIntrospection), oauth2.FAPI2SecurityProfileSigningAlgValues)
 	}
 
-	if !fapi2Registered[*rfc7523.Handler](config.GetTokenEndpointHandlers(ctx)) {
+	if !registered[*rfc7523.Handler](config.GetTokenEndpointHandlers(ctx)) {
 		return
 	}
 
 	if p, ok := config.(oauth2.GrantAssertionAlgorithmsProvider); !ok {
 		v.fail(fapi2SectionCryptography, "the JWT bearer grant handler is registered, but the configuration has no JWT bearer grant assertion algorithms")
-	} else if algs := p.GetRFC7523AssertionSigningAlgValues(ctx); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-		v.fail(fapi2SectionCryptography, "the JWT bearer grant assertion algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
+	} else {
+		v.permittedAlgs(fapi2SectionCryptography, "JWT bearer grant assertion", p.GetRFC7523AssertionSigningAlgValues(ctx), oauth2.FAPI2SecurityProfileSigningAlgValues)
 	}
 }
 
@@ -485,9 +469,7 @@ func (v *fapi2Violations) responseSigning(ctx context.Context, config oauth2.Con
 
 func (v *fapi2Violations) extensionSigning(ctx context.Context, config oauth2.Configurator) {
 	if p, ok := config.(oauth2.RFC7591ClientRegistrationPolicyProvider); ok && len(p.GetRFC7591ClientRegistrationTrustedIssuers(ctx)) != 0 {
-		if algs := config.GetRFC7591TrustedIssuerSigningAlgValues(ctx); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-			v.fail(fapi2SectionCryptography, "the software statement and trusted issuer algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-		}
+		v.permittedAlgs(fapi2SectionCryptography, "software statement and trusted issuer", config.GetRFC7591TrustedIssuerSigningAlgValues(ctx), oauth2.FAPI2SecurityProfileSigningAlgValues)
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(config.GetRFC8693TokenTypes(ctx))) {
@@ -529,16 +511,12 @@ func (v *fapi2Violations) extensionSigning(ctx context.Context, config oauth2.Co
 }
 
 func (v *fapi2Violations) grantSigning(ctx context.Context, config oauth2.Configurator) {
-	if fapi2Registered[*ciba.EndpointHandler](config.GetBackChannelAuthenticationEndpointHandlers(ctx)) {
-		if algs := config.GetCIBARequestSigningAlgValues(ctx); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-			v.fail(fapi2SectionCryptography, "the CIBA signed authentication request algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-		}
+	if registered[*ciba.EndpointHandler](config.GetBackChannelAuthenticationEndpointHandlers(ctx)) {
+		v.permittedAlgs(fapi2SectionCryptography, "CIBA signed authentication request", config.GetCIBARequestSigningAlgValues(ctx), oauth2.FAPI2SecurityProfileSigningAlgValues)
 	}
 
-	if p, ok := config.(oauth2.GrantAssertionAlgorithmsProvider); ok && fapi2Registered[*idjag.RedeemHandler](config.GetTokenEndpointHandlers(ctx)) {
-		if algs := p.GetIDJAGRedeemSigningAlgValues(ctx); !fapi2Subset(algs, oauth2.FAPI2SecurityProfileSigningAlgValues) {
-			v.fail(fapi2SectionCryptography, "the Identity Assertion JWT Authorization Grant redemption algorithms '%s' include one not permitted", strings.Join(algs, "', '"))
-		}
+	if p, ok := config.(oauth2.GrantAssertionAlgorithmsProvider); ok && registered[*idjag.RedeemHandler](config.GetTokenEndpointHandlers(ctx)) {
+		v.permittedAlgs(fapi2SectionCryptography, "Identity Assertion JWT Authorization Grant redemption", p.GetIDJAGRedeemSigningAlgValues(ctx), oauth2.FAPI2SecurityProfileSigningAlgValues)
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(config.GetRFC8693TokenTypes(ctx))) {
@@ -556,9 +534,9 @@ func (v *fapi2Violations) grantSigning(ctx context.Context, config oauth2.Config
 // See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 func (v *fapi2Violations) pkce(ctx context.Context, config oauth2.Configurator, section, requirement string) {
 	switch {
-	case !fapi2Registered[*pkce.Handler](config.GetAuthorizeEndpointHandlers(ctx)):
+	case !registered[*pkce.Handler](config.GetAuthorizeEndpointHandlers(ctx)):
 		v.fail(section, "%s, but the PKCE handler is not registered", requirement)
-	case !fapi2Registered[*pkce.Handler](config.GetTokenEndpointHandlers(ctx)):
+	case !registered[*pkce.Handler](config.GetTokenEndpointHandlers(ctx)):
 		v.fail(section, "%s, but the PKCE handler is not registered with the token endpoint handlers, so no 'code_verifier' is verified", requirement)
 	}
 }
@@ -571,7 +549,7 @@ func fapi2SigningAlg(alg string) string {
 	return alg
 }
 
-func fapi2PermittedIntrospectionAuthMethods(methods []string) []string {
+func fapi2PermittedIntrospectionAuthMethods(methods, permitted []string) []string {
 	clients := slices.DeleteFunc(slices.Clone(methods), oauth2.IsAccessTokenTypeAuthMethod)
 	if len(clients) == 0 {
 		return methods
@@ -579,7 +557,7 @@ func fapi2PermittedIntrospectionAuthMethods(methods []string) []string {
 
 	tokens := slices.DeleteFunc(slices.Clone(methods), func(method string) bool { return !oauth2.IsAccessTokenTypeAuthMethod(method) })
 
-	return append(fapi2Permitted(clients, oauth2.FAPI2SecurityProfileClientAuthMethods), tokens...)
+	return append(fapi2Permitted(clients, permitted), tokens...)
 }
 
 func fapi2Permitted(values, permitted []string) []string {
@@ -598,11 +576,19 @@ func fapi2Permitted(values, permitted []string) []string {
 	return kept
 }
 
+func fapi2PermittedIfSet(permitted []string, lists ...*[]string) {
+	for _, values := range lists {
+		if len(*values) != 0 {
+			*values = fapi2Permitted(*values, permitted)
+		}
+	}
+}
+
 func fapi2Subset(values, permitted []string) bool {
 	return len(values) != 0 && slicesx.Subset(permitted, values)
 }
 
-func fapi2Registered[T any, S ~[]E, E any](handlers S) bool {
+func registered[T any, S ~[]E, E any](handlers S) bool {
 	for _, h := range handlers {
 		if _, ok := any(h).(T); ok {
 			return true

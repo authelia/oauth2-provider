@@ -6,7 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -16,26 +15,13 @@ import (
 // WriteAccessResponse writes the successful token endpoint response per RFC 6749 section 5.1 as JSON with the required
 // cache-control headers. Use WriteAccessError to send error responses.
 func (f *Fosite) WriteAccessResponse(ctx context.Context, rw http.ResponseWriter, request AccessRequester, response AccessResponder) {
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 
 	f.writeDPoPNonceOnSuccess(ctx, rw, request)
 
-	var (
-		data []byte
-		err  error
-	)
-
-	if data, err = json.Marshal(response.ToMap()); err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
-	rw.WriteHeader(http.StatusOK)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, http.StatusOK, response.ToMap())
 }
 
 // writeDPoPNonceOnSuccess supplies the client with a fresh nonce to carry into its next DPoP proof. A nonce is only

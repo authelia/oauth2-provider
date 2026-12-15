@@ -15,8 +15,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const ssfStatusAllowedMethods = http.MethodGet + ", " + http.MethodPost
-
 // SSFStreamStatusRequester is a validated and authorized request to the SSF stream status endpoint.
 type SSFStreamStatusRequester interface {
 	// GetMethod returns the HTTP method of the request.
@@ -137,21 +135,10 @@ func (f *Fosite) NewSSFStreamStatusRequest(ctx context.Context, r *http.Request,
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.2
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.5
-//
-//nolint:gocyclo
 func (f *Fosite) NewSSFStreamStatusResponse(ctx context.Context, requester SSFStreamStatusRequester) (responder SSFStreamResponder, err error) {
-	var (
-		config  *SSFConfig
-		storage SSFStreamStorage
-		ok      bool
-	)
-
-	if config = f.getSSFConfig(ctx); config == nil {
-		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Shared Signals Framework transmitter is not configured."))
-	}
-
-	if storage, ok = f.Store.(SSFStreamStorage); !ok {
-		return nil, errorsx.WithStack(ErrServerError.WithDebug("The storage does not implement SSFStreamStorage."))
+	config, storage, err := f.ssfStreamConfigAndStorage(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	clientID := requester.GetClient().GetID()

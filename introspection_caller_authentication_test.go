@@ -52,13 +52,11 @@ func TestIntrospectionCallerAuthenticationFailureIsNotAnInactiveToken(t *testing
 		challenge  string
 		body       string
 	}{
-		// RFC 7662 Section 2.3: an invalid bearer credential is answered with HTTP 401 as described in RFC 6750 Section 3.
 		{name: "ShouldChallengeARevokedRefreshTokenCredential", credential: "refresh-revoked", token: "access-active", code: http.StatusUnauthorized, challenge: challenge},
 		{name: "ShouldChallengeAnActiveRefreshTokenCredential", credential: "refresh-active", token: "access-active", code: http.StatusUnauthorized, challenge: challenge},
 		{name: "ShouldChallengeAnExpiredAccessTokenCredential", credential: "access-expired", token: "access-active", code: http.StatusUnauthorized, challenge: challenge},
 		{name: "ShouldChallengeAnUnknownCredential", credential: "unknown", token: "access-active", code: http.StatusUnauthorized, challenge: challenge},
 		{name: "ShouldChallengeARevokedRefreshTokenCredentialForAnInactiveToken", credential: "refresh-revoked", token: "refresh-revoked-other", code: http.StatusUnauthorized, challenge: challenge},
-		// RFC 7662 Section 2.2: a properly authorized query for an inactive token is answered with 'active' set to false.
 		{name: "ShouldAnswerAnActiveToken", credential: "access-credential", token: "access-active", code: http.StatusOK, body: `"active":true`},
 		{name: "ShouldAnswerARevokedRefreshTokenAsInactive", credential: "access-credential", token: "refresh-revoked", code: http.StatusOK, body: "{\"active\":false}\n"},
 		{name: "ShouldAnswerAnExpiredAccessTokenAsInactive", credential: "access-credential", token: "access-expired", code: http.StatusOK, body: "{\"active\":false}\n"},
@@ -69,7 +67,7 @@ func TestIntrospectionCallerAuthenticationFailureIsNotAnInactiveToken(t *testing
 		t.Run(sc.name, func(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
-					ctx := context.Background()
+					ctx := t.Context()
 
 					store, memory := sc.new()
 

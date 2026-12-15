@@ -23,7 +23,7 @@ import (
 )
 
 func TestStrategyStatelessNonce(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	other := []byte("fedcba9876543210fedcba9876543210")
 
@@ -143,9 +143,8 @@ func TestStrategyStatelessNonce(t *testing.T) {
 	})
 }
 
-// RFC 9449 Section 8 and Section 11.1.
 func TestStrategyGetDPoPNonceExpiry(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	other := []byte("fedcba9876543210fedcba9876543210")
 

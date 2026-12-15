@@ -17,25 +17,10 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/storage"
 )
 
 func TestRefreshTokenPastTheExpiryDeadline(t *testing.T) {
-	stores := []struct {
-		name string
-		new  func() (deadlineStore, *storage.MemoryStore)
-	}{
-		{"MemoryStore", func() (deadlineStore, *storage.MemoryStore) {
-			store := storage.NewMemoryStore()
-
-			return store, store
-		}},
-		{"HydratingMemoryStore", func() (deadlineStore, *storage.MemoryStore) {
-			store := storage.NewHydratingMemoryStore()
-
-			return store, store.MemoryStore
-		}},
-	}
+	stores := memoryStoreCases[deadlineStore]()
 
 	owner := &oauth2.DefaultClient{
 		ID:           "foo",
@@ -46,7 +31,8 @@ func TestRefreshTokenPastTheExpiryDeadline(t *testing.T) {
 
 	for _, s := range stores {
 		t.Run(s.name+"/ShouldReportTheTokenInactiveAtIntrospection", func(t *testing.T) {
-			store, memory := s.new()
+			store := s.new()
+			memory := memoryStoreOf(store)
 			memory.Clients[owner.ID] = owner
 
 			token := newPastDeadlineRefreshToken(t, store, owner)
@@ -74,7 +60,7 @@ func TestRefreshTokenPastTheExpiryDeadline(t *testing.T) {
 		})
 
 		t.Run(s.name+"/ShouldRejectTheRefreshGrantWithoutRotation", func(t *testing.T) {
-			store, _ := s.new()
+			store := s.new()
 
 			token := newPastDeadlineRefreshToken(t, store, owner)
 
@@ -104,7 +90,7 @@ func TestRefreshTokenPastTheExpiryDeadline(t *testing.T) {
 		})
 
 		t.Run(s.name+"/ShouldRevokeTheToken", func(t *testing.T) {
-			store, _ := s.new()
+			store := s.new()
 
 			token := newPastDeadlineRefreshToken(t, store, owner)
 

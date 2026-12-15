@@ -133,14 +133,6 @@ func dropUnrecognizedMetadata(ctx context.Context, config Configurator, metadata
 	}
 }
 
-var humanReadableMetadata = []string{
-	consts.ClientMetadataClientName,
-	consts.ClientMetadataClientURI,
-	consts.ClientMetadataLogoURI,
-	consts.ClientMetadataPolicyURI,
-	consts.ClientMetadataTOSURI,
-}
-
 var (
 	_ oauth2.ClientRegistrationMetadataStrategy       = (*DefaultClientRegistrationMetadataStrategy)(nil)
 	_ oauth2.ClientRegistrationCustomMetadataStrategy = (*DefaultClientRegistrationMetadataStrategy)(nil)

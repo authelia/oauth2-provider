@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -192,21 +191,15 @@ func postDeviceAuthorization(t *testing.T, ts *httptest.Server, details string) 
 		form.Set("authorization_details", details)
 	}
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/device_authorization", strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
+	req := newFormRequest(t, ts.URL+"/device_authorization", form)
 	req.SetBasicAuth(testClientIDRAR, testClientSecret)
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	defer resp.Body.Close()
+	status, data := doRequest(t, req)
 
 	body := map[string]json.RawMessage{}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.NoError(t, json.Unmarshal(data, &body))
 
-	return resp.StatusCode, body
+	return status, body
 }
 
 func approveDevice(t *testing.T, ts *httptest.Server, details string) string {

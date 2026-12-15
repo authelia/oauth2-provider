@@ -68,7 +68,7 @@ func TestRuneSequenceIsPseudoUnique(t *testing.T) {
 	length := 32
 	s := make(map[string]bool)
 
-	for i := 0; i < times; i++ {
+	for range times {
 		k, err := RuneSequence(length, runes)
 		assert.Nil(t, err)
 
@@ -88,7 +88,7 @@ func BenchmarkTestInt64(b *testing.B) {
 	length := 25
 
 	pattern := []rune("abcdefghijklmnopqrstuvwxyz")
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = RuneSequence(length, pattern)
 	}
 }

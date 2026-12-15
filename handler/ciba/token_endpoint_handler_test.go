@@ -23,171 +23,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-type tokenTestStore interface {
-	ciba.Storage
-	hoauth2.CoreStorage
-	hoauth2.TokenRevocationStorage
-}
-
-type tokenFixture struct {
-	store    tokenTestStore
-	config   *oauth2.Config
-	strategy *hoauth2.HMACCoreStrategy
-	handler  *ciba.TokenEndpointHandler
-}
-
-func tokenTestStores() []struct {
-	name string
-	new  func() tokenTestStore
-} {
-	return []struct {
-		name string
-		new  func() tokenTestStore
-	}{
-		{"MemoryStore", func() tokenTestStore { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() tokenTestStore { return storage.NewHydratingMemoryStore() }},
-	}
-}
-
-func newTokenFixture(store tokenTestStore, configure func(config *oauth2.Config)) *tokenFixture {
-	config := &oauth2.Config{
-		GlobalSecret:         []byte("some-super-cool-secret-that-nobody-knows"),
-		AccessTokenLifespan:  time.Hour,
-		RefreshTokenLifespan: time.Hour,
-	}
-
-	if configure != nil {
-		configure(config)
-	}
-
-	strategy := hoauth2.NewHMACCoreStrategy(config, "")
-
-	return &tokenFixture{
-		store:    store,
-		config:   config,
-		strategy: strategy,
-		handler: &ciba.TokenEndpointHandler{
-			GenericCodeTokenEndpointHandler: hoauth2.GenericCodeTokenEndpointHandler{
-				CodeTokenEndpointHandler: &ciba.TokenHandler{
-					Storage:  store,
-					Strategy: strategy,
-					Config:   config,
-				},
-				AccessTokenStrategy:    strategy,
-				RefreshTokenStrategy:   strategy,
-				CoreStorage:            store,
-				TokenRevocationStorage: store,
-				Config:                 config,
-			},
-		},
-	}
-}
-
-func newTokenTestClient(id, mode string) *oauth2.DefaultCIBAClient {
-	return &oauth2.DefaultCIBAClient{
-		BackChannelTokenDeliveryMode: mode,
-		DefaultClient: &oauth2.DefaultClient{
-			ID:         id,
-			GrantTypes: oauth2.Arguments{consts.GrantTypeOpenIDCIBA, consts.GrantTypeRefreshToken},
-			Scopes:     oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOfflineAccess},
-		},
-	}
-}
-
-func newTokenTestRequest(client oauth2.Client, mode, signature string, expiresIn time.Duration, username string) *oauth2.BackChannelAuthenticationRequest {
-	request := oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID("request-id")
-	request.Client = client
-	request.DeliveryMode = mode
-	request.RequestedAt = time.Now().UTC().Add(-time.Minute)
-	request.SetRequestedScopes(oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOfflineAccess})
-	request.GrantScope(consts.ScopeOpenID)
-	request.GrantScope(consts.ScopeOfflineAccess)
-	request.SetAuthRequestIDSignature(signature)
-	request.SetStatus(oauth2.CIBAStatusPending)
-	request.SetPollingInterval(5 * time.Second)
-
-	session := &oauth2.DefaultSession{Subject: "john", Username: username}
-	session.SetExpiresAt(oauth2.CIBAAuthRequestID, time.Now().UTC().Add(expiresIn).Truncate(jwt.TimePrecision))
-
-	request.Session = session
-
-	return request
-}
-
-// create stores a pending request for the client and returns its 'auth_req_id' and signature.
-func (f *tokenFixture) create(t *testing.T, client oauth2.Client, mode string, expiresIn time.Duration) (id, signature string) {
-	t.Helper()
-
-	var err error
-
-	id, signature, err = f.strategy.GenerateCIBAAuthRequestID(t.Context())
-	require.NoError(t, err)
-
-	require.NoError(t, f.store.CreateCIBASession(t.Context(), signature, newTokenTestRequest(client, mode, signature, expiresIn, "pending")))
-
-	return id, signature
-}
-
-func (f *tokenFixture) decide(t *testing.T, ctx context.Context, client oauth2.Client, mode, signature string, status oauth2.CIBAStatus) {
-	decided := newTokenTestRequest(client, mode, signature, time.Minute, "approved")
-	decided.SetStatus(status)
-
-	if status == oauth2.CIBAStatusFailed {
-		decided.SetFailureCause("notification failed")
-	}
-
-	assert.NoError(t, f.store.DecideCIBASession(ctx, signature, decided))
-}
-
-func newTokenTestPoll(client oauth2.Client, id string, at time.Time) *oauth2.AccessRequest {
-	request := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
-	request.GrantTypes = oauth2.Arguments{consts.GrantTypeOpenIDCIBA}
-	request.Client = client
-	request.Form = url.Values{consts.FormParameterAuthReqID: []string{id}}
-	request.RequestedAt = at
-
-	return request
-}
-
-func (f *tokenFixture) poll(ctx context.Context, client oauth2.Client, id string, at time.Time) (response *oauth2.AccessResponse, err error) {
-	request := newTokenTestPoll(client, id, at)
-
-	if err = f.handler.HandleTokenEndpointRequest(ctx, request); err != nil {
-		return nil, err
-	}
-
-	response = oauth2.NewAccessResponse()
-
-	if err = f.handler.PopulateTokenEndpointResponse(ctx, request, response); err != nil {
-		return nil, err
-	}
-
-	return response, nil
-}
-
-func (f *tokenFixture) stored(t *testing.T, signature string) (request oauth2.BackChannelAuthenticationRequester, err error) {
-	t.Helper()
-
-	return f.store.GetCIBASession(t.Context(), signature, &oauth2.DefaultSession{})
-}
-
-func requireRFC6749Error(t *testing.T, err error, name string) {
-	t.Helper()
-
-	require.Error(t, err)
-	assert.Equal(t, name, oauth2.ErrorToRFC6749Error(err).ErrorField, "%+v", err)
-}
-
-func requireTokens(t *testing.T, response *oauth2.AccessResponse, err error) {
-	t.Helper()
-
-	require.NoError(t, err, "%+v", oauth2.ErrorToDebugRFC6749Error(err))
-	require.NotNil(t, response)
-	assert.NotEmpty(t, response.GetAccessToken())
-	assert.NotEmpty(t, response.GetExtra(consts.AccessResponseRefreshToken))
-}
-
 func TestCIBATokenEndpoint(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -231,7 +66,6 @@ func TestCIBATokenEndpoint(t *testing.T) {
 				assert.Equal(t, 10*time.Second, stored.GetPollingInterval())
 				assert.Equal(t, 1, stored.GetSlowDownCount())
 
-				// The increased interval applies to later polls.
 				_, err = f.poll(t.Context(), client, id, now.Add(9*time.Second))
 				requireRFC6749Error(t, err, "slow_down")
 
@@ -267,7 +101,6 @@ func TestCIBATokenEndpoint(t *testing.T) {
 				assert.Equal(t, 5*time.Second, stored.GetPollingInterval())
 				assert.Equal(t, 0, stored.GetSlowDownCount())
 
-				// The interval is measured from the first poll.
 				_, err = f.poll(t.Context(), client, id, request.RequestedAt.Add(4*time.Second))
 				requireRFC6749Error(t, err, "slow_down")
 
@@ -345,7 +178,6 @@ func TestCIBATokenEndpoint(t *testing.T) {
 				_, err := f.poll(t.Context(), client, id, time.Now().UTC())
 				requireRFC6749Error(t, err, "access_denied")
 
-				// A denied request is not invalidated and answers the same on a repeat poll.
 				_, err = f.poll(t.Context(), client, id, time.Now().UTC().Add(time.Minute))
 				requireRFC6749Error(t, err, "access_denied")
 			},
@@ -372,7 +204,6 @@ func TestCIBATokenEndpoint(t *testing.T) {
 				_, err := f.poll(t.Context(), newTokenTestClient("other", consts.CIBAModePoll), id, time.Now().UTC())
 				requireRFC6749Error(t, err, "invalid_grant")
 
-				// The request stays redeemable by the client it was issued to.
 				response, err := f.poll(t.Context(), client, id, time.Now().UTC())
 				requireTokens(t, response, err)
 			},
@@ -486,7 +317,6 @@ func TestCIBATokenEndpoint(t *testing.T) {
 
 				f.decide(t, t.Context(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
 
-				// An approved request is answered regardless of the polling interval.
 				response, err := f.poll(t.Context(), client, id, now.Add(time.Second))
 				requireTokens(t, response, err)
 				assert.Equal(t, "bearer", response.GetTokenType())
@@ -543,7 +373,6 @@ func TestCIBATokenReplayRevokes(t *testing.T) {
 	}
 }
 
-// RFC 10027 Section 6.1.10.
 func TestCIBATokenClientLifespans(t *testing.T) {
 	access, refresh := 2*time.Minute, 3*time.Minute
 
@@ -580,47 +409,6 @@ func TestCIBATokenClientLifespans(t *testing.T) {
 	}
 }
 
-type lifespanTokenTestClient struct {
-	*oauth2.DefaultCIBAClient
-
-	lifespans *oauth2.DefaultClientWithCustomTokenLifespans
-}
-
-func (c *lifespanTokenTestClient) GetEffectiveLifespan(gt oauth2.GrantType, tt oauth2.TokenType, fallback time.Duration) time.Duration {
-	return c.lifespans.GetEffectiveLifespan(gt, tt, fallback)
-}
-
-// barrierTokenTestStore holds the first two GetCIBASession calls until both have read the request, so two redemptions
-// read the approved request before either invalidates it.
-type barrierTokenTestStore struct {
-	tokenTestStore
-
-	calls   atomic.Int32
-	arrived sync.WaitGroup
-}
-
-func newBarrierTokenTestStore(store tokenTestStore) *barrierTokenTestStore {
-	s := &barrierTokenTestStore{tokenTestStore: store}
-	s.arrived.Add(2)
-
-	return s
-}
-
-func (s *barrierTokenTestStore) GetCIBASession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error) {
-	held := s.calls.Add(1) <= 2
-
-	request, err = s.tokenTestStore.GetCIBASession(ctx, signature, session)
-
-	if held {
-		s.arrived.Done()
-		s.arrived.Wait()
-	}
-
-	return request, err
-}
-
-// TestCIBATokenConcurrentRedemptionIssuesOnce runs against the HydratingMemoryStore only: the MemoryStore hands both
-// redemptions the same stored session, which they then both write to.
 func TestCIBATokenConcurrentRedemptionIssuesOnce(t *testing.T) {
 	store := newBarrierTokenTestStore(storage.NewHydratingMemoryStore())
 	f := newTokenFixture(store, nil)
@@ -669,32 +457,6 @@ func TestCIBATokenConcurrentRedemptionIssuesOnce(t *testing.T) {
 	assert.GreaterOrEqual(t, store.calls.Load(), int32(2))
 
 	f.requireTokensValid(t, issued[0])
-}
-
-// interceptingTokenTestStore runs before ahead of the first InvalidateCIBASession, and answers that call with err
-// when it is set.
-type interceptingTokenTestStore struct {
-	tokenTestStore
-
-	before func()
-	err    error
-	called bool
-}
-
-func (s *interceptingTokenTestStore) InvalidateCIBASession(ctx context.Context, signature string) (err error) {
-	if s.called {
-		return s.tokenTestStore.InvalidateCIBASession(ctx, signature)
-	}
-
-	s.called = true
-
-	s.before()
-
-	if s.err != nil {
-		return s.err
-	}
-
-	return s.tokenTestStore.InvalidateCIBASession(ctx, signature)
 }
 
 func TestCIBATokenOverlappingRedemptionDoesNotRevoke(t *testing.T) {
@@ -765,7 +527,6 @@ func TestCIBATokenOverlappingRedemptionDoesNotRevoke(t *testing.T) {
 
 					f.requireTokensValid(t, response)
 
-					// A redemption sent after the tokens were issued is still a replay.
 					_, err = f.poll(t.Context(), client, id, time.Now().UTC())
 					requireRFC6749Error(t, err, "invalid_grant")
 
@@ -775,121 +536,6 @@ func TestCIBATokenOverlappingRedemptionDoesNotRevoke(t *testing.T) {
 			}
 		})
 	}
-}
-
-// recordingTokenTestStore signals each UpdateCIBASession, which records a poll before it is held open.
-type recordingTokenTestStore struct {
-	tokenTestStore
-
-	updated chan struct{}
-}
-
-func newRecordingTokenTestStore(store tokenTestStore) *recordingTokenTestStore {
-	return &recordingTokenTestStore{tokenTestStore: store, updated: make(chan struct{}, 1)}
-}
-
-func (s *recordingTokenTestStore) UpdateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error) {
-	err = s.tokenTestStore.UpdateCIBASession(ctx, signature, request)
-
-	select {
-	case s.updated <- struct{}{}:
-	default:
-	}
-
-	return err
-}
-
-// waitRecorded waits until the store records a poll. It is safe to call from any goroutine.
-func (s *recordingTokenTestStore) waitRecorded(t *testing.T) (recorded bool) {
-	t.Helper()
-
-	select {
-	case <-s.updated:
-		return true
-	case <-time.After(5 * time.Second):
-		t.Error("the poll was not recorded")
-
-		return false
-	}
-}
-
-// gatedTokenTestStore blocks every GetCIBASession made with a context marked by held while the gate is closed, so a
-// poll which is held open cannot read the request until the gate opens. It blocks every UpdateCIBASession made with a
-// context marked by delayed until release is closed, so a poll can be recorded after a later one.
-type gatedTokenTestStore struct {
-	*recordingTokenTestStore
-
-	gate    sync.RWMutex
-	arrived chan struct{}
-	release chan struct{}
-}
-
-type gatedTokenTestKey struct{}
-
-type delayedTokenTestKey struct{}
-
-func newGatedTokenTestStore(store tokenTestStore) *gatedTokenTestStore {
-	return &gatedTokenTestStore{
-		recordingTokenTestStore: newRecordingTokenTestStore(store),
-		arrived:                 make(chan struct{}, 1),
-		release:                 make(chan struct{}),
-	}
-}
-
-func (s *gatedTokenTestStore) held(ctx context.Context) context.Context {
-	return context.WithValue(ctx, gatedTokenTestKey{}, true)
-}
-
-func (s *gatedTokenTestStore) delayed(ctx context.Context) context.Context {
-	return context.WithValue(ctx, delayedTokenTestKey{}, true)
-}
-
-func (s *gatedTokenTestStore) UpdateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error) {
-	if ctx.Value(delayedTokenTestKey{}) != nil {
-		select {
-		case s.arrived <- struct{}{}:
-		default:
-		}
-
-		<-s.release
-	}
-
-	return s.recordingTokenTestStore.UpdateCIBASession(ctx, signature, request)
-}
-
-// waitArrived waits until a delayed poll is about to be recorded.
-func (s *gatedTokenTestStore) waitArrived(t *testing.T) (arrived bool) {
-	t.Helper()
-
-	select {
-	case <-s.arrived:
-		return true
-	case <-time.After(5 * time.Second):
-		t.Error("the delayed poll did not arrive")
-
-		return false
-	}
-}
-
-func (s *gatedTokenTestStore) GetCIBASession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error) {
-	if ctx.Value(gatedTokenTestKey{}) != nil {
-		s.gate.RLock()
-		defer s.gate.RUnlock()
-	}
-
-	return s.recordingTokenTestStore.GetCIBASession(ctx, signature, session)
-}
-
-func (f *tokenFixture) requireTokensValid(t *testing.T, response *oauth2.AccessResponse) {
-	t.Helper()
-
-	_, err := f.store.GetAccessTokenSession(t.Context(), f.strategy.AccessTokenSignature(t.Context(), response.GetAccessToken()), &oauth2.DefaultSession{})
-	assert.NoError(t, err)
-
-	refresh, _ := response.GetExtra(consts.AccessResponseRefreshToken).(string)
-
-	_, err = f.store.GetRefreshTokenSession(t.Context(), f.strategy.RefreshTokenSignature(t.Context(), refresh), &oauth2.DefaultSession{})
-	assert.NoError(t, err)
 }
 
 func TestCIBALongPolling(t *testing.T) {
@@ -991,7 +637,6 @@ func TestCIBALongPolling(t *testing.T) {
 					first <- err
 				}()
 
-				// The first poll is recorded, then held open for the long polling timeout.
 				require.True(t, store.waitRecorded(t))
 
 				_, err := f.poll(t.Context(), client, id, now.Add(300*time.Millisecond))
@@ -999,7 +644,6 @@ func TestCIBALongPolling(t *testing.T) {
 
 				requireRFC6749Error(t, <-first, "authorization_pending")
 
-				// The held poll does not overwrite the slow_down recorded while it was open.
 				stored, err := f.stored(t, signature)
 				require.NoError(t, err)
 				assert.Equal(t, 10*time.Second, stored.GetPollingInterval())
@@ -1029,7 +673,6 @@ func TestCIBALongPolling(t *testing.T) {
 
 				require.True(t, store.waitRecorded(t))
 
-				// The second poll is sent once the interval has passed, while the first is still held open.
 				go func() {
 					response, err := f.poll(store.held(context.Background()), client, id, now)
 					second <- outcome{response, err}
@@ -1037,7 +680,6 @@ func TestCIBALongPolling(t *testing.T) {
 
 				require.True(t, store.waitRecorded(t))
 
-				// The first poll reads the approved request before the second does.
 				store.gate.Lock()
 
 				f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
@@ -1070,7 +712,6 @@ func TestCIBALongPolling(t *testing.T) {
 
 				first, second := make(chan outcome, 1), make(chan outcome, 1)
 
-				// Both polls read the request before either is recorded, and the later poll is recorded first.
 				go func() {
 					response, err := f.poll(store.delayed(context.Background()), client, id, now.Add(-time.Second))
 					first <- outcome{response, err}
@@ -1093,7 +734,6 @@ func TestCIBALongPolling(t *testing.T) {
 				require.NoError(t, err)
 				assert.True(t, now.Equal(stored.GetLastPolled()), "last polled %s", stored.GetLastPolled())
 
-				// The earlier poll reads the approved request before the later one does.
 				store.gate.Lock()
 
 				f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
@@ -1127,7 +767,6 @@ func TestCIBALongPolling(t *testing.T) {
 
 				first, second := make(chan outcome, 1), make(chan outcome, 1)
 
-				// Both polls read the request before either is recorded, and both are recorded with the same time.
 				go func() {
 					response, err := f.poll(store.held(store.delayed(context.Background())), client, id, now)
 					first <- outcome{response, err}
@@ -1146,7 +785,6 @@ func TestCIBALongPolling(t *testing.T) {
 
 				require.True(t, store.waitRecorded(t))
 
-				// The poll recorded first reads the approved request before the poll recorded last does.
 				store.gate.Lock()
 
 				f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
@@ -1181,7 +819,6 @@ func TestCIBALongPolling(t *testing.T) {
 
 				require.True(t, store.waitRecorded(t))
 
-				// The request is approved and redeemed by a second poll before the held poll reads it again.
 				store.gate.Lock()
 
 				f.decide(t, t.Context(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
@@ -1195,7 +832,6 @@ func TestCIBALongPolling(t *testing.T) {
 
 				f.requireTokensValid(t, response)
 
-				// A redemption sent after the tokens were issued is still a replay.
 				_, err = f.poll(t.Context(), client, id, time.Now().UTC())
 				requireRFC6749Error(t, err, "invalid_grant")
 
@@ -1302,4 +938,338 @@ func TestCIBATokenEndpointHandlerGrantTypesSupported(t *testing.T) {
 			assert.Equal(t, tc.expected, f.handler.GrantTypesSupported(t.Context()))
 		})
 	}
+}
+
+type tokenTestStore interface {
+	ciba.Storage
+	hoauth2.CoreStorage
+	hoauth2.TokenRevocationStorage
+}
+
+type tokenFixture struct {
+	store    tokenTestStore
+	config   *oauth2.Config
+	strategy *hoauth2.HMACCoreStrategy
+	handler  *ciba.TokenEndpointHandler
+}
+
+func tokenTestStores() []struct {
+	name string
+	new  func() tokenTestStore
+} {
+	return []struct {
+		name string
+		new  func() tokenTestStore
+	}{
+		{"MemoryStore", func() tokenTestStore { return storage.NewMemoryStore() }},
+		{"HydratingMemoryStore", func() tokenTestStore { return storage.NewHydratingMemoryStore() }},
+	}
+}
+
+func newTokenFixture(store tokenTestStore, configure func(config *oauth2.Config)) *tokenFixture {
+	config := &oauth2.Config{
+		GlobalSecret:         []byte("some-super-cool-secret-that-nobody-knows"),
+		AccessTokenLifespan:  time.Hour,
+		RefreshTokenLifespan: time.Hour,
+	}
+
+	if configure != nil {
+		configure(config)
+	}
+
+	strategy := hoauth2.NewHMACCoreStrategy(config, "")
+
+	return &tokenFixture{
+		store:    store,
+		config:   config,
+		strategy: strategy,
+		handler: &ciba.TokenEndpointHandler{
+			GenericCodeTokenEndpointHandler: hoauth2.GenericCodeTokenEndpointHandler{
+				CodeTokenEndpointHandler: &ciba.TokenHandler{
+					Storage:  store,
+					Strategy: strategy,
+					Config:   config,
+				},
+				AccessTokenStrategy:    strategy,
+				RefreshTokenStrategy:   strategy,
+				CoreStorage:            store,
+				TokenRevocationStorage: store,
+				Config:                 config,
+			},
+		},
+	}
+}
+
+func newTokenTestClient(id, mode string) *oauth2.DefaultCIBAClient {
+	return &oauth2.DefaultCIBAClient{
+		BackChannelTokenDeliveryMode: mode,
+		DefaultClient: &oauth2.DefaultClient{
+			ID:         id,
+			GrantTypes: oauth2.Arguments{consts.GrantTypeOpenIDCIBA, consts.GrantTypeRefreshToken},
+			Scopes:     oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOfflineAccess},
+		},
+	}
+}
+
+func newTokenTestRequest(client oauth2.Client, mode, signature string, expiresIn time.Duration, username string) *oauth2.BackChannelAuthenticationRequest {
+	request := oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID("request-id")
+	request.Client = client
+	request.DeliveryMode = mode
+	request.RequestedAt = time.Now().UTC().Add(-time.Minute)
+	request.SetRequestedScopes(oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOfflineAccess})
+	request.GrantScope(consts.ScopeOpenID)
+	request.GrantScope(consts.ScopeOfflineAccess)
+	request.SetAuthRequestIDSignature(signature)
+	request.SetStatus(oauth2.CIBAStatusPending)
+	request.SetPollingInterval(5 * time.Second)
+
+	session := &oauth2.DefaultSession{Subject: "john", Username: username}
+	session.SetExpiresAt(oauth2.CIBAAuthRequestID, time.Now().UTC().Add(expiresIn).Truncate(jwt.TimePrecision))
+
+	request.Session = session
+
+	return request
+}
+
+func (f *tokenFixture) create(t *testing.T, client oauth2.Client, mode string, expiresIn time.Duration) (id, signature string) {
+	t.Helper()
+
+	var err error
+
+	id, signature, err = f.strategy.GenerateCIBAAuthRequestID(t.Context())
+	require.NoError(t, err)
+
+	require.NoError(t, f.store.CreateCIBASession(t.Context(), signature, newTokenTestRequest(client, mode, signature, expiresIn, "pending")))
+
+	return id, signature
+}
+
+func (f *tokenFixture) decide(t *testing.T, ctx context.Context, client oauth2.Client, mode, signature string, status oauth2.CIBAStatus) {
+	decided := newTokenTestRequest(client, mode, signature, time.Minute, "approved")
+	decided.SetStatus(status)
+
+	if status == oauth2.CIBAStatusFailed {
+		decided.SetFailureCause("notification failed")
+	}
+
+	assert.NoError(t, f.store.DecideCIBASession(ctx, signature, decided))
+}
+
+func newTokenTestPoll(client oauth2.Client, id string, at time.Time) *oauth2.AccessRequest {
+	request := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
+	request.GrantTypes = oauth2.Arguments{consts.GrantTypeOpenIDCIBA}
+	request.Client = client
+	request.Form = url.Values{consts.FormParameterAuthReqID: []string{id}}
+	request.RequestedAt = at
+
+	return request
+}
+
+func (f *tokenFixture) poll(ctx context.Context, client oauth2.Client, id string, at time.Time) (response *oauth2.AccessResponse, err error) {
+	request := newTokenTestPoll(client, id, at)
+
+	if err = f.handler.HandleTokenEndpointRequest(ctx, request); err != nil {
+		return nil, err
+	}
+
+	response = oauth2.NewAccessResponse()
+
+	if err = f.handler.PopulateTokenEndpointResponse(ctx, request, response); err != nil {
+		return nil, err
+	}
+
+	return response, nil
+}
+
+func (f *tokenFixture) stored(t *testing.T, signature string) (request oauth2.BackChannelAuthenticationRequester, err error) {
+	t.Helper()
+
+	return f.store.GetCIBASession(t.Context(), signature, &oauth2.DefaultSession{})
+}
+
+func requireRFC6749Error(t *testing.T, err error, name string) {
+	t.Helper()
+
+	require.Error(t, err)
+	assert.Equal(t, name, oauth2.ErrorToRFC6749Error(err).ErrorField, "%+v", err)
+}
+
+func requireTokens(t *testing.T, response *oauth2.AccessResponse, err error) {
+	t.Helper()
+
+	require.NoError(t, err, "%+v", oauth2.ErrorToDebugRFC6749Error(err))
+	require.NotNil(t, response)
+	assert.NotEmpty(t, response.GetAccessToken())
+	assert.NotEmpty(t, response.GetExtra(consts.AccessResponseRefreshToken))
+}
+
+type lifespanTokenTestClient struct {
+	*oauth2.DefaultCIBAClient
+
+	lifespans *oauth2.DefaultClientWithCustomTokenLifespans
+}
+
+func (c *lifespanTokenTestClient) GetEffectiveLifespan(gt oauth2.GrantType, tt oauth2.TokenType, fallback time.Duration) time.Duration {
+	return c.lifespans.GetEffectiveLifespan(gt, tt, fallback)
+}
+
+type barrierTokenTestStore struct {
+	tokenTestStore
+
+	calls   atomic.Int32
+	arrived sync.WaitGroup
+}
+
+func newBarrierTokenTestStore(store tokenTestStore) *barrierTokenTestStore {
+	s := &barrierTokenTestStore{tokenTestStore: store}
+	s.arrived.Add(2)
+
+	return s
+}
+
+func (s *barrierTokenTestStore) GetCIBASession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error) {
+	held := s.calls.Add(1) <= 2
+
+	request, err = s.tokenTestStore.GetCIBASession(ctx, signature, session)
+
+	if held {
+		s.arrived.Done()
+		s.arrived.Wait()
+	}
+
+	return request, err
+}
+
+type interceptingTokenTestStore struct {
+	tokenTestStore
+
+	before func()
+	err    error
+	called bool
+}
+
+func (s *interceptingTokenTestStore) InvalidateCIBASession(ctx context.Context, signature string) (err error) {
+	if s.called {
+		return s.tokenTestStore.InvalidateCIBASession(ctx, signature)
+	}
+
+	s.called = true
+
+	s.before()
+
+	if s.err != nil {
+		return s.err
+	}
+
+	return s.tokenTestStore.InvalidateCIBASession(ctx, signature)
+}
+
+type recordingTokenTestStore struct {
+	tokenTestStore
+
+	updated chan struct{}
+}
+
+func newRecordingTokenTestStore(store tokenTestStore) *recordingTokenTestStore {
+	return &recordingTokenTestStore{tokenTestStore: store, updated: make(chan struct{}, 1)}
+}
+
+func (s *recordingTokenTestStore) UpdateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error) {
+	err = s.tokenTestStore.UpdateCIBASession(ctx, signature, request)
+
+	select {
+	case s.updated <- struct{}{}:
+	default:
+	}
+
+	return err
+}
+
+func (s *recordingTokenTestStore) waitRecorded(t *testing.T) (recorded bool) {
+	t.Helper()
+
+	select {
+	case <-s.updated:
+		return true
+	case <-time.After(5 * time.Second):
+		t.Error("the poll was not recorded")
+
+		return false
+	}
+}
+
+type gatedTokenTestStore struct {
+	*recordingTokenTestStore
+
+	gate    sync.RWMutex
+	arrived chan struct{}
+	release chan struct{}
+}
+
+type gatedTokenTestKey struct{}
+
+type delayedTokenTestKey struct{}
+
+func newGatedTokenTestStore(store tokenTestStore) *gatedTokenTestStore {
+	return &gatedTokenTestStore{
+		recordingTokenTestStore: newRecordingTokenTestStore(store),
+		arrived:                 make(chan struct{}, 1),
+		release:                 make(chan struct{}),
+	}
+}
+
+func (s *gatedTokenTestStore) held(ctx context.Context) context.Context {
+	return context.WithValue(ctx, gatedTokenTestKey{}, true)
+}
+
+func (s *gatedTokenTestStore) delayed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, delayedTokenTestKey{}, true)
+}
+
+func (s *gatedTokenTestStore) UpdateCIBASession(ctx context.Context, signature string, request oauth2.BackChannelAuthenticationRequester) (err error) {
+	if ctx.Value(delayedTokenTestKey{}) != nil {
+		select {
+		case s.arrived <- struct{}{}:
+		default:
+		}
+
+		<-s.release
+	}
+
+	return s.recordingTokenTestStore.UpdateCIBASession(ctx, signature, request)
+}
+
+func (s *gatedTokenTestStore) waitArrived(t *testing.T) (arrived bool) {
+	t.Helper()
+
+	select {
+	case <-s.arrived:
+		return true
+	case <-time.After(5 * time.Second):
+		t.Error("the delayed poll did not arrive")
+
+		return false
+	}
+}
+
+func (s *gatedTokenTestStore) GetCIBASession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.BackChannelAuthenticationRequester, err error) {
+	if ctx.Value(gatedTokenTestKey{}) != nil {
+		s.gate.RLock()
+		defer s.gate.RUnlock()
+	}
+
+	return s.recordingTokenTestStore.GetCIBASession(ctx, signature, session)
+}
+
+func (f *tokenFixture) requireTokensValid(t *testing.T, response *oauth2.AccessResponse) {
+	t.Helper()
+
+	_, err := f.store.GetAccessTokenSession(t.Context(), f.strategy.AccessTokenSignature(t.Context(), response.GetAccessToken()), &oauth2.DefaultSession{})
+	assert.NoError(t, err)
+
+	refresh, _ := response.GetExtra(consts.AccessResponseRefreshToken).(string)
+
+	_, err = f.store.GetRefreshTokenSession(t.Context(), f.strategy.RefreshTokenSignature(t.Context(), refresh), &oauth2.DefaultSession{})
+	assert.NoError(t, err)
 }

@@ -37,12 +37,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	txnIdentifier = "https://tts.example"
-	txnKeyID      = "workload-key"
-	txnClientID   = "txn-client"
-)
-
 func TestTxnTokenSelfSignedAccepted(t *testing.T) {
 	f := newTxnSubjectFixture(t)
 
@@ -221,7 +215,6 @@ func TestTxnTokenSelfSignedTypeHeader(t *testing.T) {
 	}
 }
 
-// §11.3: the TTS MUST validate the subject_token, including verifying the signature.
 func TestTxnTokenSelfSignedSignatureRefused(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -264,7 +257,6 @@ func TestTxnTokenSelfSignedSignatureRefused(t *testing.T) {
 	}
 }
 
-// §11.3: the TTS MUST validate the subject_token, including verifying the signature.
 func TestTxnTokenSelfSignedKeyfuncTimingErrorRefused(t *testing.T) {
 	f := newTxnSubjectFixture(t)
 	f.config.JWKSFetcherStrategy = &txnJWKSFetcher{err: &jwt.ValidationError{Errors: jwt.ValidationErrorIssuedAt}}
@@ -521,7 +513,6 @@ func TestTxnTokenSelfSignedJTI(t *testing.T) {
 	}
 }
 
-// An assertion is used only by a token that was issued, so a request refused during issuance can be retried.
 func TestTxnTokenJTINotConsumedWhenIssuanceFails(t *testing.T) {
 	failure := errors.New("the policy engine is down")
 
@@ -581,7 +572,6 @@ func TestTxnTokenJTINotConsumedWhenIssuanceFails(t *testing.T) {
 	}
 }
 
-// A custom JWT is refused for a second use on a Transaction Token request as well, as the grant handler leaves it to issuance.
 func TestTxnTokenJTICustomJWTSubject(t *testing.T) {
 	for name, store := range txnJTIStores() {
 		t.Run(name, func(t *testing.T) {
@@ -600,16 +590,6 @@ func TestTxnTokenJTICustomJWTSubject(t *testing.T) {
 			assert.Contains(t, oauth2.ErrorToRFC6749Error(err).HintField, "'jti'")
 		})
 	}
-}
-
-type txnFailingStrategy struct {
-	jwt.Strategy
-
-	err error
-}
-
-func (s *txnFailingStrategy) Encode(context.Context, jwt.Claims, ...jwt.StrategyOpt) (string, string, error) {
-	return "", "", s.err
 }
 
 func TestTxnTokenSelfSignedJTIRequiresStorage(t *testing.T) {
@@ -722,8 +702,6 @@ func TestTxnTokenUnsignedJSONRefusesARealSignedToken(t *testing.T) {
 	assertSubjectRefused(t, session, err)
 }
 
-// RFC 8693 §4.1, §4.4 and RFC 7800: the workload wrote these claims, and each drives delegation or binding once on the
-// session.
 func TestTxnTokenSubjectRefusesDelegationAndBindingClaims(t *testing.T) {
 	values := map[string]any{
 		"Object": map[string]any{consts.ClaimSubject: "bob"},
@@ -811,7 +789,6 @@ func TestTxnTokenSubjectTypesOnlyForTxnTokenRequests(t *testing.T) {
 	}
 }
 
-// A registered subject token type cannot be issued, so asking for one is the client's error.
 func TestTxnTokenSubjectTypesNotAcceptedAsRequestedTokenType(t *testing.T) {
 	for _, requested := range []string{consts.TokenTypeRFC8693SelfSigned, consts.TokenTypeRFC8693UnsignedJSON} {
 		t.Run(requested, func(t *testing.T) {
@@ -904,11 +881,15 @@ func TestTxnTokenTypeHandlerContract(t *testing.T) {
 	assert.ErrorIs(t, f.subject.PopulateTokenEndpointResponse(t.Context(), request, oauth2.NewAccessResponse()), oauth2.ErrInvalidRequest)
 }
 
-const txnClientSecret = "a-client-secret-of-sufficient-length-for-hs256"
+type txnFailingStrategy struct {
+	jwt.Strategy
 
-var compactJWTValue = base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ES256"}`)) + "." +
-	base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"alice"}`)) + "." +
-	base64.RawURLEncoding.EncodeToString([]byte("signature"))
+	err error
+}
+
+func (s *txnFailingStrategy) Encode(context.Context, jwt.Claims, ...jwt.StrategyOpt) (string, string, error) {
+	return "", "", s.err
+}
 
 type txnSubjectFixture struct {
 	*txnFixture

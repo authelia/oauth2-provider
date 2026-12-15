@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -133,7 +132,6 @@ func TestLocalValidator(t *testing.T) {
 			expected: "The value of one or more redirection URIs is invalid. The 'redirect_uris' value 'https://127.0.0.2:8080/cb' must not target the loopback interface for the 'web' 'application_type'.",
 		},
 		{
-			// RFC 6761 §6.3: names under '.localhost' are reserved as loopback.
 			name: "ShouldRejectLocalhostNamesForWebApplicationType",
 			metadata: &oauth2.ClientRegistrationMetadata{
 				ApplicationType: "web",
@@ -158,7 +156,6 @@ func TestLocalValidator(t *testing.T) {
 			expected: "The value of one or more redirection URIs is invalid. The 'redirect_uris' value 'https://0x7f.0.0.1/cb' must not target the loopback interface for the 'web' 'application_type'.",
 		},
 		{
-			// RFC 8252 §7.3: a native client requires the loopback redirect.
 			name: "ShouldAcceptLoopbackRedirectURIForNativeApplicationType",
 			metadata: &oauth2.ClientRegistrationMetadata{
 				ApplicationType: "native",
@@ -168,7 +165,6 @@ func TestLocalValidator(t *testing.T) {
 			},
 		},
 		{
-			// RFC 8252 §7.1: a private-use scheme must be a domain the app controls, in reverse order.
 			name: "ShouldAcceptReverseDNSPrivateUseSchemeForNativeApplicationType",
 			metadata: &oauth2.ClientRegistrationMetadata{
 				ApplicationType: "native",
@@ -615,7 +611,7 @@ func TestLocalValidator(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validator.ValidateClientRegistrationMetadata(context.Background(), nil, tc.metadata)
+			err := validator.ValidateClientRegistrationMetadata(t.Context(), nil, tc.metadata)
 
 			if tc.expected == "" {
 				require.NoError(t, err)
@@ -1138,7 +1134,6 @@ func TestLocalValidatorAuthorizationGrantProfiles(t *testing.T) {
 		err        string
 	}{
 		{name: "ShouldAcceptWithoutProfiles", grantTypes: []string{consts.GrantTypeClientCredentials}},
-		// Section 8: the id-jag profile requires both grant types.
 		{name: "ShouldAcceptIDJAGWithBothGrantTypes", grantTypes: []string{consts.GrantTypeOAuthTokenExchange, consts.GrantTypeOAuthJWTBearer}, profiles: []string{consts.GrantProfileIDJAG}},
 		{name: "ShouldRejectIDJAGWithoutJWTBearer", grantTypes: []string{consts.GrantTypeOAuthTokenExchange}, profiles: []string{consts.GrantProfileIDJAG}, err: hint},
 		{name: "ShouldRejectIDJAGWithoutTokenExchange", grantTypes: []string{consts.GrantTypeOAuthJWTBearer}, profiles: []string{consts.GrantProfileIDJAG}, err: hint},
@@ -1404,7 +1399,7 @@ func TestLocalValidatorRejectsAnAuthMethodWithoutItsCredentials(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := tc.validator.ValidateClientRegistrationMetadata(context.Background(), nil, &oauth2.ClientRegistrationMetadata{
+			err := tc.validator.ValidateClientRegistrationMetadata(t.Context(), nil, &oauth2.ClientRegistrationMetadata{
 				RedirectURIs:            []string{"https://example.com/cb"},
 				TokenEndpointAuthMethod: consts.ClientAuthMethodPrivateKeyJWT,
 			})
@@ -1414,12 +1409,6 @@ func TestLocalValidatorRejectsAnAuthMethodWithoutItsCredentials(t *testing.T) {
 		})
 	}
 }
-
-const (
-	pairwiseSectorIdentifierURI = "https://example.com/sector.json"
-	pairwiseHostlessRedirectURI = "com.example.app:/cb"
-	pairwiseHostlessExpected    = "The value of one of the client metadata fields is invalid and the server has rejected this request. The 'subject_type' value 'pairwise' requires a 'sector_identifier_uri' when a 'redirect_uris' value has no host."
-)
 
 func rsaPublicKeyOfSize(bits int) *rsa.PublicKey {
 	n := new(big.Int).Lsh(big.NewInt(1), uint(bits-1))

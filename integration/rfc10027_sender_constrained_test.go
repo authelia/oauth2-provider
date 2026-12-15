@@ -5,7 +5,6 @@
 package integration_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +25,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 10027 Section 6.1.12.
 func TestDeviceFlowSenderConstrainedAccessTokens(t *testing.T) {
 	stores := []struct {
 		name string
@@ -128,7 +126,7 @@ func TestDeviceFlowSenderConstrainedAccessTokens(t *testing.T) {
 
 				require.NoError(t, json.Unmarshal(body["access_token"], &accessToken))
 
-				_, requester, err := f.IntrospectToken(context.Background(), accessToken, oauth2.AccessToken, &hoauth2.JWTSession{})
+				_, requester, err := f.IntrospectToken(t.Context(), accessToken, oauth2.AccessToken, &hoauth2.JWTSession{})
 				require.NoError(t, err)
 
 				session, ok := requester.GetSession().(oauth2.DPoPBoundSession)
@@ -142,24 +140,18 @@ func TestDeviceFlowSenderConstrainedAccessTokens(t *testing.T) {
 func postDeviceToken(t *testing.T, ts *httptest.Server, form url.Values, proof string) (status int, body map[string]json.RawMessage) {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+tokenRelativePath, strings.NewReader(form.Encode()))
-	require.NoError(t, err)
-
-	req.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	req := newFormRequest(t, ts.URL+tokenRelativePath, form)
 	req.SetBasicAuth(testClientIDRAR, testClientSecret)
 
 	if proof != "" {
 		req.Header.Set(consts.HeaderDPoP, proof)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	defer resp.Body.Close()
+	status, data := doRequest(t, req)
 
 	body = map[string]json.RawMessage{}
 
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.NoError(t, json.Unmarshal(data, &body))
 
-	return resp.StatusCode, body
+	return status, body
 }

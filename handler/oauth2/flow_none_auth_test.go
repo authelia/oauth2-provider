@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -18,7 +17,7 @@ import (
 func TestNoneResponseTypeHandlerSupported(t *testing.T) {
 	h := &NoneResponseTypeHandler{}
 
-	assert.Equal(t, []string{consts.ResponseTypeNone}, h.ResponseTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.ResponseTypeNone}, h.ResponseTypesSupported(t.Context()))
 }
 
 func TestNone_HandleAuthorizeEndpointRequest(t *testing.T) {
@@ -313,7 +312,7 @@ func TestNone_HandleAuthorizeEndpointRequest(t *testing.T) {
 				handler = tc.handler
 			}
 
-			err := handler.HandleAuthorizeEndpointRequest(context.Background(), tc.requester, responder)
+			err := handler.HandleAuthorizeEndpointRequest(t.Context(), tc.requester, responder)
 			if len(tc.err) != 0 {
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.err)
 			} else {

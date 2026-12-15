@@ -65,11 +65,6 @@ func TestHandlerStepsAsideForIDJAG(t *testing.T) {
 	}
 }
 
-const (
-	idjagTypeUpper     = "OAUTH-ID-JAG+JWT"
-	idjagTypeMediaType = "application/oauth-id-jag+jwt"
-)
-
 func signIDJAGDispatchAssertion(t *testing.T, typ string) string {
 	t.Helper()
 

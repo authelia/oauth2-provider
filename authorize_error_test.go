@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -18,8 +17,6 @@ import (
 	"authelia.com/provider/oauth2/testing/mock"
 )
 
-// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2.1
-// See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.1.2
 func TestWriteAuthorizeError(t *testing.T) {
 	var (
 		urls = []string{
@@ -400,8 +397,8 @@ func TestWriteAuthorizeError(t *testing.T) {
 			err:   ErrInvalidRequest.WithDebug("with-debug"),
 			setup: func(t *testing.T, provider *Fosite, rw *mock.MockResponseWriter, req *mock.MockAuthorizeRequester, header http.Header) {
 				config := &Config{
-					SendDebugMessagesToClients: provider.Config.GetSendDebugMessagesToClients(context.Background()),
-					UseLegacyErrorFormat:       provider.Config.GetUseLegacyErrorFormat(context.Background()),
+					SendDebugMessagesToClients: provider.Config.GetSendDebugMessagesToClients(t.Context()),
+					UseLegacyErrorFormat:       provider.Config.GetUseLegacyErrorFormat(t.Context()),
 					Issuer:                     "https://example.com",
 				}
 
@@ -469,7 +466,7 @@ func TestWriteAuthorizeError(t *testing.T) {
 			header := http.Header{}
 
 			tc.setup(t, provider, rw, req, header)
-			provider.WriteAuthorizeError(context.Background(), rw, req, tc.err)
+			provider.WriteAuthorizeError(t.Context(), rw, req, tc.err)
 			tc.checkHeader(t, header)
 		})
 	}
@@ -529,7 +526,7 @@ func TestWriteAuthorizeErrorFallthrough(t *testing.T) {
 			header := http.Header{}
 			tc.setup(rw, req, header)
 
-			provider.WriteAuthorizeError(context.Background(), rw, req, ErrInvalidRequest)
+			provider.WriteAuthorizeError(t.Context(), rw, req, ErrInvalidRequest)
 
 			tc.check(t, header)
 		})
@@ -588,7 +585,7 @@ func TestJSONAuthorizeErrorFieldResponseStrategy(t *testing.T) {
 				Config: &Config{SendDebugMessagesToClients: tc.debug},
 			}
 
-			strategy.WriteErrorFieldResponse(context.Background(), rw, req, tc.err)
+			strategy.WriteErrorFieldResponse(t.Context(), rw, req, tc.err)
 
 			tc.check(t, header)
 		})

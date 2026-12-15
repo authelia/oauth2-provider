@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/url"
 	"strings"
 	"testing"
@@ -554,7 +553,6 @@ func TestClientRedirectURIMatchingStrategies(t *testing.T) {
 }
 
 func TestMatchRedirectURIWithClientRedirectURIsNativeAppLoopback(t *testing.T) {
-	// RFC 8252 Section 7.3 and RFC 9700 Section 2.1.
 	testCases := []struct {
 		name            string
 		public          bool
@@ -822,7 +820,7 @@ func TestIsRedirectURISecure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			uri, err := url.Parse(tc.url)
 			require.NoError(t, err)
-			assert.Equal(t, tc.expected, oauth2.IsRedirectURISecure(context.Background(), uri))
+			assert.Equal(t, tc.expected, oauth2.IsRedirectURISecure(t.Context(), uri))
 		})
 	}
 }

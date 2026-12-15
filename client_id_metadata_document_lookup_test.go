@@ -443,8 +443,6 @@ func TestErrClientLookup(t *testing.T) {
 	}
 }
 
-const testIssuer = "https://as.example.com"
-
 type stubClientGetter struct {
 	clients map[string]Client
 	err     error

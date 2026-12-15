@@ -18,21 +18,6 @@ import (
 	"authelia.com/provider/oauth2/internal/ssfjson"
 )
 
-const (
-	streamMemberStreamID                = "stream_id"
-	streamMemberIssuer                  = "iss"
-	streamMemberAudience                = "aud"
-	streamMemberEventsSupported         = "events_supported"
-	streamMemberEventsRequested         = "events_requested"
-	streamMemberEventsDelivered         = "events_delivered"
-	streamMemberDelivery                = "delivery"
-	streamMemberMinVerificationInterval = "min_verification_interval"
-	streamMemberDescription             = "description"
-	streamMemberInactivityTimeout       = "inactivity_timeout"
-	streamMemberMethod                  = "method"
-	streamMemberEndpointURL             = "endpoint_url"
-)
-
 // StreamConfiguration is the stream configuration a Transmitter returns. The 'aud' is read from a string or an array
 // of strings, a member which is null is absent, and a member that is not understood is ignored. A repeated member or
 // one of the wrong type is an error. The 'authorization_header' of the 'delivery' is never read.
@@ -286,11 +271,6 @@ func (c *StreamConfiguration) apply(record *StreamRecord) {
 		record.Delivery = oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll, EndpointURL: c.Delivery.EndpointURL}
 	}
 }
-
-var errNoStore = errors.New("ssfreceiver: the receiver has no store")
-
-// errStreamRecordGone is the error of a stream record which is not found.
-var errStreamRecordGone = errors.New("ssfreceiver: the stream record is not found")
 
 func streamConfigurationError(description string) (err error) {
 	return fmt.Errorf("%w: %s", ErrStreamConfiguration, description)

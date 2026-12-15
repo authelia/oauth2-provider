@@ -35,7 +35,6 @@ func TestIntrospectorErrorClassification(t *testing.T) {
 		name string
 		err  error
 
-		// status is the HTTP status of a server failure or rate limit, and zero for a rejection of the token.
 		status int
 		field  string
 	}{
@@ -203,8 +202,6 @@ func TestIntrospectionServerFailure(t *testing.T) {
 	}
 }
 
-const introspectorErrorTestToken = "introspector-error-test-token"
-
 type introspectorErrorTestFailingStore struct {
 	hoauth2.CoreStorage
 
@@ -255,9 +252,9 @@ func newIntrospectorErrorTestCoreProvider(t *testing.T) (provider *Fosite, token
 	request.Client = store.Clients["rs"]
 	request.Session = &DefaultSession{Subject: "peter", ExpiresAt: map[TokenType]time.Time{AccessToken: time.Now().Add(time.Hour)}}
 
-	token, signature, err := strategy.GenerateAccessToken(context.Background(), request)
+	token, signature, err := strategy.GenerateAccessToken(t.Context(), request)
 	require.NoError(t, err)
-	require.NoError(t, store.CreateAccessTokenSession(context.Background(), signature, request))
+	require.NoError(t, store.CreateAccessTokenSession(t.Context(), signature, request))
 
 	return provider, token
 }
@@ -287,14 +284,14 @@ func introspectorErrorTestWriteIntrospection(t *testing.T, provider *Fosite, r *
 
 	rw := httptest.NewRecorder()
 
-	responder, err := provider.NewIntrospectionRequest(context.Background(), r, &DefaultSession{})
+	responder, err := provider.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 	if err != nil {
-		provider.WriteIntrospectionError(context.Background(), rw, r, err)
+		provider.WriteIntrospectionError(t.Context(), rw, r, err)
 
 		return rw
 	}
 
-	provider.WriteIntrospectionResponse(context.Background(), rw, responder)
+	provider.WriteIntrospectionResponse(t.Context(), rw, responder)
 
 	return rw
 }
@@ -307,10 +304,10 @@ func introspectorErrorTestUserInfo(t *testing.T, provider *Fosite, token string)
 
 	rw := httptest.NewRecorder()
 
-	requester, err := provider.NewUserinfoRequest(context.Background(), r, &DefaultSession{})
+	requester, err := provider.NewUserinfoRequest(t.Context(), r, &DefaultSession{})
 	require.Error(t, err)
 
-	provider.WriteUserinfoError(context.Background(), rw, requester, err)
+	provider.WriteUserinfoError(t.Context(), rw, requester, err)
 
 	return rw
 }
@@ -323,10 +320,10 @@ func introspectorErrorTestSSF(t *testing.T, provider *Fosite, token string) *htt
 
 	rw := httptest.NewRecorder()
 
-	_, _, err := provider.AuthorizeSSFRequestForTest(context.Background(), r, &DefaultSession{}, false)
+	_, _, err := provider.AuthorizeSSFRequestForTest(t.Context(), r, &DefaultSession{}, false)
 	require.Error(t, err)
 
-	provider.WriteSSFError(context.Background(), rw, r, err)
+	provider.WriteSSFError(t.Context(), rw, r, err)
 
 	return rw
 }

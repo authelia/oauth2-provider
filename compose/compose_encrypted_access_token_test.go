@@ -17,10 +17,8 @@ import (
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
-	"authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
-	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -143,58 +141,10 @@ func TestEncryptedAccessTokenIssuance(t *testing.T) {
 	})
 }
 
-var encryptedAccessTokenTestStores = []struct {
-	name string
-	new  func() encryptedAccessTokenTestStore
-}{
-	{name: "MemoryStore", new: func() encryptedAccessTokenTestStore { return storage.NewMemoryStore() }},
-	{name: "HydratingMemoryStore", new: func() encryptedAccessTokenTestStore { return storage.NewHydratingMemoryStore() }},
-}
-
 type encryptedAccessTokenTestStore interface {
 	oauth2.Storage
 	hoauth2.CoreStorage
 	hoauth2.TokenRevocationStorage
-}
-
-var encryptedAccessTokenTestSessions = []struct {
-	name string
-	new  func() oauth2.Session
-}{
-	{name: "JWTSession", new: func() oauth2.Session { return newEncryptedAccessTokenTestJWTSession() }},
-	{name: "EmbeddedOpenIDSession", new: func() oauth2.Session {
-		session := &encryptedAccessTokenTestEmbeddedSession{
-			DefaultSession: openid.NewDefaultSession(),
-			JWTClaims:      &jwt.JWTClaims{Subject: "peter"},
-		}
-
-		session.Subject, session.Claims.Subject = "peter", "peter"
-		session.SetExpiresAt(oauth2.AccessToken, time.Now().UTC().Add(time.Hour))
-
-		return session
-	}},
-	{name: "RFC8693DefaultSession", new: func() oauth2.Session {
-		session := rfc8693.NewDefaultSession()
-
-		session.Subject, session.Claims.Subject = "peter", "peter"
-		session.SetExpiresAt(oauth2.AccessToken, time.Now().UTC().Add(time.Hour))
-
-		return session
-	}},
-}
-
-var encryptedAccessTokenTestClients = []struct {
-	name string
-	new  func() oauth2.Client
-}{
-	{name: "PublicKey", new: newEncryptedAccessTokenTestPublicKeyClient},
-	{name: "ClientSecret", new: func() oauth2.Client {
-		return &oauth2.DefaultRegisteredClient{
-			DefaultClient:                   &oauth2.DefaultClient{ID: "client", ClientSecret: oauth2.NewPlainTextClientSecret("foobarfoobarfoobarfoobarfoobarfoobar")},
-			AccessTokenEncryptedResponseAlg: string(jose.A256KW),
-			AccessTokenEncryptedResponseEnc: string(jose.A128GCM),
-		}
-	}},
 }
 
 type encryptedAccessTokenTestEmbeddedSession struct {

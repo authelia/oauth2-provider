@@ -573,22 +573,25 @@ func TestResolverBoundsTheDocumentsPerDomain(t *testing.T) {
 	})
 }
 
-func TestResolverAcceptsSuffixedJSONContentType(t *testing.T) {
-	env := newResolverEnv(t, nil)
+func TestResolverAcceptsEdgeCaseDocuments(t *testing.T) {
+	testCases := []struct {
+		name string
+		path string
+	}{
+		{"ShouldAcceptSuffixedJSONContentType", "/suffix"},
+		{"ShouldAcceptBodyAtTheLimit", "/limit"},
+	}
 
-	client, err := env.resolver.ResolveClientIDMetadataDocumentClient(t.Context(), env.server.URL+"/suffix")
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newResolverEnv(t, nil)
 
-	require.NoError(t, err)
-	assert.Equal(t, env.server.URL+"/suffix", client.GetID())
-}
+			client, err := env.resolver.ResolveClientIDMetadataDocumentClient(t.Context(), env.server.URL+tc.path)
 
-func TestResolverAcceptsBodyAtTheLimit(t *testing.T) {
-	env := newResolverEnv(t, nil)
-
-	client, err := env.resolver.ResolveClientIDMetadataDocumentClient(t.Context(), env.server.URL+"/limit")
-
-	require.NoError(t, err)
-	assert.Equal(t, env.server.URL+"/limit", client.GetID())
+			require.NoError(t, err)
+			assert.Equal(t, env.server.URL+tc.path, client.GetID())
+		})
+	}
 }
 
 func TestResolverFailedRefetchDeletesTheRecordAndIsNotServed(t *testing.T) {
@@ -896,7 +899,6 @@ func TestResolverReducesADocumentToWhatTheAuthorizationServerSupports(t *testing
 		deliveryMode  string
 		err           string
 	}{
-		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
 		{
 			name:     "ShouldSelectNoneWhenSelfSignedMutualTLSIsNotSupported",
 			document: `"token_endpoint_auth_methods_supported":["self_signed_tls_client_auth","none"],"jwks_uri":"https://client.example.com/jwks.json"`,
@@ -963,7 +965,6 @@ func TestResolverReducesADocumentToWhatTheAuthorizationServerSupports(t *testing
 			document: `"token_endpoint_auth_method":"tls_client_auth","tls_client_auth_subject_dn":"CN=client"`,
 			err:      "'token_endpoint_auth_method' member has the value 'tls_client_auth' which this authorization server does not support",
 		},
-		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
 		{
 			name: "ShouldKeepAGrantTypeNotPermittedForRegistration",
 			configure: func(_ *Config, as *oauth2.Config) {
@@ -1739,15 +1740,11 @@ func TestResolverSharesConcurrentFetches(t *testing.T) {
 	)
 
 	for i := range callers {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			<-start
 
 			client[i], errs[i] = env.resolver.ResolveClientIDMetadataDocumentClient(t.Context(), id)
-		}()
+		})
 	}
 
 	close(start)

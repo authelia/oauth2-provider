@@ -236,8 +236,3 @@ type causeOnlyError struct {
 func (e *causeOnlyError) Error() string { return "cause-only wrapper" }
 
 func (e *causeOnlyError) Cause() error { return e.cause }
-
-const (
-	expectedEnglish = "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. HTTP method is 'GET', expected 'POST'."
-	expectedSpanish = "A la solicitud le falta un parámetro obligatorio, incluye un valor de parámetro no válido, incluye un parámetro más de una vez o tiene un formato incorrecto. El método HTTP es 'GET', esperado 'POST'."
-)

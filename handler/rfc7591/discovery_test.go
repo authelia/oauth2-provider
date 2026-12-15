@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -25,58 +24,6 @@ import (
 	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-type discoveryServer struct {
-	*httptest.Server
-
-	fetches atomic.Int64
-	issuer  string
-	jwksURI func(server *httptest.Server) string
-	status  int
-}
-
-func newDiscoveryServer(t *testing.T, jwks *jose.JSONWebKeySet, configure func(d *discoveryServer)) (d *discoveryServer) {
-	t.Helper()
-
-	d = &discoveryServer{
-		jwksURI: func(server *httptest.Server) string { return server.URL + "/jwks" },
-		status:  http.StatusOK,
-	}
-
-	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-
-		switch r.URL.Path {
-		case consts.WellKnownOpenIDConfiguration:
-			d.fetches.Add(1)
-
-			if d.status != http.StatusOK {
-				w.WriteHeader(d.status)
-
-				return
-			}
-
-			issuer := d.issuer
-			if issuer == "" {
-				issuer = d.URL
-			}
-
-			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "jwks_uri": d.jwksURI(d.Server)})
-		case "/jwks":
-			_ = json.NewEncoder(w).Encode(jwks)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-
-	t.Cleanup(d.Close)
-
-	if configure != nil {
-		configure(d)
-	}
-
-	return d
-}
 
 func TestAuthenticateClientRegistrationJWTDiscovery(t *testing.T) {
 	testCases := []struct {
@@ -111,7 +58,7 @@ func TestAuthenticateClientRegistrationJWTDiscovery(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			auth, config, _, _ := newJWTAuthFixtures(t)
 
@@ -146,7 +93,6 @@ func TestAuthenticateClientRegistrationJWTDiscovery(t *testing.T) {
 				assert.Equal(t, tc.patterns, pr.GetRegistrationPolicyPatternsPermitted())
 			}
 
-			// A successful discovery is reused, and so is a failed one until it expires.
 			assert.Equal(t, int64(1), server.fetches.Load())
 		})
 	}
@@ -171,7 +117,7 @@ func TestTrustedIssuerDiscoveryFallsBackToAppendForm(t *testing.T) {
 
 	t.Cleanup(server.Close)
 
-	uri, err := discoverJWKSURI(context.Background(), &oauth2.Config{}, server.URL+"/tenant")
+	uri, err := discoverJWKSURI(t.Context(), &oauth2.Config{}, server.URL+"/tenant")
 	require.NoError(t, err)
 
 	assert.Equal(t, server.URL+"/jwks", uri)
@@ -220,7 +166,7 @@ func TestTrustedIssuerDiscoveryFallsBackPastAnUnusableInsertedDocument(t *testin
 
 			t.Cleanup(server.Close)
 
-			uri, err := discoverJWKSURI(context.Background(), &oauth2.Config{}, server.URL+"/tenant")
+			uri, err := discoverJWKSURI(t.Context(), &oauth2.Config{}, server.URL+"/tenant")
 			require.NoError(t, err)
 
 			assert.Equal(t, server.URL+"/jwks", uri)
@@ -235,7 +181,7 @@ func TestTrustedIssuerDiscoveryReportsBothLocations(t *testing.T) {
 
 	t.Cleanup(server.Close)
 
-	_, err := discoverJWKSURI(context.Background(), &oauth2.Config{}, server.URL+"/tenant")
+	_, err := discoverJWKSURI(t.Context(), &oauth2.Config{}, server.URL+"/tenant")
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "'"+server.URL+"/.well-known/openid-configuration/tenant' returned the status code 404")
@@ -255,14 +201,14 @@ func TestAuthenticateClientRegistrationJWTReportsAnUnreachableKeySetAsTemporaril
 
 	token := signJWTAuthToken(t, signer, jwt.JSONWebTokenTypeAccessToken, jwt.MapClaims{jwt.ClaimIssuer: testJWTTrustedIssuer})
 
-	_, err := auth.AuthenticateClientRegistrationRequest(context.Background(), bindingRequest(oauth2.BearerAccessToken, token, "", nil), "")
+	_, err := auth.AuthenticateClientRegistrationRequest(t.Context(), bindingRequest(oauth2.BearerAccessToken, token, "", nil), "")
 
 	require.True(t, oauth2.IsOutermostError(err, oauth2.ErrTemporarilyUnavailable), "%v", err)
 	assert.Equal(t, "The keys of the access token issuer could not be retrieved.", oauth2.ErrorToRFC6749Error(err).HintField)
 }
 
 func TestAuthenticateClientRegistrationJWTPrefersTheConfiguredKeySet(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, _, _ := newJWTAuthFixtures(t)
 
@@ -281,7 +227,7 @@ func TestAuthenticateClientRegistrationJWTPrefersTheConfiguredKeySet(t *testing.
 }
 
 func TestAuthenticateClientRegistrationJWTTrustsOnlyItselfByDefault(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, _, _ := newJWTAuthFixtures(t)
 
@@ -353,4 +299,56 @@ func TestJWKSRefreshLimiter(t *testing.T) {
 	assert.False(t, limiter.allow("https://a.example.com/jwks", now.Add(jwksRefreshInterval-time.Second)))
 	assert.True(t, limiter.allow("https://b.example.com/jwks", now))
 	assert.True(t, limiter.allow("https://a.example.com/jwks", now.Add(jwksRefreshInterval)))
+}
+
+type discoveryServer struct {
+	*httptest.Server
+
+	fetches atomic.Int64
+	issuer  string
+	jwksURI func(server *httptest.Server) string
+	status  int
+}
+
+func newDiscoveryServer(t *testing.T, jwks *jose.JSONWebKeySet, configure func(d *discoveryServer)) (d *discoveryServer) {
+	t.Helper()
+
+	d = &discoveryServer{
+		jwksURI: func(server *httptest.Server) string { return server.URL + "/jwks" },
+		status:  http.StatusOK,
+	}
+
+	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
+
+		switch r.URL.Path {
+		case consts.WellKnownOpenIDConfiguration:
+			d.fetches.Add(1)
+
+			if d.status != http.StatusOK {
+				w.WriteHeader(d.status)
+
+				return
+			}
+
+			issuer := d.issuer
+			if issuer == "" {
+				issuer = d.URL
+			}
+
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "jwks_uri": d.jwksURI(d.Server)})
+		case "/jwks":
+			_ = json.NewEncoder(w).Encode(jwks)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+
+	t.Cleanup(d.Close)
+
+	if configure != nil {
+		configure(d)
+	}
+
+	return d
 }

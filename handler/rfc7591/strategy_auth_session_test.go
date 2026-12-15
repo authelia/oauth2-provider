@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -21,11 +20,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-type sessionBindingStore interface {
-	Storage
-	rfc9449.Storage
-}
 
 func TestAuthReadsTheSessionStateOfEverySessionType(t *testing.T) {
 	stores := map[string]func() sessionBindingStore{
@@ -53,7 +47,7 @@ func TestAuthReadsTheSessionStateOfEverySessionType(t *testing.T) {
 	for storeName, newStore := range stores {
 		for sessionName, newSession := range sessions {
 			t.Run(storeName+"/"+sessionName, func(t *testing.T) {
-				ctx := context.Background()
+				ctx := t.Context()
 				valid := time.Now().UTC().Add(time.Hour)
 
 				mint := func(t *testing.T, auth *DefaultEndpointAuthStrategy, session oauth2.Session) string {
@@ -77,8 +71,8 @@ func TestAuthReadsTheSessionStateOfEverySessionType(t *testing.T) {
 					t.Helper()
 
 					config := &oauth2.Config{
-						GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-						RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+						GlobalSecret:                          []byte(testGlobalSecret),
+						RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 						EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 						TokenEntropy:                          32,
 						DPoPEnabled:                           true,
@@ -172,11 +166,11 @@ func TestAuthReadsThePolicyClaimOfEverySessionType(t *testing.T) {
 	for storeName, newStore := range stores {
 		for sessionName, session := range sessions {
 			t.Run(storeName+"/"+sessionName, func(t *testing.T) {
-				ctx := context.Background()
+				ctx := t.Context()
 
 				config := &oauth2.Config{
-					GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-					RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+					GlobalSecret:                          []byte(testGlobalSecret),
+					RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 					EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 					RFC7591ClientRegistrationPolicyClaim:  claim,
 					TokenEntropy:                          32,
@@ -207,4 +201,9 @@ func TestAuthReadsThePolicyClaimOfEverySessionType(t *testing.T) {
 			})
 		}
 	}
+}
+
+type sessionBindingStore interface {
+	Storage
+	rfc9449.Storage
 }

@@ -21,62 +21,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-type recordingBackChannelNotifier struct {
-	mu            sync.Mutex
-	notifications []*oauth2.BackChannelNotification
-	err           error
-}
-
-func (n *recordingBackChannelNotifier) NotifyBackChannelClient(_ context.Context, notification *oauth2.BackChannelNotification) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	n.notifications = append(n.notifications, notification)
-
-	return n.err
-}
-
-func newCIBAPingTestProvider(store cibaDecisionTestStore, notifier oauth2.BackChannelNotifier) (provider *oauth2.Fosite) {
-	provider = newCIBADecisionTestProvider(store)
-	provider.Config.(*oauth2.Config).BackChannelNotifier = notifier
-
-	return provider
-}
-
-func newCIBAPingTestRequest(mode, token string) (request *oauth2.BackChannelAuthenticationRequest) {
-	request = newCIBADecisionTestRequest(newCIBADecisionTestSession("john"))
-	request.DeliveryMode = mode
-	request.ClientNotificationToken = token
-	request.Client = &oauth2.DefaultCIBAClient{
-		BackChannelTokenDeliveryMode:          mode,
-		BackChannelClientNotificationEndpoint: "https://client.example.com/notify",
-		DefaultClient:                         &oauth2.DefaultClient{ID: "client"},
-	}
-
-	return request
-}
-
-func decideCIBAPingTest(t *testing.T, provider *oauth2.Fosite, outcome string) (result *oauth2.BackChannelAuthenticationDecisionResult, err error) {
-	t.Helper()
-
-	loaded, err := provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), cibaDecisionTestRequestID, openid.NewDefaultSession())
-	require.NoError(t, err)
-
-	switch outcome {
-	case "approve":
-		loaded.GrantScope(consts.ScopeOpenID)
-
-		approval := newCIBADecisionTestSession("john")
-		approval.Claims.AuthTime = jwt.NewNumericDate(time.Now().UTC())
-
-		return provider.ApproveBackChannelAuthentication(t.Context(), loaded, approval)
-	case "deny":
-		return provider.DenyBackChannelAuthentication(t.Context(), loaded)
-	default:
-		return provider.FailBackChannelAuthentication(t.Context(), loaded, "unreachable")
-	}
-}
-
 func TestPingOnApproveDenyFail(t *testing.T) {
 	for _, sc := range cibaDecisionTestStores {
 		for _, outcome := range []string{"approve", "deny", "fail"} {
@@ -211,18 +155,14 @@ func TestPingLosingConcurrentDecisionSendsNoPing(t *testing.T) {
 			start := make(chan struct{})
 
 			for i := range requests {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					<-start
 
 					approval := newCIBADecisionTestSession("john")
 					approval.Claims.AuthTime = jwt.NewNumericDate(time.Now().UTC())
 
 					_, errs[i] = provider.ApproveBackChannelAuthentication(t.Context(), requests[i], approval)
-				}()
+				})
 			}
 
 			close(start)
@@ -255,7 +195,6 @@ func TestPingInvalidatedRequestIsDecided(t *testing.T) {
 			loaded, err := provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), cibaDecisionTestRequestID, openid.NewDefaultSession())
 			require.NoError(t, err)
 
-			// The token endpoint invalidates the request once the client exceeds the slow down limit.
 			require.NoError(t, store.InvalidateCIBASession(t.Context(), request.GetAuthRequestIDSignature()))
 
 			loaded.GrantScope(consts.ScopeOpenID)
@@ -268,5 +207,61 @@ func TestPingInvalidatedRequestIsDecided(t *testing.T) {
 			assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "already decided")
 			assert.Empty(t, notifier.notifications)
 		})
+	}
+}
+
+type recordingBackChannelNotifier struct {
+	mu            sync.Mutex
+	notifications []*oauth2.BackChannelNotification
+	err           error
+}
+
+func (n *recordingBackChannelNotifier) NotifyBackChannelClient(_ context.Context, notification *oauth2.BackChannelNotification) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.notifications = append(n.notifications, notification)
+
+	return n.err
+}
+
+func newCIBAPingTestProvider(store cibaDecisionTestStore, notifier oauth2.BackChannelNotifier) (provider *oauth2.Fosite) {
+	provider = newCIBADecisionTestProvider(store)
+	provider.Config.(*oauth2.Config).BackChannelNotifier = notifier
+
+	return provider
+}
+
+func newCIBAPingTestRequest(mode, token string) (request *oauth2.BackChannelAuthenticationRequest) {
+	request = newCIBADecisionTestRequest(newCIBADecisionTestSession("john"))
+	request.DeliveryMode = mode
+	request.ClientNotificationToken = token
+	request.Client = &oauth2.DefaultCIBAClient{
+		BackChannelTokenDeliveryMode:          mode,
+		BackChannelClientNotificationEndpoint: "https://client.example.com/notify",
+		DefaultClient:                         &oauth2.DefaultClient{ID: "client"},
+	}
+
+	return request
+}
+
+func decideCIBAPingTest(t *testing.T, provider *oauth2.Fosite, outcome string) (result *oauth2.BackChannelAuthenticationDecisionResult, err error) {
+	t.Helper()
+
+	loaded, err := provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), cibaDecisionTestRequestID, openid.NewDefaultSession())
+	require.NoError(t, err)
+
+	switch outcome {
+	case "approve":
+		loaded.GrantScope(consts.ScopeOpenID)
+
+		approval := newCIBADecisionTestSession("john")
+		approval.Claims.AuthTime = jwt.NewNumericDate(time.Now().UTC())
+
+		return provider.ApproveBackChannelAuthentication(t.Context(), loaded, approval)
+	case "deny":
+		return provider.DenyBackChannelAuthentication(t.Context(), loaded)
+	default:
+		return provider.FailBackChannelAuthentication(t.Context(), loaded, "unreachable")
 	}
 }

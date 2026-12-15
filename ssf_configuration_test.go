@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,7 +18,7 @@ func TestWriteSSFConfiguration(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteSSFConfiguration(context.Background(), rw, &SSFConfiguration{
+	provider.WriteSSFConfiguration(t.Context(), rw, &SSFConfiguration{
 		SpecVersion:              SSFSpecVersion,
 		Issuer:                   "https://tr.example.com",
 		JWKSURI:                  "https://tr.example.com/jwks.json",
@@ -62,7 +61,7 @@ func TestWriteSSFConfigurationOmitsEmpty(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteSSFConfiguration(context.Background(), rw, &SSFConfiguration{Issuer: "https://tr.example.com", JWKSURI: "https://tr.example.com/jwks.json"})
+	provider.WriteSSFConfiguration(t.Context(), rw, &SSFConfiguration{Issuer: "https://tr.example.com", JWKSURI: "https://tr.example.com/jwks.json"})
 
 	assert.Equal(t, http.StatusOK, rw.Code)
 	assert.JSONEq(t, `{"issuer":"https://tr.example.com","jwks_uri":"https://tr.example.com/jwks.json"}`, rw.Body.String())
@@ -85,7 +84,7 @@ func TestWriteSSFConfigurationShouldRefuseInvalidMetadata(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteSSFConfiguration(context.Background(), rw, tc.configuration)
+			provider.WriteSSFConfiguration(t.Context(), rw, tc.configuration)
 
 			assert.Equal(t, http.StatusInternalServerError, rw.Code)
 			assert.Equal(t, "no-store", rw.Header().Get("Cache-Control"))
@@ -184,7 +183,7 @@ func TestValidateSSFConfiguration(t *testing.T) {
 				config.SSF = nil
 			}
 
-			err := (&Fosite{Config: config}).ValidateSSFConfiguration(context.Background(), tc.configuration)
+			err := (&Fosite{Config: config}).ValidateSSFConfiguration(t.Context(), tc.configuration)
 
 			if tc.err == "" {
 				assert.NoError(t, err)
@@ -234,7 +233,6 @@ func TestValidateSSFConfigurationForIssuer(t *testing.T) {
 		testCases []testCase
 	}{
 		{
-			// SSF Section 7.2.4: the 'issuer' MUST be identical to the issuer the location was derived from.
 			name: "ShouldRejectIssuerMismatch",
 			testCases: []testCase{
 				{name: "AnotherHost", configuration: valid(nil), issuer: "https://other.example.com/issuer1", err: "'issuer' is not the configured issuer"},
@@ -246,7 +244,6 @@ func TestValidateSSFConfigurationForIssuer(t *testing.T) {
 			},
 		},
 		{
-			// SSF Section 7.1: 'jwks_uri' and each endpoint use the https scheme.
 			name: "ShouldRejectHTTPEndpoint",
 			testCases: []testCase{
 				{name: "JWKSURI", configuration: valid(func(c *SSFConfiguration) { c.JWKSURI = "http://tr.example.com/jwks.json" }), err: "'jwks_uri' must be an absolute https URL"},
@@ -259,7 +256,6 @@ func TestValidateSSFConfigurationForIssuer(t *testing.T) {
 			},
 		},
 		{
-			// Profile Section 2.3.1 to 2.3.7.
 			name: "ShouldRequireProfileMembers",
 			testCases: []testCase{
 				{name: "AcceptFullMetadata", configuration: valid(nil), profile: true},
@@ -312,7 +308,7 @@ func TestValidateSSFConfigurationForIssuer(t *testing.T) {
 
 					provider := &Fosite{Config: &Config{Issuer: expected, SSF: &SSFConfig{EnforceCAEPInteroperabilityProfile: tc.profile}}}
 
-					wrapped := provider.ValidateSSFConfiguration(context.Background(), tc.configuration)
+					wrapped := provider.ValidateSSFConfiguration(t.Context(), tc.configuration)
 
 					if tc.err == "" {
 						assert.NoError(t, err)
@@ -325,7 +321,6 @@ func TestValidateSSFConfigurationForIssuer(t *testing.T) {
 					assert.Contains(t, err.Error(), tc.err)
 					assert.NotErrorIs(t, err, ErrServerError)
 
-					// The provider method gives the same fault as the debug of a 'server_error'.
 					require.ErrorIs(t, wrapped, ErrServerError)
 					assert.Equal(t, err.Error(), ErrorToRFC6749Error(wrapped).DebugField)
 				})

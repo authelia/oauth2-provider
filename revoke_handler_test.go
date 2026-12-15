@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -334,7 +333,7 @@ func TestWriteRevocationResponse(t *testing.T) {
 			provider := &Fosite{Store: store, Config: &Config{}}
 
 			rw := httptest.NewRecorder()
-			provider.WriteRevocationResponse(context.Background(), rw, tc.have)
+			provider.WriteRevocationResponse(t.Context(), rw, tc.have)
 
 			expected := tc.expected
 

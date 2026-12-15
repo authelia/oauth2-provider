@@ -658,7 +658,6 @@ func TestRFC6749ErrorToValues(t *testing.T) {
 				"error_debug":       {"debug detail"},
 			},
 		},
-		// RFC 6749 Section 4.1.2.1.
 		{
 			name: "ShouldReplaceCharactersOutsideThePermittedSet",
 			err:  ErrInvalidRequest.WithHint("a\nb\\c\"dée\tf\x7fg~ !#[]").WithDebug("x\r\ny\\z").WithExposeDebug(true),

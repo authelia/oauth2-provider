@@ -16,9 +16,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-// verificationStateBytes is the number of random bytes of a verification 'state'.
-const verificationStateBytes = 32
-
 // streamVerificationRequest is the body of a verification request.
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4.2
@@ -107,9 +104,7 @@ func (r *Receiver) RequestStreamVerification(ctx context.Context, issuer, stream
 // isVerificationRefused reports whether the error is of a verification request the Transmitter does not have: one
 // that was not sent, or one it answered with a 3xx or a 4xx. After any other response, or none, it may have it.
 func isVerificationRefused(err error) (refused bool) {
-	var e *TransmitterError
-
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*TransmitterError](err); ok {
 		return e.Status >= 300 && e.Status <= 499
 	}
 

@@ -9,7 +9,6 @@ import (
 	"net/http"
 )
 
-// AuthorizeSSFRequestForTest exposes authorizeSSFRequest to the external test package.
 func (f *Fosite) AuthorizeSSFRequestForTest(ctx context.Context, r *http.Request, session Session, write bool) (requester AccessRequester, storage SSFStreamStorage, err error) {
 	return f.authorizeSSFRequest(ctx, r, session, write)
 }

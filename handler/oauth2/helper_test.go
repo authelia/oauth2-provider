@@ -16,6 +16,7 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/testing/mock"
 )
 
@@ -110,5 +111,28 @@ func TestIssueAccessToken(t *testing.T) {
 				assert.Equal(t, tc.details, aresp.Extra[consts.AccessResponseAuthorizationDetails])
 			}
 		})
+	}
+}
+
+type memoryStoreCase[S any] struct {
+	name string
+	new  func() S
+}
+
+func memoryStoreCases[S any]() []memoryStoreCase[S] {
+	return []memoryStoreCase[S]{
+		{"MemoryStore", func() S { return any(storage.NewMemoryStore()).(S) }},
+		{"HydratingMemoryStore", func() S { return any(storage.NewHydratingMemoryStore()).(S) }},
+	}
+}
+
+func memoryStoreOf(store any) *storage.MemoryStore {
+	switch s := store.(type) {
+	case *storage.HydratingMemoryStore:
+		return s.MemoryStore
+	case *storage.MemoryStore:
+		return s
+	default:
+		return nil
 	}
 }

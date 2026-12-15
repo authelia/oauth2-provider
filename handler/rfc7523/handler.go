@@ -250,12 +250,7 @@ func (c *Handler) CheckRequest(ctx context.Context, request oauth2.AccessRequest
 // absent 'typ' header is allowed (it's RECOMMENDED but not required by RFC 7519).
 func (c *Handler) validateTokenType(token *jwt.JSONWebToken) error {
 	for _, header := range token.Headers {
-		raw, ok := header.ExtraHeaders[jose.HeaderType]
-		if !ok {
-			continue
-		}
-
-		typ, _ := raw.(string)
+		typ, _ := header.ExtraHeaders[jose.HeaderType].(string)
 		if typ == "" {
 			continue
 		}
@@ -324,17 +319,11 @@ func (c *Handler) validateTokenClaims(ctx context.Context, client oauth2.Client,
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The JWT in 'assertion' request parameter MUST contain an 'aud' (audience) claim."))
 	}
 
-	validAudience := false
-
-verify:
-	for _, unverified := range claims.Audience {
-		for _, aud := range audiences {
-			if subtle.ConstantTimeCompare([]byte(aud), []byte(unverified)) == 1 {
-				validAudience = true
-				break verify
-			}
-		}
-	}
+	validAudience := slices.ContainsFunc(claims.Audience, func(unverified string) bool {
+		return slices.ContainsFunc(audiences, func(aud string) bool {
+			return subtle.ConstantTimeCompare([]byte(aud), []byte(unverified)) == 1
+		})
+	})
 
 	if !validAudience {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The JWT in 'assertion' request parameter MUST contain an 'aud' (audience) claim containing a value '%s' that identifies the authorization server as an intended audience.", strings.Join(audiences, "', '")))
@@ -422,11 +411,13 @@ type extendedSession interface {
 
 func (c *Handler) getSessionFromRequest(request oauth2.AccessRequester) (extendedSession, error) {
 	session := request.GetSession()
-	if jwtSession, ok := session.(extendedSession); !ok {
+
+	jwtSession, ok := session.(extendedSession)
+	if !ok {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithHintf("Session must be of type *rfc7523.Session but got type: %T", session))
-	} else {
-		return jwtSession, nil
 	}
+
+	return jwtSession, nil
 }
 
 func (c *Handler) grantScopes(ctx context.Context, request oauth2.AccessRequester, trusted *oauth2.RFC7523TrustedIssuer, raw map[string]any) (err error) {

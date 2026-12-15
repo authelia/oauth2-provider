@@ -30,35 +30,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	cibaTestIssuer = "https://as.example.com"
-	cibaTestURL    = "https://as.example.com/ciba"
-	cibaTestSecret = "0123456789abcdef0123456789abcdef"
-	cibaTestKID    = "ciba-kid"
-
-	cibaTestClientPoll           = "poll"
-	cibaTestClientPing           = "ping"
-	cibaTestClientPush           = "push"
-	cibaTestClientNoMode         = "no-mode"
-	cibaTestClientUserCode       = "user-code"
-	cibaTestClientSigned         = "signed"
-	cibaTestClientPairwiseBasic  = "pairwise-basic"
-	cibaTestClientPairwisePKJWT  = "pairwise-pkjwt"
-	cibaTestClientOther          = "other"
-	cibaTestNotificationEndpoint = "https://client.example.com/cb"
-
-	cibaTestClientPollNoGrant    = "poll-no-grant"
-	cibaTestClientPingNoGrant    = "ping-no-grant"
-	cibaTestClientPushNoGrant    = "push-no-grant"
-	cibaTestClientPingHTTP       = "ping-http"
-	cibaTestClientPushNoEndpoint = "push-no-endpoint"
-	cibaTestClientIDTEncRSA15    = "id-token-rsa1_5"
-	cibaTestClientATRSA15        = "access-token-rsa1_5"
-
-	cibaTestClientBindingMessageWaived   = "binding-message-waived"
-	cibaTestClientBindingMessageRequired = "binding-message-required"
-)
-
 func TestNewBackChannelAuthenticationRequest(t *testing.T) {
 	testCases := []struct {
 		name   string
@@ -628,15 +599,6 @@ func TestBackChannelAuthenticationEndpointAuthMethodErrorNamesTokenEndpointAuthM
 	assert.NotContains(t, debug, "backchannel_authentication_endpoint_auth_method")
 }
 
-// cibaZeroIDTokenHintAgeConfig is a configuration whose 'id_token_hint' grace period is zero.
-type cibaZeroIDTokenHintAgeConfig struct {
-	*Config
-}
-
-func (c *cibaZeroIDTokenHintAgeConfig) GetCIBAIDTokenHintMaximumAge(_ context.Context) time.Duration {
-	return 0
-}
-
 func TestBackChannelIDTokenHint(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -757,6 +719,14 @@ func TestBackChannelIDTokenHint(t *testing.T) {
 			assert.Equal(t, "alice", requester.GetIDTokenHintClaims()[jwt.ClaimSubject])
 		})
 	}
+}
+
+type cibaZeroIDTokenHintAgeConfig struct {
+	*Config
+}
+
+func (c *cibaZeroIDTokenHintAgeConfig) GetCIBAIDTokenHintMaximumAge(_ context.Context) time.Duration {
+	return 0
 }
 
 func newCIBATestProvider(serverKey, clientKey *rsa.PrivateKey) (config *Config, provider *Fosite, strategy jwt.Strategy) {

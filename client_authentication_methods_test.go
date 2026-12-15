@@ -27,8 +27,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const authMethodsTestSecret = "0123456789abcdef0123456789abcdef"
-
 func TestIntrospectionEndpointAuthMethodsEnforced(t *testing.T) {
 	config := &Config{IntrospectionEndpointAuthMethods: []string{consts.ClientAuthMethodPrivateKeyJWT}}
 
@@ -67,7 +65,7 @@ func TestTokenEndpointAuthMethodsNarrowed(t *testing.T) {
 	config.TokenEndpointAuthMethods = []string{consts.ClientAuthMethodClientSecretBasic}
 
 	assert.NoError(t, authenticateWithMethodsConfig(t, config, &TokenEndpointClientAuthStrategy{}))
-	assert.Equal(t, []string{consts.ClientAuthMethodClientSecretBasic}, SupportedTokenEndpointAuthMethods(context.Background(), config))
+	assert.Equal(t, []string{consts.ClientAuthMethodClientSecretBasic}, SupportedTokenEndpointAuthMethods(t.Context(), config))
 }
 
 func TestSupportedEndpointAuthMethods(t *testing.T) {
@@ -100,7 +98,7 @@ func TestSupportedEndpointAuthMethods(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, SupportedEndpointAuthMethods(context.Background(), tc.config, tc.endpoint))
+			assert.Equal(t, tc.expected, SupportedEndpointAuthMethods(t.Context(), tc.config, tc.endpoint))
 		})
 	}
 }
@@ -137,7 +135,7 @@ func TestSupportedEndpointAuthSigningAlgValues(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, SupportedEndpointAuthSigningAlgValues(context.Background(), tc.config, tc.endpoint))
+			assert.Equal(t, tc.expected, SupportedEndpointAuthSigningAlgValues(t.Context(), tc.config, tc.endpoint))
 		})
 	}
 }
@@ -146,29 +144,29 @@ func TestAuthMethodsSupportedMTLS(t *testing.T) {
 	base := []string{consts.ClientAuthMethodClientSecretBasic, consts.ClientAuthMethodClientSecretPost, consts.ClientAuthMethodClientSecretJWT, consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodNone}
 
 	off := &DefaultClientAuthenticationStrategy{Config: &Config{}}
-	assert.Equal(t, base, off.AuthMethodsSupported(context.Background()))
+	assert.Equal(t, base, off.AuthMethodsSupported(t.Context()))
 
 	on := &DefaultClientAuthenticationStrategy{Config: &Config{MTLSEnabled: true}}
-	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth), on.AuthMethodsSupported(context.Background()))
+	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth), on.AuthMethodsSupported(t.Context()))
 
 	forwardedWithoutRoots := &DefaultClientAuthenticationStrategy{Config: &Config{MTLSEnabled: true, MTLSClientCertificateHeader: "X-Forwarded-Tls-Client-Cert"}}
-	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodSelfSignedTLSClientAuth), forwardedWithoutRoots.AuthMethodsSupported(context.Background()))
+	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodSelfSignedTLSClientAuth), forwardedWithoutRoots.AuthMethodsSupported(t.Context()))
 
 	forwardedWithRoots := &DefaultClientAuthenticationStrategy{Config: &Config{MTLSEnabled: true, MTLSClientCertificateHeader: "X-Forwarded-Tls-Client-Cert", MTLSClientCertificateRoots: x509.NewCertPool()}}
-	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth), forwardedWithRoots.AuthMethodsSupported(context.Background()))
+	assert.Equal(t, append(append([]string{}, base...), consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth), forwardedWithRoots.AuthMethodsSupported(t.Context()))
 
 	config := &Config{}
-	assert.Equal(t, base, SupportedTokenEndpointAuthMethods(context.Background(), config))
+	assert.Equal(t, base, SupportedTokenEndpointAuthMethods(t.Context(), config))
 }
 
 func TestUnconfiguredEndpointListsUnchanged(t *testing.T) {
 	config := &Config{}
 
-	assert.Nil(t, config.GetTokenEndpointAuthMethods(context.Background()))
-	assert.Nil(t, config.GetRevocationEndpointAuthMethods(context.Background()))
-	assert.Nil(t, config.GetIntrospectionEndpointAuthMethods(context.Background()))
-	assert.Nil(t, config.GetRevocationEndpointAuthSigningAlgValues(context.Background()))
-	assert.Nil(t, config.GetIntrospectionEndpointAuthSigningAlgValues(context.Background()))
+	assert.Nil(t, config.GetTokenEndpointAuthMethods(t.Context()))
+	assert.Nil(t, config.GetRevocationEndpointAuthMethods(t.Context()))
+	assert.Nil(t, config.GetIntrospectionEndpointAuthMethods(t.Context()))
+	assert.Nil(t, config.GetRevocationEndpointAuthSigningAlgValues(t.Context()))
+	assert.Nil(t, config.GetIntrospectionEndpointAuthSigningAlgValues(t.Context()))
 
 	for _, s := range []EndpointClientAuthStrategy{&TokenEndpointClientAuthStrategy{}, &RevocationEndpointClientAuthStrategy{}, &IntrospectionEndpointClientAuthStrategy{}} {
 		assert.NoError(t, authenticateWithMethodsConfig(t, config, s))
@@ -223,7 +221,7 @@ func TestEndpointAuthSigningAlgValuesReplaceAllowList(t *testing.T) {
 
 			provider := &Fosite{Store: store, Config: tc.config}
 
-			_, _, err := provider.AuthenticateClientWithAuthHandler(context.Background(), &http.Request{Header: http.Header{}}, form, tc.strategy)
+			_, _, err := provider.AuthenticateClientWithAuthHandler(t.Context(), &http.Request{Header: http.Header{}}, form, tc.strategy)
 
 			if tc.err {
 				require.Error(t, err)
@@ -243,7 +241,6 @@ func TestIntrospectionBearerCredentialHonorsAuthMethods(t *testing.T) {
 		scheme    string
 		challenge string
 	}{
-		// RFC 7662 Section 2.3: a bearer token invalid for the request is answered as described in RFC 6750 Section 3.
 		{"ShouldRejectBearerWhenOnlyPrivateKeyJWTListed", []string{consts.ClientAuthMethodPrivateKeyJWT}, "Bearer", `Bearer error="invalid_token", error_description="The access token provided is expired, revoked, malformed, or invalid for other reasons.", DPoP algs="ES256"`},
 		{"ShouldAcceptBearerWhenBearerListed", []string{"Bearer"}, "Bearer", ""},
 		{"ShouldRejectDPoPWhenOnlyBearerListed", []string{"Bearer"}, "DPoP", `Bearer, DPoP error="invalid_token", error_description="The access token provided is expired, revoked, malformed, or invalid for other reasons.", algs="ES256"`},
@@ -265,7 +262,7 @@ func TestIntrospectionBearerCredentialHonorsAuthMethods(t *testing.T) {
 			r.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
 			r.Header.Set(consts.HeaderAuthorization, tc.scheme+" caller-token")
 
-			_, err := provider.NewIntrospectionRequest(context.Background(), r, &DefaultSession{})
+			_, err := provider.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 
 			if tc.challenge != "" {
 				require.ErrorIs(t, err, ErrInvalidToken)
@@ -273,7 +270,7 @@ func TestIntrospectionBearerCredentialHonorsAuthMethods(t *testing.T) {
 
 				rw := httptest.NewRecorder()
 
-				provider.WriteIntrospectionError(context.Background(), rw, r, err)
+				provider.WriteIntrospectionError(t.Context(), rw, r, err)
 
 				assert.Equal(t, http.StatusUnauthorized, rw.Code)
 				assert.Equal(t, tc.challenge, rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -297,7 +294,6 @@ func TestIntrospectionIgnoresTheDPoPSchemeWhenDPoPDisabled(t *testing.T) {
 		challenge string
 	}{
 		{name: "ShouldFallBackToClientAuthentication", expected: ErrInvalidClient, code: http.StatusUnauthorized, challenge: `Basic realm="oauth2"`},
-		// RFC 6750 Section 3.1: a request lacking any authentication information carries no error information.
 		{name: "ShouldChallengeWithoutErrorWhenClientAuthenticationIsDisabled", disabled: true, expected: ErrInvalidToken, code: http.StatusUnauthorized, challenge: `Bearer`},
 		{name: "ShouldReadTheCredentialWhenDPoPEnabled", dpop: true},
 	}
@@ -318,7 +314,7 @@ func TestIntrospectionIgnoresTheDPoPSchemeWhenDPoPDisabled(t *testing.T) {
 			r.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
 			r.Header.Set(consts.HeaderAuthorization, "DPoP caller-token")
 
-			_, err := provider.NewIntrospectionRequest(context.Background(), r, &DefaultSession{})
+			_, err := provider.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 
 			assert.Equal(t, tc.dpop, introspector.tokens["caller-token"])
 
@@ -330,7 +326,7 @@ func TestIntrospectionIgnoresTheDPoPSchemeWhenDPoPDisabled(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteIntrospectionError(context.Background(), rw, r, err)
+			provider.WriteIntrospectionError(t.Context(), rw, r, err)
 
 			assert.Equal(t, tc.code, rw.Code)
 			assert.True(t, strings.HasPrefix(rw.Header().Get(consts.HeaderWWWAuthenticate), tc.challenge), rw.Header().Get(consts.HeaderWWWAuthenticate))
@@ -342,12 +338,6 @@ func TestIntrospectionIgnoresTheDPoPSchemeWhenDPoPDisabled(t *testing.T) {
 	}
 }
 
-type customEndpointClientAuthStrategy struct {
-	*IntrospectionEndpointClientAuthStrategy
-}
-
-func (s *customEndpointClientAuthStrategy) Name() string { return "introspection" }
-
 func TestCustomEndpointStrategyAuthMethodsEnforced(t *testing.T) {
 	config := &Config{IntrospectionEndpointAuthMethods: []string{consts.ClientAuthMethodPrivateKeyJWT}}
 
@@ -355,6 +345,12 @@ func TestCustomEndpointStrategyAuthMethodsEnforced(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrInvalidClient))
 }
+
+type customEndpointClientAuthStrategy struct {
+	*IntrospectionEndpointClientAuthStrategy
+}
+
+func (s *customEndpointClientAuthStrategy) Name() string { return "introspection" }
 
 type bearerIntrospector struct{}
 
@@ -390,7 +386,7 @@ func authenticateWithMethodsConfig(t *testing.T, config *Config, strategy Endpoi
 
 	r := &http.Request{Header: clientBasicAuthHeader("test", authMethodsTestSecret)}
 
-	_, _, err := provider.AuthenticateClientWithAuthHandler(context.Background(), r, url.Values{}, strategy)
+	_, _, err := provider.AuthenticateClientWithAuthHandler(t.Context(), r, url.Values{}, strategy)
 
 	return err
 }

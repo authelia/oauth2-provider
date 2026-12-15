@@ -184,7 +184,7 @@ func TestCapabilityMethodsAugmentingHandlersReturnNil(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			check := func(method capabilityMethod, get func(ctx context.Context) []string) {
 				if expected, ok := tc.expected[method]; ok {
@@ -223,11 +223,3 @@ func TestCapabilityMethodsAugmentingHandlersReturnNil(t *testing.T) {
 }
 
 type capabilityMethod int
-
-const (
-	capabilityResponseTypes capabilityMethod = iota
-	capabilityGrantTypes
-	capabilityCodeChallengeMethods
-	capabilityIDTokenSigningAlgValues
-	capabilityRFC8693TokenTypes
-)

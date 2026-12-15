@@ -19,11 +19,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	defaultExpiryTime                  = time.Hour
-	defaultBackChannelLogoutExpiryTime = 2 * time.Minute
-)
-
 // The Session represents the structure that a valid OpenID Connect 1.0 session has.
 type Session interface {
 	// IDTokenClaims returns a pointer to claims which will be modified in-place by handlers.

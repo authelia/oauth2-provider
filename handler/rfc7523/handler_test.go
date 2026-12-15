@@ -34,7 +34,7 @@ import (
 func TestHandlerGrantTypesSupported(t *testing.T) {
 	h := &Handler{}
 
-	assert.Equal(t, []string{consts.GrantTypeOAuthJWTBearer}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.GrantTypeOAuthJWTBearer}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestRFC7523RejectsUnadvertisedAlg(t *testing.T) {
@@ -44,7 +44,6 @@ func TestRFC7523RejectsUnadvertisedAlg(t *testing.T) {
 
 			f.handler.Config.(*oauth2.Config).RFC7523AssertionSigningAlgValues = []string{"ES256"}
 
-			f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 			f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(f.createStandardClaim(), "unadvertised"))
 
 			err := f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)
@@ -106,7 +105,6 @@ func TestRFC7523FAPI2SecurityProfileClient(t *testing.T) {
 						})
 					}
 
-					f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 					f.requester.Form.Add(consts.FormParameterAssertion, assertion)
 
 					err := f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)
@@ -183,7 +181,6 @@ func TestRFC7523AcceptsEdDSA(t *testing.T) {
 						trusted.SigningAlgs = []string{string(alg)}
 					})
 
-					f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 					f.requester.Form.Add(consts.FormParameterAssertion, assertion)
 
 					assert.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)))
@@ -221,7 +218,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAClientNotRegisteredForTheGrantType",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Client = &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeAuthorizationCode}}
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerCanSkipClientAuth = false
 			},
@@ -231,7 +227,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAuthenticatedClientNotRegisteredForTheGrantTypeWhenClientAuthenticationMayBeSkipped",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Client = &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}}
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerCanSkipClientAuth = true
 			},
@@ -241,7 +236,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectARequestWithoutAnAssertion",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 			},
 			err:      oauth2.ErrInvalidRequest,
 			expected: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The assertion request parameter must be set when using grant_type of 'urn:ietf:params:oauth:grant-type:jwt-bearer'.",
@@ -249,7 +243,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAMalformedAssertion",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Form.Add(consts.FormParameterAssertion, "fjigjgfkjgkf")
 			},
 			err:  oauth2.ErrInvalidGrant,
@@ -258,7 +251,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectATransactionTokenBeforeAnyKeyLookup",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertionWithType(f.createStandardClaim(), keyID, consts.JSONWebTokenTypeTxnToken))
 			},
 			err:      oauth2.ErrInvalidGrant,
@@ -267,10 +259,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionWithoutAnIssuer",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.Issuer = ""
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:  oauth2.ErrInvalidGrant,
 			hint: "The JWT authorization grant must contain an 'iss' claim.",
@@ -278,10 +269,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionWithoutASubject",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.Subject = ""
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:      oauth2.ErrInvalidGrant,
 			expected: "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The JWT in 'assertion' request parameter MUST contain a 'sub' (subject) claim.",
@@ -289,7 +279,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectWhenThePublicKeyDoesNotVerify",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				keyID := "wrong_key"
 				cl := f.createStandardClaim()
 				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
@@ -304,7 +293,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectWhenNoneOfThePublicKeysVerify",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				keyID := ""
 				cl := f.createStandardClaim()
 				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
@@ -318,10 +306,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionWithoutAnAudience",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.Audience = []string{}
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:      oauth2.ErrInvalidGrant,
 			expected: "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The JWT in 'assertion' request parameter MUST contain an 'aud' (audience) claim.",
@@ -329,10 +316,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionAudiencedElsewhere",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.Audience = jwt.Audience{"leela", "fry"}
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:      oauth2.ErrInvalidGrant,
 			expected: "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The JWT in 'assertion' request parameter MUST contain an 'aud' (audience) claim containing a value 'https://www.example.com/token' that identifies the authorization server as an intended audience.",
@@ -340,10 +326,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionWithoutAnExpiry",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.Expiry = nil
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:      oauth2.ErrInvalidGrant,
 			expected: "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The JWT in 'assertion' request parameter MUST contain an 'exp' (expiration time) claim.",
@@ -351,10 +336,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnExpiredAssertion",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.Expiry = jwt.NewNumericDate(time.Now().AddDate(0, -1, 0))
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:  oauth2.ErrInvalidGrant,
 			hint: hintExpired,
@@ -362,11 +346,10 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionBeforeItsNotBeforeDate",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				nbf := time.Now().AddDate(0, 1, 0)
 				cl := f.createStandardClaim()
 				cl.NotBefore = jwt.NewNumericDate(nbf)
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:  oauth2.ErrInvalidGrant,
 			hint: "The JWT authorization grant is not yet valid.",
@@ -374,11 +357,10 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionWithoutARequiredIssuedAt",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.IssuedAt = nil
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerIssuedDateOptional = false
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:      oauth2.ErrInvalidGrant,
 			expected: "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The JWT in 'assertion' request parameter MUST contain an 'iat' (issued at) claim.",
@@ -386,7 +368,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldAcceptAnAssertionWithNoTypeHeader",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertionWithType(cl, keyID, ""))
 			},
@@ -394,7 +375,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldAcceptAnApplicationJWTTypeHeader",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertionWithType(cl, keyID, "application/jwt"))
 			},
@@ -402,7 +382,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldAcceptALowercaseJWTTypeHeader",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertionWithType(cl, keyID, "jwt"))
 			},
@@ -410,7 +389,6 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectANonJWTTypeHeader",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertionWithType(cl, keyID, consts.JSONWebTokenTypeDPoP))
 			},
@@ -420,14 +398,13 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnIssuedAtInTheFuture",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				issuedAt := time.Now().Add(2 * time.Hour)
 				cl := f.createStandardClaim()
 				cl.IssuedAt = jwt.NewNumericDate(issuedAt)
 				cl.Expiry = jwt.NewNumericDate(issuedAt.Add(30 * time.Minute))
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerIssuedDateOptional = false
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerMaxDuration = time.Hour * 24
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:  oauth2.ErrInvalidGrant,
 			hint: hintIssuedInTheFuture,
@@ -435,21 +412,19 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldAcceptAnIssuedAtAndNotBeforeWithinTheClockSkew",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.IssuedAt = jwt.NewNumericDate(time.Now().Add(time.Second * 5))
 				cl.NotBefore = jwt.NewNumericDate(time.Now().Add(time.Second * 5))
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 		},
 		{
 			name: "ShouldRejectAnIssuedAtInTheNearFutureWhenClockSkewIsDisabled",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.IssuedAt = jwt.NewNumericDate(time.Now().Add(time.Second * 5))
 				f.handler.Config.(*oauth2.Config).JWTClockSkew = -1
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:  oauth2.ErrInvalidGrant,
 			hint: hintIssuedInTheFuture,
@@ -457,13 +432,12 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnIssuedAtFarInThePast",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				issuedAt := time.Now().AddDate(0, 0, -31)
 				cl := f.createStandardClaim()
 				cl.IssuedAt = jwt.NewNumericDate(issuedAt)
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerIssuedDateOptional = false
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerMaxDuration = time.Hour * 24 * 30
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:  oauth2.ErrInvalidGrant,
 			hint: hintExpiryTooFar,
@@ -471,13 +445,12 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnExpiryFarInTheFuture",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.IssuedAt = jwt.NewNumericDate(time.Now().AddDate(0, 0, -15))
 				cl.Expiry = jwt.NewNumericDate(time.Now().AddDate(0, 0, 20))
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerIssuedDateOptional = false
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerMaxDuration = time.Hour * 24 * 30
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:  oauth2.ErrInvalidGrant,
 			hint: hintExpiryTooFar,
@@ -485,13 +458,12 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnExpiryFarInTheFutureWithNoIssuedAt",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.IssuedAt = nil
 				cl.Expiry = jwt.NewNumericDate(time.Now().AddDate(0, 0, 31))
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerIssuedDateOptional = true
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerMaxDuration = time.Hour * 24 * 30
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:  oauth2.ErrInvalidGrant,
 			hint: hintExpiryTooFar,
@@ -499,10 +471,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionWithoutARequiredTokenID",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.ID = ""
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 			err:      oauth2.ErrInvalidGrant,
 			expected: "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The JWT in 'assertion' request parameter MUST contain an 'jti' (JWT ID) claim.",
@@ -510,9 +481,8 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionAlreadyUsed",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				require.NoError(f.t, f.store.MarkRFC7523JWTUsedForTime(f.ctx, cl.Issuer, cl.ID, cl.Expiry.Time()))
 			},
 			err:  oauth2.ErrInvalidGrant,
@@ -521,9 +491,8 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectScopesTheIssuerIsNotGranted",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				f.requester.RequestedScope = []string{"some_scope"}
 			},
 			err:  oauth2.ErrInvalidScope,
@@ -532,9 +501,8 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldAcceptAValidAssertion",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				f.requester.RequestedScope = []string{"valid_scope"}
 				f.trust(func(trusted *oauth2.RFC7523TrustedIssuer) {
 					trusted.Scopes = []string{"valid_scope", consts.ScopeOpenID}
@@ -544,10 +512,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldRejectAScopeTheAuthenticatedClientIsNotRegisteredFor",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Client = &oauth2.DefaultClient{ID: testClientID, GrantTypes: []string{consts.GrantTypeOAuthJWTBearer}, Scopes: []string{"valid_scope"}}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				f.requester.RequestedScope = []string{"valid_scope", testWiderScope}
 				f.trust(func(trusted *oauth2.RFC7523TrustedIssuer) { trusted.Scopes = []string{"valid_scope", testWiderScope} })
 			},
@@ -557,10 +524,9 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldAcceptAScopeTheAuthenticatedClientIsRegisteredFor",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Client = &oauth2.DefaultClient{ID: testClientID, GrantTypes: []string{consts.GrantTypeOAuthJWTBearer}, Scopes: []string{"valid_scope"}}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				f.requester.RequestedScope = []string{"valid_scope"}
 				f.trust(func(trusted *oauth2.RFC7523TrustedIssuer) { trusted.Scopes = []string{"valid_scope", testWiderScope} })
 			},
@@ -568,39 +534,35 @@ func TestAuthorizeJWTGrantRequestHandler(t *testing.T) {
 		{
 			name: "ShouldAcceptAValidAssertionWithNoScopesRequested",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 		},
 		{
 			name: "ShouldAcceptAnAssertionWithoutATokenIDWhenOptional",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerIDOptional = true
 				cl.ID = ""
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 		},
 		{
 			name: "ShouldAcceptAnAssertionWithoutAnIssuedAtWhenOptional",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.IssuedAt = nil
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerIssuedDateOptional = true
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 		},
 		{
 			name: "ShouldAcceptWhenClientAuthenticationMayBeSkipped",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				f.requester.Client = &oauth2.DefaultClient{}
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerCanSkipClientAuth = true
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 			},
 		},
 	}
@@ -659,7 +621,6 @@ func TestAuthorizeJWTGrantPopulateTokenEndpointResponse(t *testing.T) {
 		{
 			name: "ShouldRejectAClientNotRegisteredForTheGrantType",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Client = &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeAuthorizationCode}}
 				f.handler.Config.(*oauth2.Config).GrantTypeJWTBearerCanSkipClientAuth = false
 			},
@@ -669,9 +630,8 @@ func TestAuthorizeJWTGrantPopulateTokenEndpointResponse(t *testing.T) {
 		{
 			name: "ShouldIssueAnAccessTokenWithTheHandlerLifespan",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				f.mockAccessTokenStrategy.EXPECT().GenerateAccessToken(f.ctx, f.requester).Return(token, sig, nil)
 			},
 			check: func(t *testing.T, f *jwtBearerFixture) {
@@ -691,9 +651,8 @@ func TestAuthorizeJWTGrantPopulateTokenEndpointResponse(t *testing.T) {
 					},
 					TokenLifespans: &internal.TestLifespans,
 				}
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				f.mockAccessTokenStrategy.EXPECT().GenerateAccessToken(f.ctx, f.requester).Return(token, sig, nil)
 			},
 			check: func(t *testing.T, f *jwtBearerFixture) {
@@ -707,10 +666,9 @@ func TestAuthorizeJWTGrantPopulateTokenEndpointResponse(t *testing.T) {
 		{
 			name: "ShouldIssueAnAccessTokenWithoutMarkingAnAssertionWithNoJTI",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
 				cl.ID = ""
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				f.mockAccessTokenStrategy.EXPECT().GenerateAccessToken(f.ctx, f.requester).Return(token, sig, nil)
 			},
 			check: func(t *testing.T, f *jwtBearerFixture) {
@@ -720,9 +678,8 @@ func TestAuthorizeJWTGrantPopulateTokenEndpointResponse(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionMarkedUsedByAConcurrentRequest",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				cl := f.createStandardClaim()
-				f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+				f.addAssertion(cl)
 				require.NoError(f.t, f.store.MarkRFC7523JWTUsedForTime(f.ctx, cl.Issuer, cl.ID, cl.Expiry.Time()))
 			},
 			err:  oauth2.ErrInvalidGrant,
@@ -731,7 +688,6 @@ func TestAuthorizeJWTGrantPopulateTokenEndpointResponse(t *testing.T) {
 		{
 			name: "ShouldRejectAnAssertionThatCanNotBeParsed",
 			setup: func(f *jwtBearerFixture) {
-				f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 				f.requester.Form.Add(consts.FormParameterAssertion, "not-a-jwt")
 			},
 			err:  oauth2.ErrInvalidGrant,
@@ -775,9 +731,8 @@ func TestAuthorizeJWTGrantPopulateTokenEndpointResponse(t *testing.T) {
 	t.Run("ShouldRejectWhenMarkingTheJWTUsedFails", func(t *testing.T) {
 		f := newJWTBearerMockFixture(t)
 
-		f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 		cl := f.createStandardClaim()
-		f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
+		f.addAssertion(cl)
 		f.mockStore.EXPECT().MarkRFC7523JWTUsedForTime(f.ctx, cl.Issuer, cl.ID, cl.Expiry.Time()).Return(oauth2.ErrServerError)
 
 		assert.ErrorIs(t, f.handler.PopulateTokenEndpointResponse(f.ctx, f.requester, f.responder), oauth2.ErrServerError)
@@ -890,7 +845,6 @@ func TestAuthorizeJWTGrantAudience(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
 					f := newJWTBearerFixture(t, store.new())
-					f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 
 					if tc.issuer {
 						f.trust(func(trusted *oauth2.RFC7523TrustedIssuer) { trusted.Audience = []string{"https://leela.example.com"} })
@@ -900,7 +854,7 @@ func TestAuthorizeJWTGrantAudience(t *testing.T) {
 						tc.setup(f)
 					}
 
-					f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(f.createStandardClaim(), keyID))
+					f.addAssertion(f.createStandardClaim())
 
 					err := f.handler.HandleTokenEndpointRequest(f.ctx, f.requester)
 
@@ -920,7 +874,6 @@ func TestAuthorizeJWTGrantAudience(t *testing.T) {
 	}
 }
 
-// See: https://datatracker.ietf.org/doc/html/draft-parecki-oauth-jwt-dpop-grant-02#section-5.2
 func TestAuthorizeJWTGrantConfirmation(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -939,7 +892,6 @@ func TestAuthorizeJWTGrantConfirmation(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					f := newJWTBearerFixture(t, store.new())
 
-					f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 					f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertionWithClaims(f.createStandardClaim(), map[string]any{consts.ClaimConfirmation: tc.cnf}, keyID))
 
 					require.ErrorIs(t, f.handler.HandleTokenEndpointRequest(f.ctx, f.requester), oauth2.ErrInvalidGrant)
@@ -953,14 +905,6 @@ func TestAuthorizeJWTGrantConfirmation(t *testing.T) {
 type fixtureStore interface {
 	Storage
 	hoauth2.AccessTokenStorage
-}
-
-var jwtBearerStores = []struct {
-	name string
-	new  func() fixtureStore
-}{
-	{name: "MemoryStore", new: func() fixtureStore { return storage.NewMemoryStore() }},
-	{name: "HydratingMemoryStore", new: func() fixtureStore { return storage.NewHydratingMemoryStore() }},
 }
 
 func newJWTBearerFixture(t *testing.T, store fixtureStore) *jwtBearerFixture {
@@ -1018,6 +962,7 @@ func newJWTBearerBaseFixture(t *testing.T) *jwtBearerFixture {
 	f.requester = oauth2.NewAccessRequest(new(oauth2.DefaultSession))
 	f.requester.Form = url.Values{}
 	f.requester.Client = &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeOAuthJWTBearer}}
+	f.requester.GrantTypes = []string{consts.GrantTypeOAuthJWTBearer}
 
 	f.handler = &Handler{
 		Config: &oauth2.Config{
@@ -1069,6 +1014,10 @@ func (f *jwtBearerFixture) trust(mutate func(trusted *oauth2.RFC7523TrustedIssue
 	mutate(&trusted)
 
 	f.memory.RFC7523TrustedIssuers[testTrustedIssuer] = trusted
+}
+
+func (f *jwtBearerFixture) addAssertion(cl jwt.Claims) {
+	f.requester.Form.Add(consts.FormParameterAssertion, f.createTestAssertion(cl, keyID))
 }
 
 func (f *jwtBearerFixture) createTestAssertion(cl jwt.Claims, keyID string) string {
@@ -1142,12 +1091,3 @@ func (f *jwtBearerFixture) createJWK(key any, keyID string) jose.JSONWebKey {
 func (f *jwtBearerFixture) createJWS(keys ...jose.JSONWebKey) *jose.JSONWebKeySet {
 	return &jose.JSONWebKeySet{Keys: keys}
 }
-
-var jwtBearerKey = func() *rsa.PrivateKey {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		panic(err)
-	}
-
-	return key
-}()

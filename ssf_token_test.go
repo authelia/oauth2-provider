@@ -12,7 +12,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
+	"maps"
 	"strings"
 	"testing"
 
@@ -274,9 +274,7 @@ func TestGenerateSecurityEventTokenEncrypted(t *testing.T) {
 	with := func(key string, value any) map[string]any {
 		out := map[string]any{}
 
-		for k, v := range good {
-			out[k] = v
-		}
+		maps.Copy(out, good)
 
 		if value == nil {
 			delete(out, key)
@@ -756,7 +754,7 @@ func TestDefaultSecurityEventTokenStrategy(t *testing.T) {
 
 	stream := &oauth2.SSFStream{ClientID: "rx-client", Issuer: "https://tx.example.com", Audience: []string{"rx"}}
 
-	token, jti, err := f.GenerateSecurityEventToken(t.Context(), stream, subject, jwt.CAEPSessionRevoked{SecurityEventCommon: jwt.SecurityEventCommon{InitiatingEntity: jwt.SecurityEventInitiatingEntityAdmin}}, "", "txn-1")
+	token, jti, err := f.GenerateSecurityEventToken(t.Context(), stream, subject, jwt.CAEPSessionRevoked{InitiatingEntity: jwt.SecurityEventInitiatingEntityAdmin}, "", "txn-1")
 	require.NoError(t, err)
 
 	decoded, err := jwt.Parse(token, func(*jwt.Token) (any, error) { return key.Public(), nil })
@@ -926,7 +924,6 @@ func TestGenerateSecurityEventTokenStoredIssuer(t *testing.T) {
 	}
 }
 
-// FAPI 2.0 Security Profile §5.4.1: a JWT is signed with PS256, ES256 or EdDSA.
 func TestGenerateSecurityEventTokenFAPI2SecurityProfile(t *testing.T) {
 	subject, err := jwt.NewSubjectIdentifierOpaque("abc")
 	require.NoError(t, err)
@@ -978,7 +975,6 @@ func TestGenerateSecurityEventTokenFAPI2SecurityProfile(t *testing.T) {
 	}
 }
 
-// FAPI 2.0 Security Profile §5.4.1: a JWT is signed with PS256, ES256 or EdDSA.
 func TestDefaultSecurityEventTokenStrategyFAPI2SecurityProfile(t *testing.T) {
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -1038,8 +1034,6 @@ func TestDefaultSecurityEventTokenStrategyFAPI2SecurityProfile(t *testing.T) {
 		})
 	}
 }
-
-var errSSFSign = errors.New("sign failed")
 
 type ssfTestStrategy struct {
 	client oauth2.Client

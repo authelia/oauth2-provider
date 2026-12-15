@@ -36,14 +36,6 @@ type ClientAuthenticationStrategy interface {
 	AuthenticateClient(ctx context.Context, r *http.Request, form url.Values, strategy EndpointClientAuthStrategy) (client Client, method string, err error)
 }
 
-var (
-	// ErrClientSecretNotRegistered is returned when the client has no secret registered to check against.
-	ErrClientSecretNotRegistered = errors.New("error occurred checking the client secret: the client is not registered with a secret")
-
-	// ErrClientSecretExpired is returned when the client's secret has passed the expiry recorded at registration.
-	ErrClientSecretExpired = errors.New("error occurred checking the client secret: the client secret has expired")
-)
-
 // AuthenticateClient authenticates client requests using the configured strategy returned by the oauth2.Configurator
 // function GetClientAuthenticationStrategy, if nil it uses `oauth2.DefaultClientAuthenticationStrategy`.
 func (f *Fosite) AuthenticateClient(ctx context.Context, r *http.Request, form url.Values) (client Client, method string, err error) {
@@ -166,8 +158,6 @@ func clientAuthenticationBasicChallenge(realm string) string {
 
 	return "Basic realm=" + challengeQuotedString(realm)
 }
-
-const defaultClientAuthenticationRealm = "oauth2"
 
 // CompareClientSecret compares a raw secret input from a client to the registered client secret. If the secret is valid
 // it returns nil, otherwise it returns an error. The ErrClientSecretNotRegistered error indicates the ClientSecret

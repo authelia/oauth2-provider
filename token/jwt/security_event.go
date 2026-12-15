@@ -20,128 +20,6 @@ import (
 	jjson "authelia.com/provider/jose/json"
 )
 
-const (
-	// SecurityEventTypeCAEPSessionRevoked is the event type URI of the CAEP session revoked security event.
-	SecurityEventTypeCAEPSessionRevoked = "https://schemas.openid.net/secevent/caep/event-type/session-revoked"
-	// SecurityEventTypeCAEPTokenClaimsChange is the event type URI of the CAEP token claims change security event.
-	SecurityEventTypeCAEPTokenClaimsChange = "https://schemas.openid.net/secevent/caep/event-type/token-claims-change" //nolint:gosec // G101: event type URI, not a credential.
-	// SecurityEventTypeCAEPCredentialChange is the event type URI of the CAEP credential change security event.
-	SecurityEventTypeCAEPCredentialChange = "https://schemas.openid.net/secevent/caep/event-type/credential-change" //nolint:gosec // G101: event type URI, not a credential.
-	// SecurityEventTypeCAEPAssuranceLevelChange is the event type URI of the CAEP assurance level change security event.
-	SecurityEventTypeCAEPAssuranceLevelChange = "https://schemas.openid.net/secevent/caep/event-type/assurance-level-change" //nolint:gosec // G101: event type URI, not a credential.
-	// SecurityEventTypeCAEPDeviceComplianceChange is the event type URI of the CAEP device compliance change security event.
-	SecurityEventTypeCAEPDeviceComplianceChange = "https://schemas.openid.net/secevent/caep/event-type/device-compliance-change"
-	// SecurityEventTypeCAEPSessionEstablished is the event type URI of the CAEP session established security event.
-	SecurityEventTypeCAEPSessionEstablished = "https://schemas.openid.net/secevent/caep/event-type/session-established"
-	// SecurityEventTypeCAEPSessionPresented is the event type URI of the CAEP session presented security event.
-	SecurityEventTypeCAEPSessionPresented = "https://schemas.openid.net/secevent/caep/event-type/session-presented"
-	// SecurityEventTypeCAEPRiskLevelChange is the event type URI of the CAEP risk level change security event.
-	SecurityEventTypeCAEPRiskLevelChange = "https://schemas.openid.net/secevent/caep/event-type/risk-level-change"
-	// SecurityEventTypeSSFVerification is the event type URI of the SSF verification security event.
-	SecurityEventTypeSSFVerification = "https://schemas.openid.net/secevent/ssf/event-type/verification"
-	// SecurityEventTypeSSFStreamUpdated is the event type URI of the SSF stream updated security event.
-	SecurityEventTypeSSFStreamUpdated = "https://schemas.openid.net/secevent/ssf/event-type/stream-updated"
-)
-
-// The initiating_entity values (CAEP 1.0 §2).
-const (
-	// SecurityEventInitiatingEntityAdmin means an administrative action triggered the event (CAEP 1.0 §2).
-	SecurityEventInitiatingEntityAdmin = "admin"
-	// SecurityEventInitiatingEntityUser means an end-user action triggered the event (CAEP 1.0 §2).
-	SecurityEventInitiatingEntityUser = "user"
-	// SecurityEventInitiatingEntityPolicy means a policy evaluation triggered the event (CAEP 1.0 §2).
-	SecurityEventInitiatingEntityPolicy = "policy"
-	// SecurityEventInitiatingEntitySystem means a system or platform assertion triggered the event (CAEP 1.0 §2).
-	SecurityEventInitiatingEntitySystem = "system"
-)
-
-// The credential_type values (CAEP 1.0 §3.3.1). The set is open to any other value the Transmitter and the Receiver
-// both support.
-const (
-	// CAEPCredentialTypePassword is the credential_type value for a password (CAEP 1.0 §3.3.1).
-	CAEPCredentialTypePassword = "password"
-	// CAEPCredentialTypePIN is the credential_type value for a PIN (CAEP 1.0 §3.3.1).
-	CAEPCredentialTypePIN = "pin"
-	// CAEPCredentialTypeX509 is the credential_type value for an X.509 certificate (CAEP 1.0 §3.3.1).
-	CAEPCredentialTypeX509 = "x509"
-	// CAEPCredentialTypeFIDO2Platform is the credential_type value for a FIDO2 platform authenticator (CAEP 1.0
-	// §3.3.1).
-	CAEPCredentialTypeFIDO2Platform = "fido2-platform"
-	// CAEPCredentialTypeFIDO2Roaming is the credential_type value for a FIDO2 roaming authenticator (CAEP 1.0 §3.3.1).
-	CAEPCredentialTypeFIDO2Roaming = "fido2-roaming"
-	// CAEPCredentialTypeFIDOU2F is the credential_type value for a FIDO U2F authenticator (CAEP 1.0 §3.3.1).
-	CAEPCredentialTypeFIDOU2F = "fido-u2f"
-	// CAEPCredentialTypeVerifiableCredential is the credential_type value for a verifiable credential (CAEP 1.0
-	// §3.3.1).
-	CAEPCredentialTypeVerifiableCredential = "verifiable-credential" //nolint:gosec // G101: credential type name, not a credential.
-	// CAEPCredentialTypePhoneVoice is the credential_type value for a phone voice call (CAEP 1.0 §3.3.1).
-	CAEPCredentialTypePhoneVoice = "phone-voice"
-	// CAEPCredentialTypePhoneSMS is the credential_type value for a phone text message (CAEP 1.0 §3.3.1).
-	CAEPCredentialTypePhoneSMS = "phone-sms"
-	// CAEPCredentialTypeApp is the credential_type value for an application (CAEP 1.0 §3.3.1).
-	CAEPCredentialTypeApp = "app"
-)
-
-// The change_type values (CAEP 1.0 §3.3.1).
-const (
-	// CAEPChangeTypeCreate is the change_type value for a credential that was created (CAEP 1.0 §3.3.1).
-	CAEPChangeTypeCreate = "create"
-	// CAEPChangeTypeRevoke is the change_type value for a credential that was revoked (CAEP 1.0 §3.3.1).
-	CAEPChangeTypeRevoke = "revoke"
-	// CAEPChangeTypeUpdate is the change_type value for a credential that was updated (CAEP 1.0 §3.3.1).
-	CAEPChangeTypeUpdate = "update"
-	// CAEPChangeTypeDelete is the change_type value for a credential that was deleted (CAEP 1.0 §3.3.1).
-	CAEPChangeTypeDelete = "delete"
-)
-
-// The change_direction values (CAEP 1.0 §3.4.1).
-const (
-	// CAEPChangeDirectionIncrease is the change_direction value for an assurance level that increased (CAEP 1.0 §3.4.1).
-	CAEPChangeDirectionIncrease = "increase"
-	// CAEPChangeDirectionDecrease is the change_direction value for an assurance level that decreased (CAEP 1.0 §3.4.1).
-	CAEPChangeDirectionDecrease = "decrease"
-)
-
-// The device compliance status values (CAEP 1.0 §3.5.1).
-const (
-	// CAEPDeviceComplianceCompliant is the status value for a device that is compliant (CAEP 1.0 §3.5.1).
-	CAEPDeviceComplianceCompliant = "compliant"
-	// CAEPDeviceComplianceNotCompliant is the status value for a device that is not compliant (CAEP 1.0 §3.5.1).
-	CAEPDeviceComplianceNotCompliant = "not-compliant"
-)
-
-// The risk level values (CAEP 1.0 §3.8.1).
-const (
-	// CAEPRiskLevelLow is the risk level value 'LOW' (CAEP 1.0 §3.8.1).
-	CAEPRiskLevelLow = "LOW"
-	// CAEPRiskLevelMedium is the risk level value 'MEDIUM' (CAEP 1.0 §3.8.1).
-	CAEPRiskLevelMedium = "MEDIUM"
-	// CAEPRiskLevelHigh is the risk level value 'HIGH' (CAEP 1.0 §3.8.1).
-	CAEPRiskLevelHigh = "HIGH"
-)
-
-// The stream status values (SSF 1.0 §8.1.2.1).
-const (
-	// SSFStreamStatusEnabled means the Transmitter delivers events on the stream (SSF 1.0 §8.1.2.1).
-	SSFStreamStatusEnabled = "enabled"
-	// SSFStreamStatusPaused means the Transmitter withholds events on the stream and should keep them (SSF 1.0 §8.1.2.1).
-	SSFStreamStatusPaused = "paused"
-	// SSFStreamStatusDisabled means the Transmitter neither delivers nor holds events on the stream (SSF 1.0 §8.1.2.1).
-	SSFStreamStatusDisabled = "disabled"
-)
-
-const (
-	securityEventTypePrefixCAEP = "https://schemas.openid.net/secevent/caep/event-type/"
-
-	claimSecurityEventTimestamp   = "event_timestamp"
-	jsonNull                      = "null"
-	claimSecurityEventReasonAdmin = "reason_admin"
-	claimSecurityEventReasonUser  = "reason_user"
-)
-
-// ErrInvalidSecurityEvent is returned for an event payload that is missing a required claim or has an invalid value.
-var ErrInvalidSecurityEvent = errors.New("invalid security event")
-
 // SecurityEvent is the payload of one event in the events claim of a SET (RFC 8417 §2.2). An event type an application
 // defines describes its primary subject with the 'sub_id' claim of the SET and has no 'subject' member (SSF 1.0
 // §3.1.2). Any other subject member it defines refers to exactly one subject (SSF 1.0 §3.1.4).
@@ -157,8 +35,6 @@ type SecurityEventSubjectValidator interface {
 	// ValidateSubject returns an error when the event must not be about the subject.
 	ValidateSubject(subject *SubjectIdentifier) (err error)
 }
-
-var securityEventTypes = map[string]func() SecurityEvent{}
 
 func init() {
 	registerSecurityEventTypes(
@@ -430,11 +306,11 @@ func isLanguageTag(tag string) bool {
 		return false
 	}
 
-	var unknown language.ValueError
-
 	// RFC 5646 §2.2.9: a well-formed tag whose subtags are not registered is still a language tag.
-	if _, err := language.Parse(tag); err != nil && !errors.As(err, &unknown) {
-		return false
+	if _, err := language.Parse(tag); err != nil {
+		if _, ok := errors.AsType[language.ValueError](err); !ok {
+			return false
+		}
 	}
 
 	return true

@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -20,7 +19,7 @@ import (
 )
 
 func TestDefaultClientRegistrationStrategyNewClient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	secret := oauth2.NewPlainTextClientSecret("the-secret")
@@ -50,7 +49,7 @@ func TestDefaultClientRegistrationStrategyNewClient(t *testing.T) {
 }
 
 func TestDefaultClientRegistrationStrategyPatchClientReplaces(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	secret := oauth2.NewPlainTextClientSecret("the-secret")
@@ -82,7 +81,7 @@ func TestDefaultClientRegistrationStrategyPatchClientReplaces(t *testing.T) {
 }
 
 func TestDefaultClientRegistrationStrategyPatchClientPreservesServerPolicy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	client, err := strategy.NewClient(ctx, "abc", oauth2.NewPlainTextClientSecret("the-secret"), &oauth2.ClientRegistrationMetadata{
@@ -155,7 +154,7 @@ func TestDefaultClientRegistrationStrategyPatchClientPreservesServerPolicy(t *te
 }
 
 func TestDefaultClientRegistrationStrategyPatchClientPreservesEveryUnregisteredField(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	issued := time.Unix(1700000000, 0).UTC()
@@ -220,7 +219,7 @@ func TestDefaultClientRegistrationStrategyPatchClientPreservesEveryUnregisteredF
 }
 
 func TestDefaultClientRegistrationStrategyNewClientDerivesPublic(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	publicClient, err := strategy.NewClient(ctx, "public", nil, &oauth2.ClientRegistrationMetadata{
@@ -243,7 +242,7 @@ func TestDefaultClientRegistrationStrategyNewClientDerivesPublic(t *testing.T) {
 }
 
 func TestDefaultClientRegistrationStrategyPatchClientDoesNotMutateInput(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	client, err := strategy.NewClient(ctx, "abc", oauth2.NewPlainTextClientSecret("the-secret"), &oauth2.ClientRegistrationMetadata{
@@ -271,7 +270,7 @@ func TestDefaultClientRegistrationStrategyPatchClientDoesNotMutateInput(t *testi
 }
 
 func TestDefaultClientRegistrationStrategyPatchClientDerivesPublic(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	client, err := strategy.NewClient(ctx, "abc", oauth2.NewPlainTextClientSecret("s"), &oauth2.ClientRegistrationMetadata{
@@ -297,7 +296,7 @@ func TestDefaultClientRegistrationStrategyPatchClientDerivesPublic(t *testing.T)
 }
 
 func TestDefaultClientRegistrationStrategyMetadataFromClient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	in := &oauth2.ClientRegistrationMetadata{
@@ -322,7 +321,7 @@ func TestDefaultClientRegistrationStrategyMetadataFromClient(t *testing.T) {
 }
 
 func TestDefaultClientRegistrationStrategyRoundTripsRFC8705AndLogoutMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	in := &oauth2.ClientRegistrationMetadata{
@@ -386,7 +385,7 @@ func TestDefaultClientRegistrationStrategyRoundTripsRFC8705AndLogoutMetadata(t *
 }
 
 func TestDefaultClientRegistrationStrategyRejectsForeignClient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	_, err := strategy.PatchClient(ctx, &oauth2.DefaultClient{ID: "abc"}, nil, &oauth2.ClientRegistrationMetadata{})
@@ -397,7 +396,7 @@ func TestDefaultClientRegistrationStrategyRejectsForeignClient(t *testing.T) {
 }
 
 func TestDefaultClientRegistrationStrategyPreservesDefaultMaxAgePresence(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	zero := int64(0)
@@ -436,7 +435,7 @@ func TestDefaultClientRegistrationStrategyPreservesDefaultMaxAgePresence(t *test
 func TestDefaultClientRegistrationStrategyAuthorizationGrantProfilesRoundTrip(t *testing.T) {
 	strategy := NewDefaultClientRegistrationStrategy()
 
-	client, err := strategy.NewClient(context.Background(), "abc", oauth2.NewPlainTextClientSecret("s"), &oauth2.ClientRegistrationMetadata{
+	client, err := strategy.NewClient(t.Context(), "abc", oauth2.NewPlainTextClientSecret("s"), &oauth2.ClientRegistrationMetadata{
 		AuthorizationGrantProfilesSupported: []string{consts.GrantProfileIDJAG},
 	})
 	require.NoError(t, err)
@@ -446,21 +445,21 @@ func TestDefaultClientRegistrationStrategyAuthorizationGrantProfilesRoundTrip(t 
 
 	assert.Equal(t, []string{consts.GrantProfileIDJAG}, registered.GetAuthorizationGrantProfilesSupported())
 
-	metadata, err := strategy.MetadataFromClient(context.Background(), client)
+	metadata, err := strategy.MetadataFromClient(t.Context(), client)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{consts.GrantProfileIDJAG}, metadata.AuthorizationGrantProfilesSupported)
 }
 
 func TestDefaultClientRegistrationStrategyRoundTripsEveryMetadataField(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	strategy := NewDefaultClientRegistrationStrategy()
 
 	in := &oauth2.ClientRegistrationMetadata{}
 
 	value := reflect.ValueOf(in).Elem()
 
-	for i := 0; i < value.NumField(); i++ {
+	for i := range value.NumField() {
 		field := value.Field(i)
 		name := value.Type().Field(i).Name
 
@@ -491,7 +490,6 @@ func TestDefaultClientRegistrationStrategyRoundTripsEveryMetadataField(t *testin
 
 	assert.Equal(t, in, out)
 
-	// RFC 7592 Section 2.2: an update carries every field returned by a read, so a read followed by an update is a no-op.
 	patched, err := strategy.PatchClient(ctx, client, nil, out)
 	require.NoError(t, err)
 

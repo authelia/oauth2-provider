@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -19,8 +18,6 @@ import (
 	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-const fapiCIBATestErrPush = "FAPI-CIBA Profile Section 4.1.1: the push token delivery mode must not be supported"
 
 func TestApplyFAPICIBAProfile(t *testing.T) {
 	testCases := []struct {
@@ -131,7 +128,7 @@ func TestApplyFAPICIBAProfileSigningAlgs(t *testing.T) {
 		ApplyFAPI2SecurityProfile(ciba)
 		ApplyFAPICIBAProfile(ciba)
 
-		ctx := context.Background()
+		ctx := t.Context()
 
 		lists := func(config *oauth2.Config) map[string][]string {
 			return map[string][]string{
@@ -177,7 +174,7 @@ func TestApplyFAPICIBAProfileRemovesRSA15(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			config := &oauth2.Config{
 				EnableRSA15KeyManagement:           true,
 				ClientAssertionEncryptionAlgValues: tc.configured,
@@ -406,7 +403,7 @@ func TestValidateFAPICIBAProfile(t *testing.T) {
 
 			composeFAPI2(t, config, factories...)
 
-			err := ValidateFAPICIBAProfile(context.Background(), config)
+			err := ValidateFAPICIBAProfile(t.Context(), config)
 
 			if len(tc.expected) == 0 {
 				assert.NoError(t, err)
@@ -430,7 +427,7 @@ func TestValidateFAPICIBAProfileWithoutTheProfile(t *testing.T) {
 
 	composeFAPI2(t, config, CIBAFactories()...)
 
-	err := ValidateFAPICIBAProfile(context.Background(), config)
+	err := ValidateFAPICIBAProfile(t.Context(), config)
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "the push token delivery mode must not be supported")

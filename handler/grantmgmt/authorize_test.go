@@ -303,7 +303,6 @@ func TestBindAuthorizeRequestMergeDropsWhatTheClientIsNoLongerAllowed(t *testing
 
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.BindAuthorizeRequest(t.Context(), request)))
 
-	// The scope 'admin' was only approved for a resource the client has since lost, so it is not kept without one.
 	assert.Equal(t, []oauth2.GrantScope{{Scope: "read", Resource: []string{"https://rs1"}}, {Scope: "write", Audience: []string{"https://rs2"}}}, session.GetGrantPermissions().Scopes)
 	assert.Equal(t, oauth2.AuthorizationDetails{bindTestDetailA, bindTestDetailB}, session.GetGrantPermissions().AuthorizationDetails)
 	assert.Equal(t, oauth2.Arguments{"write", "read"}, request.GetGrantedScopes())
@@ -456,19 +455,6 @@ func TestPermissionsFromRequest(t *testing.T) {
 type bindTestPlainSession struct {
 	oauth2.Session
 }
-
-var bindTestStores = []struct {
-	name string
-	new  func() oauth2.GrantManagementStorage
-}{
-	{"MemoryStore", func() oauth2.GrantManagementStorage { return storage.NewMemoryStore() }},
-	{"HydratingMemoryStore", func() oauth2.GrantManagementStorage { return storage.NewHydratingMemoryStore() }},
-}
-
-var (
-	bindTestDetailA = oauth2.AuthorizationDetail{Type: "account", Actions: []string{"read"}}
-	bindTestDetailB = oauth2.AuthorizationDetail{Type: "payment", Actions: []string{"write"}, Extra: map[string]any{"amount": "10"}}
-)
 
 func newBindTestHandler(t *testing.T, store oauth2.GrantManagementStorage, subject string) *Handler {
 	t.Helper()

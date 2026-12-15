@@ -178,7 +178,7 @@ func TestRequestURL(t *testing.T) {
 				r.Header.Set(consts.HeaderXForwardedProto, tc.xfp)
 			}
 
-			assert.Equal(t, tc.want, requestURL(r))
+			assert.Equal(t, tc.want, oauth2.RequestURL(r))
 		})
 	}
 }

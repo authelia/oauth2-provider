@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -130,7 +129,7 @@ func TestAccessToken(t *testing.T) {
 				assert.WithinRange(t, anyInt64ToTime(claims[consts.ClaimIssuedAt]), before, after)
 				assert.WithinRange(t, anyInt64ToTime(claims[consts.ClaimNotBefore]), before, after)
 
-				err = strategy.ValidateAccessToken(context.Background(), tc.r, token)
+				err = strategy.ValidateAccessToken(t.Context(), tc.r, token)
 				if tc.pass {
 					assert.NoError(t, err)
 				} else {
@@ -423,7 +422,6 @@ func TestSplitN(t *testing.T) {
 	assert.Len(t, split3, 3)
 }
 
-// RFC 9068 Section 2.2: the 'client_id' claim is REQUIRED.
 func TestGenerateJWTIncludesClientID(t *testing.T) {
 	config := &oauth2.Config{
 		EnforceJWTProfileAccessTokens: true,
@@ -531,7 +529,6 @@ func TestGenerateJWTDefaultsTheSigningAlgorithm(t *testing.T) {
 	assert.NoError(t, strategy.ValidateAccessToken(t.Context(), r, token))
 }
 
-// RFC 9068 Section 2.1: JWT access tokens MUST be signed.
 func TestGenerateJWTRefusesSigningAlgorithmNone(t *testing.T) {
 	jwks := &jose.JSONWebKeySet{
 		Keys: []jose.JSONWebKey{

@@ -6,53 +6,6 @@ package jwt
 
 import "fmt"
 
-const (
-	// SecurityEventTypeRISCAccountCredentialChangeRequired is the event type URI of the RISC account credential change
-	// required security event.
-	SecurityEventTypeRISCAccountCredentialChangeRequired = "https://schemas.openid.net/secevent/risc/event-type/account-credential-change-required" //nolint:gosec // G101: event type URI, not a credential.
-	// SecurityEventTypeRISCAccountPurged is the event type URI of the RISC account purged security event.
-	SecurityEventTypeRISCAccountPurged = "https://schemas.openid.net/secevent/risc/event-type/account-purged"
-	// SecurityEventTypeRISCAccountDisabled is the event type URI of the RISC account disabled security event.
-	SecurityEventTypeRISCAccountDisabled = "https://schemas.openid.net/secevent/risc/event-type/account-disabled"
-	// SecurityEventTypeRISCAccountEnabled is the event type URI of the RISC account enabled security event.
-	SecurityEventTypeRISCAccountEnabled = "https://schemas.openid.net/secevent/risc/event-type/account-enabled"
-	// SecurityEventTypeRISCIdentifierChanged is the event type URI of the RISC identifier changed security event.
-	SecurityEventTypeRISCIdentifierChanged = "https://schemas.openid.net/secevent/risc/event-type/identifier-changed"
-	// SecurityEventTypeRISCIdentifierRecycled is the event type URI of the RISC identifier recycled security event.
-	SecurityEventTypeRISCIdentifierRecycled = "https://schemas.openid.net/secevent/risc/event-type/identifier-recycled"
-	// SecurityEventTypeRISCCredentialCompromise is the event type URI of the RISC credential compromise security event.
-	SecurityEventTypeRISCCredentialCompromise = "https://schemas.openid.net/secevent/risc/event-type/credential-compromise" //nolint:gosec // G101: event type URI, not a credential.
-	// SecurityEventTypeRISCOptIn is the event type URI of the RISC opt in security event.
-	SecurityEventTypeRISCOptIn = "https://schemas.openid.net/secevent/risc/event-type/opt-in"
-	// SecurityEventTypeRISCOptOutInitiated is the event type URI of the RISC opt out initiated security event.
-	SecurityEventTypeRISCOptOutInitiated = "https://schemas.openid.net/secevent/risc/event-type/opt-out-initiated"
-	// SecurityEventTypeRISCOptOutCancelled is the event type URI of the RISC opt out cancelled security event.
-	SecurityEventTypeRISCOptOutCancelled = "https://schemas.openid.net/secevent/risc/event-type/opt-out-cancelled"
-	// SecurityEventTypeRISCOptOutEffective is the event type URI of the RISC opt out effective security event.
-	SecurityEventTypeRISCOptOutEffective = "https://schemas.openid.net/secevent/risc/event-type/opt-out-effective"
-	// SecurityEventTypeRISCRecoveryActivated is the event type URI of the RISC recovery activated security event.
-	SecurityEventTypeRISCRecoveryActivated = "https://schemas.openid.net/secevent/risc/event-type/recovery-activated"
-	// SecurityEventTypeRISCRecoveryInformationChanged is the event type URI of the RISC recovery information changed
-	// security event.
-	SecurityEventTypeRISCRecoveryInformationChanged = "https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed"
-	// SecurityEventTypeRISCSessionsRevoked is the event type URI of the RISC sessions revoked security event. A SET of
-	// this event type is refused (RISC 1.0 §2.11), other than by a Receiver that validates with
-	// ValidateSecurityEventReceiver.
-	//
-	// Deprecated: use SecurityEventTypeCAEPSessionRevoked.
-	SecurityEventTypeRISCSessionsRevoked = "https://schemas.openid.net/secevent/risc/event-type/sessions-revoked"
-)
-
-// The account-disabled reason values (RISC 1.0 §2.3).
-const (
-	// RISCAccountDisabledReasonHijacking is the reason value for an account that was disabled because it was hijacked
-	// (RISC 1.0 §2.3).
-	RISCAccountDisabledReasonHijacking = "hijacking"
-	// RISCAccountDisabledReasonBulkAccount is the reason value for an account that was disabled as a bulk account
-	// (RISC 1.0 §2.3).
-	RISCAccountDisabledReasonBulkAccount = "bulk-account"
-)
-
 func init() {
 	registerSecurityEventTypes(
 		func() SecurityEvent { return &RISCAccountCredentialChangeRequired{} },

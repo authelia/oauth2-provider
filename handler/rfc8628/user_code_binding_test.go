@@ -20,7 +20,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// RFC 8628 Section 3.2: the end-user code is unique per grant.
 func TestDeviceCodeTokenHandlerRejectsApprovalOwnedByAnotherDeviceCode(t *testing.T) {
 	for name, newStore := range userCodeBindingStores() {
 		t.Run(name, func(t *testing.T) {

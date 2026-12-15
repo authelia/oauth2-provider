@@ -14,14 +14,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// The descriptions of a SetError are fixed, and never hold a value of the SET.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8935#section-2.4
-var (
-	errStreamEventSubject = &SetError{Code: SetErrorInvalidRequest, Description: "The subject of the event is not the stream it was received on."}
-	errVerificationState  = &SetError{Code: SetErrorInvalidState, Description: "The state of the verification event is not the requested one."}
-)
-
 // isStreamEvent returns true for the verification and stream updated event types, which the Receiver handles itself
 // and a stream delivers whatever its 'events_delivered'.
 //

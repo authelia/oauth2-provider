@@ -316,15 +316,11 @@ func TestUserAuthorizeHandlerConcurrentDecisionsKeepTheFirst(t *testing.T) {
 			)
 
 			for i, submission := range submissions {
-				wg.Add(1)
-
-				go func() {
-					defer wg.Done()
-
+				wg.Go(func() {
 					<-start
 
 					errs[i] = handler.PopulateRFC8628UserAuthorizeEndpointResponse(t.Context(), submission, oauth2.NewRFC8628UserAuthorizeResponse())
-				}()
+				})
 			}
 
 			close(start)
@@ -352,7 +348,6 @@ func TestUserAuthorizeHandlerConcurrentDecisionsKeepTheFirst(t *testing.T) {
 	}
 }
 
-// RFC 8628 Section 3.3: the user agent contributes only the user code.
 func TestUserAuthorizeHandlerKeepsOnlyTheUserCodeOfTheUserAgent(t *testing.T) {
 	testCases := []struct {
 		name     string

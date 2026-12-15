@@ -167,7 +167,6 @@ func TestNewRPInitiatedLogoutRequest_RejectsNotYetValidIDTokenHint(t *testing.T)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 }
 
-// FAPI 2.0 Security Profile Section 5.3.2.1.
 func TestNewRPInitiatedLogoutRequest_AcceptsIDTokenHintIssuedWithinTheClockSkew(t *testing.T) {
 	client := &oauth2.DefaultClient{ID: "test-client"}
 	f, jwtStrategy, _ := newLogoutProviderWithJWT(t, client)
@@ -581,5 +580,3 @@ func newLogoutProvider(t *testing.T, clients ...oauth2.Client) *oauth2.Fosite {
 func newLogoutGet(query url.Values) *http.Request {
 	return httptest.NewRequest(http.MethodGet, "https://op.example/logout?"+query.Encode(), nil)
 }
-
-const scriptClientID = "script-client"

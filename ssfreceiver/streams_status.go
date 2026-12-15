@@ -16,11 +16,6 @@ import (
 	"authelia.com/provider/oauth2/internal/ssfjson"
 )
 
-const (
-	streamMemberStatus = "status"
-	streamMemberReason = "reason"
-)
-
 // StreamStatus is the status of a stream as a Transmitter returns it. A member which is null is absent, and a member
 // that is not understood is ignored. A repeated member or one of the wrong type is an error.
 //

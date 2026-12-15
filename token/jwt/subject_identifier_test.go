@@ -15,15 +15,6 @@ import (
 	. "authelia.com/provider/oauth2/token/jwt"
 )
 
-func mustSubject(t *testing.T, s *SubjectIdentifier, err error) *SubjectIdentifier {
-	t.Helper()
-
-	require.NoError(t, err)
-	require.NotNil(t, s)
-
-	return s
-}
-
 func TestSubjectIdentifier(t *testing.T) {
 	email := func() *SubjectIdentifier {
 		return &SubjectIdentifier{Format: SubjectIdentifierFormatEmail, Email: "user@example.com"}
@@ -674,4 +665,13 @@ func TestSubjectIdentifierMarshalOnlyFormatMembers(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, string(data), "leak@example.com")
 	})
+}
+
+func mustSubject(t *testing.T, s *SubjectIdentifier, err error) *SubjectIdentifier {
+	t.Helper()
+
+	require.NoError(t, err)
+	require.NotNil(t, s)
+
+	return s
 }

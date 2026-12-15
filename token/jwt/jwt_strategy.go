@@ -66,19 +66,6 @@ type StrategyConfig interface {
 	ClientJWKSFetcherStrategyProvider
 }
 
-var errNoIssuer = errors.New("no issuer is configured")
-
-const (
-	// DefaultJWEPBES2CountMinimum is the default smallest accepted 'p2c' header value of a JWE using a password based
-	// key algorithm.
-	DefaultJWEPBES2CountMinimum = 200000
-
-	// DefaultJWEPBES2CountMaximum is the default largest accepted 'p2c' header value of a JWE using a password based
-	// key algorithm. The value is chosen by the sender and sets the number of PBKDF2 iterations performed before the
-	// JWE can be authenticated, so it is bounded to limit the work a party that is not yet authenticated can cause.
-	DefaultJWEPBES2CountMaximum = 600000
-)
-
 // JWEPBES2CountProvider is optionally implemented by a StrategyConfig to bound the 'p2c' header value of a JWE using a
 // password based key algorithm. A value of zero or less selects DefaultJWEPBES2CountMinimum or
 // DefaultJWEPBES2CountMaximum respectively. The JOSE implementation rejects values above 1,000,000 regardless.

@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -70,8 +69,8 @@ func TestComposeAcceptsAValueCommonStrategy(t *testing.T) {
 	require.Nil(t, recovered)
 	require.NotNil(t, provider)
 
-	assert.Len(t, config.GetRFC7591ClientRegistrationEndpointHandlers(context.Background()), 1)
-	assert.Len(t, config.GetRFC7592ClientConfigurationEndpointHandlers(context.Background()), 1)
+	assert.Len(t, config.GetRFC7591ClientRegistrationEndpointHandlers(t.Context()), 1)
+	assert.Len(t, config.GetRFC7592ClientConfigurationEndpointHandlers(t.Context()), 1)
 }
 
 func newRFC7591Config() *oauth2.Config {

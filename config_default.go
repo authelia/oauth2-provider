@@ -5,6 +5,7 @@
 package oauth2
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"hash"
@@ -22,28 +23,6 @@ import (
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
-)
-
-const (
-	defaultPARPrefix                      = consts.PrefixRequestURI
-	defaultPARContextLifetime             = 5 * time.Minute
-	defaultBackChannelLogoutLifespan      = 2 * time.Minute
-	defaultBackChannelLogoutConcurrency   = 10
-	defaultDPoPClockSkew                  = 10 * time.Second
-	defaultDPoPProofLifespan              = 10 * time.Second
-	defaultJWTClockSkew                   = 10 * time.Second
-	maxJWTClockSkew                       = 60 * time.Second
-	defaultRequestObjectMaximumLifetime   = 60 * time.Minute
-	defaultAuthorizationDetailsMaxObjects = 32
-	defaultRFC8693MaxActorChainDepth      = 8
-	defaultClaimsParameterMaxLength       = 8192
-	defaultCIBAAuthRequestLifespan        = 5 * time.Minute
-	defaultCIBARequestedExpiryMinimum     = 30 * time.Second
-	defaultCIBARequestedExpiryMaximum     = 30 * time.Minute
-	defaultCIBAPollingInterval            = 5 * time.Second
-	maxCIBALongPollingTimeout             = 30 * time.Second
-	defaultCIBAIDTokenHintMaximumAge      = 24 * time.Hour
-	defaultCIBAMaximumBindingMessageLen   = 64
 )
 
 // Config is the default configuration, implementing the configuration provider interfaces.
@@ -1351,11 +1330,7 @@ func (c *Config) GetSendDebugMessagesToClients(ctx context.Context) bool {
 
 // GetClientAuthenticationRealm returns the ClientAuthenticationRealm, or 'oauth2' when it is unset.
 func (c *Config) GetClientAuthenticationRealm(ctx context.Context) (realm string) {
-	if len(c.ClientAuthenticationRealm) == 0 {
-		return defaultClientAuthenticationRealm
-	}
-
-	return c.ClientAuthenticationRealm
+	return cmp.Or(c.ClientAuthenticationRealm, defaultClientAuthenticationRealm)
 }
 
 // GetRevokeRefreshTokensExplicit returns true if a refresh token should only be revoked explicitly.
@@ -1395,21 +1370,13 @@ func (c *Config) GetBackChannelLogoutTokenStrategy(ctx context.Context) (strateg
 //
 // See: https://openid.net/specs/openid-connect-backchannel-1_0.html#Security
 func (c *Config) GetBackChannelLogoutLifespan(ctx context.Context) (lifespan time.Duration) {
-	if c.BackChannelLogoutLifespan <= 0 {
-		return defaultBackChannelLogoutLifespan
-	}
-
-	return c.BackChannelLogoutLifespan
+	return positiveOr(c.BackChannelLogoutLifespan, defaultBackChannelLogoutLifespan)
 }
 
 // GetBackChannelLogoutConcurrency returns the maximum number of Back-Channel Logout requests delivered concurrently.
 // Defaults to 10.
 func (c *Config) GetBackChannelLogoutConcurrency(ctx context.Context) (n int) {
-	if c.BackChannelLogoutConcurrency <= 0 {
-		return defaultBackChannelLogoutConcurrency
-	}
-
-	return c.BackChannelLogoutConcurrency
+	return positiveOr(c.BackChannelLogoutConcurrency, defaultBackChannelLogoutConcurrency)
 }
 
 // GetAuthorizationServerIdentificationEnabled returns true unless DisableAuthorizationServerIdentification is set.
@@ -1603,21 +1570,13 @@ func (c *Config) GetAuthorizationDetailsTypeHandlers(_ context.Context) map[stri
 // GetAuthorizationDetailsMaxObjects returns the maximum number of RFC 9396 authorization details objects accepted in
 // a single 'authorization_details' parameter. Defaults to 32.
 func (c *Config) GetAuthorizationDetailsMaxObjects(_ context.Context) int {
-	if c.AuthorizationDetailsMaxObjects <= 0 {
-		return defaultAuthorizationDetailsMaxObjects
-	}
-
-	return c.AuthorizationDetailsMaxObjects
+	return positiveOr(c.AuthorizationDetailsMaxObjects, defaultAuthorizationDetailsMaxObjects)
 }
 
 // GetClaimsParameterMaxLength returns the maximum length in bytes of the OpenID Connect 1.0 'claims' request
 // parameter. Defaults to 8192.
 func (c *Config) GetClaimsParameterMaxLength(_ context.Context) int {
-	if c.ClaimsParameterMaxLength <= 0 {
-		return defaultClaimsParameterMaxLength
-	}
-
-	return c.ClaimsParameterMaxLength
+	return positiveOr(c.ClaimsParameterMaxLength, defaultClaimsParameterMaxLength)
 }
 
 // GetClientCredentialsFlowImplicitGrantRequested returns true if the client credentials grant should implicitly grant
@@ -1631,47 +1590,27 @@ func (c *Config) GetClientCredentialsFlowImplicitGrantRequested(_ context.Contex
 //
 // See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2
 func (c *Config) GetAuthorizeCodeLifespan(_ context.Context) time.Duration {
-	if c.AuthorizeCodeLifespan == 0 {
-		return time.Minute * 2
-	}
-
-	return c.AuthorizeCodeLifespan
+	return cmp.Or(c.AuthorizeCodeLifespan, time.Minute*2)
 }
 
 // GetIDTokenLifespan returns how long an id token should be valid. Defaults to one hour.
 func (c *Config) GetIDTokenLifespan(_ context.Context) time.Duration {
-	if c.IDTokenLifespan == 0 {
-		return time.Hour
-	}
-
-	return c.IDTokenLifespan
+	return cmp.Or(c.IDTokenLifespan, time.Hour)
 }
 
 // GetRFC8628CodeLifespan returns the device and user code lifespan. Defaults to ten minutes.
 func (c *Config) GetRFC8628CodeLifespan(_ context.Context) time.Duration {
-	if c.RFC8628CodeLifespan <= 0 {
-		return time.Minute * 10
-	}
-
-	return c.RFC8628CodeLifespan
+	return positiveOr(c.RFC8628CodeLifespan, time.Minute*10)
 }
 
 // GetAccessTokenLifespan returns how long an access token should be valid. Defaults to one hour.
 func (c *Config) GetAccessTokenLifespan(_ context.Context) time.Duration {
-	if c.AccessTokenLifespan == 0 {
-		return time.Hour
-	}
-
-	return c.AccessTokenLifespan
+	return cmp.Or(c.AccessTokenLifespan, time.Hour)
 }
 
 // GetVerifiableCredentialsNonceLifespan returns how long a nonce should be valid. Defaults to one hour.
 func (c *Config) GetVerifiableCredentialsNonceLifespan(_ context.Context) time.Duration {
-	if c.VerifiableCredentialsNonceLifespan == 0 {
-		return time.Hour
-	}
-
-	return c.VerifiableCredentialsNonceLifespan
+	return cmp.Or(c.VerifiableCredentialsNonceLifespan, time.Hour)
 }
 
 // GetDisableRefreshTokenExpirationParameters returns true when the refresh token expiration parameters are disabled.
@@ -1682,20 +1621,12 @@ func (c *Config) GetDisableRefreshTokenExpirationParameters(_ context.Context) (
 // GetRefreshTokenLifespan sets how long a refresh token is going to be valid. Defaults to 30 days. Set to -1 for
 // refresh tokens that never expire.
 func (c *Config) GetRefreshTokenLifespan(_ context.Context) time.Duration {
-	if c.RefreshTokenLifespan == 0 {
-		return time.Hour * 24 * 30
-	}
-
-	return c.RefreshTokenLifespan
+	return cmp.Or(c.RefreshTokenLifespan, time.Hour*24*30)
 }
 
 // GetJWTSecuredAuthorizeResponseModeLifespan returns how long a JWT issued by the JWT Secured Authorize Response Mode should be valid. Defaults to 10 minutes.
 func (c *Config) GetJWTSecuredAuthorizeResponseModeLifespan(_ context.Context) time.Duration {
-	if c.JWTSecuredAuthorizeResponseModeLifespan == 0 {
-		return time.Minute * 10
-	}
-
-	return c.JWTSecuredAuthorizeResponseModeLifespan
+	return cmp.Or(c.JWTSecuredAuthorizeResponseModeLifespan, time.Minute*10)
 }
 
 // GetAuthorizationSignedResponseAlgValues returns the JWS algorithms which may sign a JWT Secured Authorization Response
@@ -1712,11 +1643,7 @@ func (c *Config) GetIntrospectionSignedResponseAlgValues(_ context.Context) []st
 
 // GetBCryptCost returns the bcrypt cost factor. Defaults to 12.
 func (c *Config) GetBCryptCost(_ context.Context) int {
-	if c.HashCost == 0 {
-		return DefaultBCryptWorkFactor
-	}
-
-	return c.HashCost
+	return cmp.Or(c.HashCost, DefaultBCryptWorkFactor)
 }
 
 // GetEnableRSA15KeyManagement returns true if the 'RSA1_5' JWE key management algorithm is permitted.
@@ -1726,20 +1653,12 @@ func (c *Config) GetEnableRSA15KeyManagement(_ context.Context) bool {
 
 // GetJWEPBES2CountMinimum returns JWEPBES2CountMinimum if positive. Defaults to jwt.DefaultJWEPBES2CountMinimum.
 func (c *Config) GetJWEPBES2CountMinimum(_ context.Context) int {
-	if c.JWEPBES2CountMinimum <= 0 {
-		return jwt.DefaultJWEPBES2CountMinimum
-	}
-
-	return c.JWEPBES2CountMinimum
+	return positiveOr(c.JWEPBES2CountMinimum, jwt.DefaultJWEPBES2CountMinimum)
 }
 
 // GetJWEPBES2CountMaximum returns JWEPBES2CountMaximum if positive. Defaults to jwt.DefaultJWEPBES2CountMaximum.
 func (c *Config) GetJWEPBES2CountMaximum(_ context.Context) int {
-	if c.JWEPBES2CountMaximum <= 0 {
-		return jwt.DefaultJWEPBES2CountMaximum
-	}
-
-	return c.JWEPBES2CountMaximum
+	return positiveOr(c.JWEPBES2CountMaximum, jwt.DefaultJWEPBES2CountMaximum)
 }
 
 // GetJWKSFetcherStrategy returns the jwt.JWKSFetcherStrategy.
@@ -1768,11 +1687,7 @@ func (c *Config) GetClientJWKSFetcherStrategy(ctx context.Context, client any) j
 
 // GetTokenEntropy returns the entropy of the "message" part of a HMAC Token. Defaults to 32.
 func (c *Config) GetTokenEntropy(_ context.Context) int {
-	if c.TokenEntropy == 0 {
-		return 32
-	}
-
-	return c.TokenEntropy
+	return cmp.Or(c.TokenEntropy, 32)
 }
 
 // GetPublicClientIdentityChecker returns the checker to check if an authorization request assures the identity of a
@@ -1812,11 +1727,7 @@ func (c *Config) GetRefreshTokenOnlineScopes(_ context.Context) (scopes []string
 
 // GetMinParameterEntropy returns MinParameterEntropy if set. Defaults to oauth2.MinParameterEntropy.
 func (c *Config) GetMinParameterEntropy(_ context.Context) int {
-	if c.MinParameterEntropy == 0 {
-		return MinParameterEntropy
-	}
-
-	return c.MinParameterEntropy
+	return cmp.Or(c.MinParameterEntropy, MinParameterEntropy)
 }
 
 // GetJWTMaxDuration specified the maximum amount of allowed `exp` time for a JWT. It compares
@@ -1824,11 +1735,7 @@ func (c *Config) GetMinParameterEntropy(_ context.Context) int {
 //
 // Defaults to a day.
 func (c *Config) GetJWTMaxDuration(_ context.Context) time.Duration {
-	if c.GrantTypeJWTBearerMaxDuration == 0 {
-		return time.Hour * 24
-	}
-
-	return c.GrantTypeJWTBearerMaxDuration
+	return cmp.Or(c.GrantTypeJWTBearerMaxDuration, time.Hour*24)
 }
 
 // GetJWTClockSkew returns how far into the future an 'iat' or 'nbf' claim may be in a JWT received from a client.
@@ -1884,20 +1791,12 @@ func (c *Config) GetPushedAuthorizeEndpointHandlers(ctx context.Context) PushedA
 // GetPushedAuthorizeRequestURIPrefix is the request URI prefix. This is
 // usually 'urn:ietf:params:oauth:request_uri:'.
 func (c *Config) GetPushedAuthorizeRequestURIPrefix(ctx context.Context) string {
-	if c.PushedAuthorizeRequestURIPrefix == "" {
-		return defaultPARPrefix
-	}
-
-	return c.PushedAuthorizeRequestURIPrefix
+	return cmp.Or(c.PushedAuthorizeRequestURIPrefix, defaultPARPrefix)
 }
 
 // GetPushedAuthorizeContextLifespan is the lifespan of the short-lived PAR context.
 func (c *Config) GetPushedAuthorizeContextLifespan(ctx context.Context) time.Duration {
-	if c.PushedAuthorizeContextLifespan <= 0 {
-		return defaultPARContextLifetime
-	}
-
-	return c.PushedAuthorizeContextLifespan
+	return positiveOr(c.PushedAuthorizeContextLifespan, defaultPARContextLifetime)
 }
 
 // GetRequirePushedAuthorizationRequests indicates if PAR is enforced. In this mode, a client
@@ -1963,11 +1862,7 @@ func (c *Config) GetRFC8693TokenTypes(ctx context.Context) map[string]RFC8693Tok
 
 // GetRFC8693MaxActorChainDepth returns the maximum number of actors a token issued by Token Exchange may record.
 func (c *Config) GetRFC8693MaxActorChainDepth(ctx context.Context) int {
-	if c.RFC8693MaxActorChainDepth <= 0 {
-		return defaultRFC8693MaxActorChainDepth
-	}
-
-	return c.RFC8693MaxActorChainDepth
+	return positiveOr(c.RFC8693MaxActorChainDepth, defaultRFC8693MaxActorChainDepth)
 }
 
 // GetRFC8693DisableSubjectTokenExpiryCap returns whether a token issued by a token exchange may expire after the
@@ -1984,11 +1879,7 @@ func (c *Config) GetDefaultRFC8693RequestedTokenType(ctx context.Context) string
 
 // GetIDJAGLifespan returns the lifespan of an issued Identity Assertion JWT Authorization Grant.
 func (c *Config) GetIDJAGLifespan(ctx context.Context) (lifespan time.Duration) {
-	if c.IDJAGLifespan <= 0 {
-		return 5 * time.Minute
-	}
-
-	return c.IDJAGLifespan
+	return positiveOr(c.IDJAGLifespan, 5*time.Minute)
 }
 
 // GetIDJAGSingleUse returns true when an Identity Assertion JWT Authorization Grant may only be redeemed once.
@@ -2016,11 +1907,7 @@ func (c *Config) GetRFC8628UserVerificationURL(_ context.Context) string {
 // GetRFC8628TokenPollingInterval returns the interval at which clients should poll for device code grants. Defaults to
 // 10 seconds.
 func (c *Config) GetRFC8628TokenPollingInterval(_ context.Context) time.Duration {
-	if c.RFC8628TokenPollingInterval == 0 {
-		return time.Second * 10
-	}
-
-	return c.RFC8628TokenPollingInterval
+	return cmp.Or(c.RFC8628TokenPollingInterval, time.Second*10)
 }
 
 // GetRFC8628SlowDownLimit returns the number of consecutive 'slow_down' responses after which the device code is
@@ -2069,40 +1956,24 @@ func (c *Config) GetCIBATokenDeliveryModes(_ context.Context) (modes []string) {
 
 // GetCIBAAuthRequestLifespan returns the default CIBA authentication request lifespan. Defaults to 5 minutes.
 func (c *Config) GetCIBAAuthRequestLifespan(_ context.Context) (lifespan time.Duration) {
-	if c.CIBAAuthRequestLifespan <= 0 {
-		return defaultCIBAAuthRequestLifespan
-	}
-
-	return c.CIBAAuthRequestLifespan
+	return positiveOr(c.CIBAAuthRequestLifespan, defaultCIBAAuthRequestLifespan)
 }
 
 // GetCIBARequestedExpiryMinimum returns the minimum accepted 'requested_expiry'. Defaults to 30 seconds.
 func (c *Config) GetCIBARequestedExpiryMinimum(_ context.Context) (minimum time.Duration) {
-	if c.CIBARequestedExpiryMinimum <= 0 {
-		return defaultCIBARequestedExpiryMinimum
-	}
-
-	return c.CIBARequestedExpiryMinimum
+	return positiveOr(c.CIBARequestedExpiryMinimum, defaultCIBARequestedExpiryMinimum)
 }
 
 // GetCIBARequestedExpiryMaximum returns the maximum accepted 'requested_expiry'. Defaults to 30 minutes.
 func (c *Config) GetCIBARequestedExpiryMaximum(_ context.Context) (maximum time.Duration) {
-	if c.CIBARequestedExpiryMaximum <= 0 {
-		return defaultCIBARequestedExpiryMaximum
-	}
-
-	return c.CIBARequestedExpiryMaximum
+	return positiveOr(c.CIBARequestedExpiryMaximum, defaultCIBARequestedExpiryMaximum)
 }
 
 // GetCIBAPollingInterval returns the minimum CIBA polling interval. Defaults to 5 seconds.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.3
 func (c *Config) GetCIBAPollingInterval(_ context.Context) (interval time.Duration) {
-	if c.CIBAPollingInterval <= 0 {
-		return defaultCIBAPollingInterval
-	}
-
-	return c.CIBAPollingInterval
+	return positiveOr(c.CIBAPollingInterval, defaultCIBAPollingInterval)
 }
 
 // GetCIBALongPollingTimeout returns how long the token endpoint holds a CIBA poll open. Defaults to 0 (disabled) and
@@ -2156,11 +2027,7 @@ func (c *Config) GetCIBARequireOpenIDScope(_ context.Context) (require bool) {
 
 // GetCIBAIDTokenHintMaximumAge returns how long past its expiry an 'id_token_hint' is accepted. Defaults to 24 hours.
 func (c *Config) GetCIBAIDTokenHintMaximumAge(_ context.Context) (age time.Duration) {
-	if c.CIBAIDTokenHintMaximumAge <= 0 {
-		return defaultCIBAIDTokenHintMaximumAge
-	}
-
-	return c.CIBAIDTokenHintMaximumAge
+	return positiveOr(c.CIBAIDTokenHintMaximumAge, defaultCIBAIDTokenHintMaximumAge)
 }
 
 // GetCIBARequireBindingMessage returns true if the 'binding_message' parameter is required. Defaults to true.
@@ -2170,11 +2037,7 @@ func (c *Config) GetCIBARequireBindingMessage(_ context.Context) (require bool) 
 
 // GetCIBAMaximumBindingMessageLength returns the maximum 'binding_message' length. Defaults to 64.
 func (c *Config) GetCIBAMaximumBindingMessageLength(_ context.Context) (length int) {
-	if c.CIBAMaximumBindingMessageLength <= 0 {
-		return defaultCIBAMaximumBindingMessageLen
-	}
-
-	return c.CIBAMaximumBindingMessageLength
+	return positiveOr(c.CIBAMaximumBindingMessageLength, defaultCIBAMaximumBindingMessageLen)
 }
 
 // GetCIBARequireRequestContext returns true if the 'request_context' parameter is required.
@@ -2489,30 +2352,14 @@ func algorithmStrings[T ~string](values []T) []string {
 	return out
 }
 
-var (
-	defaultRFC7523AssertionSigningAlgValues = []string{"HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
-
-	defaultIDJAGRedeemSigningAlgValues = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
-
-	defaultRFC7591TrustedIssuerSigningAlgValues = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
-)
-
 // GetDPoPClockSkew returns the tolerance allowed when judging the 'iat' claim of a DPoP proof. Defaults to 10 seconds.
 func (c *Config) GetDPoPClockSkew(ctx context.Context) (skew time.Duration) {
-	if c.DPoPClockSkew <= 0 {
-		return defaultDPoPClockSkew
-	}
-
-	return c.DPoPClockSkew
+	return positiveOr(c.DPoPClockSkew, defaultDPoPClockSkew)
 }
 
 // GetDPoPProofLifespan returns how long a DPoP proof remains valid after its 'iat' claim. Defaults to 10 seconds.
 func (c *Config) GetDPoPProofLifespan(ctx context.Context) (lifespan time.Duration) {
-	if c.DPoPProofLifespan <= 0 {
-		return defaultDPoPProofLifespan
-	}
-
-	return c.DPoPProofLifespan
+	return positiveOr(c.DPoPProofLifespan, defaultDPoPProofLifespan)
 }
 
 // GetDPoPNonceRequired returns true if a server nonce is required in DPoP proofs.
@@ -2522,11 +2369,7 @@ func (c *Config) GetDPoPNonceRequired(ctx context.Context) (required bool) {
 
 // GetDPoPNonceLifespan returns the lifespan of issued DPoP server nonces. Defaults to one hour.
 func (c *Config) GetDPoPNonceLifespan(ctx context.Context) (lifespan time.Duration) {
-	if c.DPoPNonceLifespan <= 0 {
-		return time.Hour
-	}
-
-	return c.DPoPNonceLifespan
+	return positiveOr(c.DPoPNonceLifespan, time.Hour)
 }
 
 // GetDPoPNonceStateless returns true if DPoP server nonces are stateless.
@@ -2763,6 +2606,106 @@ func (c *Config) GetRFC7591ClientRegistrationScopes(ctx context.Context) (scopes
 	return c.RFC7591ClientRegistrationScopes
 }
 
+// GetTokenEndpointAuthMethods returns the client authentication methods accepted at the token endpoint, or nil when
+// not configured.
+func (c *Config) GetTokenEndpointAuthMethods(ctx context.Context) (methods []string) {
+	return c.TokenEndpointAuthMethods
+}
+
+// GetRevocationEndpointAuthMethods returns the client authentication methods accepted at the revocation endpoint, or
+// nil when not configured.
+func (c *Config) GetRevocationEndpointAuthMethods(ctx context.Context) (methods []string) {
+	return c.RevocationEndpointAuthMethods
+}
+
+// GetIntrospectionEndpointAuthMethods returns the client authentication methods accepted at the introspection
+// endpoint, or nil when not configured.
+func (c *Config) GetIntrospectionEndpointAuthMethods(ctx context.Context) (methods []string) {
+	return c.IntrospectionEndpointAuthMethods
+}
+
+// GetRevocationEndpointAuthSigningAlgValues returns the JWS algorithms accepted for a client assertion at the
+// revocation endpoint, or nil when not configured.
+func (c *Config) GetRevocationEndpointAuthSigningAlgValues(ctx context.Context) (algs []string) {
+	return c.RevocationEndpointAuthSigningAlgValues
+}
+
+// GetIntrospectionEndpointAuthSigningAlgValues returns the JWS algorithms accepted for a client assertion at the
+// introspection endpoint, or nil when not configured.
+func (c *Config) GetIntrospectionEndpointAuthSigningAlgValues(ctx context.Context) (algs []string) {
+	return c.IntrospectionEndpointAuthSigningAlgValues
+}
+
+// GetScopesSupported returns the configured 'scopes_supported' values.
+func (c *Config) GetScopesSupported(_ context.Context) (scopes []string) {
+	return c.ScopesSupported
+}
+
+// GetClaimsSupported returns the configured 'claims_supported' values.
+func (c *Config) GetClaimsSupported(_ context.Context) (claims []string) {
+	return c.ClaimsSupported
+}
+
+// GetACRValuesSupported returns the configured 'acr_values_supported' values.
+func (c *Config) GetACRValuesSupported(_ context.Context) (values []string) {
+	return c.ACRValuesSupported
+}
+
+// GetDisplayValuesSupported returns the configured 'display_values_supported' values.
+func (c *Config) GetDisplayValuesSupported(_ context.Context) (values []string) {
+	return c.DisplayValuesSupported
+}
+
+// GetClaimTypesSupported returns the configured 'claim_types_supported' values.
+func (c *Config) GetClaimTypesSupported(_ context.Context) (types []string) {
+	return c.ClaimTypesSupported
+}
+
+// GetSubjectTypesSupported returns the configured 'subject_types_supported' values, defaulting to 'public'.
+func (c *Config) GetSubjectTypesSupported(_ context.Context) (types []string) {
+	if len(c.SubjectTypesSupported) == 0 {
+		return []string{consts.SubjectTypePublic}
+	}
+
+	return c.SubjectTypesSupported
+}
+
+// GetUILocalesSupported returns the configured 'ui_locales_supported' values.
+func (c *Config) GetUILocalesSupported(_ context.Context) (locales []string) {
+	return c.UILocalesSupported
+}
+
+// GetClaimsLocalesSupported returns the configured 'claims_locales_supported' values.
+func (c *Config) GetClaimsLocalesSupported(_ context.Context) (locales []string) {
+	return c.ClaimsLocalesSupported
+}
+
+// GetDiscoveryMetadataHooks returns the configured discovery metadata hooks.
+func (c *Config) GetDiscoveryMetadataHooks(_ context.Context) (hooks []DiscoveryMetadataHook) {
+	return c.DiscoveryMetadataHooks
+}
+
+// GetDiscoveryMetadataSigningStrategy returns the configured strategy which signs the discovery metadata, nil by
+// default.
+func (c *Config) GetDiscoveryMetadataSigningStrategy(_ context.Context) (strategy jwt.Strategy) {
+	return c.DiscoveryMetadataSigningStrategy
+}
+
+// GetServiceDocumentation returns the configured 'service_documentation' URL.
+func (c *Config) GetServiceDocumentation(_ context.Context) (value string) {
+	return c.ServiceDocumentation
+}
+
+// GetOPPolicyURI returns the configured 'op_policy_uri' URL.
+func (c *Config) GetOPPolicyURI(_ context.Context) (value string) {
+	return c.OPPolicyURI
+}
+
+// GetOPTOSURI returns the configured 'op_tos_uri' URL.
+func (c *Config) GetOPTOSURI(_ context.Context) (value string) {
+	return c.OPTOSURI
+}
+
 var (
 	_ jwt.ClientJWKSFetcherStrategyProvider                    = (*Config)(nil)
 	_ jwt.EnableRSA15KeyManagementProvider                     = (*Config)(nil)
@@ -2892,103 +2835,3 @@ var (
 	_ RFC7592ClientConfigurationEndpointHandlersProvider       = (*Config)(nil)
 	_ TokenRequestRedirectURIOptionalProvider                  = (*Config)(nil)
 )
-
-// GetTokenEndpointAuthMethods returns the client authentication methods accepted at the token endpoint, or nil when
-// not configured.
-func (c *Config) GetTokenEndpointAuthMethods(ctx context.Context) (methods []string) {
-	return c.TokenEndpointAuthMethods
-}
-
-// GetRevocationEndpointAuthMethods returns the client authentication methods accepted at the revocation endpoint, or
-// nil when not configured.
-func (c *Config) GetRevocationEndpointAuthMethods(ctx context.Context) (methods []string) {
-	return c.RevocationEndpointAuthMethods
-}
-
-// GetIntrospectionEndpointAuthMethods returns the client authentication methods accepted at the introspection
-// endpoint, or nil when not configured.
-func (c *Config) GetIntrospectionEndpointAuthMethods(ctx context.Context) (methods []string) {
-	return c.IntrospectionEndpointAuthMethods
-}
-
-// GetRevocationEndpointAuthSigningAlgValues returns the JWS algorithms accepted for a client assertion at the
-// revocation endpoint, or nil when not configured.
-func (c *Config) GetRevocationEndpointAuthSigningAlgValues(ctx context.Context) (algs []string) {
-	return c.RevocationEndpointAuthSigningAlgValues
-}
-
-// GetIntrospectionEndpointAuthSigningAlgValues returns the JWS algorithms accepted for a client assertion at the
-// introspection endpoint, or nil when not configured.
-func (c *Config) GetIntrospectionEndpointAuthSigningAlgValues(ctx context.Context) (algs []string) {
-	return c.IntrospectionEndpointAuthSigningAlgValues
-}
-
-// GetScopesSupported returns the configured 'scopes_supported' values.
-func (c *Config) GetScopesSupported(_ context.Context) (scopes []string) {
-	return c.ScopesSupported
-}
-
-// GetClaimsSupported returns the configured 'claims_supported' values.
-func (c *Config) GetClaimsSupported(_ context.Context) (claims []string) {
-	return c.ClaimsSupported
-}
-
-// GetACRValuesSupported returns the configured 'acr_values_supported' values.
-func (c *Config) GetACRValuesSupported(_ context.Context) (values []string) {
-	return c.ACRValuesSupported
-}
-
-// GetDisplayValuesSupported returns the configured 'display_values_supported' values.
-func (c *Config) GetDisplayValuesSupported(_ context.Context) (values []string) {
-	return c.DisplayValuesSupported
-}
-
-// GetClaimTypesSupported returns the configured 'claim_types_supported' values.
-func (c *Config) GetClaimTypesSupported(_ context.Context) (types []string) {
-	return c.ClaimTypesSupported
-}
-
-// GetSubjectTypesSupported returns the configured 'subject_types_supported' values, defaulting to 'public'.
-func (c *Config) GetSubjectTypesSupported(_ context.Context) (types []string) {
-	if len(c.SubjectTypesSupported) == 0 {
-		return []string{consts.SubjectTypePublic}
-	}
-
-	return c.SubjectTypesSupported
-}
-
-// GetUILocalesSupported returns the configured 'ui_locales_supported' values.
-func (c *Config) GetUILocalesSupported(_ context.Context) (locales []string) {
-	return c.UILocalesSupported
-}
-
-// GetClaimsLocalesSupported returns the configured 'claims_locales_supported' values.
-func (c *Config) GetClaimsLocalesSupported(_ context.Context) (locales []string) {
-	return c.ClaimsLocalesSupported
-}
-
-// GetDiscoveryMetadataHooks returns the configured discovery metadata hooks.
-func (c *Config) GetDiscoveryMetadataHooks(_ context.Context) (hooks []DiscoveryMetadataHook) {
-	return c.DiscoveryMetadataHooks
-}
-
-// GetDiscoveryMetadataSigningStrategy returns the configured strategy which signs the discovery metadata, nil by
-// default.
-func (c *Config) GetDiscoveryMetadataSigningStrategy(_ context.Context) (strategy jwt.Strategy) {
-	return c.DiscoveryMetadataSigningStrategy
-}
-
-// GetServiceDocumentation returns the configured 'service_documentation' URL.
-func (c *Config) GetServiceDocumentation(_ context.Context) (value string) {
-	return c.ServiceDocumentation
-}
-
-// GetOPPolicyURI returns the configured 'op_policy_uri' URL.
-func (c *Config) GetOPPolicyURI(_ context.Context) (value string) {
-	return c.OPPolicyURI
-}
-
-// GetOPTOSURI returns the configured 'op_tos_uri' URL.
-func (c *Config) GetOPTOSURI(_ context.Context) (value string) {
-	return c.OPTOSURI
-}

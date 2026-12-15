@@ -74,7 +74,7 @@ func TestEndpointURLsURLs(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, "https://as/register", (&Config{EndpointURLs: urls}).GetRFC7591ClientRegistrationEndpointURL(context.Background()))
+	assert.Equal(t, "https://as/register", (&Config{EndpointURLs: urls}).GetRFC7591ClientRegistrationEndpointURL(t.Context()))
 }
 
 func TestConfigGetAuthorizeCodeLifespan(t *testing.T) {
@@ -162,28 +162,28 @@ func TestConfigBackChannelLogoutNonPositiveFallsBackToDefaults(t *testing.T) {
 func TestConfigMTLS(t *testing.T) {
 	config := &Config{}
 
-	assert.False(t, config.GetMTLSEnabled(context.TODO()))
-	assert.False(t, config.GetMTLSEnforce(context.TODO()))
-	assert.Empty(t, config.GetMTLSClientCertificateHeader(context.TODO()))
-	assert.Empty(t, config.GetMTLSClientCertificateChainHeader(context.TODO()))
-	assert.Nil(t, config.GetMTLSClientCertificateRoots(context.TODO()))
-	assert.Nil(t, config.GetMTLSClientCertificateIntermediates(context.TODO()))
+	assert.False(t, config.GetMTLSEnabled(t.Context()))
+	assert.False(t, config.GetMTLSEnforce(t.Context()))
+	assert.Empty(t, config.GetMTLSClientCertificateHeader(t.Context()))
+	assert.Empty(t, config.GetMTLSClientCertificateChainHeader(t.Context()))
+	assert.Nil(t, config.GetMTLSClientCertificateRoots(t.Context()))
+	assert.Nil(t, config.GetMTLSClientCertificateIntermediates(t.Context()))
 
 	config = &Config{MTLSEnforce: true}
 
-	assert.True(t, config.GetMTLSEnabled(context.TODO()))
-	assert.True(t, config.GetMTLSEnforce(context.TODO()))
+	assert.True(t, config.GetMTLSEnabled(t.Context()))
+	assert.True(t, config.GetMTLSEnforce(t.Context()))
 
 	roots, intermediates := x509.NewCertPool(), x509.NewCertPool()
 
 	config = &Config{MTLSEnabled: true, MTLSEnforce: true, MTLSClientCertificateHeader: "X-Forwarded-Tls-Client-Cert", MTLSClientCertificateChainHeader: "Client-Cert-Chain", MTLSClientCertificateRoots: roots, MTLSClientCertificateIntermediates: intermediates}
 
-	assert.True(t, config.GetMTLSEnabled(context.TODO()))
-	assert.True(t, config.GetMTLSEnforce(context.TODO()))
-	assert.Equal(t, "X-Forwarded-Tls-Client-Cert", config.GetMTLSClientCertificateHeader(context.TODO()))
-	assert.Equal(t, "Client-Cert-Chain", config.GetMTLSClientCertificateChainHeader(context.TODO()))
-	assert.Same(t, roots, config.GetMTLSClientCertificateRoots(context.TODO()))
-	assert.Same(t, intermediates, config.GetMTLSClientCertificateIntermediates(context.TODO()))
+	assert.True(t, config.GetMTLSEnabled(t.Context()))
+	assert.True(t, config.GetMTLSEnforce(t.Context()))
+	assert.Equal(t, "X-Forwarded-Tls-Client-Cert", config.GetMTLSClientCertificateHeader(t.Context()))
+	assert.Equal(t, "Client-Cert-Chain", config.GetMTLSClientCertificateChainHeader(t.Context()))
+	assert.Same(t, roots, config.GetMTLSClientCertificateRoots(t.Context()))
+	assert.Same(t, intermediates, config.GetMTLSClientCertificateIntermediates(t.Context()))
 
 	var provider MTLSConfigProvider
 
@@ -191,7 +191,7 @@ func TestConfigMTLS(t *testing.T) {
 }
 
 func TestConfigRFC7591ClientRegistrationEndpointAudiencesAndScopes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("Defaults", func(t *testing.T) {
 		config := &Config{}
@@ -218,7 +218,7 @@ func TestConfigRFC7591ClientRegistrationEndpointAudiencesAndScopes(t *testing.T)
 }
 
 func TestConfigAllowedIntrospectionScopes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("Defaults", func(t *testing.T) {
 		config := &Config{}
@@ -240,7 +240,7 @@ func TestConfigAllowedIntrospectionScopes(t *testing.T) {
 }
 
 func TestConfigIntrospectionEndpointClientAuthDisabled(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("DefaultsToEnabled", func(t *testing.T) {
 		assert.False(t, (&Config{}).GetIntrospectionEndpointClientAuthDisabled(ctx))
@@ -252,7 +252,7 @@ func TestConfigIntrospectionEndpointClientAuthDisabled(t *testing.T) {
 }
 
 func TestConfigIntrospectionTokenTypeEnabled(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("DefaultsToDisabled", func(t *testing.T) {
 		assert.False(t, (&Config{}).GetIntrospectionTokenTypeEnabled(ctx))
@@ -264,7 +264,7 @@ func TestConfigIntrospectionTokenTypeEnabled(t *testing.T) {
 }
 
 func TestConfigAccessTokenURIQueryParameterEnabled(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("DefaultsToDisabled", func(t *testing.T) {
 		assert.False(t, (&Config{}).GetAccessTokenURIQueryParameterEnabled(ctx))
@@ -391,28 +391,28 @@ func TestConfigJWEPBES2Count(t *testing.T) {
 
 func TestConfigGetAuthorizationDetailsTypeHandlers(t *testing.T) {
 	config := &Config{}
-	assert.Empty(t, config.GetAuthorizationDetailsTypeHandlers(context.Background()))
+	assert.Empty(t, config.GetAuthorizationDetailsTypeHandlers(t.Context()))
 
 	handler := &testAuthorizationDetailsTypeHandler{typ: "a"}
 	config.AuthorizationDetailsTypeHandlers = []AuthorizationDetailsTypeHandler{handler, nil}
 
-	assert.Equal(t, map[string]AuthorizationDetailsTypeHandler{"a": handler}, config.GetAuthorizationDetailsTypeHandlers(context.Background()))
+	assert.Equal(t, map[string]AuthorizationDetailsTypeHandler{"a": handler}, config.GetAuthorizationDetailsTypeHandlers(t.Context()))
 }
 
 func TestConfig_IDJAG(t *testing.T) {
 	config := &Config{}
 
-	assert.Equal(t, 5*time.Minute, config.GetIDJAGLifespan(context.Background()))
-	assert.False(t, config.GetIDJAGSingleUse(context.Background()))
-	assert.Equal(t, time.Duration(0), config.GetIDJAGAccessTokenAllowance(context.Background()))
+	assert.Equal(t, 5*time.Minute, config.GetIDJAGLifespan(t.Context()))
+	assert.False(t, config.GetIDJAGSingleUse(t.Context()))
+	assert.Equal(t, time.Duration(0), config.GetIDJAGAccessTokenAllowance(t.Context()))
 
 	config.IDJAGLifespan = time.Minute
 	config.IDJAGSingleUse = true
 	config.IDJAGAccessTokenAllowance = time.Hour
 
-	assert.Equal(t, time.Minute, config.GetIDJAGLifespan(context.Background()))
-	assert.True(t, config.GetIDJAGSingleUse(context.Background()))
-	assert.Equal(t, time.Hour, config.GetIDJAGAccessTokenAllowance(context.Background()))
+	assert.Equal(t, time.Minute, config.GetIDJAGLifespan(t.Context()))
+	assert.True(t, config.GetIDJAGSingleUse(t.Context()))
+	assert.Equal(t, time.Hour, config.GetIDJAGAccessTokenAllowance(t.Context()))
 }
 
 type testClientRegistrationMetadataStrategy struct{}

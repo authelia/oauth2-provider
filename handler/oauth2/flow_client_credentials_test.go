@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"context"
 	"net/url"
 	"testing"
 	"time"
@@ -22,7 +21,7 @@ import (
 func TestClientCredentialsGrantHandlerSupported(t *testing.T) {
 	h := &ClientCredentialsGrantHandler{}
 
-	assert.Equal(t, []string{consts.GrantTypeClientCredentials}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.GrantTypeClientCredentials}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestClientCredentials_HandleTokenEndpointRequest(t *testing.T) {
@@ -425,8 +424,8 @@ func TestClientCredentialsGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			store := mock.NewMockClientCredentialsGrantStorage(ctrl)
 			strategy := mock.NewMockAccessTokenStrategy(ctrl)
 
-			strategy.EXPECT().GenerateAccessToken(context.Background(), gomock.Any()).Return("abc123.abc", "abc", nil)
-			store.EXPECT().CreateAccessTokenSession(context.Background(), gomock.Any(), gomock.Any()).Return(nil)
+			strategy.EXPECT().GenerateAccessToken(t.Context(), gomock.Any()).Return("abc123.abc", "abc", nil)
+			store.EXPECT().CreateAccessTokenSession(t.Context(), gomock.Any(), gomock.Any()).Return(nil)
 
 			config := &oauth2.Config{
 				AccessTokenLifespan:                         time.Hour,
@@ -460,7 +459,7 @@ func TestClientCredentialsGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 
 			response := oauth2.NewAccessResponse()
 
-			err = handler.PopulateTokenEndpointResponse(context.Background(), tc.have, response)
+			err = handler.PopulateTokenEndpointResponse(t.Context(), tc.have, response)
 
 			assert.NoError(t, err)
 

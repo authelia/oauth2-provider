@@ -6,6 +6,7 @@ package rfc8693_test
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"testing"
 	"time"
@@ -15,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/oauth2"
-	"authelia.com/provider/oauth2/handler/openid"
 	. "authelia.com/provider/oauth2/handler/rfc8693"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
@@ -30,13 +30,7 @@ func TestIDTokenSubjectTokenScope(t *testing.T) {
 
 	client := ownIDTokenClient(store.Clients["my-client"])
 
-	handler := &IDTokenTypeHandler{
-		Config:             cfg,
-		Strategy:           jwtStrategy,
-		IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-		ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-		Storage:            store,
-	}
+	handler := newIDTokenSubjectHandler(cfg, jwtStrategy, store)
 
 	testCases := []struct {
 		name   string
@@ -69,9 +63,7 @@ func TestIDTokenSubjectTokenScope(t *testing.T) {
 				consts.ClaimIssuedAt:       time.Now().Unix(),
 			}
 
-			for k, v := range tc.claims {
-				claims[k] = v
-			}
+			maps.Copy(claims, tc.claims)
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
@@ -198,13 +190,7 @@ func TestSubjectTokenScopeIgnoresTheClientScopeStrategy(t *testing.T) {
 
 	client := &testPermissiveScopeClient{DefaultClient: store.Clients["my-client"].(*oauth2.DefaultClient)}
 
-	idTokenHandler := &IDTokenTypeHandler{
-		Config:             cfg,
-		Strategy:           jwtStrategy,
-		IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-		ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-		Storage:            store,
-	}
+	idTokenHandler := newIDTokenSubjectHandler(cfg, jwtStrategy, store)
 
 	customHandler := &CustomJWTTypeHandler{
 		Config:   cfg,
@@ -254,9 +240,7 @@ func TestSubjectTokenScopeIgnoresTheClientScopeStrategy(t *testing.T) {
 				consts.ClaimIssuedAt:       time.Now().Unix(),
 			}
 
-			for k, v := range tc.claims {
-				claims[k] = v
-			}
+			maps.Copy(claims, tc.claims)
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
@@ -350,20 +334,11 @@ func TestCustomJWTSubjectTokenJTIIsScopedToTheIssuer(t *testing.T) {
 		consts.ClaimIssuedAt:       time.Now().Unix(),
 	})
 
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:     uuid.New().String(),
-			Client: client,
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-				consts.FormParameterSubjectTokenType:   {"urn:spec:jwt"},
-				consts.FormParameterSubjectToken:       {token},
-			},
-			Session: newSpecSession("peter"),
-		},
-	}
+	request := newExchangeRequest(t, client, newSpecSession("peter"), url.Values{
+		consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+		consts.FormParameterSubjectTokenType:   {"urn:spec:jwt"},
+		consts.FormParameterSubjectToken:       {token},
+	})
 
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.PopulateTokenEndpointResponse(t.Context(), request, oauth2.NewAccessResponse())))

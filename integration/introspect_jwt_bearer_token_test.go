@@ -5,7 +5,6 @@
 package integration_test
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -49,7 +48,7 @@ func TestIntrospectJWTBearerTokenSuite(t *testing.T) {
 		assert.Nil(t, err)
 	}
 
-	token, err := client.GetToken(context.Background(), &clients.JWTBearerPayload{
+	token, err := client.GetToken(t.Context(), &clients.JWTBearerPayload{
 		Claims: &jwt.Claims{
 			Issuer:   secondJWTBearerIssuer,
 			Subject:  secondJWTBearerSubject,
@@ -112,7 +111,7 @@ func (s *introspectJWTBearerTokenSuite) SetupTest() {
 }
 
 func (s *introspectJWTBearerTokenSuite) TestSuccessResponseWithMultipleScopesToken() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 
 	scopes := []string{"oauth2", "docker"}
 	token, err := s.getJWTClient().GetToken(ctx, s.clientTokenPayload, scopes)
@@ -132,7 +131,7 @@ func (s *introspectJWTBearerTokenSuite) TestSuccessResponseWithMultipleScopesTok
 }
 
 func (s *introspectJWTBearerTokenSuite) TestUnActiveResponseWithInvalidScopes() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 
 	token, err := s.getJWTClient().GetToken(ctx, s.clientTokenPayload, s.scopes)
 	require.NoError(s.T(), err)
@@ -152,7 +151,7 @@ func (s *introspectJWTBearerTokenSuite) TestUnActiveResponseWithInvalidScopes() 
 }
 
 func (s *introspectJWTBearerTokenSuite) TestSuccessResponseWithoutScopesForIntrospection() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 
 	token, err := s.getJWTClient().GetToken(ctx, s.clientTokenPayload, s.scopes)
 	require.NoError(s.T(), err)
@@ -170,7 +169,7 @@ func (s *introspectJWTBearerTokenSuite) TestSuccessResponseWithoutScopesForIntro
 }
 
 func (s *introspectJWTBearerTokenSuite) TestSuccessResponseWithoutScopes() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 
 	token, err := s.getJWTClient().GetToken(ctx, s.clientTokenPayload, nil)
 	require.NoError(s.T(), err)
@@ -188,7 +187,7 @@ func (s *introspectJWTBearerTokenSuite) TestSuccessResponseWithoutScopes() {
 }
 
 func (s *introspectJWTBearerTokenSuite) TestSubjectHasAccessToScopeButNotInited() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 
 	token, err := s.getJWTClient().GetToken(ctx, s.clientTokenPayload, nil)
 	require.NoError(s.T(), err)
@@ -208,7 +207,7 @@ func (s *introspectJWTBearerTokenSuite) TestSubjectHasAccessToScopeButNotInited(
 }
 
 func (s *introspectJWTBearerTokenSuite) TestTheSameTokenInRequestAndHeader() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	token, err := s.getJWTClient().GetToken(ctx, s.clientTokenPayload, s.scopes)
 	require.NoError(s.T(), err)
 
@@ -225,7 +224,7 @@ func (s *introspectJWTBearerTokenSuite) TestTheSameTokenInRequestAndHeader() {
 }
 
 func (s *introspectJWTBearerTokenSuite) TestUnauthorizedResponseForRequestWithoutAuthorization() {
-	ctx := context.Background()
+	ctx := s.T().Context()
 	token, err := s.getJWTClient().GetToken(ctx, s.clientTokenPayload, s.scopes)
 	require.NoError(s.T(), err)
 

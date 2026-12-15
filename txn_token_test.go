@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -46,7 +45,6 @@ func TestIsTxnTokenType(t *testing.T) {
 	}
 }
 
-// §13.12: a Txn-Token is not a client assertion.
 func TestTxnTokenIsNotAcceptedAsClientAssertion(t *testing.T) {
 	const (
 		clientID = "workload"
@@ -84,7 +82,7 @@ func TestTxnTokenIsNotAcceptedAsClientAssertion(t *testing.T) {
 			consts.FormParameterClientAssertionType: {consts.ClientAssertionTypeJWTBearer},
 		}
 
-		authenticated, _, err := provider.AuthenticateClientWithAuthHandler(context.Background(), new(http.Request), form, config.GetTokenEndpointClientAuthStrategy(context.Background()))
+		authenticated, _, err := provider.AuthenticateClientWithAuthHandler(t.Context(), new(http.Request), form, config.GetTokenEndpointClientAuthStrategy(t.Context()))
 
 		return authenticated, err
 	}
@@ -113,15 +111,13 @@ func TestTxnTokenIsNotAcceptedAsClientAssertion(t *testing.T) {
 		session.SetSubjectToken(map[string]any{consts.ClaimSubject: clientID})
 
 		request := &oauth2.AccessRequest{
-			GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-			Request: oauth2.Request{
-				Client:            client,
-				Session:           session,
-				RequestedScope:    oauth2.Arguments{"trade.stocks"},
-				GrantedScope:      oauth2.Arguments{"trade.stocks"},
-				RequestedAudience: oauth2.Arguments{asIssuer},
-				Form:              url.Values{consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693TxnToken}},
-			},
+			GrantTypes:        oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+			Client:            client,
+			Session:           session,
+			RequestedScope:    oauth2.Arguments{"trade.stocks"},
+			GrantedScope:      oauth2.Arguments{"trade.stocks"},
+			RequestedAudience: oauth2.Arguments{asIssuer},
+			Form:              url.Values{consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693TxnToken}},
 		}
 
 		response := oauth2.NewAccessResponse()

@@ -824,17 +824,6 @@ func TestValidatePromptPublicClientIdentityChecker(t *testing.T) {
 	}
 }
 
-func parse(u string) *url.URL {
-	o, _ := url.Parse(u)
-	return o
-}
-
-type validateClaimsPromptsOnlyConfig struct{}
-
-func (validateClaimsPromptsOnlyConfig) GetAllowedPrompts(_ context.Context) []string { return nil }
-
-func (validateClaimsPromptsOnlyConfig) GetIssuer(_ context.Context) string { return "" }
-
 func TestValidateClaims(t *testing.T) {
 	const (
 		essentialGold = `{"id_token":{"acr":{"essential":true,"values":["gold","silver"]}}}`
@@ -944,3 +933,14 @@ func TestValidateClaims(t *testing.T) {
 		assert.NoError(t, v.ValidateClaims(t.Context(), request))
 	})
 }
+
+func parse(u string) *url.URL {
+	o, _ := url.Parse(u)
+	return o
+}
+
+type validateClaimsPromptsOnlyConfig struct{}
+
+func (validateClaimsPromptsOnlyConfig) GetAllowedPrompts(_ context.Context) []string { return nil }
+
+func (validateClaimsPromptsOnlyConfig) GetIssuer(_ context.Context) string { return "" }

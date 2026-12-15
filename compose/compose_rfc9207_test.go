@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -23,7 +22,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// RFC 9207 Section 2.
 func TestComposeReturnsTheIssuerAuthorizationResponseParameter(t *testing.T) {
 	const (
 		issuer      = "https://as.example.com"
@@ -78,15 +76,15 @@ func TestComposeReturnsTheIssuerAuthorizationResponseParameter(t *testing.T) {
 				consts.FormParameterCodeChallengeMethod: {consts.PKCEChallengeMethodSHA256},
 			}
 
-			requester, err := provider.NewAuthorizeRequest(context.Background(), httptest.NewRequest(http.MethodGet, issuer+"/authorize?"+form.Encode(), nil))
+			requester, err := provider.NewAuthorizeRequest(t.Context(), httptest.NewRequest(http.MethodGet, issuer+"/authorize?"+form.Encode(), nil))
 			require.NoError(t, err)
 
-			responder, err := provider.NewAuthorizeResponse(context.Background(), requester, &oauth2.DefaultSession{Subject: "peter"})
+			responder, err := provider.NewAuthorizeResponse(t.Context(), requester, &oauth2.DefaultSession{Subject: "peter"})
 			require.NoError(t, err)
 
 			rw := httptest.NewRecorder()
 
-			provider.WriteAuthorizeResponse(context.Background(), rw, requester, responder)
+			provider.WriteAuthorizeResponse(t.Context(), rw, requester, responder)
 
 			location, err := url.Parse(rw.Header().Get(consts.HeaderLocation))
 			require.NoError(t, err)

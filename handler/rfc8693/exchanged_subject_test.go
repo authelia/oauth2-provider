@@ -5,11 +5,11 @@
 package rfc8693_test
 
 import (
+	"maps"
 	"net/url"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,13 +29,7 @@ func TestExchangedTokenSubject(t *testing.T) {
 
 	client := ownIDTokenClient(store.Clients["my-client"])
 
-	idTokenHandler := &IDTokenTypeHandler{
-		Config:             cfg,
-		Strategy:           jwtStrategy,
-		IssueStrategy:      &openid.DefaultStrategy{Strategy: jwtStrategy, Config: cfg},
-		ValidationStrategy: &openid.DefaultIDTokenValidationStrategy{Strategy: jwtStrategy},
-		Storage:            store,
-	}
+	idTokenHandler := newIDTokenSubjectHandler(cfg, jwtStrategy, store)
 
 	customHandler := &CustomJWTTypeHandler{
 		Config:   cfg,
@@ -97,24 +91,13 @@ func TestExchangedTokenSubject(t *testing.T) {
 				consts.ClaimIssuedAt:       time.Now().Unix(),
 			}
 
-			for k, v := range tc.claims {
-				claims[k] = v
-			}
+			maps.Copy(claims, tc.claims)
 
-			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:     uuid.New().String(),
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterSubjectTokenType:   {tc.typ},
-						consts.FormParameterSubjectToken:       {createJWT(t.Context(), client, jwtStrategy, claims)},
-						consts.FormParameterRequestedTokenType: {tc.typ},
-					},
-					Session: newSession(tc.seeded),
-				},
-			}
+			request := newExchangeRequest(t, client, newSession(tc.seeded), url.Values{
+				consts.FormParameterSubjectTokenType:   {tc.typ},
+				consts.FormParameterSubjectToken:       {createJWT(t.Context(), client, jwtStrategy, claims)},
+				consts.FormParameterRequestedTokenType: {tc.typ},
+			})
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(tc.handler.HandleTokenEndpointRequest(t.Context(), request)))
 

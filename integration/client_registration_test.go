@@ -6,7 +6,6 @@ package integration_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -128,7 +127,7 @@ func TestClientRegistrationCreationTokenFromTheTokenEndpoint(t *testing.T) {
 }
 
 func TestClientRegistration(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
 		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),

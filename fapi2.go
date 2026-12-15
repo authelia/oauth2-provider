@@ -8,50 +8,8 @@ import (
 	"context"
 	"time"
 
-	"authelia.com/provider/jose"
-
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
-)
-
-const (
-	// FAPI2SecurityProfileMaximumAuthorizeCodeLifespan is the longest lifetime the FAPI 2.0 Security Profile permits
-	// for an authorization code.
-	//
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-	FAPI2SecurityProfileMaximumAuthorizeCodeLifespan = time.Minute
-
-	// FAPI2SecurityProfileMaximumPushedAuthorizeContextLifespan is the longest pushed authorization request lifetime
-	// below the 600 second 'expires_in' the FAPI 2.0 Security Profile requires it to be less than.
-	//
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.2
-	FAPI2SecurityProfileMaximumPushedAuthorizeContextLifespan = 10*time.Minute - time.Second
-
-	// FAPI2SecurityProfileMinimumClockSkew is the shortest time into the future the FAPI 2.0 Security Profile requires
-	// an 'iat' or 'nbf' claim to be accepted.
-	//
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-	FAPI2SecurityProfileMinimumClockSkew = 10 * time.Second
-
-	// FAPI2SecurityProfileMaximumClockSkew is the time into the future beyond which the FAPI 2.0 Security Profile
-	// requires an 'iat' or 'nbf' claim to be rejected.
-	//
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-	FAPI2SecurityProfileMaximumClockSkew = time.Minute
-)
-
-var (
-	// FAPI2SecurityProfileSigningAlgValues are the JWS algorithms the FAPI 2.0 Security Profile permits: PS256, ES256,
-	// and EdDSA using the Ed25519 variant, also identified by the fully-specified Ed25519 of RFC 9864.
-	//
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
-	FAPI2SecurityProfileSigningAlgValues = []string{string(jose.PS256), string(jose.ES256), string(jose.EdDSA), string(jose.Ed25519)}
-
-	// FAPI2SecurityProfileClientAuthMethods are the client authentication methods the FAPI 2.0 Security Profile
-	// permits.
-	//
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-	FAPI2SecurityProfileClientAuthMethods = []string{consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth}
 )
 
 // FAPI2SecurityProfileClient is a client held to the FAPI 2.0 Security Profile at every request it makes, whatever the
@@ -89,8 +47,6 @@ func IsFAPI2SecurityProfile(ctx context.Context, config any) (enabled bool) {
 
 	return ok && p.GetFAPI2SecurityProfile(ctx)
 }
-
-const fapi2SecurityProfileContextKey = ContextKey("fapi2SecurityProfile")
 
 // IsFAPI2SecurityProfileClient returns true if the client is a FAPI2SecurityProfileClient held to the profile.
 func IsFAPI2SecurityProfileClient(client Client) (enabled bool) {

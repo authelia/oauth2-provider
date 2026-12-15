@@ -93,10 +93,8 @@ func TestJWTProfileAccessTokenExchange(t *testing.T) {
 					require.NoError(t, err)
 					require.Len(t, token.Headers, 1)
 
-					// RFC 9068 Section 2.1.
 					assert.Equal(t, consts.JSONWebTokenTypeAccessToken, token.Headers[0].ExtraHeaders[consts.JSONWebTokenHeaderType])
 
-					// RFC 9068 Section 2.2.
 					assert.Equal(t, "peter", claims[consts.ClaimSubject])
 					assert.Equal(t, "https://issuer.example.com", claims[consts.ClaimIssuer])
 					assert.Equal(t, "my-client", claims[consts.ClaimClientIdentifier])
@@ -111,7 +109,6 @@ func TestJWTProfileAccessTokenExchange(t *testing.T) {
 						assert.NotContains(t, claims, consts.ClaimActor)
 					}
 
-					// RFC 9068 Section 2.2.1.
 					if tc.requested != nil {
 						assert.Equal(t, float64(authTime.Unix()), claims[consts.ClaimAuthenticationTime])
 						assert.Equal(t, "gold", claims[consts.ClaimAuthenticationContextClassReference])

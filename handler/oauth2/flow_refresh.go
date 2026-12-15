@@ -467,10 +467,6 @@ func (c *RefreshTokenGrantHandler) rotateRefreshToken(ctx context.Context, reque
 	return c.TokenRevocationStorage.RotateRefreshToken(ctx, request.GetID(), signature)
 }
 
-var errRefreshTokenRotationNotRecorded = oauth2.ErrServerError.
-	WithHint("Misconfigured code lead to an error that prohibited the OAuth 2.0 Framework from processing this request.").
-	WithDebug("The 'oauth2.AccessRequester' must be or embed an '*oauth2.AccessRequest' which 'HandleTokenEndpointRequest' has handled, as it records the refresh token rotation and grace period decisions.")
-
 // recordedRefreshTokenRotation returns the rotation and grace period decisions recorded on the request, which are made
 // once for the presented refresh token.
 //

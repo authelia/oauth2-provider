@@ -21,22 +21,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	introspectFirstCore      = "CoreFirst"
-	introspectFirstStateless = "StatelessFirst"
-	introspectPrefixed       = "Prefixed"
-	introspectUnprefixed     = "Unprefixed"
-	introspectPrefix         = "authelia_%s_"
-	introspectForeignToken   = "foreign-token"
-	introspectJWTShapedToken = "aaa.bbb.ccc"
-	introspectClientID       = "client"
-)
-
-type foreignTokenIntrospectorStore interface {
-	oauth2.Storage
-	hoauth2.CoreStorage
-}
-
 func TestIntrospectForeignTokenReachesTheNextIntrospector(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -153,6 +137,11 @@ func TestIntrospectRevokedJWTIsNotAcceptedByTheStatelessIntrospector(t *testing.
 			}
 		}
 	}
+}
+
+type foreignTokenIntrospectorStore interface {
+	oauth2.Storage
+	hoauth2.CoreStorage
 }
 
 type foreignTokenIntrospector struct {

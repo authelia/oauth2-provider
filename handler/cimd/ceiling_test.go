@@ -15,8 +15,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-const testGrantProfile = "urn:example:profile"
-
 func TestApplyCeilingScope(t *testing.T) {
 	testCases := []struct {
 		name     string

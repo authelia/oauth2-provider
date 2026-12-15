@@ -19,14 +19,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// ClientIDMetadataDocumentSupportedMetadataName is the authorization server metadata name an authorization server
-// which resolves Client ID Metadata Documents publishes with the value true.
-//
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-8
-//
-// Deprecated: use the DraftClientIDMetadataDocumentMetadata.ClientIDMetadataDocumentSupported field.
-const ClientIDMetadataDocumentSupportedMetadataName = consts.DiscoveryClientIDMetadataDocumentSupported
-
 // IsClientIdentifierURL reports whether id is a valid Client Identifier URL.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-3
@@ -52,7 +44,7 @@ func ValidateClientIdentifierURL(id string) (err error) {
 		return errClientIdentifierURL("The client identifier '%s' contains a fragment component.", id)
 	}
 
-	for i := 0; i < len(id); i++ {
+	for i := range len(id) {
 		if id[i] <= ' ' || id[i] > '~' {
 			return errClientIdentifierURL("The client identifier %q contains a character which must be percent-encoded.", id)
 		}
@@ -82,7 +74,7 @@ func ValidateClientIdentifierURL(id string) (err error) {
 		return errClientIdentifierURL("The client identifier '%s' has the path component '/'.", id)
 	}
 
-	for _, segment := range strings.Split(parsed.EscapedPath(), "/") {
+	for segment := range strings.SplitSeq(parsed.EscapedPath(), "/") {
 		var decoded string
 
 		if decoded, err = url.PathUnescape(segment); err != nil {

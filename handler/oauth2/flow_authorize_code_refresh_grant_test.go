@@ -18,7 +18,6 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
-	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -38,22 +37,12 @@ func TestAuthorizeCodeRefreshTokenKeepsTheFullGrant(t *testing.T) {
 		Resource:   []string{calendar, contacts},
 	}
 
-	type grantStore interface {
-		CoreStorage
-		TokenRevocationStorage
-	}
-
-	stores := map[string]func() grantStore{
-		"MemoryStore":          func() grantStore { return storage.NewMemoryStore() },
-		"HydratingMemoryStore": func() grantStore { return storage.NewHydratingMemoryStore() },
-	}
-
-	for name, newStore := range stores {
-		t.Run(name, func(t *testing.T) {
+	for _, s := range memoryStoreCases[serializationStorage]() {
+		t.Run(s.name, func(t *testing.T) {
 			setup := func(t *testing.T) (string, *RefreshTokenGrantHandler) {
 				t.Helper()
 
-				store := newStore()
+				store := s.new()
 				strategy := &hmacshaStrategy
 
 				config := &oauth2.Config{
@@ -113,7 +102,6 @@ func TestAuthorizeCodeRefreshTokenKeepsTheFullGrant(t *testing.T) {
 
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.PopulateTokenEndpointResponse(t.Context(), request, response)))
 
-				// RFC 8707 Section 2.2: the access token is limited to the subset.
 				assert.Equal(t, oauth2.Arguments{cal}, request.GetGrantedAudience())
 				assert.Equal(t, oauth2.Arguments{calendar}, request.GetGrantedResource())
 
@@ -200,17 +188,6 @@ func TestTokenRequestRestrictsTheAudienceToTheNamedTargets(t *testing.T) {
 		Resource:   []string{first, second},
 	}
 
-	type grantStore interface {
-		CoreStorage
-		TokenRevocationStorage
-	}
-
-	stores := map[string]func() grantStore{
-		"MemoryStore":          func() grantStore { return storage.NewMemoryStore() },
-		"HydratingMemoryStore": func() grantStore { return storage.NewHydratingMemoryStore() },
-	}
-
-	// RFC 8707 Section 2.
 	testCases := []struct {
 		name     string
 		audience oauth2.Arguments
@@ -239,11 +216,11 @@ func TestTokenRequestRestrictsTheAudienceToTheNamedTargets(t *testing.T) {
 		},
 	}
 
-	for name, newStore := range stores {
-		t.Run(name, func(t *testing.T) {
+	for _, s := range memoryStoreCases[serializationStorage]() {
+		t.Run(s.name, func(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
-					store := newStore()
+					store := s.new()
 
 					config := &oauth2.Config{
 						EnforceJWTProfileAccessTokens: true,
@@ -373,7 +350,6 @@ func assertIssuedTokenAudience(t *testing.T, strategy *JWTProfileCoreStrategy, s
 	grant, err := store.GetRefreshTokenSession(t.Context(), strategy.RefreshTokenSignature(t.Context(), refresh), &JWTSession{})
 	require.NoError(t, err)
 
-	// RFC 8707 Section 2.2: the refresh token keeps the full original grant.
 	assert.ElementsMatch(t, []string{"https://a.example.com"}, grant.GetGrantedAudience())
 	assert.ElementsMatch(t, []string{"https://r1.example.com/", "https://r2.example.com/"}, grant.GetGrantedResource())
 

@@ -25,125 +25,6 @@ import (
 	"authelia.com/provider/oauth2/internal/ssfjson"
 )
 
-const (
-	testTransmitterToken = "c2VjcmV0LWFjY2Vzcy10b2tlbg"
-	testTransmitterPath  = "/streams"
-)
-
-// testAuthorizer is an Authorizer which records what it was asked for.
-type testAuthorizer struct {
-	issuers []string
-	scopes  []string
-	err     error
-}
-
-func (a *testAuthorizer) AuthorizeRequest(_ context.Context, issuer, scope string, r *http.Request) (err error) {
-	a.issuers = append(a.issuers, issuer)
-	a.scopes = append(a.scopes, scope)
-
-	if a.err != nil {
-		return a.err
-	}
-
-	r.Header.Set("Authorization", "Bearer "+testTransmitterToken)
-
-	return nil
-}
-
-// testTokenSource issues a new token after each invalidation.
-type testTokenSource struct {
-	generation  int
-	invalidated []string
-	requested   []string
-}
-
-func (s *testTokenSource) token(_ context.Context, issuer, scope string) (token string, err error) {
-	s.requested = append(s.requested, issuer+" "+scope)
-
-	return testTransmitterToken + strconv.Itoa(s.generation), nil
-}
-
-func (s *testTokenSource) invalidate(_ context.Context, issuer, scope string) {
-	s.invalidated = append(s.invalidated, issuer+" "+scope)
-	s.generation++
-}
-
-type testTransmitterRequest struct {
-	method        string
-	path          string
-	query         string
-	authorization string
-	accept        string
-	contentType   string
-	language      string
-	body          string
-}
-
-// testManagementServer is a TLS server which records the requests it receives.
-type testManagementServer struct {
-	*httptest.Server
-
-	mu       sync.Mutex
-	requests []testTransmitterRequest
-}
-
-func (s *testManagementServer) received() []testTransmitterRequest {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return append([]testTransmitterRequest(nil), s.requests...)
-}
-
-func newTestManagementServer(t *testing.T, handler func(w http.ResponseWriter, r *http.Request, n int)) *testManagementServer {
-	t.Helper()
-
-	s := &testManagementServer{}
-
-	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-
-		s.mu.Lock()
-		s.requests = append(s.requests, testTransmitterRequest{
-			method:        r.Method,
-			path:          r.URL.Path,
-			query:         r.URL.RawQuery,
-			authorization: r.Header.Get("Authorization"),
-			accept:        r.Header.Get("Accept"),
-			contentType:   r.Header.Get("Content-Type"),
-			language:      r.Header.Get("Content-Language"),
-			body:          string(body),
-		})
-		n := len(s.requests)
-		s.mu.Unlock()
-
-		handler(w, r, n)
-	}))
-
-	t.Cleanup(s.Close)
-
-	return s
-}
-
-// testRetryingHTTPClient is a client which sends a request again up to three times.
-func testRetryingHTTPClient(server *httptest.Server) *retryablehttp.Client {
-	return &retryablehttp.Client{
-		HTTPClient:   server.Client(),
-		RetryWaitMin: time.Millisecond,
-		RetryWaitMax: 2 * time.Millisecond,
-		RetryMax:     3,
-		CheckRetry:   retryablehttp.DefaultRetryPolicy,
-		Backoff:      retryablehttp.DefaultBackoff,
-	}
-}
-
-func testTransmitterReceiver(server *testManagementServer, authorizer Authorizer) *Receiver {
-	receiver := testReceiver(server.Server)
-
-	receiver.Config.Authorizer = authorizer
-
-	return receiver
-}
-
 func TestReceiverTransmit(t *testing.T) {
 	t.Run("ShouldSendBearerToken", func(t *testing.T) {
 		server := newTestManagementServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
@@ -452,7 +333,6 @@ func TestReceiverTransmit(t *testing.T) {
 					pending:  tc.pending,
 				})
 
-				// The request is sent once. ShouldNeverSendAResponseAgain covers a client which retries.
 				assert.Len(t, server.received(), 1)
 
 				if tc.ok {
@@ -783,7 +663,6 @@ func TestReceiverTransmitHeld(t *testing.T) {
 
 	require.ErrorAs(t, err, &terr)
 
-	// The time a request is held starts after it is authorized, whatever the time of the exchange.
 	assert.Positive(t, terr.held)
 	assert.LessOrEqual(t, terr.held, total-authorize)
 }
@@ -806,7 +685,6 @@ func TestReceiverTransmitRetry(t *testing.T) {
 
 		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
-				// The first connection is closed after the request is read and before any response.
 				server := newTestManagementServer(t, func(w http.ResponseWriter, _ *http.Request, n int) {
 					if n == 1 {
 						conn, _, err := w.(http.Hijacker).Hijack()
@@ -981,4 +859,114 @@ func TestUnconfirmedError(t *testing.T) {
 		assert.NotErrorIs(t, fmt.Errorf("ssfreceiver: the transmitter request could not be authorized: %w", cause), ErrTransmitterUnconfirmed)
 		assert.NotErrorIs(t, &TransmitterError{Status: http.StatusBadGateway}, ErrTransmitterUnconfirmed)
 	})
+}
+
+type testAuthorizer struct {
+	issuers []string
+	scopes  []string
+	err     error
+}
+
+func (a *testAuthorizer) AuthorizeRequest(_ context.Context, issuer, scope string, r *http.Request) (err error) {
+	a.issuers = append(a.issuers, issuer)
+	a.scopes = append(a.scopes, scope)
+
+	if a.err != nil {
+		return a.err
+	}
+
+	r.Header.Set("Authorization", "Bearer "+testTransmitterToken)
+
+	return nil
+}
+
+type testTokenSource struct {
+	generation  int
+	invalidated []string
+	requested   []string
+}
+
+func (s *testTokenSource) token(_ context.Context, issuer, scope string) (token string, err error) {
+	s.requested = append(s.requested, issuer+" "+scope)
+
+	return testTransmitterToken + strconv.Itoa(s.generation), nil
+}
+
+func (s *testTokenSource) invalidate(_ context.Context, issuer, scope string) {
+	s.invalidated = append(s.invalidated, issuer+" "+scope)
+	s.generation++
+}
+
+type testTransmitterRequest struct {
+	method        string
+	path          string
+	query         string
+	authorization string
+	accept        string
+	contentType   string
+	language      string
+	body          string
+}
+
+type testManagementServer struct {
+	*httptest.Server
+
+	mu       sync.Mutex
+	requests []testTransmitterRequest
+}
+
+func (s *testManagementServer) received() []testTransmitterRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]testTransmitterRequest(nil), s.requests...)
+}
+
+func newTestManagementServer(t *testing.T, handler func(w http.ResponseWriter, r *http.Request, n int)) *testManagementServer {
+	t.Helper()
+
+	s := &testManagementServer{}
+
+	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+
+		s.mu.Lock()
+		s.requests = append(s.requests, testTransmitterRequest{
+			method:        r.Method,
+			path:          r.URL.Path,
+			query:         r.URL.RawQuery,
+			authorization: r.Header.Get("Authorization"),
+			accept:        r.Header.Get("Accept"),
+			contentType:   r.Header.Get("Content-Type"),
+			language:      r.Header.Get("Content-Language"),
+			body:          string(body),
+		})
+		n := len(s.requests)
+		s.mu.Unlock()
+
+		handler(w, r, n)
+	}))
+
+	t.Cleanup(s.Close)
+
+	return s
+}
+
+func testRetryingHTTPClient(server *httptest.Server) *retryablehttp.Client {
+	return &retryablehttp.Client{
+		HTTPClient:   server.Client(),
+		RetryWaitMin: time.Millisecond,
+		RetryWaitMax: 2 * time.Millisecond,
+		RetryMax:     3,
+		CheckRetry:   retryablehttp.DefaultRetryPolicy,
+		Backoff:      retryablehttp.DefaultBackoff,
+	}
+}
+
+func testTransmitterReceiver(server *testManagementServer, authorizer Authorizer) *Receiver {
+	receiver := testReceiver(server.Server)
+
+	receiver.Config.Authorizer = authorizer
+
+	return receiver
 }

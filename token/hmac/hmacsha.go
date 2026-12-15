@@ -36,36 +36,18 @@ type HMACStrategy struct {
 	Config HMACStrategyConfigurator
 }
 
-const (
-	minimumEntropy int = 32
-
-	minimumSecretLength = 32
-)
-
-var b64 = base64.URLEncoding.WithPadding(base64.NoPadding)
-
 // Generate generates a token and a matching signature or returns an error.
 // This method implements rfc6819 Section 5.1.4.2.2: Use High Entropy for Secrets.
 func (c *HMACStrategy) Generate(ctx context.Context) (string, string, error) {
 	c.Lock()
 	defer c.Unlock()
 
-	secret, err := c.Config.GetGlobalSecret(ctx)
+	signingKey, err := c.globalSigningKey(ctx)
 	if err != nil {
 		return "", "", err
 	}
 
-	if len(secret) < minimumSecretLength {
-		return "", "", errors.Errorf("secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got %d byte", len(secret))
-	}
-
-	var signingKey [32]byte
-	copy(signingKey[:], secret)
-
-	entropy := c.Config.GetTokenEntropy(ctx)
-	if entropy < minimumEntropy {
-		entropy = minimumEntropy
-	}
+	entropy := max(c.Config.GetTokenEntropy(ctx), minimumEntropy)
 
 	// The token value should be at least 128 bits long and constructed from a cryptographically strong random
 	// sequence.
@@ -76,7 +58,7 @@ func (c *HMACStrategy) Generate(ctx context.Context) (string, string, error) {
 		return "", "", errorsx.WithStack(err)
 	}
 
-	signature := c.generateHMAC(ctx, tokenKey, &signingKey)
+	signature := c.generateHMAC(ctx, tokenKey, signingKey)
 
 	encodedSignature := b64.EncodeToString(signature)
 	encodedToken := fmt.Sprintf("%s.%s", b64.EncodeToString(tokenKey), encodedSignature)
@@ -86,25 +68,33 @@ func (c *HMACStrategy) Generate(ctx context.Context) (string, string, error) {
 
 // GenerateHMACForString returns the base64url encoded (no padding) HMAC of text, computed with the global secret.
 func (c *HMACStrategy) GenerateHMACForString(ctx context.Context, text string) (string, error) {
-	var signingKey [32]byte
-
-	secrets, err := c.Config.GetGlobalSecret(ctx)
+	signingKey, err := c.globalSigningKey(ctx)
 	if err != nil {
 		return "", err
 	}
 
-	if len(secrets) < minimumSecretLength {
-		return "", errors.Errorf("secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got %d byte", len(secrets))
+	return base64.RawURLEncoding.EncodeToString(c.generateHMAC(ctx, []byte(text), signingKey)), nil
+}
+
+func (c *HMACStrategy) globalSigningKey(ctx context.Context) (*[32]byte, error) {
+	secret, err := c.Config.GetGlobalSecret(ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	copy(signingKey[:], secrets)
+	return newSigningKey(secret)
+}
 
-	bytes := []byte(text)
-	hashBytes := c.generateHMAC(ctx, bytes, &signingKey)
+func newSigningKey(secret []byte) (*[32]byte, error) {
+	if len(secret) < minimumSecretLength {
+		return nil, errors.Errorf("secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got %d byte", len(secret))
+	}
 
-	b64 := base64.RawURLEncoding.EncodeToString(hashBytes)
+	var signingKey [32]byte
 
-	return b64, nil
+	copy(signingKey[:], secret)
+
+	return &signingKey, nil
 }
 
 // Validate validates a token and returns its signature or an error if the token is not valid.
@@ -127,10 +117,7 @@ func (c *HMACStrategy) Validate(ctx context.Context, token string) (err error) {
 
 	keys = append(keys, rotatedSecrets...)
 	for _, key := range keys {
-		if err = c.validate(ctx, key, token); err == nil {
-			return nil
-		} else if errors.Is(err, oauth2.ErrTokenSignatureMismatch) {
-		} else {
+		if err = c.validate(ctx, key, token); !errors.Is(err, oauth2.ErrTokenSignatureMismatch) {
 			return err
 		}
 	}
@@ -143,12 +130,10 @@ func (c *HMACStrategy) Validate(ctx context.Context, token string) (err error) {
 }
 
 func (c *HMACStrategy) validate(ctx context.Context, secret []byte, token string) error {
-	if len(secret) < minimumSecretLength {
-		return errors.Errorf("secret for signing HMAC-SHA512/256 is expected to be 32 byte long, got %d byte", len(secret))
+	signingKey, err := newSigningKey(secret)
+	if err != nil {
+		return err
 	}
-
-	var signingKey [32]byte
-	copy(signingKey[:], secret)
 
 	split := strings.SplitN(token, ".", 3)
 	if len(split) != 2 {
@@ -172,7 +157,7 @@ func (c *HMACStrategy) validate(ctx context.Context, secret []byte, token string
 		return errorsx.WithStack(oauth2.ErrInvalidTokenFormat.WithWrap(err).WithDebugError(err))
 	}
 
-	expectedMAC := c.generateHMAC(ctx, decodedTokenKey, &signingKey)
+	expectedMAC := c.generateHMAC(ctx, decodedTokenKey, signingKey)
 	if !hmac.Equal(expectedMAC, decodedTokenSignature) {
 		// Hash is invalid.
 		return errorsx.WithStack(oauth2.ErrTokenSignatureMismatch)

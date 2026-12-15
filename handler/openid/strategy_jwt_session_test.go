@@ -5,7 +5,6 @@
 package openid
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 
@@ -100,7 +99,7 @@ func TestDefaultSessionConfirmationRoundTrip(t *testing.T) {
 
 	claims := map[string]any{}
 
-	oauth2.ApplyConfirmation(context.Background(), &oauth2.Config{DPoPEnabled: true, MTLSEnabled: true}, claims, source.(oauth2.Session))
+	oauth2.ApplyConfirmation(t.Context(), &oauth2.Config{DPoPEnabled: true, MTLSEnabled: true}, claims, source.(oauth2.Session))
 
 	cnf, ok := claims[jwt.ClaimConfirmation].(map[string]any)
 	require.Truef(t, ok, "cnf is absent or not a map, got %#v", claims[jwt.ClaimConfirmation])

@@ -423,14 +423,6 @@ func TestVerifyKeySetFetchFailures(t *testing.T) {
 	}
 }
 
-const (
-	testName   = "JWT Authorization Grant"
-	testIssuer = "https://issuer.example.com"
-	testURI    = "https://issuer.example.com/jwks.json"
-)
-
-var testAlgs = []jose.SignatureAlgorithm{jose.RS256}
-
 type stubFetcher struct {
 	sets      []*jose.JSONWebKeySet
 	err       error

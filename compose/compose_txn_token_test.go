@@ -190,11 +190,16 @@ func TestComposeIssuesATransactionToken(t *testing.T) {
 	}
 }
 
-const (
-	txnComposeClientID    = "txn-compose-client"
-	txnComposeSecret      = "txn-compose-secret"
-	txnComposeTrustDomain = "trust-domain.example"
-)
+func TestRFC8693TxnTokenTypeFactoryWiresTheJTIStorage(t *testing.T) {
+	config := &oauth2.Config{}
+	strategy := &jwt.DefaultStrategy{Config: config}
+	store := storage.NewMemoryStore()
+
+	handler, ok := RFC8693TxnTokenTypeFactory(config, store, strategy).(*rfc8693.TxnTokenTypeHandler)
+
+	require.True(t, ok)
+	assert.Same(t, store, handler.JTIStorage)
+}
 
 type txnComposeStore interface {
 	oauth2.Storage
@@ -217,15 +222,4 @@ type txnScopeStorage struct{}
 
 func (txnScopeStorage) GetTxnTokenSubjectScopes(context.Context, oauth2.Client, string, string, string, map[string]any) ([]string, error) {
 	return nil, nil
-}
-
-func TestRFC8693TxnTokenTypeFactoryWiresTheJTIStorage(t *testing.T) {
-	config := &oauth2.Config{}
-	strategy := &jwt.DefaultStrategy{Config: config}
-	store := storage.NewMemoryStore()
-
-	handler, ok := RFC8693TxnTokenTypeFactory(config, store, strategy).(*rfc8693.TxnTokenTypeHandler)
-
-	require.True(t, ok)
-	assert.Same(t, store, handler.JTIStorage)
 }

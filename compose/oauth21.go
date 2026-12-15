@@ -9,35 +9,12 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/handler/rfc7591"
 	"authelia.com/provider/oauth2/internal/consts"
-)
-
-const (
-	oauth21Document = "OAuth 2.1"
-
-	oauth21SectionCommunicationSecurity = "1.5"
-	oauth21SectionClientAuthentication  = "2.4"
-	oauth21SectionClientSecret          = "2.4.1"
-	oauth21SectionAuthorizationRequest  = "4.1.1"
-	oauth21SectionAuthorizationResponse = "4.1.2"
-	oauth21SectionAuthorizationError    = "4.1.2.1"
-	oauth21SectionBearerTokenRequests   = "5.1"
-	oauth21SectionPKCEPlain             = "7.5.2"
-	oauth21SectionCredentialsGuessing   = "7.7"
-	oauth21SectionBrowserRefreshTokens  = "9.3.2"
-	oauth21SectionDifferences           = "10"
-	oauth21SectionImplicitGrant         = "10.1"
-	oauth21SectionRedirectURIParameter  = "10.2"
-
-	oauth21MaximumAuthorizeCodeLifespan   = 10 * time.Minute
-	oauth21DefaultRefreshTokenMaxLifespan = 30 * 24 * time.Hour
-	oauth21MinimumTokenEntropy            = 22
 )
 
 // ApplyOAuth21Profile sets the options of config which The OAuth 2.1 Authorization Framework requires of an
@@ -145,7 +122,7 @@ func (v *fapi2Violations) oauth21ClientAuthentication(ctx context.Context, confi
 		v.fail(oauth21SectionClientAuthentication, "the issuer must be the sole client assertion audience, but DisableClientAssertionIssuerAudience is set")
 	}
 
-	if !fapi2Registered[*rfc7591.ClientRegistrationHandler](config.GetRFC7591ClientRegistrationEndpointHandlers(ctx)) {
+	if !registered[*rfc7591.ClientRegistrationHandler](config.GetRFC7591ClientRegistrationEndpointHandlers(ctx)) {
 		return
 	}
 
@@ -155,11 +132,9 @@ func (v *fapi2Violations) oauth21ClientAuthentication(ctx context.Context, confi
 }
 
 func (v *fapi2Violations) oauth21AuthorizationCode(ctx context.Context, config oauth2.Configurator) {
-	if fapi2Registered[*hoauth2.AuthorizeExplicitGrantHandler](config.GetAuthorizeEndpointHandlers(ctx)) {
+	if registered[*hoauth2.AuthorizeExplicitGrantHandler](config.GetAuthorizeEndpointHandlers(ctx)) {
 		v.pkce(ctx, config, oauth21SectionAuthorizationRequest, "PKCE must be supported")
-	}
 
-	if fapi2Registered[*hoauth2.AuthorizeExplicitGrantHandler](config.GetAuthorizeEndpointHandlers(ctx)) {
 		if p, ok := config.(oauth2.TokenRequestRedirectURIOptionalProvider); !ok || !p.GetTokenRequestRedirectURIOptional(ctx) {
 			v.fail(oauth21SectionRedirectURIParameter, "token requests from OAuth 2.1 clients must be permitted to omit 'redirect_uri', but TokenRequestRedirectURIOptional is not set")
 		}
@@ -185,21 +160,11 @@ func (v *fapi2Violations) oauth21AuthorizationCode(ctx context.Context, config o
 		v.fail(oauth21SectionAuthorizationResponse, "the authorization code lifetime must be at most %s, but is %s", oauth21MaximumAuthorizeCodeLifespan, lifespan)
 	}
 
-	if config.GetIssuer(ctx) == "" {
-		v.fail(oauth21SectionAuthorizationResponse, "the 'iss' authorization response parameter must be returned, but Issuer is not set")
-	}
-
-	if !config.GetAuthorizationServerIdentificationEnabled(ctx) {
-		v.fail(oauth21SectionAuthorizationResponse, "the 'iss' authorization response parameter must be returned, but DisableAuthorizationServerIdentification is set")
-	}
-
-	if p, ok := config.(oauth2.ResponseModeParameterHandlerProvider); !ok || !fapi2Registered[*oauth2.RFC9207ResponseModeParameterHandler](p.GetResponseModeParameterHandlers(ctx)) {
-		v.fail(oauth21SectionAuthorizationResponse, "the 'iss' authorization response parameter must be returned, but the RFC 9207 response mode parameter handler is not registered")
-	}
+	v.issParameter(ctx, config, oauth21SectionAuthorizationResponse, true)
 }
 
 func (v *fapi2Violations) oauth21RefreshTokens(ctx context.Context, config oauth2.Configurator) {
-	if !fapi2Registered[*hoauth2.RefreshTokenGrantHandler](config.GetTokenEndpointHandlers(ctx)) {
+	if !registered[*hoauth2.RefreshTokenGrantHandler](config.GetTokenEndpointHandlers(ctx)) {
 		return
 	}
 
@@ -249,14 +214,6 @@ func ValidateOAuth21ProfileClient(ctx context.Context, config oauth2.Configurato
 	}
 
 	return errors.Join(v.errs...)
-}
-
-var oauth21RefreshTokenIssuingGrants = []oauth2.GrantType{
-	oauth2.GrantTypeAuthorizationCode,
-	oauth2.GrantTypeDeviceCode,
-	oauth2.GrantTypeCIBA,
-	oauth2.GrantTypePassword,
-	oauth2.GrantTypeTokenExchange,
 }
 
 func oauth21AcceptsClientSecretWithoutPost(methods []string) bool {

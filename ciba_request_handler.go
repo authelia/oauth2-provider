@@ -12,10 +12,8 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -26,36 +24,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
-)
-
-const cibaClientNotificationTokenMaximumLength = 1024
-
-var (
-	// regexCIBAClientNotificationToken matches the RFC 6750 Section 2.1 b64token syntax.
-	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
-	regexCIBAClientNotificationToken = regexp.MustCompile(`^[A-Za-z0-9\-._~+/]+=*$`)
-
-	// cibaRecognizedParameters are the parameters of a CIBA authentication request this endpoint recognizes.
-	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
-	cibaRecognizedParameters = append(slices.Clone(cibaAuthenticationRequestParameters),
-		consts.FormParameterRequest,
-		consts.FormParameterClientID,
-		consts.FormParameterClientSecret,
-		consts.FormParameterClientAssertion,
-		consts.FormParameterClientAssertionType,
-	)
-
-	// cibaIgnoredParameters are the authorization endpoint parameters which are not CIBA authentication request
-	// parameters but which ID Token issuance or the authorization code grant read from the request form.
-	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.2
-	cibaIgnoredParameters = []string{
-		consts.FormParameterPrompt,
-		consts.FormParameterMaximumAge,
-		consts.FormParameterRedirectURI,
-	}
 )
 
 // NewBackChannelAuthenticationRequest parses and validates an OpenID Connect CIBA authentication request at the
@@ -274,7 +242,7 @@ func isCIBARSA15Encrypted(token string) (encrypted bool) {
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
 func (f *Fosite) validateCIBAScope(ctx context.Context, r *http.Request, request *BackChannelAuthenticationRequest) (err error) {
-	scopes := Arguments(RemoveEmpty(strings.Split(request.Form.Get(consts.FormParameterScope), " ")))
+	scopes := splitSpaceDelimited(request.Form.Get(consts.FormParameterScope))
 
 	if len(scopes) == 0 {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'scope' parameter is required."))

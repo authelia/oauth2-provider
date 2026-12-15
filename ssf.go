@@ -11,19 +11,8 @@ import (
 
 	"github.com/hashicorp/go-retryablehttp"
 
-	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-const (
-	// ScopeSSFRead grants read access to the SSF stream management endpoints.
-	ScopeSSFRead = consts.ScopeSSFRead
-
-	// ScopeSSFManage grants read and write access to the SSF stream management endpoints.
-	ScopeSSFManage = consts.ScopeSSFManage
-)
-
-const defaultSSFMaxRequestBytes int64 = 1 << 16
 
 // SecurityEventTokenStrategy signs, and optionally encrypts, the Security Event Tokens delivered to receivers.
 //

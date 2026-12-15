@@ -21,9 +21,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// The value is the lowercase hex SHA-256 of "client-1 https://rp.example.com opuas-1 SALT1234", then "." and the salt.
-const testSessionStateVector = "55e7772805a89ed2978b550be77a17cd8d24087231f6fb1fa4ce01fb192c60fe.SALT1234"
-
 func TestNewSessionState(t *testing.T) {
 	first := oauth2.NewSessionState("client-1", "https://rp.example.com", "opuas-1")
 	second := oauth2.NewSessionState("client-1", "https://rp.example.com", "opuas-1")
@@ -246,7 +243,7 @@ func TestWriteCheckSessionIFrame(t *testing.T) {
 
 		rw := httptest.NewRecorder()
 
-		provider.WriteCheckSessionIFrame(context.Background(), rw, oauth2.CheckSessionIFrameData{})
+		provider.WriteCheckSessionIFrame(t.Context(), rw, oauth2.CheckSessionIFrameData{})
 
 		assert.Equal(t, http.StatusInternalServerError, rw.Code)
 	})

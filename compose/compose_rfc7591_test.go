@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,7 +17,7 @@ import (
 )
 
 func TestRFC7591Factories(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
 		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
@@ -45,7 +44,7 @@ func TestRFC7591Factories(t *testing.T) {
 }
 
 func TestComposeAllEnabledIncludesRFC7591(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
 		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
@@ -142,7 +141,7 @@ func TestComposeAllEnabledOmitsRegistrationTokenIntrospection(t *testing.T) {
 
 	_ = ComposeAllEnabled(config, storage.NewMemoryStore(), nil)
 
-	for _, introspector := range config.GetTokenIntrospectionHandlers(context.Background()) {
+	for _, introspector := range config.GetTokenIntrospectionHandlers(t.Context()) {
 		_, ok := introspector.(*rfc7591.ClientRegistrationTokenIntrospector)
 		assert.False(t, ok)
 	}

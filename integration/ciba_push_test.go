@@ -26,131 +26,8 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-const (
-	cibaPushClientID          = "ciba-push-client"
-	cibaPushMTLSClientID      = "ciba-push-mtls-client"
-	cibaPushNotificationToken = "push-notification-token"
-	cibaPushEndpoint          = "https://client.example.com/cb"
-)
-
-type cibaPushNotifier struct {
-	mu            sync.Mutex
-	notifications []*oauth2.BackChannelNotification
-}
-
-func (n *cibaPushNotifier) NotifyBackChannelClient(_ context.Context, notification *oauth2.BackChannelNotification) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	n.notifications = append(n.notifications, notification)
-
-	return nil
-}
-
-// last returns the body of the latest notification.
-func (n *cibaPushNotifier) last(t *testing.T) (body map[string]any) {
-	t.Helper()
-
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	require.NotEmpty(t, n.notifications)
-
-	body = map[string]any{}
-	require.NoError(t, json.Unmarshal(n.notifications[len(n.notifications)-1].Body, &body))
-
-	return body
-}
-
-// cibaPushMTLSClient is a push mode CIBA client which authenticates with 'tls_client_auth'.
-type cibaPushMTLSClient struct {
-	*oauth2.DefaultMTLSClient
-}
-
-func (c *cibaPushMTLSClient) GetBackChannelTokenDeliveryMode() string { return consts.CIBAModePush }
-
-func (c *cibaPushMTLSClient) GetBackChannelClientNotificationEndpoint() string {
-	return cibaPushEndpoint
-}
-
-func (c *cibaPushMTLSClient) GetBackChannelAuthenticationRequestSigningAlg() string { return "" }
-
-func (c *cibaPushMTLSClient) GetBackChannelUserCodeParameter() bool { return false }
-
-var cibaPushStores = []struct {
-	name string
-	new  func() (any, map[string]oauth2.Client)
-}{
-	{name: idjagStoreMemory, new: func() (any, map[string]oauth2.Client) {
-		s := storage.NewMemoryStore()
-		return s, s.Clients
-	}},
-	{name: idjagStoreHydrate, new: func() (any, map[string]oauth2.Client) {
-		s := storage.NewHydratingMemoryStore()
-		return s, s.Clients
-	}},
-}
-
-// newCIBAPushFlow returns a CIBA flow with push clients, recording the push notifications.
-func newCIBAPushFlow(t *testing.T, newStore func() (any, map[string]oauth2.Client)) (*cibaFlow, *cibaPushNotifier) {
-	t.Helper()
-
-	notifier := &cibaPushNotifier{}
-
-	flow := newCIBAFlow(t, func() (any, map[string]oauth2.Client) {
-		store, clients := newStore()
-
-		clients[cibaPushClientID] = &oauth2.DefaultCIBAClient{
-			BackChannelTokenDeliveryMode:          consts.CIBAModePush,
-			BackChannelClientNotificationEndpoint: cibaPushEndpoint,
-			DefaultClient: &oauth2.DefaultClient{
-				ID:           cibaPushClientID,
-				ClientSecret: oauth2.NewBCryptClientSecret(`$2a$04$6i/O2OM9CcEVTRLq9uFDtOze4AtISH79iYkZeEUsos4WzWtCnJ52y`),
-				GrantTypes:   []string{consts.GrantTypeRefreshToken},
-				Scopes:       []string{consts.ScopeOpenID, consts.ScopeOffline},
-			},
-		}
-
-		clients[cibaPushMTLSClientID] = &cibaPushMTLSClient{
-			DefaultMTLSClient: &oauth2.DefaultMTLSClient{
-				TLSClientAuthSubjectDN: "CN=" + cibaPushMTLSClientID,
-				DefaultJARClient: &oauth2.DefaultJARClient{
-					TokenEndpointAuthMethod: consts.ClientAuthMethodTLSClientAuth,
-					DefaultClient: &oauth2.DefaultClient{
-						ID:                                    cibaPushMTLSClientID,
-						GrantTypes:                            []string{consts.GrantTypeRefreshToken},
-						Scopes:                                []string{consts.ScopeOpenID, consts.ScopeOffline},
-						TLSClientCertificateBoundAccessTokens: true,
-					},
-				},
-			},
-		}
-
-		return store, clients
-	}, func(config *oauth2.Config) {
-		config.BackChannelNotifier = notifier
-	})
-
-	return flow, notifier
-}
-
-func cibaPushOptions(opts *cibaRequestOptions) *cibaRequestOptions {
-	if opts == nil {
-		opts = &cibaRequestOptions{}
-	}
-
-	if opts.form == nil {
-		opts.form = url.Values{}
-	}
-
-	opts.form.Set(consts.FormParameterClientNotificationToken, cibaPushNotificationToken)
-
-	return opts
-}
 
 func TestPushDPoPBinding(t *testing.T) {
 	for _, st := range cibaPushStores {
@@ -172,7 +49,7 @@ func TestPushDPoPBinding(t *testing.T) {
 			assert.Equal(t, id, body[consts.FormParameterAuthReqID])
 			assert.Equal(t, oauth2.DPoPAccessToken, body[consts.AccessResponseTokenType])
 
-			_, requester, err := flow.provider.IntrospectToken(context.Background(), body[consts.AccessResponseAccessToken].(string), oauth2.AccessToken, openid.NewDefaultSession())
+			_, requester, err := flow.provider.IntrospectToken(t.Context(), body[consts.AccessResponseAccessToken].(string), oauth2.AccessToken, openid.NewDefaultSession())
 			require.NoError(t, err)
 
 			session, ok := requester.GetSession().(oauth2.DPoPBoundSession)
@@ -197,7 +74,7 @@ func TestPushMTLSBinding(t *testing.T) {
 			assert.Equal(t, id, body[consts.FormParameterAuthReqID])
 			assert.Equal(t, "bearer", strings.ToLower(body[consts.AccessResponseTokenType].(string)))
 
-			_, requester, err := flow.provider.IntrospectToken(context.Background(), body[consts.AccessResponseAccessToken].(string), oauth2.AccessToken, openid.NewDefaultSession())
+			_, requester, err := flow.provider.IntrospectToken(t.Context(), body[consts.AccessResponseAccessToken].(string), oauth2.AccessToken, openid.NewDefaultSession())
 			require.NoError(t, err)
 
 			session, ok := requester.GetSession().(oauth2.MTLSBoundSession)
@@ -301,7 +178,7 @@ func TestCIBAPushFlow(t *testing.T) {
 			requestID := flow.pending
 			flow.mu.Unlock()
 
-			loaded, err := flow.provider.NewBackChannelAuthenticationDecisionRequest(context.Background(), requestID, openid.NewDefaultSession())
+			loaded, err := flow.provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), requestID, openid.NewDefaultSession())
 			require.NoError(t, err)
 
 			flow.approve(t)
@@ -348,7 +225,7 @@ func TestCIBAPushFlow(t *testing.T) {
 			require.Equal(t, http.StatusOK, status, "refresh error: %+v", refreshed)
 			assert.NotEmpty(t, refreshed["access_token"])
 
-			_, err = flow.provider.NewBackChannelAuthenticationDecisionRequest(context.Background(), requestID, openid.NewDefaultSession())
+			_, err = flow.provider.NewBackChannelAuthenticationDecisionRequest(t.Context(), requestID, openid.NewDefaultSession())
 			require.Error(t, err)
 			assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "already decided")
 
@@ -360,7 +237,7 @@ func TestCIBAPushFlow(t *testing.T) {
 			again.Subject = testSubject
 			again.Claims.Subject = testSubject
 
-			_, err = flow.provider.ApproveBackChannelAuthentication(context.Background(), loaded, again)
+			_, err = flow.provider.ApproveBackChannelAuthentication(t.Context(), loaded, again)
 			require.Error(t, err)
 			assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "already decided")
 
@@ -371,8 +248,104 @@ func TestCIBAPushFlow(t *testing.T) {
 	}
 }
 
-// cibaPushTestRS256Hash returns the base64url encoding of the left-most half of the SHA-256 hash of the value, as the
-// 'at_hash' and 'urn:openid:params:jwt:claim:rt_hash' claims of an RS256 ID Token are computed.
+type cibaPushNotifier struct {
+	mu            sync.Mutex
+	notifications []*oauth2.BackChannelNotification
+}
+
+func (n *cibaPushNotifier) NotifyBackChannelClient(_ context.Context, notification *oauth2.BackChannelNotification) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.notifications = append(n.notifications, notification)
+
+	return nil
+}
+
+func (n *cibaPushNotifier) last(t *testing.T) (body map[string]any) {
+	t.Helper()
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	require.NotEmpty(t, n.notifications)
+
+	body = map[string]any{}
+	require.NoError(t, json.Unmarshal(n.notifications[len(n.notifications)-1].Body, &body))
+
+	return body
+}
+
+type cibaPushMTLSClient struct {
+	*oauth2.DefaultMTLSClient
+}
+
+func (c *cibaPushMTLSClient) GetBackChannelTokenDeliveryMode() string { return consts.CIBAModePush }
+
+func (c *cibaPushMTLSClient) GetBackChannelClientNotificationEndpoint() string {
+	return cibaPushEndpoint
+}
+
+func (c *cibaPushMTLSClient) GetBackChannelAuthenticationRequestSigningAlg() string { return "" }
+
+func (c *cibaPushMTLSClient) GetBackChannelUserCodeParameter() bool { return false }
+
+func newCIBAPushFlow(t *testing.T, newStore func() (any, map[string]oauth2.Client)) (*cibaFlow, *cibaPushNotifier) {
+	t.Helper()
+
+	notifier := &cibaPushNotifier{}
+
+	flow := newCIBAFlow(t, func() (any, map[string]oauth2.Client) {
+		store, clients := newStore()
+
+		clients[cibaPushClientID] = &oauth2.DefaultCIBAClient{
+			BackChannelTokenDeliveryMode:          consts.CIBAModePush,
+			BackChannelClientNotificationEndpoint: cibaPushEndpoint,
+			DefaultClient: &oauth2.DefaultClient{
+				ID:           cibaPushClientID,
+				ClientSecret: oauth2.NewBCryptClientSecret(`$2a$04$6i/O2OM9CcEVTRLq9uFDtOze4AtISH79iYkZeEUsos4WzWtCnJ52y`),
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				Scopes:       []string{consts.ScopeOpenID, consts.ScopeOffline},
+			},
+		}
+
+		clients[cibaPushMTLSClientID] = &cibaPushMTLSClient{
+			DefaultMTLSClient: &oauth2.DefaultMTLSClient{
+				TLSClientAuthSubjectDN: "CN=" + cibaPushMTLSClientID,
+				DefaultJARClient: &oauth2.DefaultJARClient{
+					TokenEndpointAuthMethod: consts.ClientAuthMethodTLSClientAuth,
+					DefaultClient: &oauth2.DefaultClient{
+						ID:                                    cibaPushMTLSClientID,
+						GrantTypes:                            []string{consts.GrantTypeRefreshToken},
+						Scopes:                                []string{consts.ScopeOpenID, consts.ScopeOffline},
+						TLSClientCertificateBoundAccessTokens: true,
+					},
+				},
+			},
+		}
+
+		return store, clients
+	}, func(config *oauth2.Config) {
+		config.BackChannelNotifier = notifier
+	})
+
+	return flow, notifier
+}
+
+func cibaPushOptions(opts *cibaRequestOptions) *cibaRequestOptions {
+	if opts == nil {
+		opts = &cibaRequestOptions{}
+	}
+
+	if opts.form == nil {
+		opts.form = url.Values{}
+	}
+
+	opts.form.Set(consts.FormParameterClientNotificationToken, cibaPushNotificationToken)
+
+	return opts
+}
+
 func cibaPushTestRS256Hash(value string) string {
 	sum := sha256.Sum256([]byte(value))
 

@@ -17,38 +17,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-const testPollPath = "/poll"
-
-func testPollRecord(server *testManagementServer) *StreamRecord {
-	return &StreamRecord{
-		Issuer:   server.URL,
-		StreamID: "stream-1",
-		Audience: []string{"https://rx.example.com"},
-		Delivery: oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll, EndpointURL: server.URL + testPollPath},
-		Status:   oauth2.SSFStreamStatusEnabled,
-		State:    StreamRecordActive,
-	}
-}
-
-// testDeadlineAuthorizer records the time left of each request it authorizes.
-type testDeadlineAuthorizer struct {
-	mu   sync.Mutex
-	left []time.Duration
-}
-
-func (a *testDeadlineAuthorizer) AuthorizeRequest(ctx context.Context, _, _ string, _ *http.Request) (err error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	if deadline, ok := ctx.Deadline(); ok {
-		a.left = append(a.left, time.Until(deadline))
-	} else {
-		a.left = append(a.left, -1)
-	}
-
-	return nil
-}
-
 func TestReceiverRequestPoll(t *testing.T) {
 	answer := func(body string) func(w http.ResponseWriter, _ *http.Request, _ int) {
 		return func(w http.ResponseWriter, _ *http.Request, _ int) {
@@ -71,7 +39,6 @@ func TestReceiverRequestPoll(t *testing.T) {
 
 		request := server.received()[0]
 
-		// RFC 8936 Section 2.2, Section 2.4.1 Figure 2.
 		assert.Equal(t, http.MethodPost, request.method)
 		assert.Equal(t, testPollPath, request.path)
 		assert.Empty(t, request.query)
@@ -100,7 +67,6 @@ func TestReceiverRequestPoll(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, server.received(), 1)
 
-		// RFC 8936 Section 2.4.2, Figure 3.
 		assert.Equal(t, `{"maxEvents":0,"returnImmediately":true,"ack":["4d3559ec67504aaba65d40b0363faad8","3d0c3cf797584bd193bd0fb1bd4e7d30"]}`, server.received()[0].body)
 		assert.Empty(t, server.received()[0].language)
 	})
@@ -135,7 +101,6 @@ func TestReceiverRequestPoll(t *testing.T) {
 
 		request := server.received()[0]
 
-		// RFC 8936 Section 2.4.4, Figure 5, Section 2.6.
 		assert.Equal(t, "en", request.language)
 		assert.Equal(t, "application/json", request.contentType)
 		assert.Equal(t, `{"returnImmediately":true,"ack":["3d0c3cf797584bd193bd0fb1bd4e7d30"],"setErrs":{"4d3559ec67504aaba65d40b0363faad8":{"err":"authentication_failed","description":"The SET could not be authenticated"}}}`, request.body)
@@ -321,7 +286,6 @@ func TestReceiverRequestPoll(t *testing.T) {
 
 				assert.NotErrorIs(t, err, ErrStreamUpdatePending)
 
-				// A POST is not sent again.
 				assert.Len(t, server.received(), 1)
 			})
 		}
@@ -382,7 +346,6 @@ func TestReceiverRequestPoll(t *testing.T) {
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Nil(t, response)
 
-		// The Transmitter may have the acknowledgements of a poll request without a response.
 		assert.True(t, isUnconfirmed(err))
 		assert.Len(t, server.received(), 1)
 	})
@@ -458,4 +421,33 @@ func TestReceiverRequestPoll(t *testing.T) {
 			})
 		}
 	})
+}
+
+func testPollRecord(server *testManagementServer) *StreamRecord {
+	return &StreamRecord{
+		Issuer:   server.URL,
+		StreamID: "stream-1",
+		Audience: []string{"https://rx.example.com"},
+		Delivery: oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll, EndpointURL: server.URL + testPollPath},
+		Status:   oauth2.SSFStreamStatusEnabled,
+		State:    StreamRecordActive,
+	}
+}
+
+type testDeadlineAuthorizer struct {
+	mu   sync.Mutex
+	left []time.Duration
+}
+
+func (a *testDeadlineAuthorizer) AuthorizeRequest(ctx context.Context, _, _ string, _ *http.Request) (err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if deadline, ok := ctx.Deadline(); ok {
+		a.left = append(a.left, time.Until(deadline))
+	} else {
+		a.left = append(a.left, -1)
+	}
+
+	return nil
 }

@@ -5,7 +5,6 @@
 package rfc8693_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -28,11 +27,6 @@ import (
 	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
-)
-
-const (
-	refreshOpenIDExchanger = "refresh-openid-exchanger"
-	refreshOpenIDSecret    = "foobarfoobarfoobarfoobarfoobar12"
 )
 
 func TestRefreshTokenFromAnExchangeRefreshesTheIDToken(t *testing.T) {
@@ -95,7 +89,7 @@ func TestRefreshTokenFromAnExchangeRefreshesTheIDToken(t *testing.T) {
 					Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Client: memory.Clients[refreshOpenIDExchanger], GrantedScope: granted, Session: session},
 				}
 
-				ctx := context.Background()
+				ctx := t.Context()
 				strategy := compose.NewOAuth2HMACStrategy(config)
 
 				token, signature, err := strategy.GenerateRefreshToken(ctx, request)
@@ -112,7 +106,7 @@ func TestRefreshTokenFromAnExchangeRefreshesTheIDToken(t *testing.T) {
 				r.Header.Set(consts.HeaderContentType, "application/x-www-form-urlencoded")
 				r.SetBasicAuth(refreshOpenIDExchanger, refreshOpenIDSecret)
 
-				ctx := context.Background()
+				ctx := t.Context()
 
 				request, err := provider.NewAccessRequest(ctx, r, NewDefaultSession())
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))

@@ -24,13 +24,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	ssfPushSecret = "Bearer super-secret-value"
-	ssfPushToken  = "the.set.token"
-)
-
-var ssfPushClient = &oauth2.DefaultClient{ID: "a"}
-
 func TestPushSecurityEventToken(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -293,16 +286,15 @@ func TestPushSecurityEventToken(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		// Every row runs with the secret unless it is the row without authorization.
 		if tc.name != "ShouldDeliverOn202WithoutAuthorization" {
 			tc.auth = ssfPushSecret
 		}
 
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&hits, 1)
+				hits.Add(1)
 
 				assert.Equal(t, http.MethodPost, r.Method)
 				assert.Equal(t, "application/secevent+jwt", r.Header.Get("Content-Type"))
@@ -325,14 +317,14 @@ func TestPushSecurityEventToken(t *testing.T) {
 
 			provider := newSSFPushProvider(server)
 
-			result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{Method: "urn:ietf:rfc:8935", EndpointURL: server.URL, AuthorizationHeader: tc.auth}, ssfPushToken)
+			result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{Method: "urn:ietf:rfc:8935", EndpointURL: server.URL, AuthorizationHeader: tc.auth}, ssfPushToken)
 
 			assert.Equal(t, tc.outcome, result.Outcome)
 			assert.Equal(t, tc.status, result.Status)
 			assert.Equal(t, tc.code, result.ErrorCode)
 			assert.Equal(t, tc.description, result.Description)
 			assert.Equal(t, tc.retryAfter, result.RetryAfter)
-			assert.Equal(t, int32(1), atomic.LoadInt32(&hits))
+			assert.Equal(t, int32(1), hits.Load())
 
 			if tc.err {
 				assert.Error(t, result.Err)
@@ -346,10 +338,10 @@ func TestPushSecurityEventToken(t *testing.T) {
 }
 
 func TestPushSecurityEventTokenShouldNotFollowRedirect(t *testing.T) {
-	var targetHits int32
+	var targetHits atomic.Int32
 
 	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&targetHits, 1)
+		targetHits.Add(1)
 	}))
 
 	defer target.Close()
@@ -360,12 +352,12 @@ func TestPushSecurityEventTokenShouldNotFollowRedirect(t *testing.T) {
 
 	defer server.Close()
 
-	result := newSSFPushProvider(server).PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
+	result := newSSFPushProvider(server).PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
 
 	assert.Equal(t, oauth2.SSFPushRejected, result.Outcome)
 	assert.Equal(t, http.StatusFound, result.Status)
 	assert.Error(t, result.Err)
-	assert.Zero(t, atomic.LoadInt32(&targetHits))
+	assert.Zero(t, targetHits.Load())
 }
 
 func TestPushSecurityEventTokenShouldRetryOnNetworkError(t *testing.T) {
@@ -375,7 +367,7 @@ func TestPushSecurityEventTokenShouldRetryOnNetworkError(t *testing.T) {
 
 	server.Close()
 
-	result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: url, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
+	result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: url, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
 
 	assert.Equal(t, oauth2.SSFPushRetryable, result.Outcome)
 	assert.Zero(t, result.Status)
@@ -434,10 +426,10 @@ func TestPushSecurityEventTokenShouldRejectUnrecoverableTransportFailure(t *test
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 
 			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&hits, 1)
+				hits.Add(1)
 				w.WriteHeader(http.StatusAccepted)
 			}))
 
@@ -450,13 +442,13 @@ func TestPushSecurityEventTokenShouldRejectUnrecoverableTransportFailure(t *test
 
 			tc.mutate(provider.Config.(*oauth2.Config), server)
 
-			result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: tc.auth}, ssfPushToken)
+			result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: tc.auth}, ssfPushToken)
 
 			assert.Equal(t, oauth2.SSFPushRejected, result.Outcome)
 			assert.Zero(t, result.Status)
 			assert.Zero(t, result.RetryAfter)
 			assert.Error(t, result.Err)
-			assert.Zero(t, atomic.LoadInt32(&hits))
+			assert.Zero(t, hits.Load())
 
 			if tc.expected != nil {
 				assert.ErrorIs(t, result.Err, tc.expected)
@@ -477,7 +469,7 @@ func TestPushSecurityEventTokenShouldRetryOnTimeout(t *testing.T) {
 	defer server.Close()
 	defer close(release)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 
 	result := newSSFPushProvider(server).PushSecurityEventToken(ctx, ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
@@ -514,7 +506,7 @@ func TestPushSecurityEventTokenShouldKeepIdleConnections(t *testing.T) {
 				server.Close()
 			}
 
-			result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
+			result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
 
 			assert.Equal(t, tc.outcome, result.Outcome)
 			assert.Equal(t, tc.status, result.Status)
@@ -525,10 +517,10 @@ func TestPushSecurityEventTokenShouldKeepIdleConnections(t *testing.T) {
 }
 
 func TestPushSecurityEventTokenShouldMakeOneRequestWithRetriesConfigured(t *testing.T) {
-	var hits int32
+	var hits atomic.Int32
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&hits, 1)
+		hits.Add(1)
 
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
@@ -537,24 +529,24 @@ func TestPushSecurityEventTokenShouldMakeOneRequestWithRetriesConfigured(t *test
 
 	provider := newSSFPushProvider(server)
 
-	client := provider.Config.GetHTTPClient(context.Background())
+	client := provider.Config.GetHTTPClient(t.Context())
 	client.RetryMax = 5
 	client.RetryWaitMin = time.Millisecond
 	client.RetryWaitMax = time.Millisecond
 	client.CheckRetry = func(ctx context.Context, resp *http.Response, err error) (bool, error) { return true, nil }
 
-	result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
+	result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
 
 	assert.Equal(t, oauth2.SSFPushRetryable, result.Outcome)
-	assert.Equal(t, int32(1), atomic.LoadInt32(&hits))
+	assert.Equal(t, int32(1), hits.Load())
 	assert.Equal(t, 5, client.RetryMax)
 }
 
 func TestPushSecurityEventTokenShouldRefuseInvalidDelivery(t *testing.T) {
-	var hits int32
+	var hits atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&hits, 1)
+		hits.Add(1)
 	}))
 
 	defer server.Close()
@@ -574,7 +566,7 @@ func TestPushSecurityEventTokenShouldRefuseInvalidDelivery(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, tc.delivery, ssfPushToken)
+			result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, tc.delivery, ssfPushToken)
 
 			assert.Equal(t, oauth2.SSFPushRejected, result.Outcome)
 			assert.Zero(t, result.Status)
@@ -583,7 +575,7 @@ func TestPushSecurityEventTokenShouldRefuseInvalidDelivery(t *testing.T) {
 		})
 	}
 
-	assert.Zero(t, atomic.LoadInt32(&hits))
+	assert.Zero(t, hits.Load())
 }
 
 func TestPushSecurityEventTokenShouldRefuseTokenThatIsNotCompact(t *testing.T) {
@@ -606,20 +598,20 @@ func TestPushSecurityEventTokenShouldRefuseTokenThatIsNotCompact(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&hits, 1)
+				hits.Add(1)
 				w.WriteHeader(http.StatusAccepted)
 			}))
 			defer server.Close()
 
-			result := newSSFPushProvider(server).PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, tc.token)
+			result := newSSFPushProvider(server).PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, tc.token)
 
 			assert.Equal(t, oauth2.SSFPushRejected, result.Outcome)
 			assert.Zero(t, result.Status)
 			assert.Error(t, result.Err)
-			assert.Zero(t, atomic.LoadInt32(&hits))
+			assert.Zero(t, hits.Load())
 		})
 	}
 }
@@ -636,19 +628,19 @@ func TestPushSecurityEventTokenShouldSendCompactToken(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&hits, 1)
+				hits.Add(1)
 				w.WriteHeader(http.StatusAccepted)
 			}))
 			defer server.Close()
 
-			result := newSSFPushProvider(server).PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, tc.token)
+			result := newSSFPushProvider(server).PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, tc.token)
 
 			assert.Equal(t, oauth2.SSFPushDelivered, result.Outcome)
 			assert.NoError(t, result.Err)
-			assert.Equal(t, int32(1), atomic.LoadInt32(&hits))
+			assert.Equal(t, int32(1), hits.Load())
 		})
 	}
 }
@@ -669,10 +661,10 @@ func TestPushSecurityEventTokenShouldEnforceEndpointValidator(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&hits, 1)
+				hits.Add(1)
 				w.WriteHeader(http.StatusAccepted)
 			}))
 			defer server.Close()
@@ -681,11 +673,11 @@ func TestPushSecurityEventTokenShouldEnforceEndpointValidator(t *testing.T) {
 
 			tc.mutate(provider.Config.(*oauth2.Config))
 
-			result := provider.PushSecurityEventToken(context.Background(), tc.client, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
+			result := provider.PushSecurityEventToken(t.Context(), tc.client, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
 
 			assert.Equal(t, oauth2.SSFPushRejected, result.Outcome)
 			assert.Error(t, result.Err)
-			assert.Zero(t, atomic.LoadInt32(&hits))
+			assert.Zero(t, hits.Load())
 		})
 	}
 }
@@ -702,7 +694,7 @@ func TestPushSecurityEventTokenShouldNotCallLogHooks(t *testing.T) {
 	base.RequestLogHook = func(retryablehttp.Logger, *http.Request, int) { atomic.AddInt32(&requests, 1) }
 	base.ResponseLogHook = func(retryablehttp.Logger, *http.Response) { atomic.AddInt32(&responses, 1) }
 
-	result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
+	result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
 
 	assert.Equal(t, oauth2.SSFPushDelivered, result.Outcome)
 	assert.Zero(t, atomic.LoadInt32(&requests))
@@ -743,10 +735,10 @@ func TestPushSecurityEventTokenShouldIgnoreConfiguredCheckRetry(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&hits, 1)
+				hits.Add(1)
 				w.WriteHeader(tc.status)
 			}))
 			defer server.Close()
@@ -756,22 +748,22 @@ func TestPushSecurityEventTokenShouldIgnoreConfiguredCheckRetry(t *testing.T) {
 			provider.Config.(*oauth2.Config).HTTPClient.CheckRetry = tc.check
 			provider.Config.(*oauth2.Config).HTTPClient.RetryMax = 3
 
-			result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
+			result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
 
 			assert.Equal(t, tc.status, result.Status)
 			assert.Equal(t, tc.outcome, result.Outcome)
 			assert.Error(t, result.Err)
 			assert.NotContains(t, result.Err.Error(), "check failed")
-			assert.Equal(t, tc.hits, atomic.LoadInt32(&hits))
+			assert.Equal(t, tc.hits, hits.Load())
 		})
 	}
 }
 
 func TestPushSecurityEventTokenShouldRetryTransientValidatorError(t *testing.T) {
-	var hits int32
+	var hits atomic.Int32
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&hits, 1)
+		hits.Add(1)
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer server.Close()
@@ -779,11 +771,11 @@ func TestPushSecurityEventTokenShouldRetryTransientValidatorError(t *testing.T) 
 	provider := newSSFPushProvider(server)
 	provider.Config.(*oauth2.Config).SSF.EndpointValidator = ssfHandlerValidator{err: oauth2.ErrTemporarilyUnavailable.WithHint("The allow list is unavailable.")}
 
-	result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
+	result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
 
 	assert.Equal(t, oauth2.SSFPushRetryable, result.Outcome)
 	assert.ErrorIs(t, result.Err, oauth2.ErrTemporarilyUnavailable)
-	assert.Zero(t, atomic.LoadInt32(&hits))
+	assert.Zero(t, hits.Load())
 }
 
 func TestPushSecurityEventTokenShouldUseSSFHTTPClient(t *testing.T) {
@@ -794,17 +786,17 @@ func TestPushSecurityEventTokenShouldUseSSFHTTPClient(t *testing.T) {
 		provider := newSSFPushProvider(nil)
 		provider.Config.(*oauth2.Config).SSF.HTTPClient = newSSFPushProvider(server).Config.(*oauth2.Config).HTTPClient
 
-		result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
+		result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
 
 		assert.Equal(t, oauth2.SSFPushDelivered, result.Outcome)
 		assert.NoError(t, result.Err)
 	})
 
 	t.Run("ShouldRefuseSpecialUseAddressWhenGuarded", func(t *testing.T) {
-		var hits int32
+		var hits atomic.Int32
 
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			atomic.AddInt32(&hits, 1)
+			hits.Add(1)
 			w.WriteHeader(http.StatusAccepted)
 		}))
 		defer server.Close()
@@ -812,11 +804,11 @@ func TestPushSecurityEventTokenShouldUseSSFHTTPClient(t *testing.T) {
 		provider := newSSFPushProvider(server)
 		provider.Config.(*oauth2.Config).SSF.HTTPClient = oauth2.NewSpecialUseAddressGuardedHTTPClient()
 
-		result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
+		result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
 
 		assert.Equal(t, oauth2.SSFPushRejected, result.Outcome)
 		assert.ErrorIs(t, result.Err, oauth2.ErrSpecialUseAddress)
-		assert.Zero(t, atomic.LoadInt32(&hits))
+		assert.Zero(t, hits.Load())
 	})
 }
 
@@ -835,10 +827,10 @@ func TestPushSecurityEventTokenShouldApplySpecialUseAddressGuard(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&hits, 1)
+				hits.Add(1)
 				w.WriteHeader(http.StatusAccepted)
 			}))
 			defer server.Close()
@@ -852,16 +844,16 @@ func TestPushSecurityEventTokenShouldApplySpecialUseAddressGuard(t *testing.T) {
 				config.HTTPClient = nil
 			}
 
-			result := provider.PushSecurityEventToken(context.Background(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
+			result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL}, ssfPushToken)
 
 			assert.Equal(t, tc.outcome, result.Outcome)
 
 			if !tc.disable {
 				assert.ErrorIs(t, result.Err, oauth2.ErrSpecialUseAddress)
-				assert.Zero(t, atomic.LoadInt32(&hits))
+				assert.Zero(t, hits.Load())
 			} else {
 				assert.NoError(t, result.Err)
-				assert.Equal(t, int32(1), atomic.LoadInt32(&hits))
+				assert.Equal(t, int32(1), hits.Load())
 			}
 		})
 	}
@@ -921,10 +913,10 @@ func TestPushSecurityEventTokenToStream(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int32
+			var hits atomic.Int32
 
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&hits, 1)
+				hits.Add(1)
 
 				assert.Equal(t, ssfPushSecret, r.Header.Get("Authorization"))
 
@@ -945,7 +937,7 @@ func TestPushSecurityEventTokenToStream(t *testing.T) {
 				stream.Delivery.Method = tc.method
 			}
 
-			assert.NoError(t, provider.Store.(*storage.MemoryStore).CreateSSFStream(context.Background(), stream))
+			assert.NoError(t, provider.Store.(*storage.MemoryStore).CreateSSFStream(t.Context(), stream))
 
 			if tc.mutate != nil {
 				tc.mutate(provider)
@@ -963,10 +955,10 @@ func TestPushSecurityEventTokenToStream(t *testing.T) {
 				streamID = tc.streamID
 			}
 
-			result := provider.PushSecurityEventTokenToStream(context.Background(), client, streamID, tc.eventType, ssfPushToken)
+			result := provider.PushSecurityEventTokenToStream(t.Context(), client, streamID, tc.eventType, ssfPushToken)
 
 			assert.Equal(t, tc.outcome, result.Outcome)
-			assert.Equal(t, tc.hits, atomic.LoadInt32(&hits))
+			assert.Equal(t, tc.hits, hits.Load())
 
 			if tc.outcome == oauth2.SSFPushDelivered {
 				assert.NoError(t, result.Err)
@@ -985,15 +977,15 @@ func TestPushSecurityEventTokenToStream(t *testing.T) {
 }
 
 func TestPushSecurityEventTokenToStreamShouldReadTheStatusOnEveryAttempt(t *testing.T) {
-	var hits int32
+	var hits atomic.Int32
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&hits, 1)
+		hits.Add(1)
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer server.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	provider := newSSFPushProvider(server)
 	store := provider.Store.(*storage.MemoryStore)
@@ -1022,12 +1014,12 @@ func TestPushSecurityEventTokenToStreamShouldReadTheStatusOnEveryAttempt(t *test
 		result := provider.PushSecurityEventTokenToStream(ctx, ssfPushClient, "stream-a", ssfEventSessionRev, ssfPushToken)
 
 		assert.Equal(t, step.outcome, result.Outcome, step.status)
-		assert.Equal(t, step.hits, atomic.LoadInt32(&hits), step.status)
+		assert.Equal(t, step.hits, hits.Load(), step.status)
 	}
 }
 
 func TestPushSecurityEventTokenToStreamShouldRefuseMissingClient(t *testing.T) {
-	result := newSSFPushProvider(nil).PushSecurityEventTokenToStream(context.Background(), nil, "stream-a", ssfEventSessionRev, ssfPushToken)
+	result := newSSFPushProvider(nil).PushSecurityEventTokenToStream(t.Context(), nil, "stream-a", ssfEventSessionRev, ssfPushToken)
 
 	assert.Equal(t, oauth2.SSFPushRejected, result.Outcome)
 	assert.Error(t, result.Err)

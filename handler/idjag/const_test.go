@@ -4,6 +4,8 @@
 
 package idjag_test
 
+import "errors"
+
 const (
 	issueSubject     = "peter"
 	issueMapped      = "U019488227"
@@ -58,3 +60,14 @@ const (
 	redeemMemberActions  = "actions"
 	redeemMalformed      = "not-an-array"
 )
+
+const (
+	boundEndpoint = "https://idp.example.com/token"
+	boundIssuer   = "https://assertions.example.com"
+	boundClient   = "bound-client"
+	boundSecret   = "foobarfoobarfoobarfoobarfoobar12"
+)
+
+const issueAudienceUnrestricted = "urn:example:unrestricted"
+
+var errNoTransaction = errors.New("no transaction")

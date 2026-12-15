@@ -24,8 +24,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const outboundLocation = "https://registrant.example.com/location"
-
 func TestOutboundFetches(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -80,7 +78,7 @@ func TestOutboundFetches(t *testing.T) {
 			t.Run("ShouldApplyTheFetchTimeout", func(t *testing.T) {
 				transport := &outboundTransport{status: http.StatusOK}
 
-				tc.fetch(context.Background(), t, newOutboundClient(transport))
+				tc.fetch(t.Context(), t, newOutboundClient(transport))
 
 				require.NotEmpty(t, transport.remaining)
 
@@ -93,7 +91,7 @@ func TestOutboundFetches(t *testing.T) {
 			t.Run("ShouldKeepAShorterCallerDeadline", func(t *testing.T) {
 				transport := &outboundTransport{status: http.StatusOK}
 
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 
 				tc.fetch(ctx, t, newOutboundClient(transport))
@@ -105,7 +103,7 @@ func TestOutboundFetches(t *testing.T) {
 			t.Run("ShouldNotWaitForAnUnboundedRetryAfter", func(t *testing.T) {
 				transport := &outboundTransport{status: http.StatusServiceUnavailable, retryAfter: "86400"}
 
-				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 				defer cancel()
 
 				start := time.Now()
@@ -117,6 +115,37 @@ func TestOutboundFetches(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestHTTPClientWithoutRedirectsCapsTheRetryWait(t *testing.T) {
+	response := &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Retry-After": {"86400"}}}
+
+	backoff := HTTPClientWithoutRedirects(retryablehttp.NewClient()).Backoff
+
+	testCases := []struct {
+		name     string
+		maximum  time.Duration
+		expected time.Duration
+	}{
+		{name: "ShouldCapAtAPositiveMaximum", maximum: 10 * time.Millisecond, expected: 10 * time.Millisecond},
+		{name: "ShouldCapAtAZeroMaximum"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, backoff(time.Millisecond, tc.maximum, 0, response))
+		})
+	}
+
+	t.Run("ShouldNotRaiseAShorterWait", func(t *testing.T) {
+		assert.Equal(t, time.Millisecond, backoff(time.Millisecond, time.Second, 0, nil))
+	})
+}
+
+func TestConfigGetHTTPClientSharesTheDefaultClient(t *testing.T) {
+	config := &Config{}
+
+	assert.Same(t, config.GetHTTPClient(t.Context()), config.GetHTTPClient(t.Context()))
 }
 
 func newOutboundClient(transport http.RoundTripper) *retryablehttp.Client {
@@ -157,35 +186,4 @@ func (o *outboundTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 
 	return &http.Response{StatusCode: o.status, Header: header, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
-}
-
-func TestHTTPClientWithoutRedirectsCapsTheRetryWait(t *testing.T) {
-	response := &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Retry-After": {"86400"}}}
-
-	backoff := HTTPClientWithoutRedirects(retryablehttp.NewClient()).Backoff
-
-	testCases := []struct {
-		name     string
-		maximum  time.Duration
-		expected time.Duration
-	}{
-		{name: "ShouldCapAtAPositiveMaximum", maximum: 10 * time.Millisecond, expected: 10 * time.Millisecond},
-		{name: "ShouldCapAtAZeroMaximum"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, backoff(time.Millisecond, tc.maximum, 0, response))
-		})
-	}
-
-	t.Run("ShouldNotRaiseAShorterWait", func(t *testing.T) {
-		assert.Equal(t, time.Millisecond, backoff(time.Millisecond, time.Second, 0, nil))
-	})
-}
-
-func TestConfigGetHTTPClientSharesTheDefaultClient(t *testing.T) {
-	config := &Config{}
-
-	assert.Same(t, config.GetHTTPClient(context.Background()), config.GetHTTPClient(context.Background()))
 }

@@ -253,8 +253,6 @@ func (f *Fosite) validateBackChannelAuthenticationApproval(ctx context.Context, 
 	return nil
 }
 
-var errBackChannelAuthenticationDecided = ErrInvalidRequest.WithHint("The backchannel authentication request is already decided.")
-
 // validateBackChannelAuthenticationDecision requires the request to be pending and unexpired.
 func (f *Fosite) validateBackChannelAuthenticationDecision(ctx context.Context, request BackChannelAuthenticationRequester) (err error) {
 	if reflection.IsNil(request) || reflection.IsNil(request.GetSession()) {

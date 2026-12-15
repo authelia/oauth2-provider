@@ -20,39 +20,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	// DefaultTokenRetention is how long the 'jti' of a received SET is remembered when Config.TokenRetention is not
-	// positive, and the oldest 'iat' accepted when Config.MaxTokenAge is zero and Config.TokenRetention is not
-	// positive.
-	DefaultTokenRetention = 30 * 24 * time.Hour
-
-	// DefaultMaxTokenAhead is the furthest ahead of the clock of the Receiver an 'iat' is accepted when
-	// Config.MaxTokenAhead is zero.
-	DefaultMaxTokenAhead = 365 * 24 * time.Hour
-)
-
-// The descriptions of a SetError are fixed, and never hold a value of the SET.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8935#section-2.4
-var (
-	errSetNotCompact       = &SetError{Code: SetErrorInvalidRequest, Description: "The SET is not a compact serialized JWS or JWE."}
-	errSetMalformed        = &SetError{Code: SetErrorInvalidRequest, Description: "The SET could not be parsed."}
-	errSetNotDecrypted     = &SetError{Code: SetErrorInvalidRequest, Description: "The SET could not be decrypted, or does not nest a compact serialized JWS."}
-	errSetNotNested        = &SetError{Code: SetErrorInvalidRequest, Description: "The encrypted SET does not nest a compact serialized JWS."}
-	errSetHeader           = &SetError{Code: SetErrorInvalidRequest, Description: "The SET does not have the 'secevent+jwt' type header, or is encrypted without the headers of a nested JWT."}
-	errSetClaims           = &SetError{Code: SetErrorInvalidRequest, Description: "The claims of the SET are not valid."}
-	errSetTooOld           = &SetError{Code: SetErrorInvalidRequest, Description: "The SET was issued too long ago."}
-	errSetTooFarAhead      = &SetError{Code: SetErrorInvalidRequest, Description: "The SET was issued too far ahead of the current time."}
-	errSetEvent            = &SetError{Code: SetErrorInvalidRequest, Description: "The event of the SET is not valid."}
-	errSetSigningAlgorithm = &SetError{Code: SetErrorInvalidKey, Description: "The signature algorithm of the SET is not allowed."}
-	errSetKeyAlgorithm     = &SetError{Code: SetErrorInvalidKey, Description: "The key management algorithm of the SET is not allowed."}
-	errSetSigningKey       = &SetError{Code: SetErrorInvalidKey, Description: "The Transmitter has no acceptable key for the signature of the SET."}
-	errSetDecryptionKey    = &SetError{Code: SetErrorInvalidKey, Description: "The SET is not encrypted to a key of the Receiver."}
-	errSetSignature        = &SetError{Code: SetErrorAuthenticationFailed, Description: "The signature of the SET is not valid."}
-	errSetIssuer           = &SetError{Code: SetErrorInvalidIssuer, Description: "The issuer of the SET is not the Transmitter of the stream."}
-	errSetAudience         = &SetError{Code: SetErrorInvalidAudience, Description: "The audience of the SET has no value of the audience of the stream."}
-)
-
 // reject returns a copy of the fixed error, so a caller can not change it.
 func reject(fixed *SetError) (event *ReceivedEvent, serr *SetError, err error) {
 	c := *fixed
@@ -169,9 +136,8 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 		jwt.ValidateTimeFunc(func() time.Time { return now }),
 		jwt.ValidateSecurityEventReceiver(),
 	); err != nil {
-		var fault *jwt.ValidationError
-
-		if !errors.As(err, &fault) {
+		fault, ok := errors.AsType[*jwt.ValidationError](err)
+		if !ok {
 			return reject(errSetClaims)
 		}
 
@@ -380,9 +346,8 @@ func compactAlgorithm(token string) (alg string, ok bool) {
 // decryptFault returns the SetError for an encrypted SET the strategy did not decrypt, or the error when the key of
 // the Receiver could not be looked up for a reason that is not a fault of the SET.
 func decryptFault(cause error) (serr *SetError, err error) {
-	var fault *jwt.ValidationError
-
-	if !errors.As(cause, &fault) {
+	fault, ok := errors.AsType[*jwt.ValidationError](cause)
+	if !ok {
 		return nil, fmt.Errorf("ssfreceiver: the security event token could not be decrypted: %w", cause)
 	}
 
@@ -390,18 +355,13 @@ func decryptFault(cause error) (serr *SetError, err error) {
 		return errSetNotDecrypted, nil
 	}
 
-	var (
-		source *jwt.IssuerKeyError
-		lookup *jwt.JWKLookupError
-	)
-
 	// The key provider of the Receiver failed, which is not a fault of the SET.
-	if errors.As(fault.Inner, &source) {
+	if _, ok = errors.AsType[*jwt.IssuerKeyError](fault.Inner); ok {
 		return nil, fmt.Errorf("ssfreceiver: the decryption key of the receiver could not be resolved: %w", fault.Inner)
 	}
 
 	// The Receiver has no key for the 'kid' and 'alg'.
-	if errors.As(fault.Inner, &lookup) {
+	if _, ok = errors.AsType[*jwt.JWKLookupError](fault.Inner); ok {
 		return errSetDecryptionKey, nil
 	}
 
@@ -416,9 +376,8 @@ func decryptFault(cause error) (serr *SetError, err error) {
 // decodeFault returns the SetError for a signed SET the strategy did not decode, or the error when the key could not
 // be resolved for a reason that is not a fault of the SET.
 func decodeFault(cause error) (serr *SetError, err error) {
-	var fault *jwt.ValidationError
-
-	if !errors.As(cause, &fault) {
+	fault, ok := errors.AsType[*jwt.ValidationError](cause)
+	if !ok {
 		return nil, fmt.Errorf("ssfreceiver: the security event token could not be decoded: %w", cause)
 	}
 

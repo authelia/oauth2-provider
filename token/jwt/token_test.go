@@ -5,7 +5,6 @@
 package jwt
 
 import (
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
@@ -468,8 +467,7 @@ func TestParser_Parse(t *testing.T) {
 		publicECDSAKey         = func(*Token) (any, error) { return &defaultES256PrivateKey.PublicKey, nil }
 		noneKey                = func(*Token) (any, error) { return UnsafeAllowNoneSignatureType, nil }
 		randomKey              = func(*Token) (any, error) {
-			k, err := rsa.GenerateKey(rand.Reader, 2048)
-			require.NoError(t, err)
+			k := mustRSAKey(t, 2048)
 
 			return &k.PublicKey, nil
 		}
@@ -812,7 +810,7 @@ func TestParser_Parse(t *testing.T) {
 func TestParse(t *testing.T) {
 	signingKey := parseRSAPrivateKeyFromPEM(defaultPrivateKeyPEM)
 	pubKey := parseRSAPublicKeyFromPEM(defaultPubKeyPEM)
-	keyFunc := func(*Token) (any, error) { return pubKey, nil } //nolint:unparam // Keyfunc signature is fixed by the API
+	keyFunc := func(*Token) (any, error) { return pubKey, nil }
 
 	t.Run("ShouldParseValidToken", func(t *testing.T) {
 		raw := makeSampleToken(MapClaims{"foo": "bar"}, jose.RS256, signingKey)
@@ -832,7 +830,7 @@ func TestParse(t *testing.T) {
 func TestParseCustom(t *testing.T) {
 	signingKey := parseRSAPrivateKeyFromPEM(defaultPrivateKeyPEM)
 	pubKey := parseRSAPublicKeyFromPEM(defaultPubKeyPEM)
-	keyFunc := func(*Token) (any, error) { return pubKey, nil } //nolint:unparam // Keyfunc signature is fixed by the API
+	keyFunc := func(*Token) (any, error) { return pubKey, nil }
 
 	t.Run("ShouldParseWithRS256Restricted", func(t *testing.T) {
 		raw := makeSampleToken(MapClaims{"foo": "bar"}, jose.RS256, signingKey)

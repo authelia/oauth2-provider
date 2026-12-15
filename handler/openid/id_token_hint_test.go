@@ -18,11 +18,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	hintClientSecret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	hintOtherSecret  = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-)
-
 func TestIDTokenHintSignedWithClientSecret(t *testing.T) {
 	testCases := []struct {
 		name     string

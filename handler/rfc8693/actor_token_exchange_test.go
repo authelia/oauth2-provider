@@ -2,13 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// RFC 8693 §2.1 and Appendix A.2: an actor token issued to the requesting client is the ordinary delegation case,
-// whereas a subject token issued to it is a self-exchange and is refused.
-
 package rfc8693_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -27,7 +23,6 @@ import (
 	"authelia.com/provider/oauth2/token/hmac"
 )
 
-// §2.1: an actor token issued to the requesting client is accepted, unlike a subject token.
 func TestSpec_2_1_ActorToken_AccessTokenIssuedToRequestingClientIsAccepted(t *testing.T) {
 	cfg, store, strategy := newExchangeFixture(t)
 
@@ -42,7 +37,7 @@ func TestSpec_2_1_ActorToken_AccessTokenIssuedToRequestingClientIsAccepted(t *te
 		consts.FormParameterSubjectToken:     {createExchangeAccessToken(t, strategy, store, subjectClient, "alice")},
 	})
 
-	require.NoError(t, newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req))
+	require.NoError(t, newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req))
 
 	actor := session.GetActorToken()
 	require.NotNil(t, actor)
@@ -53,7 +48,6 @@ func TestSpec_2_1_ActorToken_AccessTokenIssuedToRequestingClientIsAccepted(t *te
 	assert.Equal(t, subjectClient.GetID(), subject[consts.ClaimClientIdentifier])
 }
 
-// §2.1: likewise for a refresh token supplied as the 'actor_token'.
 func TestSpec_2_1_ActorToken_RefreshTokenIssuedToRequestingClientIsAccepted(t *testing.T) {
 	cfg, store, strategy := newExchangeFixture(t)
 
@@ -67,15 +61,13 @@ func TestSpec_2_1_ActorToken_RefreshTokenIssuedToRequestingClientIsAccepted(t *t
 		consts.FormParameterSubjectToken:     {"opaque-subject-token"},
 	})
 
-	require.NoError(t, newRefreshTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req))
+	require.NoError(t, newRefreshTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req))
 
 	actor := session.GetActorToken()
 	require.NotNil(t, actor)
 	assert.Equal(t, client.GetID(), actor[consts.ClaimClientIdentifier])
 }
 
-// §2.2.2 'invalid_request': a refresh token supplied as the 'subject_token' by the client it was issued to is refused
-// unless that client opts in.
 func TestSpec_2_1_SubjectToken_RefreshTokenOfTheRequestingClientRequiresOptIn(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -102,7 +94,7 @@ func TestSpec_2_1_SubjectToken_RefreshTokenOfTheRequestingClientRequiresOptIn(t 
 				consts.FormParameterSubjectToken:     {createExchangeRefreshToken(t, strategy, store, client, "alice")},
 			})
 
-			err := newRefreshTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req)
+			err := newRefreshTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req)
 
 			if tc.optedIn {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -129,7 +121,7 @@ func TestSpec_2_1_ActorToken_SelfIssuedSkipsExchangePolicy(t *testing.T) {
 		consts.FormParameterSubjectToken:     {"opaque-subject-token"},
 	})
 
-	require.NoError(t, newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req))
+	require.NoError(t, newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req))
 	assert.Equal(t, client.GetID(), session.GetActorToken()[consts.ClaimClientIdentifier])
 }
 
@@ -152,7 +144,7 @@ func TestSpec_2_1_ActorToken_ForeignTokenStillGatedByExchangePolicy(t *testing.T
 		consts.FormParameterSubjectToken:     {"opaque-subject-token"},
 	})
 
-	err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req)
+	err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), "The OAuth 2.0 client is not permitted to exchange an actor token issued to client actor-token-client")
@@ -175,7 +167,7 @@ func TestSpec_2_1_SubjectToken_ForeignTokenStillGatedByExchangePolicy(t *testing
 		consts.FormParameterSubjectToken:     {createExchangeAccessToken(t, strategy, store, subjectClient, "alice")},
 	})
 
-	err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req)
+	err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 	assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), "The OAuth 2.0 client is not permitted to exchange a subject token issued to client subject-token-client")
@@ -252,7 +244,7 @@ func TestSpec_5_ForeignTokenOfADocumentClientIsGatedByItsPermittedClients(t *tes
 
 				req := newExchangeRequest(t, newConfidentialClient(), newSpecSession("alice"), path.form(t, strategy, store, tc.original))
 
-				err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req)
+				err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req)
 
 				if (path.actor && tc.actor) || (!path.actor && tc.subject) {
 					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
@@ -282,10 +274,9 @@ func TestSpec_2_1_ActorToken_GrantedScopesDoNotConstrainRequestedScopes(t *testi
 
 	req.RequestedScope = oauth2.Arguments{"photos"}
 
-	require.NoError(t, newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req))
+	require.NoError(t, newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req))
 }
 
-// RFC 6749 §5.2 'invalid_scope': the subject token's granted scopes still bound the requested scopes.
 func TestSpec_2_4_Errors_SubjectTokenMissingRequestedScopeReturnsInvalidScope(t *testing.T) {
 	cfg, store, strategy := newExchangeFixture(t)
 
@@ -298,12 +289,11 @@ func TestSpec_2_4_Errors_SubjectTokenMissingRequestedScopeReturnsInvalidScope(t 
 
 	req.RequestedScope = oauth2.Arguments{"photos"}
 
-	err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req)
+	err := newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidScope)
 }
 
-// §2.2.2: an expired subject or actor token is 'invalid_request'.
 func TestSpec_2_2_2_Errors_ExpiredTokenReturnsInvalidRequest(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -332,7 +322,7 @@ func TestSpec_2_2_2_Errors_ExpiredTokenReturnsInvalidRequest(t *testing.T) {
 				err              error
 			)
 
-			ctx := context.Background()
+			ctx := t.Context()
 
 			if tc.key == oauth2.AccessToken {
 				token, signature, err = strategy.GenerateAccessToken(ctx, issued)
@@ -408,9 +398,9 @@ func TestExchange_ValidatorOperationalErrorIsNotInvalidRequest(t *testing.T) {
 			var err error
 
 			if tc.key == oauth2.AccessToken {
-				err = newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req)
+				err = newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req)
 			} else {
-				err = newRefreshTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req)
+				err = newRefreshTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(t.Context(), req)
 			}
 
 			require.Error(t, err)
@@ -429,7 +419,7 @@ func newExchangeFixture(t *testing.T) (cfg *oauth2.Config, store *storage.Memory
 	return cfg, store, &hoauth2.HMACCoreStrategy{Enigma: &hmac.HMACStrategy{Config: cfg}, Config: cfg}
 }
 
-func newAccessTokenTypeHandler(cfg *oauth2.Config, store *storage.MemoryStore, strategy hoauth2.CoreStrategy) *AccessTokenTypeHandler {
+func newAccessTokenTypeHandler(cfg *oauth2.Config, store Storage, strategy hoauth2.CoreStrategy) *AccessTokenTypeHandler {
 	return &AccessTokenTypeHandler{
 		Config:               cfg,
 		AccessTokenLifespan:  5 * time.Minute,
@@ -440,7 +430,7 @@ func newAccessTokenTypeHandler(cfg *oauth2.Config, store *storage.MemoryStore, s
 	}
 }
 
-func newRefreshTokenTypeHandler(cfg *oauth2.Config, store *storage.MemoryStore, strategy hoauth2.CoreStrategy) *RefreshTokenTypeHandler {
+func newRefreshTokenTypeHandler(cfg *oauth2.Config, store Storage, strategy hoauth2.CoreStrategy) *RefreshTokenTypeHandler {
 	return &RefreshTokenTypeHandler{
 		Config:               cfg,
 		RefreshTokenLifespan: 5 * time.Minute,
@@ -469,22 +459,13 @@ func newExchangeRequest(t *testing.T, client oauth2.Client, session *DefaultSess
 func createExchangeAccessToken(t *testing.T, strategy hoauth2.CoreStrategy, store *storage.MemoryStore, client oauth2.Client, subject string, scopes ...string) string {
 	t.Helper()
 
-	client = permittingOwner(client)
-
-	ctx := context.Background()
-	request := newIssuedRequest(client, subject, scopes, oauth2.AccessToken)
-
-	token, signature, err := strategy.GenerateAccessToken(ctx, request)
-	require.NoError(t, err)
-	require.NoError(t, store.CreateAccessTokenSession(ctx, signature, request.Sanitize(nil)))
-
-	return token
+	return createOwnedAccessToken(t, strategy, store, permittingOwner(client), subject, scopes...)
 }
 
 func createExchangeRefreshToken(t *testing.T, strategy hoauth2.CoreStrategy, store *storage.MemoryStore, client oauth2.Client, subject string, scopes ...string) string {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	request := newIssuedRequest(client, subject, scopes, oauth2.RefreshToken)
 
 	token, signature, err := strategy.GenerateRefreshToken(ctx, request)
@@ -497,7 +478,7 @@ func createExchangeRefreshToken(t *testing.T, strategy hoauth2.CoreStrategy, sto
 func createOwnedAccessToken(t *testing.T, strategy hoauth2.CoreStrategy, store *storage.MemoryStore, client oauth2.Client, subject string, scopes ...string) string {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	request := newIssuedRequest(client, subject, scopes, oauth2.AccessToken)
 
 	token, signature, err := strategy.GenerateAccessToken(ctx, request)
@@ -515,15 +496,12 @@ func newIssuedRequest(client oauth2.Client, subject string, scopes []string, key
 	return request
 }
 
-var fixtureAudience = []string{"my-client", "requester", "chaining-client", "exchange-client", "exchange-refresh-client"}
-
 func grantFixtureAudience(request *oauth2.AccessRequest) {
 	for _, audience := range fixtureAudience {
 		request.GrantAudience(audience)
 	}
 }
 
-// registerFixtureAudience permits the client the audiences grantFixtureAudience grants.
 func registerFixtureAudience(t *testing.T, client oauth2.Client) {
 	t.Helper()
 
@@ -571,11 +549,6 @@ func (c *documentListingClient) IsClientIDMetadataDocumentClient() bool { return
 
 func (c *documentListingClient) GetTokenExchangePermittedClientIDs() []string { return c.ids }
 
-var (
-	_ TokenExchangePermittedClientsClient = (*oauth2.DefaultRegisteredClient)(nil)
-	_ TokenExchangePermittedClientsClient = (*cimd.Client)(nil)
-)
-
 type documentRegisteredClient struct {
 	*oauth2.DefaultRegisteredClient
 }
@@ -587,3 +560,8 @@ type documentClient struct {
 }
 
 func (c *documentClient) IsClientIDMetadataDocumentClient() bool { return true }
+
+var (
+	_ TokenExchangePermittedClientsClient = (*oauth2.DefaultRegisteredClient)(nil)
+	_ TokenExchangePermittedClientsClient = (*cimd.Client)(nil)
+)

@@ -120,7 +120,7 @@ func TestApplyConfirmation(t *testing.T) {
 				config = &Config{DPoPEnabled: true, MTLSEnabled: true}
 			}
 
-			ApplyConfirmation(context.Background(), config, tc.claims, tc.session)
+			ApplyConfirmation(t.Context(), config, tc.claims, tc.session)
 
 			assert.Equal(t, tc.expected, tc.claims)
 		})
@@ -128,7 +128,7 @@ func TestApplyConfirmation(t *testing.T) {
 
 	t.Run("ShouldHandleNilClaims", func(t *testing.T) {
 		assert.NotPanics(t, func() {
-			ApplyConfirmation(context.Background(), &Config{DPoPEnabled: true, MTLSEnabled: true}, nil, confirmationSession("test-jkt"))
+			ApplyConfirmation(t.Context(), &Config{DPoPEnabled: true, MTLSEnabled: true}, nil, confirmationSession("test-jkt"))
 		})
 	})
 }
@@ -209,7 +209,7 @@ func TestConfirmationRoundTrip(t *testing.T) {
 			require.Equal(t, "round-trip-value", method.get(source), "DefaultSession does not record the '%s' confirmation method; give it the accessors that method's interface requires, as it does for DPoPBoundSession", method.name)
 
 			claims := map[string]any{}
-			ApplyConfirmation(context.Background(), &Config{DPoPEnabled: true, MTLSEnabled: true}, claims, source)
+			ApplyConfirmation(t.Context(), &Config{DPoPEnabled: true, MTLSEnabled: true}, claims, source)
 
 			cnf, ok := claims[jwt.ClaimConfirmation].(map[string]any)
 			require.Truef(t, ok, "cnf is absent or not a map, got %#v", claims[jwt.ClaimConfirmation])
@@ -289,7 +289,7 @@ func TestApplyConfirmationMTLS(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ApplyConfirmation(context.Background(), &Config{DPoPEnabled: true, MTLSEnabled: true}, tc.claims, tc.session)
+			ApplyConfirmation(t.Context(), &Config{DPoPEnabled: true, MTLSEnabled: true}, tc.claims, tc.session)
 
 			assert.Equal(t, tc.expected, tc.claims)
 		})
@@ -299,7 +299,7 @@ func TestApplyConfirmationMTLS(t *testing.T) {
 func TestConfirmationMTLSRoundTrip(t *testing.T) {
 	claims := map[string]any{jwt.ClaimSubject: "peter"}
 
-	ApplyConfirmation(context.Background(), &Config{DPoPEnabled: true, MTLSEnabled: true}, claims, confirmationSessionMTLS("test-jkt", "test-x5t"))
+	ApplyConfirmation(t.Context(), &Config{DPoPEnabled: true, MTLSEnabled: true}, claims, confirmationSessionMTLS("test-jkt", "test-x5t"))
 
 	restored := &DefaultSession{}
 

@@ -23,7 +23,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 9126 Section 2.1.
 func TestPushedAuthorizeRequestRejectsWhatTheAuthorizationEndpointWould(t *testing.T) {
 	f := composeAllEnabledWithImplicit(&oauth2.Config{
 		RedirectSecureChecker:                 oauth2.IsRedirectURISecure,

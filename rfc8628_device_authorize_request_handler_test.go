@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"testing"
@@ -168,14 +167,12 @@ func TestNewDeviceAuthorizeRequest(t *testing.T) {
 				}, nil)
 			},
 			expect: &DeviceAuthorizeRequest{
-				Request: Request{
-					Client: &DefaultClient{
-						ID:     "1234",
-						Public: true,
-						Scopes: []string{"foo", "bar"},
-					},
-					RequestedScope: []string{"foo", "bar"},
+				Client: &DefaultClient{
+					ID:     "1234",
+					Public: true,
+					Scopes: []string{"foo", "bar"},
 				},
+				RequestedScope: []string{"foo", "bar"},
 			},
 		},
 		{
@@ -236,7 +233,7 @@ func TestNewDeviceAuthorizeRequest(t *testing.T) {
 				r.Method = http.MethodPost
 			}
 
-			ar, err := conf.NewRFC862DeviceAuthorizeRequest(context.Background(), r)
+			ar, err := conf.NewRFC862DeviceAuthorizeRequest(t.Context(), r)
 			if tc.err != "" {
 				assert.EqualError(t, ErrorToDebugRFC6749Error(err), tc.err)
 				assert.NotNil(t, ar)
@@ -264,7 +261,7 @@ func TestNewDeviceAuthorizeRequestClientCredentials(t *testing.T) {
 			PostForm: url.Values{consts.FormParameterClientID: {"1234"}, consts.FormParameterScope: {"foo bar"}},
 		}
 
-		_, err := provider.NewRFC862DeviceAuthorizeRequest(context.Background(), r)
+		_, err := provider.NewRFC862DeviceAuthorizeRequest(t.Context(), r)
 
 		require.ErrorIs(t, err, ErrInvalidClient)
 	})
@@ -281,7 +278,7 @@ func TestNewDeviceAuthorizeRequestClientCredentials(t *testing.T) {
 			PostForm: url.Values{consts.FormParameterClientID: {"1234"}, consts.FormParameterClientSecret: {"foo"}, consts.FormParameterScope: {"foo bar"}},
 		}
 
-		ar, err := provider.NewRFC862DeviceAuthorizeRequest(context.Background(), r)
+		ar, err := provider.NewRFC862DeviceAuthorizeRequest(t.Context(), r)
 		require.NoError(t, ErrorToDebugRFC6749Error(err))
 
 		assert.NotContains(t, ar.GetRequestForm(), consts.FormParameterClientSecret)

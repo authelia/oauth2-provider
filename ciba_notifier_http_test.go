@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"crypto/tls"
 	"encoding/json"
 	"io"
@@ -20,14 +19,6 @@ import (
 
 	"authelia.com/provider/oauth2"
 )
-
-func newCIBANotifierTestRequest(id, token string) *oauth2.BackChannelAuthenticationRequest {
-	request := oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID(id)
-	request.ClientNotificationToken = token
-
-	return request
-}
 
 func TestHTTPNotifierPostsPing(t *testing.T) {
 	var (
@@ -51,7 +42,7 @@ func TestHTTPNotifierPostsPing(t *testing.T) {
 	assert.Equal(t, "c", notification.ClientID)
 	assert.Equal(t, "r1", notification.RequestID)
 
-	require.NoError(t, oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(context.Background(), notification))
+	require.NoError(t, oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), notification))
 
 	assert.Equal(t, http.MethodPost, method)
 	assert.Equal(t, "Bearer tok", auth)
@@ -65,7 +56,7 @@ func TestHTTPNotifierAccepts200And204(t *testing.T) {
 			rw.WriteHeader(status)
 		}))
 
-		err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(context.Background(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+		err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 		assert.NoError(t, err, status)
 
 		server.Close()
@@ -78,7 +69,7 @@ func TestHTTPNotifierRejectsOtherStatuses(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(context.Background(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "418")
 }
@@ -96,7 +87,7 @@ func TestHTTPNotifierRefusesRedirect(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(context.Background(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "302")
 	assert.Equal(t, int32(0), hits.Load())
@@ -108,7 +99,7 @@ func TestHTTPNotifierRefusesSpecialUseAddress(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := oauth2.NewHTTPBackChannelNotifier(nil).NotifyBackChannelClient(context.Background(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+	err := oauth2.NewHTTPBackChannelNotifier(nil).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrSpecialUseAddress)
 }
@@ -119,7 +110,7 @@ func TestHTTPNotifierRejectsHTTP(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(context.Background(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 	require.Error(t, err)
 }
 
@@ -192,7 +183,7 @@ func TestBackChannelNotificationBuildersRequireAnHTTPSEndpoint(t *testing.T) {
 
 func TestConfigGetBackChannelNotifier(t *testing.T) {
 	config := &oauth2.Config{}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	def := config.GetBackChannelNotifier(ctx)
 	require.NotNil(t, def)
@@ -227,7 +218,7 @@ func TestHTTPNotifierZeroValueRefusesSpecialUseAddress(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := (&oauth2.HTTPBackChannelNotifier{}).NotifyBackChannelClient(context.Background(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+	err := (&oauth2.HTTPBackChannelNotifier{}).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrSpecialUseAddress)
 }
@@ -244,4 +235,12 @@ func TestPushErrorNotificationRejectsUnpermittedErrors(t *testing.T) {
 		_, err := oauth2.NewBackChannelPushErrorNotification(client, newCIBANotifierTestRequest("r", "tok"), "x", rejected)
 		assert.Error(t, err, rejected.ErrorField)
 	}
+}
+
+func newCIBANotifierTestRequest(id, token string) *oauth2.BackChannelAuthenticationRequest {
+	request := oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID(id)
+	request.ClientNotificationToken = token
+
+	return request
 }

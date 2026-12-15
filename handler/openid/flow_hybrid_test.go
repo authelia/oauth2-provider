@@ -5,7 +5,6 @@
 package openid
 
 import (
-	"context"
 	"net/url"
 	"testing"
 	"time"
@@ -25,8 +24,8 @@ import (
 func TestOpenIDConnectHybridHandlerSupported(t *testing.T) {
 	h := &OpenIDConnectHybridHandler{}
 
-	assert.Equal(t, []string{consts.ResponseTypeHybridFlowIDToken, consts.ResponseTypeHybridFlowToken, consts.ResponseTypeHybridFlowBoth}, h.ResponseTypesSupported(context.Background()))
-	assert.Equal(t, []string{consts.GrantTypeImplicit}, h.GrantTypesSupported(context.Background()))
+	assert.Equal(t, []string{consts.ResponseTypeHybridFlowIDToken, consts.ResponseTypeHybridFlowToken, consts.ResponseTypeHybridFlowBoth}, h.ResponseTypesSupported(t.Context()))
+	assert.Equal(t, []string{consts.GrantTypeImplicit}, h.GrantTypesSupported(t.Context()))
 }
 
 func TestHybrid_HandleAuthorizeEndpointRequest(t *testing.T) {
@@ -787,7 +786,6 @@ func TestHybrid_HandleAuthorizeEndpointRequestRequiresImplicitGrant(t *testing.T
 
 			response := oauth2.NewAuthorizeResponse()
 
-			// OpenID Connect Dynamic Client Registration 1.0 Section 2.
 			err := handler.HandleAuthorizeEndpointRequest(t.Context(), request, response)
 
 			if tc.err != nil {
@@ -856,29 +854,4 @@ func makeOpenIDConnectHybridHandler(minParameterEntropy int) OpenIDConnectHybrid
 		OpenIDConnectRequestValidator: NewOpenIDConnectRequestValidator(j.Strategy, config),
 		OpenIDConnectRequestStorage:   storage.NewMemoryStore(),
 	}
-}
-
-//nolint:unused
-type defaultSession struct {
-	Claims  *jwt.IDTokenClaims
-	Headers *jwt.Headers
-	*oauth2.DefaultSession
-}
-
-//nolint:unused
-func (s *defaultSession) IDTokenHeaders() *jwt.Headers {
-	if s.Headers == nil {
-		s.Headers = &jwt.Headers{}
-	}
-
-	return s.Headers
-}
-
-//nolint:unused
-func (s *defaultSession) IDTokenClaims() *jwt.IDTokenClaims {
-	if s.Claims == nil {
-		s.Claims = &jwt.IDTokenClaims{}
-	}
-
-	return s.Claims
 }

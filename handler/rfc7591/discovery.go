@@ -21,12 +21,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-const (
-	discoveredJWKSURILifespan        = time.Hour
-	discoveredJWKSURIFailureLifespan = time.Minute
-	discoveryTimeout                 = 10 * time.Second
-)
-
 // jwksURIDiscovery caches the outcome of each issuer's discovery, a failure briefly and a success for longer, and merges
 // concurrent lookups of the same issuer into one fetch.
 type jwksURIDiscovery struct {
@@ -124,8 +118,8 @@ func discoverJWKSURI(ctx context.Context, config oauth2.HTTPClientProvider, issu
 
 	errs := make([]error, 0, count)
 
-	for i := 0; i < count; i++ {
-		if uri, err = discoverJWKSURIAt(ctx, config, issuer, locations[i]); err == nil {
+	for _, location := range locations[:count] {
+		if uri, err = discoverJWKSURIAt(ctx, config, issuer, location); err == nil {
 			return uri, nil
 		}
 

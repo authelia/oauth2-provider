@@ -76,12 +76,12 @@ func TestClientRegistrationMetadataDefaultMaxAgePresence(t *testing.T) {
 		{
 			name:     "ShouldDecodeAnExplicitZeroAsPresent",
 			raw:      `{"default_max_age":0}`,
-			expected: pointerTo(int64(0)),
+			expected: new(int64(0)),
 		},
 		{
 			name:     "ShouldDecodeAnOrdinaryValue",
 			raw:      `{"default_max_age":3600}`,
-			expected: pointerTo(int64(3600)),
+			expected: new(int64(3600)),
 		},
 	}
 
@@ -137,8 +137,4 @@ func TestClientRegistrationMetadataAuthorizationDetailsTypes(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{"authorization_details_types":["payment_initiation"]}`, string(encoded))
-}
-
-func pointerTo[T any](value T) *T {
-	return &value
 }

@@ -260,8 +260,6 @@ func TestRISCRawSecurityEvents(t *testing.T) {
 	}
 }
 
-const riscEventType = "https://schemas.openid.net/secevent/risc/event-type/"
-
 type sessionsRevokedEvent struct{}
 
 func (sessionsRevokedEvent) SecurityEventType() string { return riscEventType + "sessions-revoked" }

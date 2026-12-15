@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"net/http"
 	"testing"
 
@@ -31,7 +30,7 @@ func TestClientConfigurationHandlerPolicy(t *testing.T) {
 				assert.NotEmpty(t, responder.RegistrationAccessToken)
 				assert.NotEqual(t, fixture.token, responder.RegistrationAccessToken)
 
-				client, err := fixture.store.GetClient(context.Background(), fixture.id)
+				client, err := fixture.store.GetClient(t.Context(), fixture.id)
 				require.NoError(t, err)
 				assert.Equal(t, []string{"https://b.apps.example.com/oauth/callback"}, client.GetRedirectURIs())
 			})
@@ -46,7 +45,7 @@ func TestClientConfigurationHandlerPolicy(t *testing.T) {
 
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), policyErrorPrefix+"The 'grant_types' value 'client_credentials' is not permitted by the registration policy.")
 
-				client, err := fixture.store.GetClient(context.Background(), fixture.id)
+				client, err := fixture.store.GetClient(t.Context(), fixture.id)
 				require.NoError(t, err)
 				assert.Equal(t, []string{policyHandlerRedirect}, client.GetRedirectURIs())
 				assert.Equal(t, oauth2.Arguments{consts.GrantTypeAuthorizationCode}, client.GetGrantTypes())
@@ -145,7 +144,7 @@ func TestClientConfigurationHandlerPolicyResponseModes(t *testing.T) {
 
 							err := fixture.put(t, fixture.token, metadata, responder)
 
-							client, getErr := fixture.store.GetClient(context.Background(), fixture.id)
+							client, getErr := fixture.store.GetClient(t.Context(), fixture.id)
 							require.NoError(t, getErr)
 
 							registered, ok := client.(oauth2.ResponseModeClient)
@@ -198,7 +197,7 @@ func newPolicyConfigurationFixture(t *testing.T, factory func() Storage, claim m
 
 	responder := oauth2.NewClientRegistrationResponse()
 
-	require.NoError(t, registration.HandleRFC7591ClientRegistrationEndpointRequest(context.Background(), requester, responder))
+	require.NoError(t, registration.HandleRFC7591ClientRegistrationEndpointRequest(t.Context(), requester, responder))
 
 	return &policyConfigurationFixture{
 		handler: &ClientConfigurationHandler{Store: store, Strategy: registration.Strategy, Config: registration.Config},
@@ -223,7 +222,7 @@ func (f *policyConfigurationFixture) inPolicy(label string) (metadata *oauth2.Cl
 func (f *policyConfigurationFixture) put(t *testing.T, token string, metadata *oauth2.ClientRegistrationMetadata, responder oauth2.ClientConfigurationResponder) (err error) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	authenticated, err := f.auth.AuthenticateClientRegistrationRequest(ctx, authRequest(t, http.MethodPut, ClientConfigurationURL(testEndpoint, f.id), token), f.id)
 	require.NoError(t, err)

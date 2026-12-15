@@ -5,7 +5,6 @@
 package integration_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -22,7 +21,7 @@ import (
 //nolint:unparam
 func tokenRevocationHandler(t *testing.T, oauth2 oauth2.Provider, session oauth2.Session) func(rw http.ResponseWriter, req *http.Request) {
 	return func(rw http.ResponseWriter, req *http.Request) {
-		ctx := context.Background()
+		ctx := t.Context()
 
 		err := oauth2.NewRevocationRequest(ctx, req)
 		if err != nil {
@@ -35,7 +34,7 @@ func tokenRevocationHandler(t *testing.T, oauth2 oauth2.Provider, session oauth2
 
 func tokenIntrospectionHandler(t *testing.T, oauth2 oauth2.Provider, session oauth2.Session) func(rw http.ResponseWriter, req *http.Request) {
 	return func(rw http.ResponseWriter, req *http.Request) {
-		ctx := context.Background()
+		ctx := t.Context()
 
 		ar, err := oauth2.NewIntrospectionRequest(ctx, req, session)
 		if err != nil {
@@ -51,7 +50,7 @@ func tokenIntrospectionHandler(t *testing.T, oauth2 oauth2.Provider, session oau
 
 func tokenInfoHandler(t *testing.T, provider oauth2.Provider, session oauth2.Session) func(rw http.ResponseWriter, req *http.Request) {
 	return func(rw http.ResponseWriter, req *http.Request) {
-		ctx := context.Background()
+		ctx := t.Context()
 
 		_, resp, err := provider.IntrospectToken(ctx, oauth2.AccessTokenFromRequest(req), oauth2.AccessToken, session)
 		if err != nil {

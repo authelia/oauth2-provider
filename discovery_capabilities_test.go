@@ -33,7 +33,7 @@ func TestSupportedResponseTypesComposeAllEnabled(t *testing.T) {
 	assert.Equal(t, []string{
 		"code",
 		"none",
-	}, oauth2.SupportedResponseTypes(context.Background(), config))
+	}, oauth2.SupportedResponseTypes(t.Context(), config))
 }
 
 func TestSupportedGrantTypesComposeAllEnabled(t *testing.T) {
@@ -48,7 +48,7 @@ func TestSupportedGrantTypesComposeAllEnabled(t *testing.T) {
 		consts.GrantTypeOAuthJWTBearer,
 		consts.GrantTypeOAuthJWTDPoP,
 		consts.GrantTypeOAuthTokenExchange,
-	}, oauth2.SupportedGrantTypes(context.Background(), config))
+	}, oauth2.SupportedGrantTypes(t.Context(), config))
 }
 
 func TestSupportedGrantTypesAugmentingOnly(t *testing.T) {
@@ -57,20 +57,20 @@ func TestSupportedGrantTypesAugmentingOnly(t *testing.T) {
 	config.AuthorizeEndpointHandlers.Append(&pkce.Handler{Config: config})
 	config.TokenEndpointHandlers.Append(&pkce.Handler{Config: config})
 
-	assert.Nil(t, oauth2.SupportedGrantTypes(context.Background(), config))
-	assert.Nil(t, oauth2.SupportedResponseTypes(context.Background(), config))
-	assert.Nil(t, oauth2.SupportedRFC8693TokenTypes(context.Background(), config))
+	assert.Nil(t, oauth2.SupportedGrantTypes(t.Context(), config))
+	assert.Nil(t, oauth2.SupportedResponseTypes(t.Context(), config))
+	assert.Nil(t, oauth2.SupportedRFC8693TokenTypes(t.Context(), config))
 }
 
 func TestSupportedCodeChallengeMethods(t *testing.T) {
 	config := &oauth2.Config{}
 	config.AuthorizeEndpointHandlers.Append(&pkce.Handler{Config: config})
 
-	assert.Equal(t, []string{"S256"}, oauth2.SupportedCodeChallengeMethods(context.Background(), config))
+	assert.Equal(t, []string{"S256"}, oauth2.SupportedCodeChallengeMethods(t.Context(), config))
 
 	config.EnablePKCEPlainChallengeMethod = true
 
-	assert.Equal(t, []string{"S256", "plain"}, oauth2.SupportedCodeChallengeMethods(context.Background(), config))
+	assert.Equal(t, []string{"S256", "plain"}, oauth2.SupportedCodeChallengeMethods(t.Context(), config))
 }
 
 func TestSupportedRFC8693TokenTypesExcludesUnissuable(t *testing.T) {
@@ -89,7 +89,7 @@ func TestSupportedRFC8693TokenTypesExcludesUnissuable(t *testing.T) {
 	config.TokenEndpointHandlers.Append(&rfc8693.CustomJWTTypeHandler{Config: config})
 	config.TokenEndpointHandlers.Append(&rfc8693.TxnTokenTypeHandler{Config: config})
 
-	assert.Equal(t, []string{"urn:example:jwt", consts.TokenTypeRFC8693AccessToken}, oauth2.SupportedRFC8693TokenTypes(context.Background(), config))
+	assert.Equal(t, []string{"urn:example:jwt", consts.TokenTypeRFC8693AccessToken}, oauth2.SupportedRFC8693TokenTypes(t.Context(), config))
 }
 
 func TestSupportedRFC8693TokenTypesRequiresIssuingHandler(t *testing.T) {
@@ -183,7 +183,7 @@ func TestSupportedRFC8693TokenTypesRequiresIssuingHandler(t *testing.T) {
 				config.TokenEndpointHandlers.Append(h)
 			}
 
-			assert.Equal(t, tc.expected, oauth2.SupportedRFC8693TokenTypes(context.Background(), config))
+			assert.Equal(t, tc.expected, oauth2.SupportedRFC8693TokenTypes(t.Context(), config))
 		})
 	}
 }
@@ -196,7 +196,7 @@ func TestSupportedScopesDerived(t *testing.T) {
 	}
 	compose.ComposeAllEnabled(config, storage.NewMemoryStore(), nil)
 
-	assert.Equal(t, []string{"offline_access", "openid", "profile"}, oauth2.SupportedScopes(context.Background(), config))
+	assert.Equal(t, []string{"offline_access", "openid", "profile"}, oauth2.SupportedScopes(t.Context(), config))
 }
 
 func TestSupportedScopesRefreshTokenOnlineScopes(t *testing.T) {
@@ -208,7 +208,7 @@ func TestSupportedScopesRefreshTokenOnlineScopes(t *testing.T) {
 	}
 	compose.ComposeAllEnabled(config, storage.NewMemoryStore(), nil)
 
-	assert.Equal(t, []string{"offline_access", oauth2.ScopeOnlineAccess, "openid", "profile"}, oauth2.SupportedScopes(context.Background(), config))
+	assert.Equal(t, []string{"offline_access", oauth2.ScopeOnlineAccess, "openid", "profile"}, oauth2.SupportedScopes(t.Context(), config))
 }
 
 func TestSupportedScopesBoundKey(t *testing.T) {
@@ -222,45 +222,45 @@ func TestSupportedScopesBoundKey(t *testing.T) {
 	compose.ComposeAllEnabled(config, storage.NewMemoryStore(), nil)
 	config.TokenEndpointBindingHandlers.Append(&oidckb.Handler{Config: config})
 
-	assert.Contains(t, oauth2.SupportedScopes(context.Background(), config), consts.ScopeBoundKey)
+	assert.Contains(t, oauth2.SupportedScopes(t.Context(), config), consts.ScopeBoundKey)
 }
 
 func TestSupportedScopesOAuthOnly(t *testing.T) {
 	config := &oauth2.Config{ScopesSupported: []string{"b", "a", "a"}}
 
-	assert.Equal(t, []string{"a", "b"}, oauth2.SupportedScopes(context.Background(), config))
+	assert.Equal(t, []string{"a", "b"}, oauth2.SupportedScopes(t.Context(), config))
 }
 
 func TestSupportedScopesSharedSignals(t *testing.T) {
 	config := &oauth2.Config{ScopesSupported: []string{"profile"}}
 
-	assert.Equal(t, []string{"profile"}, oauth2.SupportedScopes(context.Background(), config))
+	assert.Equal(t, []string{"profile"}, oauth2.SupportedScopes(t.Context(), config))
 
 	config.SSF = &oauth2.SSFConfig{}
 
-	assert.Equal(t, []string{"profile", oauth2.ScopeSSFManage, oauth2.ScopeSSFRead}, oauth2.SupportedScopes(context.Background(), config))
+	assert.Equal(t, []string{"profile", oauth2.ScopeSSFManage, oauth2.ScopeSSFRead}, oauth2.SupportedScopes(t.Context(), config))
 }
 
 func TestSupportedScopesExplicitHandlerAddsOpenID(t *testing.T) {
 	config := &oauth2.Config{}
 	config.AuthorizeEndpointHandlers.Append(&openid.OpenIDConnectExplicitHandler{})
 
-	assert.True(t, oauth2.IsOpenIDConnectRegistered(context.Background(), config))
-	assert.Equal(t, []string{"openid"}, oauth2.SupportedScopes(context.Background(), config))
+	assert.True(t, oauth2.IsOpenIDConnectRegistered(t.Context(), config))
+	assert.Equal(t, []string{"openid"}, oauth2.SupportedScopes(t.Context(), config))
 }
 
 func TestSupportedClaimsOAuthOnly(t *testing.T) {
 	config := &oauth2.Config{ClaimsSupported: []string{"email", "name"}}
 
-	assert.False(t, oauth2.IsOpenIDConnectRegistered(context.Background(), config))
-	assert.Equal(t, []string{"email", "name"}, oauth2.SupportedClaims(context.Background(), config))
+	assert.False(t, oauth2.IsOpenIDConnectRegistered(t.Context(), config))
+	assert.Equal(t, []string{"email", "name"}, oauth2.SupportedClaims(t.Context(), config))
 }
 
 func TestSupportedClaimsOpenIDConnect(t *testing.T) {
 	config := &oauth2.Config{ClaimsSupported: []string{"email"}}
 	config.AuthorizeEndpointHandlers.Append(&openid.OpenIDConnectExplicitHandler{})
 
-	assert.Equal(t, []string{"acr", "amr", "at_hash", "aud", "auth_time", "azp", "c_hash", "email", "exp", "iat", "iss", "nonce", "sid", "sub"}, oauth2.SupportedClaims(context.Background(), config))
+	assert.Equal(t, []string{"acr", "amr", "at_hash", "aud", "auth_time", "azp", "c_hash", "email", "exp", "iat", "iss", "nonce", "sid", "sub"}, oauth2.SupportedClaims(t.Context(), config))
 }
 
 func TestSupportedPromptValues(t *testing.T) {
@@ -276,11 +276,11 @@ func TestSupportedPromptValues(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, oauth2.SupportedPromptValues(context.Background(), tc.config))
+			assert.Equal(t, tc.expected, oauth2.SupportedPromptValues(t.Context(), tc.config))
 		})
 	}
 
-	assert.Nil(t, (&oauth2.Config{}).GetAllowedPrompts(context.Background()))
+	assert.Nil(t, (&oauth2.Config{}).GetAllowedPrompts(t.Context()))
 }
 
 func TestSupportedValuesDoNotShareConfigurationValues(t *testing.T) {
@@ -342,7 +342,7 @@ func TestSupportedValuesDoNotShareConfigurationValues(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 
 			values := tc.get(ctx, tc.config)
 			require.Equal(t, tc.expected, values)
@@ -358,7 +358,7 @@ func TestSupportedValuesDoNotShareConfigurationValues(t *testing.T) {
 
 func TestInformationalGettersDefaults(t *testing.T) {
 	config := &oauth2.Config{}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assert.Equal(t, []string{"public"}, config.GetSubjectTypesSupported(ctx))
 	assert.Nil(t, config.GetScopesSupported(ctx))
@@ -426,13 +426,13 @@ func TestSupportedIDTokenSigningAlgValues(t *testing.T) {
 
 			tc.setup(config)
 
-			assert.Equal(t, tc.expected, oauth2.SupportedIDTokenSigningAlgValues(context.Background(), config))
+			assert.Equal(t, tc.expected, oauth2.SupportedIDTokenSigningAlgValues(t.Context(), config))
 		})
 	}
 }
 
 func TestSupportedSignedResponseAlgValuesRestricted(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	config := &oauth2.Config{
 		AuthorizationSignedResponseAlgValues: []string{string(jose.ES256), string(jose.PS256)},
@@ -458,7 +458,7 @@ func TestSupportedSignedResponseAlgValuesRestricted(t *testing.T) {
 }
 
 func TestSupportedSignedResponseAlgValues(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	keyed := &oauth2.Config{}
 	es256 := &jwt.DefaultStrategy{

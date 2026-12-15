@@ -5,7 +5,6 @@
 package rfc8705
 
 import (
-	"context"
 	"crypto/x509"
 	"net/http"
 	"net/url"
@@ -85,14 +84,14 @@ func TestBackChannelMTLS(t *testing.T) {
 				request.Form.Set(consts.FormParameterDPoPJKT, "dnfb1T9jil_gOhti60baHs_WD_a4D8JN9VDJXbmBmGw")
 			}
 
-			ctx := ctxWithCertificate(tc.cert)
+			ctx := ctxWithCertificate(t, tc.cert)
 
 			if tc.dpop {
 				ctx.Value(oauth2.RequestContextKey).(*http.Request).Header.Set(consts.HeaderDPoP, "proof")
 			}
 
 			if tc.noHTTP {
-				ctx = context.Background()
+				ctx = t.Context()
 			}
 
 			err := (&Handler{Config: config}).BindBackChannelAuthenticationRequest(ctx, request)

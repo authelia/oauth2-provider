@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"maps"
 	"net/http"
 	"net/url"
 	"testing"
@@ -42,25 +43,35 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 			jwt.ClaimIssuedAt:   time.Now().Unix(),
 		}
 
-		for k, v := range claims {
-			base[k] = v
-		}
+		maps.Copy(base, claims)
 
 		return signProof(t, key, base)
 	}
 
-	t.Run("ShouldRecordKeyWhenCodeHashMatches", func(t *testing.T) {
-		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: true}}
-
+	newBoundSession := func() *oauth2.DefaultSession {
 		session := &oauth2.DefaultSession{}
 		session.SetDPoPJWKThumbprint(thumbprint)
 		session.SetOIDCKeyBindingGranted(true)
 		session.SetRequestedDPoPJWKThumbprint(thumbprint)
 
+		return session
+	}
+
+	newCodeRequest := func(session oauth2.Session) *oauth2.AccessRequest {
 		request := oauth2.NewAccessRequest(session)
 		request.Client = &oauth2.DefaultClient{}
 		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
 		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+
+		return request
+	}
+
+	t.Run("ShouldRecordKeyWhenCodeHashMatches", func(t *testing.T) {
+		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: true}}
+
+		session := newBoundSession()
+
+		request := newCodeRequest(session)
 
 		proof := proofWith(t, "kb1", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
 
@@ -73,10 +84,7 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 
 		session := &oauth2.DefaultSession{}
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		proof := proofWith(t, "kb1a", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
 
@@ -91,10 +99,7 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 		session.SetDPoPJWKThumbprint(thumbprint)
 		session.SetRequestedDPoPJWKThumbprint(thumbprint)
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		raw := proofWith(t, "kb-nogrant", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
 
@@ -105,15 +110,9 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 	t.Run("ShouldRejectMismatchedCodeHash", func(t *testing.T) {
 		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: true}}
 
-		session := &oauth2.DefaultSession{}
-		session.SetDPoPJWKThumbprint(thumbprint)
-		session.SetOIDCKeyBindingGranted(true)
-		session.SetRequestedDPoPJWKThumbprint(thumbprint)
+		session := newBoundSession()
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		proof := proofWith(t, "kb2", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash("wrong")})
 
@@ -126,15 +125,9 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 	t.Run("ShouldRejectProofWithoutCodeHash", func(t *testing.T) {
 		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: true}}
 
-		session := &oauth2.DefaultSession{}
-		session.SetDPoPJWKThumbprint(thumbprint)
-		session.SetOIDCKeyBindingGranted(true)
-		session.SetRequestedDPoPJWKThumbprint(thumbprint)
+		session := newBoundSession()
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		err := handler.BindAccessRequest(ctxWithPublishedProof(t, proofWith(t, "kb3", nil)), request)
 
@@ -146,15 +139,9 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 	t.Run("ShouldIgnoreWhenDisabled", func(t *testing.T) {
 		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: false, DPoPEnabled: true}}
 
-		session := &oauth2.DefaultSession{}
-		session.SetDPoPJWKThumbprint(thumbprint)
-		session.SetOIDCKeyBindingGranted(true)
-		session.SetRequestedDPoPJWKThumbprint(thumbprint)
+		session := newBoundSession()
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		proof := proofWith(t, "kb4", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
 
@@ -165,15 +152,9 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 	t.Run("ShouldIgnoreWhenDPoPDisabled", func(t *testing.T) {
 		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: false}}
 
-		session := &oauth2.DefaultSession{}
-		session.SetDPoPJWKThumbprint(thumbprint)
-		session.SetOIDCKeyBindingGranted(true)
-		session.SetRequestedDPoPJWKThumbprint(thumbprint)
+		session := newBoundSession()
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		proof := proofWith(t, "kb4a", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
 
@@ -186,10 +167,7 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 
 		session := &thumbprintOnlySession{Session: &oauth2.DefaultSession{}}
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		proof := proofWith(t, "kb6", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
 
@@ -204,10 +182,7 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 
 		session := &thumbprintOnlySession{Session: &oauth2.DefaultSession{}}
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		proof := proofWith(t, "kb6a", nil)
 
@@ -219,10 +194,7 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 
 		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: true}}
 
-		session := &oauth2.DefaultSession{}
-		session.SetDPoPJWKThumbprint(thumbprint)
-		session.SetOIDCKeyBindingGranted(true)
-		session.SetRequestedDPoPJWKThumbprint(thumbprint)
+		session := newBoundSession()
 
 		request := oauth2.NewAccessRequest(session)
 		request.Client = &oauth2.DefaultClient{}
@@ -241,10 +213,7 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 		session := &oauth2.DefaultSession{}
 		session.SetDPoPJWKThumbprint(thumbprint)
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		raw := proofWith(t, "kb-req-1", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
 
@@ -255,15 +224,9 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 	t.Run("ShouldErrorWhenNoProofWasPublished", func(t *testing.T) {
 		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: true}}
 
-		session := &oauth2.DefaultSession{}
-		session.SetDPoPJWKThumbprint(thumbprint)
-		session.SetOIDCKeyBindingGranted(true)
-		session.SetRequestedDPoPJWKThumbprint(thumbprint)
+		session := newBoundSession()
 
-		request := oauth2.NewAccessRequest(session)
-		request.Client = &oauth2.DefaultClient{}
-		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-		request.Form = url.Values{consts.FormParameterAuthorizationCode: []string{code}}
+		request := newCodeRequest(session)
 
 		ctx := context.WithValue(t.Context(), oauth2.DPoPProofContextKey, &oauth2.DPoPProofHolder{})
 
@@ -462,7 +425,6 @@ func TestHandler_BindAccessRequestReportsAnUnrecordedDPoPJKT(t *testing.T) {
 		assert.Empty(t, request.GetSession().(oauth2.DPoPBoundSession).GetDPoPPublicKeyJWK())
 	})
 
-	// Section 2.3: a grant without the marker is accepted and left unbound.
 	t.Run("ShouldAcceptAGrantThatWasNotGrantedBoundKey", func(t *testing.T) {
 		request := newRequest(false, consts.GrantTypeAuthorizationCode, consts.FormParameterAuthorizationCode)
 

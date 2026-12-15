@@ -7,6 +7,7 @@ package rfc8693
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"maps"
 	"net/http"
 	"reflect"
@@ -900,17 +901,13 @@ func commitSubjectRefreshTokenRotation(ctx context.Context, store hoauth2.TokenR
 		}
 	}
 
-	var rfc *oauth2.RFC6749Error
-
 	switch {
 	case oauth2.IsOutermostError(err, oauth2.ErrInactiveToken):
 		return errSubjectRefreshTokenReplay(parent, store, signature, request, err)
 	case oauth2.IsOutermostError(err, oauth2.ErrNotFound), oauth2.IsOutermostError(err, oauth2.ErrSerializationFailure):
 		return errors.WithStack(oauth2.ErrInvalidRequest.WithHint("Failed to exchange the refresh token because of multiple concurrent requests using the same token which is not allowed.").WithDebugError(err))
-	case errors.As(err, &rfc):
-		return errors.WithStack(err)
 	default:
-		return errors.WithStack(oauth2.ServerFailureError(err))
+		return errStorage(err)
 	}
 }
 
@@ -937,9 +934,11 @@ func createInTransaction(ctx context.Context, store any, steps ...func(ctx conte
 		return errRollback(err, rollback)
 	}
 
-	var rfc *oauth2.RFC6749Error
+	return errStorage(err)
+}
 
-	if errors.As(err, &rfc) {
+func errStorage(err error) error {
+	if _, ok := stderrors.AsType[*oauth2.RFC6749Error](err); ok {
 		return errors.WithStack(err)
 	}
 
@@ -949,9 +948,7 @@ func createInTransaction(ctx context.Context, store any, steps ...func(ctx conte
 func errRollback(err, rollback error) error {
 	cause := err.Error()
 
-	var rfc *oauth2.RFC6749Error
-
-	if errors.As(err, &rfc) && rfc.DebugField != "" {
+	if rfc, ok := stderrors.AsType[*oauth2.RFC6749Error](err); ok && rfc.DebugField != "" {
 		cause = rfc.DebugField
 	}
 
@@ -1679,4 +1676,6 @@ func IsIssuable(t oauth2.RFC8693TokenType) bool {
 	return true
 }
 
-var _ oauth2.TokenEndpointHandler = (*TokenExchangeGrantHandler)(nil)
+var (
+	_ oauth2.TokenEndpointHandler = (*TokenExchangeGrantHandler)(nil)
+)

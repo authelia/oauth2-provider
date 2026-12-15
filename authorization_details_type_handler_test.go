@@ -39,7 +39,7 @@ func TestDefaultAuthorizationDetailsTypeHandlerValidate(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := tc.handler.Validate(context.Background(), &oauth2.Request{}, tc.detail)
+			err := tc.handler.Validate(t.Context(), &oauth2.Request{}, tc.detail)
 
 			if tc.err == "" {
 				assert.NoError(t, err)
@@ -85,7 +85,7 @@ func TestDefaultAuthorizationDetailsTypeHandlerAssign(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := &oauth2.DefaultAuthorizationDetailsTypeHandler{Name: testRARTypeOther, Privileges: []string{}, Required: tc.required}
 
-			actual, err := handler.Assign(context.Background(), &oauth2.AccessRequest{}, granted, tc.requested)
+			actual, err := handler.Assign(t.Context(), &oauth2.AccessRequest{}, granted, tc.requested)
 
 			if tc.err != "" {
 				assert.EqualError(t, err, tc.err)
@@ -129,7 +129,7 @@ func TestDefaultAuthorizationDetailsTypeHandlerDisclose(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := &oauth2.DefaultAuthorizationDetailsTypeHandler{Name: testRARTypeOther, LimitDisclosure: tc.limit}
 
-			actual, err := handler.Disclose(context.Background(), &oauth2.Request{}, tc.recipient, details)
+			actual, err := handler.Disclose(t.Context(), &oauth2.Request{}, tc.recipient, details)
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, actual)
@@ -139,14 +139,14 @@ func TestDefaultAuthorizationDetailsTypeHandlerDisclose(t *testing.T) {
 
 func TestDefaultAuthorizationDetailsTypeHandlerErrors(t *testing.T) {
 	config := &oauth2.Config{AuthorizationDetailsTypeHandlers: []oauth2.AuthorizationDetailsTypeHandler{newDefaultRARTypeHandler()}}
-	request := &oauth2.AccessRequest{Request: oauth2.Request{Client: &oauth2.DefaultClient{}}}
+	request := &oauth2.AccessRequest{Client: &oauth2.DefaultClient{}}
 
-	err := oauth2.ValidateAuthorizationDetails(context.Background(), config, request, oauth2.AuthorizationDetails{{Type: testRARTypeOther, Locations: []string{testRARLocationB}}})
+	err := oauth2.ValidateAuthorizationDetails(t.Context(), config, request, oauth2.AuthorizationDetails{{Type: testRARTypeOther, Locations: []string{testRARLocationB}}})
 	assert.ErrorIs(t, err, oauth2.ErrInvalidAuthorizationDetails)
 
 	request.SetRequestedAuthorizationDetails(oauth2.AuthorizationDetails{{Type: testRARTypeOther, Actions: []string{testRARActionWrite}}})
 
-	_, err = oauth2.AssignAuthorizationDetails(context.Background(), config, request, oauth2.AuthorizationDetails{{Type: testRARTypeOther, Actions: []string{testRARActionRead}}})
+	_, err = oauth2.AssignAuthorizationDetails(t.Context(), config, request, oauth2.AuthorizationDetails{{Type: testRARTypeOther, Actions: []string{testRARActionRead}}})
 	assert.ErrorIs(t, err, oauth2.ErrInvalidAuthorizationDetails)
 }
 

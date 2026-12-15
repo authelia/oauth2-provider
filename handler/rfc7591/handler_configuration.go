@@ -189,29 +189,7 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 
 	// A management token minted under a registration policy is bounded by the policy alone, as at registration; a
 	// registration scope stays unobtainable either way. 'max_registrations' is never consulted on update.
-	if policy != nil {
-		if err = policy.Check(metadata); err != nil {
-			return err
-		}
-
-		if err = rejectRegistrationScopes(ctx, h.Config, metadata); err != nil {
-			return err
-		}
-	} else {
-		if err = CheckGrantableScopes(ctx, h.Config, authenticated, metadata); err != nil {
-			return err
-		}
-
-		if err = CheckGrantableAudience(ctx, h.Config, authenticated, metadata); err != nil {
-			return err
-		}
-
-		if err = CheckGrantableResource(ctx, h.Config, authenticated, metadata); err != nil {
-			return err
-		}
-	}
-
-	if err = CheckAuthorizationDetailsTypes(ctx, h.Config, metadata); err != nil {
+	if err = checkMetadataCeiling(ctx, h.Config, policy, authenticated, metadata); err != nil {
 		return err
 	}
 

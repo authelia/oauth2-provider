@@ -15,15 +15,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const ssfPollAllowedMethods = http.MethodPost
-
-// RFC 8935 Section 2.4 Security Event Token Error Codes used by WriteSSFPollError.
-const (
-	ssfPollErrInvalidRequest       = "invalid_request"
-	ssfPollErrAuthenticationFailed = "authentication_failed"
-	ssfPollErrAccessDenied         = "access_denied"
-)
-
 // SSFPollRequest is a validated and authorized RFC 8936 poll request.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8936.html#section-2.2
@@ -55,15 +46,6 @@ type SSFPollSetError struct {
 	Err         string `json:"err"`
 	Description string `json:"description"`
 }
-
-const (
-	ssfPollMemberMaxEvents         = "maxEvents"
-	ssfPollMemberReturnImmediately = "returnImmediately"
-	ssfPollMemberAck               = "ack"
-	ssfPollMemberSetErrs           = "setErrs"
-	ssfPollMemberErr               = "err"
-	ssfPollMemberDescription       = "description"
-)
 
 // NewSSFPollRequest authorizes a poll request, which needs 'ssf.manage', and parses its body. The stream ID is the one
 // the application took from its route. Only POST is served. An empty body is a default poll request; a body present
@@ -288,13 +270,5 @@ func (f *Fosite) WriteSSFPollError(ctx context.Context, rw http.ResponseWriter, 
 		code = ssfPollErrAccessDenied
 	}
 
-	data, merr := json.Marshal(SSFPollSetError{Err: code, Description: rfc.GetDescription()})
-	if merr != nil {
-		f.writeFallbackJSONError(ctx, rw, merr)
-
-		return
-	}
-
-	rw.WriteHeader(rfc.CodeField)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, rfc.CodeField, SSFPollSetError{Err: code, Description: rfc.GetDescription()})
 }

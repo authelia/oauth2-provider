@@ -254,7 +254,7 @@ func setAuthorizeErrorClientResponseMode(request *AuthorizeRequest) {
 		return
 	}
 
-	responseTypes := Arguments(RemoveEmpty(strings.Split(request.Form.Get(consts.FormParameterResponseType), " ")))
+	responseTypes := splitSpaceDelimited(request.Form.Get(consts.FormParameterResponseType))
 
 	// A refused response mode delivers its error unencoded in the default response mode of the response type, as no
 	// response mode was agreed.
@@ -311,7 +311,7 @@ func setAuthorizeErrorDefaultResponseMode(request *AuthorizeRequest) {
 		return
 	}
 
-	responseTypes := Arguments(RemoveEmpty(strings.Split(request.Form.Get(consts.FormParameterResponseType), " ")))
+	responseTypes := splitSpaceDelimited(request.Form.Get(consts.FormParameterResponseType))
 
 	if responseTypes.HasOneOf(consts.ResponseTypeImplicitFlowToken, consts.ResponseTypeImplicitFlowIDToken) {
 		request.SetDefaultResponseMode(ResponseModeFragment)
@@ -322,7 +322,7 @@ func setAuthorizeErrorDefaultResponseMode(request *AuthorizeRequest) {
 //
 //nolint:gocyclo
 func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request *AuthorizeRequest, isPARRequest bool) (err error) {
-	var scope Arguments = RemoveEmpty(strings.Split(request.Form.Get(consts.FormParameterScope), " "))
+	scope := splitSpaceDelimited(request.Form.Get(consts.FormParameterScope))
 
 	openid := scope.Has(consts.ScopeOpenID)
 
@@ -674,7 +674,7 @@ func requestObjectScopeIsOpenIDConnect(claims jwt.MapClaims) bool {
 
 	scope, _ := v.(string)
 
-	return Arguments(RemoveEmpty(strings.Split(scope, " "))).Has(consts.ScopeOpenID)
+	return splitSpaceDelimited(scope).Has(consts.ScopeOpenID)
 }
 
 func requestObjectSyntaxForm(form url.Values) (syntax url.Values) {
@@ -857,7 +857,7 @@ func (f *Fosite) validateAuthorizeRedirectURI(ctx context.Context, _ *http.Reque
 	// Hybrid Flow - https://openid.net/specs/openid-connect-core-1_0.html#HybridAuthRequest
 	//
 	// Note: As per the Hybrid Flow documentation the Hybrid Flow has the same requirements as the Authorization Code Flow.
-	if len(raw) == 0 && Arguments(RemoveEmpty(strings.Split(request.GetRequestForm().Get(consts.FormParameterScope), " "))).Has(consts.ScopeOpenID) {
+	if len(raw) == 0 && splitSpaceDelimited(request.GetRequestForm().Get(consts.FormParameterScope)).Has(consts.ScopeOpenID) {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'redirect_uri' parameter is required when using OpenID Connect 1.0."))
 	}
 
@@ -898,7 +898,7 @@ func (f *Fosite) validateAuthorizationDetails(ctx context.Context, request Reque
 }
 
 func (f *Fosite) validateScope(ctx context.Context, _ *http.Request, request Requester) error {
-	requested := RemoveEmpty(strings.Split(request.GetRequestForm().Get(consts.FormParameterScope), " "))
+	requested := splitSpaceDelimited(request.GetRequestForm().Get(consts.FormParameterScope))
 
 	client := request.GetClient()
 	strategy := GetScopeStrategy(ctx, f.Config, client)
@@ -923,7 +923,7 @@ func (f *Fosite) validateResponseTypes(_ context.Context, _ *http.Request, reque
 	// The order of the space-delimited response type values is not significant.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.1.1
-	responseTypes := RemoveEmpty(strings.Split(request.Form.Get(consts.FormParameterResponseType), " "))
+	responseTypes := splitSpaceDelimited(request.Form.Get(consts.FormParameterResponseType))
 	if len(responseTypes) == 0 {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The request is missing the 'response_type' parameter."))
 	}
@@ -931,7 +931,7 @@ func (f *Fosite) validateResponseTypes(_ context.Context, _ *http.Request, reque
 	var found bool
 
 	for _, t := range request.GetClient().GetResponseTypes() {
-		if Arguments(responseTypes).Matches(RemoveEmpty(strings.Split(t, " "))...) {
+		if responseTypes.Matches(splitSpaceDelimited(t)...) {
 			found = true
 
 			break
@@ -1211,7 +1211,7 @@ func (f *Fosite) validateAuthorizeRequestFromPARClient(ctx context.Context, r *h
 	var found bool
 
 	for _, t := range client.GetResponseTypes() {
-		if request.ResponseTypes.Matches(RemoveEmpty(strings.Split(t, " "))...) {
+		if request.ResponseTypes.Matches(splitSpaceDelimited(t)...) {
 			found = true
 
 			break

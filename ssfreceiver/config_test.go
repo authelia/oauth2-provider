@@ -85,7 +85,6 @@ func TestStreamRecordSecret(t *testing.T) {
 				assert.NotContains(t, fmt.Sprintf(format, []*StreamRecord{record}), secret, format)
 			}
 
-			// The rest of the record is formatted, and the record is not changed.
 			assert.Contains(t, fmt.Sprintf(format, record), "https://tx.example.com", format)
 			assert.Equal(t, "Bearer next-secret", record.PendingAuthorizationHeader)
 		}

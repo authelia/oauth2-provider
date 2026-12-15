@@ -25,7 +25,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// FAPI 2.0 Security Profile Section 5.3.2.1.
 func TestLongPollingTimeoutDPoPClockSkew(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -69,7 +68,6 @@ func TestLongPollingTimeoutDPoPClockSkew(t *testing.T) {
 	}
 }
 
-// RFC 9449 Section 8 and OpenID Connect CIBA Core 1.0 Section 10.1.
 func TestLongPollingTimeoutDPoPNonce(t *testing.T) {
 	testCases := []struct {
 		name       string
@@ -225,7 +223,6 @@ func TestLongPollingTimeoutDPoPNonce(t *testing.T) {
 	}
 }
 
-// RFC 9449 Section 8 and OpenID Connect CIBA Core 1.0 Section 10.1.
 func TestLongPollDeadline(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -372,7 +369,6 @@ func TestLongPollDeadline(t *testing.T) {
 	}
 }
 
-// OpenID Connect CIBA Core 1.0 Section 10.1.
 type holdTestStrategy struct {
 	err error
 }

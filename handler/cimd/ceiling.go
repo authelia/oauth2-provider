@@ -13,12 +13,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-var fallbackScopeStrategies = []oauth2.ScopeStrategy{
-	oauth2.ExactScopeStrategy,
-	oauth2.HierarchicScopeStrategy,
-	oauth2.WildcardScopeStrategy,
-}
-
 func (r *Resolver) applyCeiling(ctx context.Context, metadata *oauth2.ClientRegistrationMetadata) (err error) {
 	if err = r.applyBounds(ctx, metadata); err != nil {
 		return err
@@ -64,7 +58,9 @@ func (r *Resolver) applyBounds(ctx context.Context, metadata *oauth2.ClientRegis
 
 	var grantTypes []string
 
-	permittedGrantTypes := r.permittedGrantTypes(ctx)
+	permittedGrantTypes := r.permitted(r.config.GrantTypes, func() []string {
+		return oauth2.SupportedGrantTypes(ctx, r.config.ValidatorConfig)
+	}, slices.Contains)
 
 	for _, grantType := range metadata.GrantTypes {
 		if slices.Contains(permittedGrantTypes, grantType) && !slices.Contains(grantTypes, grantType) {
@@ -99,7 +95,9 @@ func (r *Resolver) applyBounds(ctx context.Context, metadata *oauth2.ClientRegis
 
 	var responseTypes []string
 
-	permittedResponseTypes := r.permittedResponseTypes(ctx)
+	permittedResponseTypes := r.permitted(r.config.ResponseTypes, func() []string {
+		return oauth2.SupportedResponseTypes(ctx, r.config.ValidatorConfig)
+	}, containsResponseType)
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
 	// See: https://www.rfc-editor.org/rfc/rfc7591#section-2.1
@@ -147,52 +145,20 @@ func (r *Resolver) applyResponseModeBounds(ctx context.Context, metadata *oauth2
 	return nil
 }
 
-func (r *Resolver) permittedGrantTypes(ctx context.Context) (grantTypes []string) {
+func (r *Resolver) permitted(configured []string, supported func() []string, contains func(supported []string, value string) bool) (permitted []string) {
 	if r.config.ValidatorConfig == nil {
-		return r.config.GrantTypes
+		return configured
 	}
 
-	supported := oauth2.SupportedGrantTypes(ctx, r.config.ValidatorConfig)
+	values := supported()
 
-	for _, grantType := range r.config.GrantTypes {
-		if slices.Contains(supported, grantType) {
-			grantTypes = append(grantTypes, grantType)
+	for _, value := range configured {
+		if contains(values, value) {
+			permitted = append(permitted, value)
 		}
 	}
 
-	return grantTypes
-}
-
-func (r *Resolver) permittedResponseTypes(ctx context.Context) (responseTypes []string) {
-	if r.config.ValidatorConfig == nil {
-		return r.config.ResponseTypes
-	}
-
-	supported := oauth2.SupportedResponseTypes(ctx, r.config.ValidatorConfig)
-
-	for _, responseType := range r.config.ResponseTypes {
-		if containsResponseType(supported, responseType) {
-			responseTypes = append(responseTypes, responseType)
-		}
-	}
-
-	return responseTypes
-}
-
-func (r *Resolver) permittedAuthMethods(ctx context.Context) (methods []string) {
-	if r.config.ValidatorConfig == nil {
-		return r.config.TokenEndpointAuthMethods
-	}
-
-	supported := oauth2.SupportedTokenEndpointAuthMethods(ctx, r.config.ValidatorConfig)
-
-	for _, method := range r.config.TokenEndpointAuthMethods {
-		if slices.Contains(supported, method) {
-			methods = append(methods, method)
-		}
-	}
-
-	return methods
+	return permitted
 }
 
 // selectAuthMethod sets the token endpoint authentication method from the document's
@@ -206,7 +172,9 @@ func (r *Resolver) permittedAuthMethods(ctx context.Context) (methods []string) 
 // See: https://datatracker.ietf.org/doc/html/rfc8705#section-2.1.2
 // See: https://datatracker.ietf.org/doc/html/rfc8705#section-2.2.2
 func (r *Resolver) selectAuthMethod(ctx context.Context, metadata *oauth2.ClientRegistrationMetadata) (err error) {
-	permitted := r.permittedAuthMethods(ctx)
+	permitted := r.permitted(r.config.TokenEndpointAuthMethods, func() []string {
+		return oauth2.SupportedTokenEndpointAuthMethods(ctx, r.config.ValidatorConfig)
+	}, slices.Contains)
 
 	declared, ok := authMethodsSupported(metadata)
 

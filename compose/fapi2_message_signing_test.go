@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -69,7 +68,7 @@ func TestValidateFAPI2MessageSigning(t *testing.T) {
 
 			composeFAPI2(t, config, OAuth2TokenIntrospectionFactory)
 
-			err := ValidateFAPI2MessageSigning(context.Background(), config, tc.parts)
+			err := ValidateFAPI2MessageSigning(t.Context(), config, tc.parts)
 
 			if len(tc.expected) == 0 {
 				assert.NoError(t, err)
@@ -91,7 +90,7 @@ func TestValidateFAPI2MessageSigningWithoutTheProfile(t *testing.T) {
 
 	composeFAPI2(t, config)
 
-	err := ValidateFAPI2MessageSigning(context.Background(), config, FAPI2MessageSigningAll)
+	err := ValidateFAPI2MessageSigning(t.Context(), config, FAPI2MessageSigningAll)
 	require.Error(t, err)
 
 	for _, expected := range []string{
@@ -124,7 +123,7 @@ func TestValidateFAPI2MessageSigningRequiresAnIssuer(t *testing.T) {
 
 			config.Issuer = ""
 
-			err := ValidateFAPI2MessageSigning(context.Background(), config, tc.parts)
+			err := ValidateFAPI2MessageSigning(t.Context(), config, tc.parts)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.expected)
 		})

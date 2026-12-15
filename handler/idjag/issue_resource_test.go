@@ -16,9 +16,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const issueAudienceUnrestricted = "urn:example:unrestricted"
-
-// Section 4.3.3: the IdP MAY require the client to include resource, and answers invalid_target when it is absent.
 func TestIssueHandlerRequiresResource(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -83,7 +80,6 @@ func TestIssueHandlerRequiresResourceWithoutTheOptionalProvider(t *testing.T) {
 	require.ErrorIs(t, handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrInvalidTarget)
 }
 
-// issueConfigOnly hides every method of the wrapped configuration outside idjag.IssueConfig.
 type issueConfigOnly struct {
 	idjag.IssueConfig
 }

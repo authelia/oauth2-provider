@@ -31,15 +31,6 @@ func X509CertificateSHA256Thumbprint(cert *x509.Certificate) (x5t string) {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-const (
-	// maxPresentedIntermediates bounds the certificates a client or proxy can present for chain building.
-	maxPresentedIntermediates = 10
-
-	// maxPresentedRSAKeyBits bounds the RSA keys of presented certificates, matching the limit crypto/tls applies to
-	// handshake certificates, as Go's x509 package applies none and verification cost grows with the modulus.
-	maxPresentedRSAKeyBits = 8192
-)
-
 // ClientCertificateFromRequest returns the X.509 certificate the client authenticated with, or nil when it presented
 // none. It is the single point at which RFC 8705 obtains a certificate.
 //

@@ -19,7 +19,7 @@ import (
 )
 
 func TestClientRegistrationHandlerCreates(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, _, store := newRegistrationHandler(t)
 
 	requester := oauth2.NewClientRegistrationRequest()
@@ -62,7 +62,7 @@ func TestClientRegistrationHandlerCreates(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerOmitsSecretForNoneAuthMethod(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, _ := newRegistrationHandler(t)
 
 	config.RFC7591ClientSecretLifespan = time.Hour
@@ -82,7 +82,7 @@ func TestClientRegistrationHandlerOmitsSecretForNoneAuthMethod(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerDropsUnrecognizedMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, _ := newRegistrationHandler(t)
 
 	strategy := NewDefaultClientRegistrationMetadataStrategy(config)
@@ -116,7 +116,7 @@ func TestClientRegistrationHandlerDropsUnrecognizedMetadata(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerRejectsNilMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	config.RFC7591ClientRegistrationValidators = []oauth2.ClientRegistrationValidator{NewLocalValidator(config)}
@@ -128,7 +128,7 @@ func TestClientRegistrationHandlerRejectsNilMetadata(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerRunsValidators(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	config.RFC7591ClientRegistrationValidators = []oauth2.ClientRegistrationValidator{NewLocalValidator(config)}
@@ -145,7 +145,7 @@ func TestClientRegistrationHandlerRunsValidators(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerValidatesByDefault(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	require.Nil(t, config.GetRFC7591ClientRegistrationValidators(ctx), "the default path is only exercised while no validators are configured")
@@ -162,7 +162,7 @@ func TestClientRegistrationHandlerValidatesByDefault(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerRejectsSectorIdentifierURIByDefault(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	require.Nil(t, config.GetRFC7591ClientRegistrationValidators(ctx))
@@ -180,7 +180,7 @@ func TestClientRegistrationHandlerRejectsSectorIdentifierURIByDefault(t *testing
 }
 
 func TestClientRegistrationHandlerLeavesSectorIdentifierURIToConfiguredValidators(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	config.RFC7591ClientRegistrationValidators = []oauth2.ClientRegistrationValidator{NewLocalValidator(config)}
@@ -196,7 +196,7 @@ func TestClientRegistrationHandlerLeavesSectorIdentifierURIToConfiguredValidator
 }
 
 func TestClientRegistrationHandlerHonorsExplicitlyEmptyValidators(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	config.RFC7591ClientRegistrationValidators = []oauth2.ClientRegistrationValidator{}
@@ -211,7 +211,7 @@ func TestClientRegistrationHandlerHonorsExplicitlyEmptyValidators(t *testing.T) 
 }
 
 func TestClientRegistrationHandlerFiltersBeforeValidation(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	config.RFC7591ClientRegistrationValidators = []oauth2.ClientRegistrationValidator{NewLocalValidator(config)}
@@ -242,7 +242,7 @@ func TestClientRegistrationHandlerFiltersBeforeValidation(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerNilStrategy(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	config.RFC7591ClientRegistrationStrategy = nil
@@ -260,7 +260,7 @@ func TestClientRegistrationHandlerNilStrategy(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerCompensatingDelete(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, _, store := newRegistrationHandler(t)
 
 	wrapped := &failingSessionStore{Storage: store}
@@ -286,7 +286,7 @@ func TestClientRegistrationHandlerCompensatingDelete(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerEnforcesScopeCeiling(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, registrar, config, _ := newConfigurationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -306,7 +306,7 @@ func TestClientRegistrationHandlerEnforcesScopeCeiling(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerRejectsRegistrationScopeInMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, _ := newRegistrationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -326,7 +326,7 @@ func TestClientRegistrationHandlerRejectsRegistrationScopeInMetadata(t *testing.
 }
 
 func TestClientRegistrationHandlerMintedManagementTokenExcludesRegistrationScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 	config.ScopeStrategy = oauth2.ExactScopeStrategy
 
@@ -353,7 +353,7 @@ func TestClientRegistrationHandlerMintedManagementTokenExcludesRegistrationScope
 }
 
 func TestClientRegistrationHandlerUnauthenticatedExcludesRegistrationScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, _, store := newRegistrationHandler(t)
 
 	requester := oauth2.NewClientRegistrationRequest()
@@ -384,7 +384,7 @@ func TestClientRegistrationHandlerUnauthenticatedExcludesRegistrationScope(t *te
 }
 
 func TestClientRegistrationHandlerEnforcesAudienceCeiling(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, _, _ := newRegistrationHandler(t)
 
 	requester := oauth2.NewClientRegistrationRequest()
@@ -403,7 +403,7 @@ func TestClientRegistrationHandlerEnforcesAudienceCeiling(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerRejectsUnsupportedAuthorizationDetailsType(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, _ := newRegistrationHandler(t)
 	config.AuthorizationDetailsTypeHandlers = []oauth2.AuthorizationDetailsTypeHandler{internal.PaymentInitiationTypeHandler{}}
 
@@ -422,7 +422,7 @@ func TestClientRegistrationHandlerRejectsUnsupportedAuthorizationDetailsType(t *
 }
 
 func TestClientRegistrationHandlerPersistsAuthorizationDetailsTypes(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 	config.AuthorizationDetailsTypeHandlers = []oauth2.AuthorizationDetailsTypeHandler{internal.PaymentInitiationTypeHandler{}}
 
@@ -466,7 +466,7 @@ func TestClientRegistrationHandlerIgnoresAuthorizationDetailsTypesWhenDisabled(t
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := t.Context()
 			handler, _, store := newRegistrationHandler(t)
 
 			requester := oauth2.NewClientRegistrationRequest()
@@ -494,7 +494,7 @@ func TestClientRegistrationHandlerIgnoresAuthorizationDetailsTypesWhenDisabled(t
 }
 
 func TestClientRegistrationHandlerMintsAudienceCeiling(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	t.Run("ShouldUseSessionCeilingWhenAuthenticated", func(t *testing.T) {
 		handler, _, store := newRegistrationHandler(t)
@@ -546,7 +546,7 @@ func TestClientRegistrationHandlerMintsAudienceCeiling(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerIgnoresDisabledFeatureMetadata(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, _, store := newRegistrationHandler(t)
 
 	requester := oauth2.NewClientRegistrationRequest()
@@ -587,7 +587,7 @@ func TestClientRegistrationHandlerIgnoresDisabledFeatureMetadata(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerPropagatesMetadataStrategyError(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, _ := newRegistrationHandler(t)
 
 	config.RFC7591ClientRegistrationMetadataStrategy = &testMetadataStrategy{err: oauth2.ErrInvalidClientMetadata}
@@ -601,7 +601,7 @@ func TestClientRegistrationHandlerPropagatesMetadataStrategyError(t *testing.T) 
 }
 
 func TestClientRegistrationHandlerPersistsClientSecretExpiry(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	config.RFC7591ClientSecretLifespan = time.Hour
@@ -638,7 +638,7 @@ func TestClientRegistrationHandlerPersistsClientSecretExpiry(t *testing.T) {
 }
 
 func TestClientRegistrationHandlerReportsRecordedClientIDIssuedAt(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	issued := time.Now().UTC().Add(-90 * time.Second).Truncate(time.Second)
@@ -673,8 +673,8 @@ func newRegistrationHandler(t *testing.T) (*ClientRegistrationHandler, *oauth2.C
 	t.Helper()
 
 	config := &oauth2.Config{
-		GlobalSecret:                          []byte("super-duper-secret-that-is-at-least-32-bytes"),
-		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		GlobalSecret:                          []byte(testGlobalSecret),
+		RFC7591ClientRegistrationGlobalSecret: []byte(testRegistrationGlobalSecret),
 		EndpointURLs:                          oauth2.EndpointURLs{Registration: testEndpoint},
 		RFC7591ClientRegistrationStrategy:     NewDefaultClientRegistrationStrategy(),
 		TokenEntropy:                          32,
@@ -730,5 +730,3 @@ type otherTypeHandler struct {
 func (otherTypeHandler) Type() string {
 	return testAuthorizationDetailsTypeOther
 }
-
-const testSectorIdentifierURI = "https://example.com/sector.json"

@@ -110,19 +110,7 @@ func (f *Fosite) handleWriteAuthorizeErrorFieldResponseJSON(ctx context.Context,
 
 	rfc = withClientAuthenticationStatus(rw, rfc)
 
-	var (
-		data []byte
-		err  error
-	)
-
-	if data, err = json.Marshal(rfc); err != nil {
-		f.writeFallbackJSONError(ctx, rw, err)
-
-		return
-	}
-
-	rw.WriteHeader(rfc.CodeField)
-	_, _ = rw.Write(data)
+	f.writeJSON(ctx, rw, rfc.CodeField, rfc)
 }
 
 // AuthorizeErrorFieldResponseStrategy writes an authorization error as a field response.

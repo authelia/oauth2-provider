@@ -7,6 +7,7 @@ package integration_test
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509/pkix"
 	"sync/atomic"
 	"time"
 
@@ -182,3 +183,106 @@ var jwtStrategy = &hoauth2.JWTProfileCoreStrategy{
 }
 
 var oidckbProofSeq atomic.Uint64
+
+const (
+	cibaPingClientID          = "ciba-ping-client"
+	cibaPingNotificationToken = "ping-notification-token"
+)
+
+const (
+	cibaClientID           = "ciba-client"
+	cibaKeyBindingClientID = "ciba-key-binding-client"
+	cibaMTLSClientID       = "ciba-mtls-client"
+	cibaMTLSSubjectDN      = "CN=ciba-mtls-client"
+	cibaCertificateHdr     = "X-Client-Certificate"
+	cibaScope              = consts.ScopeOpenID + " " + consts.ScopeOffline
+)
+
+const (
+	cibaPushClientID          = "ciba-push-client"
+	cibaPushMTLSClientID      = "ciba-push-mtls-client"
+	cibaPushNotificationToken = "push-notification-token"
+	cibaPushEndpoint          = "https://client.example.com/cb"
+)
+
+const cimdIssuer = "https://as.example.com"
+
+const (
+	chainingClientA         = "chain-a"
+	chainingClientB         = "chain-b"
+	chainingClientOtherB    = "other-b"
+	chainingSubject         = "peter"
+	chainingSubjectB        = "b-peter"
+	chainingActor           = "https://svc.a.example"
+	chainingScope           = "photos"
+	chainingScopeAdmin      = "admin"
+	chainingGrantIssuerPath = "/grants"
+	chainingIntrospectPath  = "/introspect"
+	chainingError           = "error"
+
+	chainingErrorDescription  = "error_description"
+	chainingTrustingTokenType = "urn:example:token-type:trusting-jwt"
+)
+
+const idjagCertificateHeader = "X-Client-Certificate"
+
+const (
+	introspectFirstCore      = "CoreFirst"
+	introspectFirstStateless = "StatelessFirst"
+	introspectPrefixed       = "Prefixed"
+	introspectUnprefixed     = "Unprefixed"
+	introspectPrefix         = "authelia_%s_"
+	introspectForeignToken   = "foreign-token"
+	introspectJWTShapedToken = "aaa.bbb.ccc"
+	introspectClientID       = "client"
+)
+
+const (
+	ssfTestServerClient     = "authorization-server"
+	ssfTestDownstreamClient = "downstream"
+
+	ssfTestTokenPrefix = "tok-"
+	ssfTestPushSecret  = "Bearer cHVzaC1zZWNyZXQ"
+	ssfTestPushRotated = "Bearer cm90YXRlZC1zZWNyZXQ"
+	ssfTestPushPath    = "/ssf/push/"
+	ssfTestPollPath    = "/ssf/poll/"
+
+	ssfTestUpstreamEmail = "user@upstream.example.com"
+	ssfTestPrincipal     = "user-1"
+	ssfTestPairwise      = "pairwise-user-1"
+
+	ssfTestLongPoll = 200 * time.Millisecond
+)
+
+const (
+	exchangeRARGranted               = `[{"type":"payment_initiation","actions":["initiate","status"],"instructedAmount":{"currency":"EUR","amount":"123.50"}}]`
+	exchangeRARStatus                = `[{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"123.50"}}]`
+	exchangeRARMixed                 = `[{"type":"payment_initiation","actions":["initiate","status"],"instructedAmount":{"currency":"EUR","amount":"123.50"}},{"type":"account_information","actions":["list_accounts"]}]`
+	exchangeRARRequestStatus         = `[{"type":"payment_initiation","actions":["status"]}]`
+	exchangeRARRequestCancel         = `[{"type":"payment_initiation","actions":["cancel"]}]`
+	exchangeRARRequestPayments       = `[{"type":"payment_initiation"}]`
+	exchangeRARRequestAccounts       = `[{"type":"account_information"}]`
+	exchangeRARErrorInvalid          = "invalid_authorization_details"
+	exchangeRARStoreMemory           = "MemoryStore"
+	exchangeRARStoreHydrating        = "HydratingMemoryStore"
+	exchangeRAROwnerClientID         = "rar-exchange-owner"
+	exchangeRARAudience              = "https://resource.example.com"
+	exchangeRARIssuer                = "https://issuer.example.com"
+	authorizationDetailsTypeAccounts = "account_information"
+)
+
+var cibaClientCA, cibaClientCAKey = gen.MustCertificateAndKey(gen.CertificateOptions{Subject: pkix.Name{CommonName: "ciba-client-ca"}, IsCA: true})
+
+var cibaPushStores = []struct {
+	name string
+	new  func() (any, map[string]oauth2.Client)
+}{
+	{name: idjagStoreMemory, new: func() (any, map[string]oauth2.Client) {
+		s := storage.NewMemoryStore()
+		return s, s.Clients
+	}},
+	{name: idjagStoreHydrate, new: func() (any, map[string]oauth2.Client) {
+		s := storage.NewHydratingMemoryStore()
+		return s, s.Clients
+	}},
+}

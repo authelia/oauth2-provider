@@ -20,108 +20,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// testRelayClock is a clock the test moves.
-type testRelayClock struct {
-	now time.Time
-}
-
-func (c *testRelayClock) Now() time.Time {
-	return c.now
-}
-
-// testRelayMarkerStore fails the MarkSSFRelayedEvent calls after the first failAfter.
-type testRelayMarkerStore struct {
-	ssfreceiver.RelayStorage
-
-	failAfter int
-	calls     int
-}
-
-func (s *testRelayMarkerStore) MarkSSFRelayedEvent(ctx context.Context, txn string, eventTypes []string, principalKey, origin string, expiry time.Time) (err error) {
-	if s.calls++; s.calls > s.failAfter {
-		return errTestRelay
-	}
-
-	return s.RelayStorage.MarkSSFRelayedEvent(ctx, txn, eventTypes, principalKey, origin, expiry)
-}
-
-// testRelayHookStore runs the hook once, after the first MarkSSFRelayedEvent call is stored.
-type testRelayHookStore struct {
-	ssfreceiver.RelayStorage
-
-	hook func()
-}
-
-func (s *testRelayHookStore) MarkSSFRelayedEvent(ctx context.Context, txn string, eventTypes []string, principalKey, origin string, expiry time.Time) (err error) {
-	err = s.RelayStorage.MarkSSFRelayedEvent(ctx, txn, eventTypes, principalKey, origin, expiry)
-
-	if hook := s.hook; hook != nil {
-		s.hook = nil
-
-		hook()
-	}
-
-	return err
-}
-
-// newTestRelayOver returns a relay whose marker is kept by the store, with the clock of the test.
-func newTestRelayOver(t *testing.T, st testStore) (x *testRelay, clock *testRelayClock) {
-	t.Helper()
-
-	clock = &testRelayClock{now: time.Unix(1700000000, 0).UTC()}
-
-	store, ok := st.new(clock.Now).(ssfreceiver.RelayStorage)
-	require.True(t, ok, "the store must implement ssfreceiver.RelayStorage")
-
-	x = newTestRelay(t)
-	x.relay.Store, x.relay.Clock = store, clock.Now
-
-	return x, clock
-}
-
-// testRelayOther returns the event as it arrives in another SET: the same underlying event with another origin.
-func testRelayOther(txn string) *ssfreceiver.RelayEvent {
-	event := testRelayEvent()
-
-	event.Transaction, event.OriginIssuer, event.OriginJTI = txn, "https://other.example.com", "other-jti-1"
-
-	return event
-}
-
-// testRelayThird returns the event as it arrives in a third SET.
-func testRelayThird(txn string) *ssfreceiver.RelayEvent {
-	event := testRelayOther(txn)
-
-	event.OriginJTI = "third-jti-1"
-
-	return event
-}
-
-func testRelayNothing(t *testing.T, x *testRelay, event *ssfreceiver.RelayEvent) {
-	t.Helper()
-
-	calls := x.issuer.calls
-
-	tokens, skipped, err := x.relay.Prepare(t.Context(), event)
-
-	require.NoError(t, err)
-	assert.Empty(t, tokens)
-	assert.Empty(t, skipped)
-	assert.Equal(t, calls, x.issuer.calls)
-}
-
-func testRelayBoth(t *testing.T, x *testRelay, event *ssfreceiver.RelayEvent) (byStream map[string]ssfreceiver.RelayToken) {
-	t.Helper()
-
-	tokens, skipped, err := x.relay.Prepare(t.Context(), event)
-
-	require.NoError(t, err)
-	assert.Empty(t, skipped)
-	require.Len(t, tokens, 2)
-
-	return testRelayTokens(t, tokens)
-}
-
 func TestRelayPrepareLoopPrevention(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -132,11 +30,9 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 
 					testRelayBoth(t, x, testRelayEvent())
 
-					// The same underlying event received in another SET, as on a second upstream stream.
 					testRelayNothing(t, x, testRelayOther(testRelayTxn))
 					testRelayNothing(t, x, testRelayThird(testRelayTxn))
 
-					// SSF Section 4.1.9: the 'txn' is of one underlying event, which may be about many principals.
 					other := testRelayOther(testRelayTxn)
 					other.Principal = "user-2"
 
@@ -147,7 +43,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 
 					testRelayNothing(t, x, third)
 
-					// Another underlying event.
 					testRelayBoth(t, x, testRelayOther("txn-upstream-2"))
 				}
 			})
@@ -157,7 +52,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 					x, _ := newTestRelayOver(t, st)
 					x.relay.TransactionMode = mode
 
-					// The SET is delivered again when the application could not queue the tokens.
 					first := testRelayBoth(t, x, testRelayEvent())
 					second := testRelayBoth(t, x, testRelayEvent())
 
@@ -171,7 +65,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 						assert.Equal(t, a["sub_id"], b["sub_id"])
 						assert.Equal(t, a["events"], b["events"])
 
-						// It still returns from another party as another SET.
 						testRelayNothing(t, x, testRelayOther(a["txn"].(string)))
 					}
 
@@ -207,7 +100,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 					return &jwt.RISCAccountDisabled{}, true, nil
 				}
 
-				// The mark of the type of the event and of the type it is relayed as fails.
 				store := &testRelayMarkerStore{RelayStorage: x.relay.Store, failAfter: 0}
 				x.relay.Store = store
 
@@ -226,7 +118,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 
 				testRelayBoth(t, x, testRelayEvent())
 
-				// SSF Section 4.1.9: the SETs of one cause share the 'txn'.
 				change := testRelayOther(testRelayTxn)
 				change.Event = &jwt.CAEPCredentialChange{CredentialType: "password", ChangeType: "revoke"}
 
@@ -261,7 +152,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 					x, _ := newTestRelayOver(t, st)
 					x.relay.TransactionMode = mode
 
-					// An event the application originated, prepared as its own are.
 					own := testRelayEvent()
 					own.Transaction, own.OriginIssuer, own.OriginJTI = "txn-own-1", testRelayIssuerURL, "own-event-1"
 
@@ -272,7 +162,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 					txn, ok := claims["txn"].(string)
 					require.True(t, ok)
 
-					// It returns issued again by another party with the 'txn' it was given.
 					testRelayNothing(t, x, testRelayOther(txn))
 				}
 			})
@@ -302,7 +191,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 					stream.EventsDelivered = append(stream.EventsDelivered, jwt.SecurityEventTypeRISCAccountDisabled)
 				}
 
-				// The policy relays a session revoked event as an account disabled event, and that as it is.
 				x.relay.Policy = func(context.Context, *ssfreceiver.RelayEvent, map[string]string) (jwt.SecurityEvent, bool, error) {
 					return &jwt.RISCAccountDisabled{}, true, nil
 				}
@@ -326,7 +214,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 					stream.EventsDelivered = append(stream.EventsDelivered, jwt.SecurityEventTypeRISCAccountDisabled)
 				}
 
-				// The policy relays each type as the other.
 				x.relay.Policy = func(_ context.Context, event *ssfreceiver.RelayEvent, _ map[string]string) (jwt.SecurityEvent, bool, error) {
 					if _, ok := event.Event.(*jwt.RISCAccountDisabled); ok {
 						return &jwt.CAEPSessionRevoked{}, true, nil
@@ -382,7 +269,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 				assert.Equal(t, testRelayTxn, event.Transaction)
 				assert.Equal(t, map[string]string{"en": "Relayed"}, x.relay.ReasonAdmin)
 
-				// The type of the event as received is marked as well as the type it is relayed as.
 				returning := testRelayOther(testRelayTxn)
 
 				testRelayNothing(t, x, returning)
@@ -436,7 +322,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 
 				x.streams.err = nil
 
-				// Another SET of the underlying event is relayed, as the first was not marked.
 				testRelayBoth(t, x, testRelayOther(testRelayTxn))
 				testRelayNothing(t, x, testRelayEvent())
 			})
@@ -452,7 +337,6 @@ func TestRelayPrepareLoopPrevention(t *testing.T) {
 				assert.Empty(t, skipped)
 				assert.Zero(t, x.issuer.calls)
 
-				// The marker of the 'txn' of one stream fails: that stream is skipped.
 				y, _ := newTestRelayOver(t, st)
 				y.relay.Store = &testRelayMarkerStore{RelayStorage: y.relay.Store, failAfter: 2}
 
@@ -540,13 +424,6 @@ func TestRelayPrepareMarkerConfiguration(t *testing.T) {
 	})
 }
 
-// testRelayUserSubjects maps any principal to the same opaque subject.
-type testRelayUserSubjects struct{}
-
-func (testRelayUserSubjects) MapRelaySubject(context.Context, *oauth2.SSFStream, *ssfreceiver.RelayEvent) (subject *jwt.SubjectIdentifier, err error) {
-	return jwt.NewSubjectIdentifierOpaque("subject")
-}
-
 func TestRelayStorage(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -575,7 +452,6 @@ func TestRelayStorage(t *testing.T) {
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-2"}, "user-1", "origin-2", expiry))
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-2", "origin-2", expiry))
 
-				// The parts are not joined.
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "a", []string{"bc"}, "d", "origin-1", expiry))
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "ab", []string{"c"}, "d", "origin-2", expiry))
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "a", []string{"b"}, "cd", "origin-3", expiry))
@@ -584,11 +460,9 @@ func TestRelayStorage(t *testing.T) {
 			t.Run("ShouldMarkEveryTypeOrNone", func(t *testing.T) {
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-3", []string{"type-b"}, "user-1", "origin-1", expiry))
 
-				// A conflict on one type leaves no mark of the other.
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-3", []string{"type-a", "type-b"}, "user-1", "origin-2", expiry), ssfreceiver.ErrRelayKnown)
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-3", []string{"type-a"}, "user-1", "origin-3", expiry))
 
-				// The same origin marks the types it holds and the ones nobody holds.
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-3", []string{"type-a", "type-c"}, "user-1", "origin-3", expiry))
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-3", []string{"type-c"}, "user-1", "origin-1", expiry), ssfreceiver.ErrRelayKnown)
 			})
@@ -613,7 +487,6 @@ func TestRelayStorage(t *testing.T) {
 			})
 
 			t.Run("ShouldForgetAfterExpiry", func(t *testing.T) {
-				// The mark of the same origin at the earlier expiry did not shorten it.
 				clock.now = expiry
 
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-2", expiry.Add(time.Hour)), ssfreceiver.ErrRelayKnown)
@@ -623,7 +496,6 @@ func TestRelayStorage(t *testing.T) {
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-2", clock.now.Add(time.Minute)))
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-1", clock.now.Add(time.Hour)), ssfreceiver.ErrRelayKnown)
 
-				// The same origin extends the mark, and the expiry of a mark that was refused was not stored.
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-2", clock.now.Add(2*time.Minute)))
 
 				clock.now = clock.now.Add(time.Minute + time.Second)
@@ -636,4 +508,106 @@ func TestRelayStorage(t *testing.T) {
 			})
 		})
 	}
+}
+
+type testRelayClock struct {
+	now time.Time
+}
+
+func (c *testRelayClock) Now() time.Time {
+	return c.now
+}
+
+type testRelayMarkerStore struct {
+	ssfreceiver.RelayStorage
+
+	failAfter int
+	calls     int
+}
+
+func (s *testRelayMarkerStore) MarkSSFRelayedEvent(ctx context.Context, txn string, eventTypes []string, principalKey, origin string, expiry time.Time) (err error) {
+	if s.calls++; s.calls > s.failAfter {
+		return errTestRelay
+	}
+
+	return s.RelayStorage.MarkSSFRelayedEvent(ctx, txn, eventTypes, principalKey, origin, expiry)
+}
+
+type testRelayHookStore struct {
+	ssfreceiver.RelayStorage
+
+	hook func()
+}
+
+func (s *testRelayHookStore) MarkSSFRelayedEvent(ctx context.Context, txn string, eventTypes []string, principalKey, origin string, expiry time.Time) (err error) {
+	err = s.RelayStorage.MarkSSFRelayedEvent(ctx, txn, eventTypes, principalKey, origin, expiry)
+
+	if hook := s.hook; hook != nil {
+		s.hook = nil
+
+		hook()
+	}
+
+	return err
+}
+
+func newTestRelayOver(t *testing.T, st testStore) (x *testRelay, clock *testRelayClock) {
+	t.Helper()
+
+	clock = &testRelayClock{now: time.Unix(1700000000, 0).UTC()}
+
+	store, ok := st.new(clock.Now).(ssfreceiver.RelayStorage)
+	require.True(t, ok, "the store must implement ssfreceiver.RelayStorage")
+
+	x = newTestRelay(t)
+	x.relay.Store, x.relay.Clock = store, clock.Now
+
+	return x, clock
+}
+
+func testRelayOther(txn string) *ssfreceiver.RelayEvent {
+	event := testRelayEvent()
+
+	event.Transaction, event.OriginIssuer, event.OriginJTI = txn, "https://other.example.com", "other-jti-1"
+
+	return event
+}
+
+func testRelayThird(txn string) *ssfreceiver.RelayEvent {
+	event := testRelayOther(txn)
+
+	event.OriginJTI = "third-jti-1"
+
+	return event
+}
+
+func testRelayNothing(t *testing.T, x *testRelay, event *ssfreceiver.RelayEvent) {
+	t.Helper()
+
+	calls := x.issuer.calls
+
+	tokens, skipped, err := x.relay.Prepare(t.Context(), event)
+
+	require.NoError(t, err)
+	assert.Empty(t, tokens)
+	assert.Empty(t, skipped)
+	assert.Equal(t, calls, x.issuer.calls)
+}
+
+func testRelayBoth(t *testing.T, x *testRelay, event *ssfreceiver.RelayEvent) (byStream map[string]ssfreceiver.RelayToken) {
+	t.Helper()
+
+	tokens, skipped, err := x.relay.Prepare(t.Context(), event)
+
+	require.NoError(t, err)
+	assert.Empty(t, skipped)
+	require.Len(t, tokens, 2)
+
+	return testRelayTokens(t, tokens)
+}
+
+type testRelayUserSubjects struct{}
+
+func (testRelayUserSubjects) MapRelaySubject(context.Context, *oauth2.SSFStream, *ssfreceiver.RelayEvent) (subject *jwt.SubjectIdentifier, err error) {
+	return jwt.NewSubjectIdentifierOpaque("subject")
 }

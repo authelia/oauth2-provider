@@ -20,9 +20,66 @@ import (
 	"authelia.com/provider/oauth2/testing/mock"
 )
 
-type joinTxKey struct{}
+func TestGenericHandlerJoinsOuterTx(t *testing.T) {
+	testCases := []struct {
+		name       string
+		invalidate error
+		create     error
+		expected   error
+	}{
+		{name: "ShouldNotCommitOnSuccess"},
+		{name: "ShouldNotRollBackOnAWriteError", create: errors.New("write failed"), expected: oauth2.ErrServerError},
+		{name: "ShouldNotRevokeOnAReplay", invalidate: oauth2.ErrInvalidatedAuthorizeCode, expected: oauth2.ErrInvalidGrant},
+		{name: "ShouldNotRereadOnASerializationFailure", invalidate: oauth2.ErrSerializationFailure, expected: oauth2.ErrServerError},
+	}
 
-const joinCode = "join-code"
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+
+			f := newJoinFixture(ctrl, tc.invalidate)
+
+			f.transactional.EXPECT().BeginTX(gomock.Any()).DoAndReturn(beginJoinTx).Times(1)
+
+			if tc.invalidate == nil {
+				f.core.EXPECT().
+					CreateAccessTokenSession(gomock.Cond(isJoinTx), gomock.Any(), gomock.Any()).
+					Return(tc.create).
+					Times(1)
+			}
+
+			outer, owned, err := storage.JoinOrBeginTx(t.Context(), f.store)
+			require.NoError(t, err)
+			require.True(t, owned)
+
+			err = f.handler.PopulateTokenEndpointResponse(outer, f.request, oauth2.NewAccessResponse())
+
+			if tc.expected == nil {
+				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+			} else {
+				require.ErrorIs(t, err, tc.expected)
+			}
+
+			assert.Equal(t, 1, f.code.reads)
+		})
+	}
+}
+
+func TestGenericHandlerOwnsItsTx(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	f := newJoinFixture(ctrl, nil)
+
+	gomock.InOrder(
+		f.transactional.EXPECT().BeginTX(gomock.Any()).DoAndReturn(beginJoinTx),
+		f.core.EXPECT().CreateAccessTokenSession(gomock.Cond(isJoinTx), gomock.Any(), gomock.Any()).Return(nil),
+		f.transactional.EXPECT().Commit(gomock.Cond(isJoinTx)).Return(nil),
+	)
+
+	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handler.PopulateTokenEndpointResponse(t.Context(), f.request, oauth2.NewAccessResponse())))
+}
+
+type joinTxKey struct{}
 
 type joinCodeHandler struct {
 	ar         oauth2.Requester
@@ -134,63 +191,4 @@ func newJoinFixture(ctrl *gomock.Controller, invalidate error) *joinFixture {
 
 func beginJoinTx(ctx context.Context) (context.Context, error) {
 	return context.WithValue(ctx, joinTxKey{}, "outer"), nil
-}
-
-func TestGenericHandlerJoinsOuterTx(t *testing.T) {
-	testCases := []struct {
-		name       string
-		invalidate error
-		create     error
-		expected   error
-	}{
-		{name: "ShouldNotCommitOnSuccess"},
-		{name: "ShouldNotRollBackOnAWriteError", create: errors.New("write failed"), expected: oauth2.ErrServerError},
-		{name: "ShouldNotRevokeOnAReplay", invalidate: oauth2.ErrInvalidatedAuthorizeCode, expected: oauth2.ErrInvalidGrant},
-		{name: "ShouldNotRereadOnASerializationFailure", invalidate: oauth2.ErrSerializationFailure, expected: oauth2.ErrServerError},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			ctrl := gomock.NewController(t)
-
-			f := newJoinFixture(ctrl, tc.invalidate)
-
-			f.transactional.EXPECT().BeginTX(gomock.Any()).DoAndReturn(beginJoinTx).Times(1)
-
-			if tc.invalidate == nil {
-				f.core.EXPECT().
-					CreateAccessTokenSession(gomock.Cond(isJoinTx), gomock.Any(), gomock.Any()).
-					Return(tc.create).
-					Times(1)
-			}
-
-			outer, owned, err := storage.JoinOrBeginTx(t.Context(), f.store)
-			require.NoError(t, err)
-			require.True(t, owned)
-
-			err = f.handler.PopulateTokenEndpointResponse(outer, f.request, oauth2.NewAccessResponse())
-
-			if tc.expected == nil {
-				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
-			} else {
-				require.ErrorIs(t, err, tc.expected)
-			}
-
-			assert.Equal(t, 1, f.code.reads)
-		})
-	}
-}
-
-func TestGenericHandlerOwnsItsTx(t *testing.T) {
-	ctrl := gomock.NewController(t)
-
-	f := newJoinFixture(ctrl, nil)
-
-	gomock.InOrder(
-		f.transactional.EXPECT().BeginTX(gomock.Any()).DoAndReturn(beginJoinTx),
-		f.core.EXPECT().CreateAccessTokenSession(gomock.Cond(isJoinTx), gomock.Any(), gomock.Any()).Return(nil),
-		f.transactional.EXPECT().Commit(gomock.Cond(isJoinTx)).Return(nil),
-	)
-
-	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handler.PopulateTokenEndpointResponse(t.Context(), f.request, oauth2.NewAccessResponse())))
 }

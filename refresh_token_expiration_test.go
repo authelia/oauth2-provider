@@ -65,9 +65,7 @@ func TestGetRefreshTokenExpirationParameters(t *testing.T) {
 		session  Session
 		expected map[string]int64
 	}{
-		// Section 6.3, day 0.
 		{"ShouldReturnBothAtIssuance", session(now.Add(7*day), now.Add(10*day)), map[string]int64{"refresh_token_timeout": 604800, "authorization_expires_in": 864000}},
-		// Section 6.3, day 7.
 		{"ShouldReturnBothEqualWhenTheDeadlineBindsTheExpiry", session(now.Add(3*day), now.Add(3*day)), map[string]int64{"refresh_token_timeout": 259200, "authorization_expires_in": 259200}},
 		{"ShouldReturnOnlyTheTimeoutWithoutADeadline", session(now.Add(7*day), time.Time{}), map[string]int64{"refresh_token_timeout": 604800}},
 		{"ShouldReturnBothWithOnlyADeadline", session(time.Time{}, now.Add(3*day)), map[string]int64{"refresh_token_timeout": 259200, "authorization_expires_in": 259200}},

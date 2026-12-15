@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -108,7 +107,7 @@ func TestFosite_WriteRFC8628UserAuthorizeResponse(t *testing.T) {
 			rw := httptest.NewRecorder()
 			requester := &DeviceAuthorizeRequest{}
 
-			provider.WriteRFC8628UserAuthorizeResponse(context.Background(), rw, requester, tc.setup())
+			provider.WriteRFC8628UserAuthorizeResponse(t.Context(), rw, requester, tc.setup())
 
 			assert.Equal(t, http.StatusOK, rw.Code)
 			assert.Equal(t, tc.headers, rw.Header())
@@ -144,7 +143,7 @@ func TestFosite_WriteRFC8628UserAuthorizeResponseMarshalError(t *testing.T) {
 			rw := httptest.NewRecorder()
 			requester := &DeviceAuthorizeRequest{}
 
-			provider.WriteRFC8628UserAuthorizeResponse(context.Background(), rw, requester, tc.setup())
+			provider.WriteRFC8628UserAuthorizeResponse(t.Context(), rw, requester, tc.setup())
 
 			assert.Equal(t, http.StatusInternalServerError, rw.Code)
 			assert.Contains(t, rw.Body.String(), tc.contains)
@@ -209,7 +208,7 @@ func TestFosite_WriteRFC8628UserAuthorizeError(t *testing.T) {
 			rw := httptest.NewRecorder()
 			requester := &DeviceAuthorizeRequest{}
 
-			provider.WriteRFC8628UserAuthorizeError(context.Background(), rw, requester, tc.err)
+			provider.WriteRFC8628UserAuthorizeError(t.Context(), rw, requester, tc.err)
 
 			assert.EqualError(t, ErrorToDebugRFC6749Error(tc.err), tc.expected)
 			assert.Equal(t, tc.code, rw.Code)

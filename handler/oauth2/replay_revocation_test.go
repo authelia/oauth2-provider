@@ -26,7 +26,7 @@ func TestReplayWhileTheWinnerWritesItsTokens(t *testing.T) {
 		{name: "ShouldLeaveTheTokensOfTheWinnerLiveOnAStoreWithoutTransactions"},
 	}
 
-	for _, s := range serializationFailureStores() {
+	for _, s := range memoryStoreCases[serializationStorage]() {
 		for _, tc := range testCases {
 			t.Run(s.name+"/AuthorizeCode/"+tc.name, func(t *testing.T) {
 				backing := s.new()

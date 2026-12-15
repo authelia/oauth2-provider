@@ -54,5 +54,3 @@ func validateGrantMergeRestorable(request Requester, session Session) (err error
 
 	return nil
 }
-
-var _ GrantedRestorer = (*Request)(nil)

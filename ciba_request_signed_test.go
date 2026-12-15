@@ -29,12 +29,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	cibaSignedTestClientES256        = "signed-es256"
-	cibaSignedTestClientHS256        = "signed-hs256"
-	cibaSignedTestClientUnregistered = "signed-unregistered"
-)
-
 func TestBackChannelSignedRequest(t *testing.T) {
 	testCases := []struct {
 		name    string

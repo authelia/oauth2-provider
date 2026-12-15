@@ -25,7 +25,6 @@ func TestIsPKCECodeVerifierMatch(t *testing.T) {
 		verifier  string
 		expected  bool
 	}{
-		// RFC 7636 Appendix B.
 		{name: "ShouldMatchS256", method: "S256", challenge: challenge, verifier: verifier, expected: true},
 		{name: "ShouldNotMatchS256WithAnotherVerifier", method: "S256", challenge: challenge, verifier: verifier + "x"},
 		{name: "ShouldNotMatchS256AsPlain", method: "S256", challenge: verifier, verifier: verifier},

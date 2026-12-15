@@ -5,7 +5,6 @@
 package oauth2_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -203,10 +202,9 @@ func TestNewAuthorizeResponseRecordsAuthenticationContextRequirements(t *testing
 	request.ResponseTypes = Arguments{consts.ResponseTypeAuthorizationCodeFlow}
 	request.Form = url.Values{consts.FormParameterAuthenticationContextClassReferenceValues: {"gold"}, consts.FormParameterMaximumAge: {"300"}}
 
-	_, err := provider.NewAuthorizeResponse(context.Background(), request, session)
+	_, err := provider.NewAuthorizeResponse(t.Context(), request, session)
 	require.NoError(t, err)
 
-	// RFC 9470 Section 5.
 	assert.Equal(t, []string{consts.ClaimAuthenticationContextClassReference, consts.ClaimAuthenticationTime}, session.requested)
 }
 
@@ -220,10 +218,9 @@ func TestNewRFC8628UserAuthorizeResponseRecordsAuthenticationContextRequirements
 	request.Form = url.Values{consts.FormParameterMaximumAge: {"300"}}
 	request.SetStatus(DeviceAuthorizeStatusApproved)
 
-	_, err := provider.NewRFC8628UserAuthorizeResponse(context.Background(), request, session)
+	_, err := provider.NewRFC8628UserAuthorizeResponse(t.Context(), request, session)
 	require.NoError(t, err)
 
-	// RFC 9470 Section 5.
 	assert.Equal(t, []string{consts.ClaimAuthenticationTime}, session.requested)
 }
 
@@ -267,7 +264,7 @@ func TestWriteIntrospectionResponseAuthenticationContext(t *testing.T) {
 
 			rw := httptest.NewRecorder()
 
-			(&Fosite{Config: &Config{}}).WriteIntrospectionResponse(context.Background(), rw, &IntrospectionResponse{
+			(&Fosite{Config: &Config{}}).WriteIntrospectionResponse(t.Context(), rw, &IntrospectionResponse{
 				Client:          tc.caller,
 				Active:          true,
 				TokenUse:        AccessToken,

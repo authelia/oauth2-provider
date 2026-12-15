@@ -44,18 +44,14 @@ func TestAuthorizeRequest(t *testing.T) {
 			name: "ShouldRejectARedirectURIAgainstAnEmptyRegisteredURI",
 			ar: &AuthorizeRequest{
 				RedirectURI: urlparse("https://foobar"),
-				Request: Request{
-					Client: &DefaultClient{RedirectURIs: []string{""}},
-				},
+				Client:      &DefaultClient{RedirectURIs: []string{""}},
 			},
 			isRedirValid: false,
 		},
 		{
 			name: "ShouldRejectAnEmptyRedirectURI",
 			ar: &AuthorizeRequest{
-				Request: Request{
-					Client: &DefaultClient{RedirectURIs: []string{""}},
-				},
+				Client:      &DefaultClient{RedirectURIs: []string{""}},
 				RedirectURI: urlparse(""),
 			},
 			isRedirValid: false,
@@ -63,9 +59,7 @@ func TestAuthorizeRequest(t *testing.T) {
 		{
 			name: "ShouldRejectAnEmptyRedirectURIWithAnEmptyRegisteredURI",
 			ar: &AuthorizeRequest{
-				Request: Request{
-					Client: &DefaultClient{RedirectURIs: []string{""}},
-				},
+				Client:      &DefaultClient{RedirectURIs: []string{""}},
 				RedirectURI: urlparse(""),
 			},
 			isRedirValid: false,
@@ -74,18 +68,14 @@ func TestAuthorizeRequest(t *testing.T) {
 			name: "ShouldRejectARegisteredRedirectURIWithAFragment",
 			ar: &AuthorizeRequest{
 				RedirectURI: urlparse("https://foobar.com#123"),
-				Request: Request{
-					Client: &DefaultClient{RedirectURIs: []string{"https://foobar.com#123"}},
-				},
+				Client:      &DefaultClient{RedirectURIs: []string{"https://foobar.com#123"}},
 			},
 			isRedirValid: false,
 		},
 		{
 			name: "ShouldRejectARequestedRedirectURIWithAFragment",
 			ar: &AuthorizeRequest{
-				Request: Request{
-					Client: &DefaultClient{RedirectURIs: []string{"https://foobar.com"}},
-				},
+				Client:      &DefaultClient{RedirectURIs: []string{"https://foobar.com"}},
 				RedirectURI: urlparse("https://foobar.com#123"),
 			},
 			isRedirValid: false,
@@ -93,10 +83,8 @@ func TestAuthorizeRequest(t *testing.T) {
 		{
 			name: "ShouldAcceptARedirectURIWhichSerializesDifferentlyFromTheRequestedForm",
 			ar: &AuthorizeRequest{
-				Request: Request{
-					Client: &DefaultClient{RedirectURIs: []string{"https://%61lice@foobar.com/cb"}},
-					Form:   url.Values{"redirect_uri": {"https://%61lice@foobar.com/cb"}},
-				},
+				Client:      &DefaultClient{RedirectURIs: []string{"https://%61lice@foobar.com/cb"}},
+				Form:        url.Values{"redirect_uri": {"https://%61lice@foobar.com/cb"}},
 				RedirectURI: urlparse("https://%61lice@foobar.com/cb"),
 			},
 			isRedirValid: true,
@@ -104,10 +92,8 @@ func TestAuthorizeRequest(t *testing.T) {
 		{
 			name: "ShouldRejectARequestedFormWhichIsNotTheRedirectURI",
 			ar: &AuthorizeRequest{
-				Request: Request{
-					Client: &DefaultClient{RedirectURIs: []string{"https://foobar.com/cb"}},
-					Form:   url.Values{"redirect_uri": {"https://foobar.com/cb"}},
-				},
+				Client:      &DefaultClient{RedirectURIs: []string{"https://foobar.com/cb"}},
+				Form:        url.Values{"redirect_uri": {"https://foobar.com/cb"}},
 				RedirectURI: urlparse("https://foobar.com/other"),
 			},
 			isRedirValid: false,
@@ -115,14 +101,12 @@ func TestAuthorizeRequest(t *testing.T) {
 		{
 			name: "ShouldAcceptAMatchingRedirectURI",
 			ar: &AuthorizeRequest{
-				Request: Request{
-					Client:         &DefaultClient{RedirectURIs: []string{"https://foobar.com/cb"}},
-					RequestedAt:    time.Now().UTC(),
-					RequestedScope: []string{"foo", "bar"},
-				},
-				RedirectURI:   urlparse("https://foobar.com/cb"),
-				ResponseTypes: []string{"foo", "bar"},
-				State:         "foobar",
+				Client:         &DefaultClient{RedirectURIs: []string{"https://foobar.com/cb"}},
+				RequestedAt:    time.Now().UTC(),
+				RequestedScope: []string{"foo", "bar"},
+				RedirectURI:    urlparse("https://foobar.com/cb"),
+				ResponseTypes:  []string{"foo", "bar"},
+				State:          "foobar",
 			},
 			isRedirValid: true,
 		},

@@ -15,18 +15,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-const (
-	// WellKnownOAuthAuthorizationServerSuffix is the well-known URI suffix of the authorization server metadata.
-	//
-	// See: https://datatracker.ietf.org/doc/html/rfc8414#section-3
-	WellKnownOAuthAuthorizationServerSuffix = consts.WellKnownOAuthAuthorizationServerSuffix
-
-	// WellKnownOpenIDConfigurationSuffix is the well-known URI suffix of the OpenID Provider Configuration.
-	//
-	// See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationRequest
-	WellKnownOpenIDConfigurationSuffix = consts.WellKnownOpenIDConfigurationSuffix
-)
-
 // WriteDiscoveryResponse writes a discovery metadata document as a 200 JSON response, or a 500 without a body when it
 // cannot be marshaled. Caching headers are left to the caller.
 //

@@ -91,7 +91,7 @@ func isBearerToken(token string) (ok bool) {
 		return false
 	}
 
-	for i := 0; i < len(value); i++ {
+	for i := range len(value) {
 		c := value[i]
 
 		switch {
@@ -104,8 +104,6 @@ func isBearerToken(token string) (ok bool) {
 
 	return true
 }
-
-var errNoAuthorizer = errors.New("ssfreceiver: the transmitter request could not be authorized: no authorizer is configured")
 
 // transmitterRequest is a stream management or poll request to a Transmitter.
 type transmitterRequest struct {
@@ -274,9 +272,7 @@ func (r *Receiver) transmitOnce(ctx context.Context, client *retryablehttp.Clien
 	limit := r.maxResponseBytes()
 
 	if err = transmitterStatus(res, request); err != nil {
-		var terr *TransmitterError
-
-		if errors.As(err, &terr) {
+		if terr, ok := errors.AsType[*TransmitterError](err); ok {
 			terr.held = time.Since(sent)
 		}
 
@@ -354,17 +350,17 @@ func transmitTimeout(parent, ctx context.Context, err error) error {
 
 // isUnconfirmed reports whether the Transmitter may have processed the request the error is of.
 func isUnconfirmed(err error) (ok bool) {
-	var e *unconfirmedError
+	_, ok = errors.AsType[*unconfirmedError](err)
 
-	return errors.As(err, &e)
+	return ok
 }
 
 // isUnreadResponse reports whether the error is of a request the Transmitter answered with an expected status code,
 // so it processed the request, and a body which could not be read.
 func isUnreadResponse(err error) (ok bool) {
-	var e *unconfirmedError
+	e, ok := errors.AsType[*unconfirmedError](err)
 
-	return errors.As(err, &e) && e.status != 0
+	return ok && e.status != 0
 }
 
 // transmitterLocation returns the URL of the endpoint with the query added. An endpoint which is not an https URL

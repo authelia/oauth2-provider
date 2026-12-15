@@ -77,11 +77,7 @@ func (f *Fosite) writeBearerAuthorizationChallenge(ctx context.Context, rw http.
 	// RFC 9449 Section 9: a resource server signaling that it requires a nonce must supply one, or the client has
 	// nothing to retry with and the handshake cannot complete.
 	if rfc.ErrorField == errUseDPoPNonceName && f.Config.GetDPoPEnabled(ctx) {
-		if strategy := f.Config.GetDPoPStrategy(ctx); strategy != nil {
-			if nonce, nerr := strategy.NewDPoPNonce(ctx); nerr == nil {
-				rw.Header().Set(consts.HeaderDPoPNonce, nonce)
-			}
-		}
+		f.setDPoPNonceHeader(ctx, rw)
 	}
 
 	return rfc, len(schemes) == 0 && rfc.CodeField == http.StatusUnauthorized && rfc.ErrorField != errUseDPoPNonceName
@@ -99,8 +95,7 @@ func authorizationHeaderSchemes(r *http.Request) (schemes []string) {
 
 func writeBareAuthorizationChallenge(rw http.ResponseWriter) {
 	rw.Header().Del(consts.HeaderContentType)
-	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	rw.Header().Set(consts.HeaderPragma, consts.PragmaNoCache)
+	setNoStoreHeaders(rw.Header())
 	rw.WriteHeader(http.StatusUnauthorized)
 }
 

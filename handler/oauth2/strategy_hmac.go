@@ -123,17 +123,7 @@ func (s *HMACCoreStrategy) ValidateAccessToken(ctx context.Context, r oauth2.Req
 		return nil
 	}
 
-	var exp = session.GetExpiresAt(oauth2.AccessToken)
-
-	if exp.IsZero() && r.GetRequestedAt().Add(s.Config.GetAccessTokenLifespan(ctx)).Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrTokenExpired.WithHintf("Access Token expired at '%s'.", r.GetRequestedAt().Add(s.Config.GetAccessTokenLifespan(ctx))))
-	}
-
-	if !exp.IsZero() && exp.Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrTokenExpired.WithHintf("Access Token expired at '%s'.", exp))
-	}
-
-	return nil
+	return validateHMACExpiry(r, oauth2.AccessToken, s.Config.GetAccessTokenLifespan(ctx), oauth2.ErrTokenExpired, "Access Token")
 }
 
 // IsOpaqueClientRegistrationToken returns true when the token carries this strategy's client registration token
@@ -274,17 +264,7 @@ func (s *HMACCoreStrategy) ValidateAuthorizeCode(ctx context.Context, r oauth2.R
 		return err
 	}
 
-	var exp = r.GetSession().GetExpiresAt(oauth2.AuthorizeCode)
-
-	if exp.IsZero() && r.GetRequestedAt().Add(s.Config.GetAuthorizeCodeLifespan(ctx)).Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrTokenExpired.WithHintf("Authorize Code expired at '%s'.", r.GetRequestedAt().Add(s.Config.GetAuthorizeCodeLifespan(ctx))))
-	}
-
-	if !exp.IsZero() && exp.Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrTokenExpired.WithHintf("Authorize Code expired at '%s'.", exp))
-	}
-
-	return nil
+	return validateHMACExpiry(r, oauth2.AuthorizeCode, s.Config.GetAuthorizeCodeLifespan(ctx), oauth2.ErrTokenExpired, "Authorize Code")
 }
 
 // RFC8628UserCodeSignature implements rfc8628.UserCodeStrategy. The code is upper-cased and stripped of every character
@@ -314,17 +294,7 @@ func (s *HMACCoreStrategy) GenerateRFC8628UserCode(ctx context.Context) (tokenSt
 
 // ValidateRFC8628UserCode implements rfc8628.UserCodeStrategy.
 func (s *HMACCoreStrategy) ValidateRFC8628UserCode(ctx context.Context, r oauth2.Requester, code string) (err error) {
-	var exp = r.GetSession().GetExpiresAt(oauth2.UserCode)
-
-	if exp.IsZero() && r.GetRequestedAt().Add(s.Config.GetRFC8628CodeLifespan(ctx)).Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrDeviceExpiredToken.WithHintf("User Code expired at '%s'.", r.GetRequestedAt().Add(s.Config.GetRFC8628CodeLifespan(ctx))))
-	}
-
-	if !exp.IsZero() && exp.Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrDeviceExpiredToken.WithHintf("User Code expired at '%s'.", exp))
-	}
-
-	return nil
+	return validateHMACExpiry(r, oauth2.UserCode, s.Config.GetRFC8628CodeLifespan(ctx), oauth2.ErrDeviceExpiredToken, "User Code")
 }
 
 // IsOpaqueRFC8628DeviceCode implements rfc8628.DeviceCodeStrategy.
@@ -361,17 +331,7 @@ func (s *HMACCoreStrategy) ValidateRFC8628DeviceCode(ctx context.Context, r oaut
 		return err
 	}
 
-	var exp = r.GetSession().GetExpiresAt(oauth2.DeviceCode)
-
-	if exp.IsZero() && r.GetRequestedAt().Add(s.Config.GetRFC8628CodeLifespan(ctx)).Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrDeviceExpiredToken.WithHintf("Device Code expired at '%s'.", r.GetRequestedAt().Add(s.Config.GetRFC8628CodeLifespan(ctx))))
-	}
-
-	if !exp.IsZero() && exp.Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrDeviceExpiredToken.WithHintf("Device Code expired at '%s'.", exp))
-	}
-
-	return nil
+	return validateHMACExpiry(r, oauth2.DeviceCode, s.Config.GetRFC8628CodeLifespan(ctx), oauth2.ErrDeviceExpiredToken, "Device Code")
 }
 
 // IsOpaqueCIBAAuthRequestID implements ciba.AuthRequestIDStrategy.
@@ -422,27 +382,13 @@ func (s *HMACCoreStrategy) ValidateCIBAAuthRequestID(ctx context.Context, r oaut
 		return err
 	}
 
-	var exp = r.GetSession().GetExpiresAt(oauth2.CIBAAuthRequestID)
+	lifespan := defaultCIBAAuthRequestLifespan
 
-	if exp.IsZero() {
-		lifespan := defaultCIBAAuthRequestLifespan
-
-		if config, ok := s.Config.(cibaAuthRequestLifespanProvider); ok {
-			lifespan = config.GetCIBAAuthRequestLifespan(ctx)
-		}
-
-		if r.GetRequestedAt().Add(lifespan).Before(time.Now().UTC()) {
-			return errorsx.WithStack(oauth2.ErrDeviceExpiredToken.WithHintf("Authentication Request ID expired at '%s'.", r.GetRequestedAt().Add(lifespan)))
-		}
-
-		return nil
+	if config, ok := s.Config.(cibaAuthRequestLifespanProvider); ok {
+		lifespan = config.GetCIBAAuthRequestLifespan(ctx)
 	}
 
-	if exp.Before(time.Now().UTC()) {
-		return errorsx.WithStack(oauth2.ErrDeviceExpiredToken.WithHintf("Authentication Request ID expired at '%s'.", exp))
-	}
-
-	return nil
+	return validateHMACExpiry(r, oauth2.CIBAAuthRequestID, lifespan, oauth2.ErrDeviceExpiredToken, "Authentication Request ID")
 }
 
 func (s *HMACCoreStrategy) hasPrefix(tokenString, part string) (has bool) {
@@ -477,15 +423,6 @@ func (s *HMACCoreStrategy) getPrefix(part string) string {
 	return fmt.Sprintf(s.prefix, part)
 }
 
-const (
-	tokenPrefixPartAuthorizeCode           = "ac"
-	tokenPrefixPartAccessToken             = "at"
-	tokenPrefixPartRefreshToken            = "rt"
-	tokenPrefixPartDeviceCode              = "dc"
-	tokenPrefixPartCIBAAuthRequestID       = "ar"
-	tokenPrefixPartClientRegistrationToken = "cr"
-)
-
 // CoreStrategyConfigurator is the configuration the core token strategy requires.
 type CoreStrategyConfigurator interface {
 	HMACCoreStrategyConfigurator
@@ -509,10 +446,6 @@ type HMACCoreStrategyConfigurator interface {
 	oauth2.RFC7591ClientRegistrationTokenSecretProvider
 }
 
-// defaultCIBAAuthRequestLifespan applies when the configuration does not provide GetCIBAAuthRequestLifespan, which is
-// deliberately not part of HMACCoreStrategyConfigurator so that existing implementers keep compiling.
-const defaultCIBAAuthRequestLifespan = 5 * time.Minute
-
 func isCIBAAuthRequestIDRune(r rune) bool {
 	return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_'
 }
@@ -520,8 +453,6 @@ func isCIBAAuthRequestIDRune(r rune) bool {
 type cibaAuthRequestLifespanProvider interface {
 	GetCIBAAuthRequestLifespan(ctx context.Context) (lifespan time.Duration)
 }
-
-const rfc8628UserCodeCharset = "BCDFGHJKLMNPQRSTVWXZ"
 
 func normalizeRFC8628UserCode(code string) string {
 	return strings.Map(func(r rune) rune {
@@ -531,4 +462,18 @@ func normalizeRFC8628UserCode(code string) string {
 
 		return -1
 	}, strings.ToUpper(code))
+}
+
+func validateHMACExpiry(r oauth2.Requester, tokenType oauth2.TokenType, lifespan time.Duration, expired *oauth2.RFC6749Error, name string) (err error) {
+	exp := r.GetSession().GetExpiresAt(tokenType)
+
+	if exp.IsZero() {
+		exp = r.GetRequestedAt().Add(lifespan)
+	}
+
+	if exp.Before(time.Now().UTC()) {
+		return errorsx.WithStack(expired.WithHintf("%s expired at '%s'.", name, exp))
+	}
+
+	return nil
 }

@@ -498,17 +498,7 @@ func TestRequestObjectKeySetFetchFailure(t *testing.T) {
 
 	jwks := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{KeyID: "k", Use: "sig", Algorithm: "RS256", Key: &key.PublicKey}}}
 
-	testCases := []struct {
-		name     string
-		handler  http.HandlerFunc
-		expected *RFC6749Error
-	}{
-		{"ShouldAccept", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(jwks) }, nil},
-		{"ShouldReportServiceUnavailableAsTemporarilyUnavailable", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }, ErrTemporarilyUnavailable},
-		{"ShouldReportTooManyRequestsAsTemporarilyUnavailable", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }, ErrTemporarilyUnavailable},
-		{"ShouldRejectWhenTheKeySetIsNotFound", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }, ErrInvalidRequestObject},
-		{"ShouldRejectWhenTheKeySetLacksTheKey", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(&jose.JSONWebKeySet{}) }, ErrInvalidRequestObject},
-	}
+	testCases := keySetFetchFailureCases(jwks, ErrInvalidRequestObject)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -653,17 +643,7 @@ func TestBackChannelSignedRequestKeySetFetchFailure(t *testing.T) {
 
 	jwks := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{KeyID: cibaTestKID, Use: "sig", Algorithm: string(jose.ES256), Key: &key.PublicKey}}}
 
-	testCases := []struct {
-		name     string
-		handler  http.HandlerFunc
-		expected *RFC6749Error
-	}{
-		{"ShouldAccept", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(jwks) }, nil},
-		{"ShouldReportServiceUnavailableAsTemporarilyUnavailable", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }, ErrTemporarilyUnavailable},
-		{"ShouldReportTooManyRequestsAsTemporarilyUnavailable", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }, ErrTemporarilyUnavailable},
-		{"ShouldRejectWhenTheKeySetIsNotFound", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }, ErrInvalidRequest},
-		{"ShouldRejectWhenTheKeySetLacksTheKey", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(&jose.JSONWebKeySet{}) }, ErrInvalidRequest},
-	}
+	testCases := keySetFetchFailureCases(jwks, ErrInvalidRequest)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1325,27 +1305,23 @@ func issueServerFailureAuthorizationCode(t *testing.T, f *serverFailureEncodeFix
 	require.NoError(t, err)
 
 	require.NoError(t, f.store.CreateAuthorizeCodeSession(t.Context(), signature, &AuthorizeRequest{
-		Request: Request{
-			ID:           "req-id",
-			Client:       f.client,
-			Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-			GrantedScope: Arguments{consts.ScopeOpenID},
-			Session:      f.session(),
-			RequestedAt:  time.Now().UTC(),
-		},
+		ID:           "req-id",
+		Client:       f.client,
+		Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+		GrantedScope: Arguments{consts.ScopeOpenID},
+		Session:      f.session(),
+		RequestedAt:  time.Now().UTC(),
 	}))
 
 	request := &AccessRequest{
 		GrantTypes: Arguments{consts.GrantTypeAuthorizationCode},
-		Request: Request{
-			Client: f.client,
-			Form: url.Values{
-				consts.FormParameterAuthorizationCode: {code},
-				consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
-			},
-			Session:     f.session(),
-			RequestedAt: time.Now().UTC(),
+		Client:     f.client,
+		Form: url.Values{
+			consts.FormParameterAuthorizationCode: {code},
+			consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
 		},
+		Session:     f.session(),
+		RequestedAt: time.Now().UTC(),
 	}
 
 	require.NoError(t, ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
@@ -1366,8 +1342,10 @@ func issueServerFailureGenericCode(t *testing.T, f *serverFailureEncodeFixture) 
 	}
 
 	request := &AccessRequest{
-		GrantTypes: Arguments{consts.GrantTypeOAuthDeviceCode},
-		Request:    Request{Client: f.client, Session: f.session(), RequestedAt: time.Now().UTC()},
+		GrantTypes:  Arguments{consts.GrantTypeOAuthDeviceCode},
+		Client:      f.client,
+		Session:     f.session(),
+		RequestedAt: time.Now().UTC(),
 	}
 
 	require.NoError(t, ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
@@ -1384,8 +1362,10 @@ func issueServerFailureClientCredentials(t *testing.T, f *serverFailureEncodeFix
 	}
 
 	request := &AccessRequest{
-		GrantTypes: Arguments{consts.GrantTypeClientCredentials},
-		Request:    Request{Client: f.client, Session: f.session(), RequestedAt: time.Now().UTC()},
+		GrantTypes:  Arguments{consts.GrantTypeClientCredentials},
+		Client:      f.client,
+		Session:     f.session(),
+		RequestedAt: time.Now().UTC(),
 	}
 
 	require.NoError(t, ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
@@ -1443,11 +1423,6 @@ func (h *serverFailureCodeHandler) DeviceCodeSignature(_ context.Context, code s
 	return code, nil
 }
 
-const (
-	serverFailureKeySetPath = "/secret/internal/path"
-	serverFailureKeySetHint = "The JSON Web Key Set of the client could not be retrieved."
-)
-
 func assertServerFailureKeySetNotDisclosed(t *testing.T, location string, err error, rw *httptest.ResponseRecorder, expected *RFC6749Error) {
 	t.Helper()
 
@@ -1502,6 +1477,22 @@ func serverFailureStores() map[string]func() (serverFailureStore, *storage.Memor
 
 			return store, store.MemoryStore
 		},
+	}
+}
+
+type keySetFetchFailureCase struct {
+	name     string
+	handler  http.HandlerFunc
+	expected *RFC6749Error
+}
+
+func keySetFetchFailureCases(jwks *jose.JSONWebKeySet, rejected *RFC6749Error) []keySetFetchFailureCase {
+	return []keySetFetchFailureCase{
+		{"ShouldAccept", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(jwks) }, nil},
+		{"ShouldReportServiceUnavailableAsTemporarilyUnavailable", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }, ErrTemporarilyUnavailable},
+		{"ShouldReportTooManyRequestsAsTemporarilyUnavailable", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }, ErrTemporarilyUnavailable},
+		{"ShouldRejectWhenTheKeySetIsNotFound", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }, rejected},
+		{"ShouldRejectWhenTheKeySetLacksTheKey", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(&jose.JSONWebKeySet{}) }, rejected},
 	}
 }
 
@@ -1573,8 +1564,6 @@ func (i *serverFailureIssuer) GetIssuerStrictJWK(_ context.Context, _, _, _ stri
 	return nil, i.err
 }
 
-// writtenStatus returns the status an error is written with for a request without the Authorization header, where an
-// 'invalid_client' error carries no challenge and so is answered with 400 rather than 401.
 func writtenStatus(rfc *RFC6749Error) int {
 	if rfc.ErrorField == "invalid_client" && rfc.CodeField == http.StatusUnauthorized {
 		return http.StatusBadRequest

@@ -22,106 +22,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-const (
-	testPushSecret        = "Bearer cHVzaC1zZWNyZXQ"
-	testPendingPushSecret = "Bearer cGVuZGluZy1zZWNyZXQ"
-	testPushURL           = "https://rp.example.com/ssf/push/s1"
-)
-
-// testEventHandler is the EventHandler of a Receiver under test.
-type testEventHandler struct {
-	events []*ReceivedEvent
-	err    error
-}
-
-func (h *testEventHandler) HandleSecurityEvent(_ context.Context, event *ReceivedEvent) (err error) {
-	h.events = append(h.events, event)
-
-	return h.err
-}
-
-// testPushAuthorizer is a PushAuthorizer which records the records it was asked about.
-type testPushAuthorizer struct {
-	records []*StreamRecord
-	err     error
-}
-
-func (a *testPushAuthorizer) AuthorizePush(_ context.Context, record *StreamRecord, _ *http.Request) (err error) {
-	a.records = append(a.records, record)
-
-	return a.err
-}
-
-// testBody counts the reads of a request body.
-type testBody struct {
-	io.Reader
-
-	reads int
-}
-
-func (b *testBody) Read(p []byte) (n int, err error) {
-	b.reads++
-
-	return b.Reader.Read(p)
-}
-
-type testPush struct {
-	x       *testTransmitter
-	store   *testTokenStore
-	handler *testEventHandler
-}
-
-func newTestPush(t *testing.T) *testPush {
-	p := &testPush{x: newTestTransmitter(t), handler: &testEventHandler{}}
-
-	p.store = p.x.store()
-	p.x.receiver.Config.Handler = p.handler
-	p.x.record.Delivery = oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testPushSecret}
-
-	return p
-}
-
-func (p *testPush) request(body io.Reader) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, testPushURL, body)
-
-	r.Header.Set("Content-Type", "application/secevent+jwt")
-	r.Header.Set("Authorization", testPushSecret)
-
-	return r
-}
-
-func (p *testPush) token(t *testing.T) string {
-	return p.x.set().sign(t, p.x.claims())
-}
-
-func (p *testPush) do(t *testing.T, r *http.Request) (rw *httptest.ResponseRecorder, err error) {
-	rw = httptest.NewRecorder()
-
-	err = p.x.receiver.HandlePush(t.Context(), rw, r, p.x.record)
-
-	return rw, err
-}
-
-func requireSetError(t *testing.T, rw *httptest.ResponseRecorder, code string) (description string) {
-	t.Helper()
-
-	require.Equal(t, http.StatusBadRequest, rw.Code)
-	assert.Equal(t, "application/json", rw.Header().Get("Content-Type"))
-	assert.Equal(t, "en", rw.Header().Get("Content-Language"))
-
-	var body map[string]any
-
-	require.NoError(t, json.Unmarshal(rw.Body.Bytes(), &body))
-	assert.Len(t, body, 2)
-	assert.Equal(t, code, body["err"])
-
-	description, _ = body["description"].(string)
-
-	assert.NotEmpty(t, description)
-
-	return description
-}
-
 func TestReceiverHandlePush(t *testing.T) {
 	t.Run("ShouldAccept202WithEmptyBody", func(t *testing.T) {
 		p := newTestPush(t)
@@ -280,7 +180,6 @@ func TestReceiverHandlePush(t *testing.T) {
 
 				rw, err := p.do(t, r)
 
-				// The error of the authorizer is returned for the caller to log, and is not one of a 503.
 				require.ErrorIs(t, err, tc.expected)
 				assert.NotErrorIs(t, err, ErrPushAuthorizerUnavailable)
 
@@ -319,7 +218,6 @@ func TestReceiverHandlePush(t *testing.T) {
 
 		rw, err := p.do(t, p.request(body))
 
-		// The Transmitter delivers the SET again, and the caller has the cause.
 		require.ErrorIs(t, err, ErrPushAuthorizerUnavailable)
 		assert.Equal(t, unavailable, err)
 		assert.Equal(t, http.StatusServiceUnavailable, rw.Code)
@@ -455,7 +353,6 @@ func TestReceiverHandlePushRefusal(t *testing.T) {
 				r := p.request(body)
 				r.Method = method
 
-				// The method is refused before the authorization is looked at.
 				r.Header.Del("Authorization")
 
 				rw, err := p.do(t, r)
@@ -588,7 +485,6 @@ func TestReceiverHandlePushRefusal(t *testing.T) {
 				is:         cause,
 			},
 			{
-				// Only the EventHandler reports a fault of the SET.
 				name: "ShouldAnswerLookupErrorWrappingSetError",
 				setup: func(p *testPush) {
 					p.store.knownErr = fmt.Errorf("lookup: %w", &SetError{Code: SetErrorInvalidRequest})
@@ -826,4 +722,95 @@ func TestReceiverHandlePushRefusal(t *testing.T) {
 			})
 		}
 	})
+}
+
+type testEventHandler struct {
+	events []*ReceivedEvent
+	err    error
+}
+
+func (h *testEventHandler) HandleSecurityEvent(_ context.Context, event *ReceivedEvent) (err error) {
+	h.events = append(h.events, event)
+
+	return h.err
+}
+
+type testPushAuthorizer struct {
+	records []*StreamRecord
+	err     error
+}
+
+func (a *testPushAuthorizer) AuthorizePush(_ context.Context, record *StreamRecord, _ *http.Request) (err error) {
+	a.records = append(a.records, record)
+
+	return a.err
+}
+
+type testBody struct {
+	io.Reader
+
+	reads int
+}
+
+func (b *testBody) Read(p []byte) (n int, err error) {
+	b.reads++
+
+	return b.Reader.Read(p)
+}
+
+type testPush struct {
+	x       *testTransmitter
+	store   *testTokenStore
+	handler *testEventHandler
+}
+
+func newTestPush(t *testing.T) *testPush {
+	p := &testPush{x: newTestTransmitter(t), handler: &testEventHandler{}}
+
+	p.store = p.x.store()
+	p.x.receiver.Config.Handler = p.handler
+	p.x.record.Delivery = oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testPushSecret}
+
+	return p
+}
+
+func (p *testPush) request(body io.Reader) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, testPushURL, body)
+
+	r.Header.Set("Content-Type", "application/secevent+jwt")
+	r.Header.Set("Authorization", testPushSecret)
+
+	return r
+}
+
+func (p *testPush) token(t *testing.T) string {
+	return p.x.set().sign(t, p.x.claims())
+}
+
+func (p *testPush) do(t *testing.T, r *http.Request) (rw *httptest.ResponseRecorder, err error) {
+	rw = httptest.NewRecorder()
+
+	err = p.x.receiver.HandlePush(t.Context(), rw, r, p.x.record)
+
+	return rw, err
+}
+
+func requireSetError(t *testing.T, rw *httptest.ResponseRecorder, code string) (description string) {
+	t.Helper()
+
+	require.Equal(t, http.StatusBadRequest, rw.Code)
+	assert.Equal(t, "application/json", rw.Header().Get("Content-Type"))
+	assert.Equal(t, "en", rw.Header().Get("Content-Language"))
+
+	var body map[string]any
+
+	require.NoError(t, json.Unmarshal(rw.Body.Bytes(), &body))
+	assert.Len(t, body, 2)
+	assert.Equal(t, code, body["err"])
+
+	description, _ = body["description"].(string)
+
+	assert.NotEmpty(t, description)
+
+	return description
 }

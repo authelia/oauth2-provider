@@ -5,7 +5,6 @@
 package rfc7591
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -29,7 +28,7 @@ import (
 )
 
 func TestTrustedIssuerRejectsUnadvertisedAlg(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, _, _ := newJWTAuthFixtures(t)
 
@@ -49,7 +48,7 @@ func TestTrustedIssuerRejectsUnadvertisedAlg(t *testing.T) {
 }
 
 func TestTrustedIssuerNeverAcceptsSymmetricAlg(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, _ := newJWTAuthFixtures(t)
 
@@ -82,7 +81,7 @@ func TestTrustedIssuerNeverAcceptsSymmetricAlg(t *testing.T) {
 }
 
 func TestAuthenticateClientRegistrationJWTRejectsAClientResolvedAsADocumentClient(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, _, store, access := newJWTAuthFixtures(t)
 
@@ -99,7 +98,6 @@ func TestAuthenticateClientRegistrationJWTRejectsAClientResolvedAsADocumentClien
 	assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "The Access Token was issued to a client resolved from a Client ID Metadata Document.")
 }
 
-// FAPI 2.0 Security Profile Section 5.4.1.
 func TestAuthenticateClientRegistrationJWTTrustedIssuerFAPI2SecurityProfile(t *testing.T) {
 	rsa := newJWTAuthKeyedSigner(t, &oauth2.Config{}, gen.MustRSAKey(), "rs")
 
@@ -114,10 +112,10 @@ func TestAuthenticateClientRegistrationJWTTrustedIssuerFAPI2SecurityProfile(t *t
 	header := jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: jwt.JSONWebTokenTypeAccessToken}})
 	claims := signJWTAuthClaims(jwt.MapClaims{jwt.ClaimIssuer: testJWTTrustedIssuer})
 
-	rs256, _, err := rsa.Encode(context.Background(), claims, header)
+	rs256, _, err := rsa.Encode(t.Context(), claims, header)
 	require.NoError(t, err)
 
-	es256, _, err := ec.Encode(context.Background(), claims, header, jwt.WithIssuerSigningAlg(string(jose.ES256)))
+	es256, _, err := ec.Encode(t.Context(), claims, header, jwt.WithIssuerSigningAlg(string(jose.ES256)))
 	require.NoError(t, err)
 
 	testCases := []struct {
@@ -138,7 +136,7 @@ func TestAuthenticateClientRegistrationJWTTrustedIssuerFAPI2SecurityProfile(t *t
 			config.FAPI2SecurityProfile = tc.profile
 			config.RFC7591ClientRegistrationTrustedIssuers = []oauth2.RFC7591TrustedIssuer{{Issuer: testJWTTrustedIssuer, JSONWebKeysURI: jwks.URL}}
 
-			requester, err := auth.AuthenticateClientRegistrationRequest(context.Background(), bindingRequest(oauth2.BearerAccessToken, tc.token, "", nil), "")
+			requester, err := auth.AuthenticateClientRegistrationRequest(t.Context(), bindingRequest(oauth2.BearerAccessToken, tc.token, "", nil), "")
 
 			if tc.err {
 				require.ErrorIs(t, err, oauth2.ErrInvalidToken)
@@ -154,7 +152,7 @@ func TestAuthenticateClientRegistrationJWTTrustedIssuerFAPI2SecurityProfile(t *t
 }
 
 func TestAuthenticateClientRegistrationJWT(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, access := newJWTAuthFixtures(t)
 
@@ -527,7 +525,7 @@ func TestAuthenticateClientRegistrationJWT(t *testing.T) {
 }
 
 func TestAuthenticateClientRegistrationJWTStrategyResolution(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	testCases := []struct {
 		name  string
@@ -583,7 +581,7 @@ func TestAuthenticateClientRegistrationJWTStrategyResolution(t *testing.T) {
 }
 
 func TestAuthenticateClientRegistrationJWTStorage(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	const policyClaim = testJWTIssuer + ":authelia:oauth2:dynamic-client-registration:policy"
 
@@ -677,7 +675,7 @@ func TestAuthenticateClientRegistrationJWTStorage(t *testing.T) {
 }
 
 func TestAuthenticateClientRegistrationJWTRequiresAnIssuer(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	auth, config, store, access := newJWTAuthFixtures(t)
 
@@ -691,115 +689,6 @@ func TestAuthenticateClientRegistrationJWTRequiresAnIssuer(t *testing.T) {
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
-}
-
-func persistJWTAuthToken(t *testing.T, store *storage.MemoryStore, token string) {
-	t.Helper()
-
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return
-	}
-
-	require.NoError(t, store.CreateAccessTokenSession(context.Background(), parts[2], &oauth2.Request{ID: testJWTRequestID, Client: &oauth2.DefaultClient{ID: testOnboardingClientID}, Session: &oauth2.DefaultSession{}}))
-}
-
-func newJWTAuthFixtures(t *testing.T) (auth *DefaultEndpointAuthStrategy, config *oauth2.Config, store *storage.MemoryStore, access *hoauth2.JWTProfileCoreStrategy) {
-	t.Helper()
-
-	_, config, store, _ = newAuthFixtures(t)
-
-	config.Issuer = testJWTIssuer
-	config.DPoPEnabled = true
-	config.DPoPStrategy = rfc9449.NewDefaultStrategy(config, store)
-
-	access = newJWTAuthSigner(config)
-
-	registerTokenClient(t, context.Background(), store, &oauth2.DefaultClient{ID: testOnboardingClientID})
-
-	return NewDefaultEndpointAuthStrategy(config, store, access, access), config, store, access
-}
-
-func newJWTAuthSigner(config *oauth2.Config) (strategy *hoauth2.JWTProfileCoreStrategy) {
-	return &hoauth2.JWTProfileCoreStrategy{
-		HMACCoreStrategy: hoauth2.NewHMACCoreStrategy(config, "authelia_%s_"),
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey()),
-		},
-		Config: config,
-	}
-}
-
-func newJWTAuthKeyedSigner(t *testing.T, config *oauth2.Config, key any, kid string) (strategy *hoauth2.JWTProfileCoreStrategy) {
-	t.Helper()
-
-	issuer, err := jwt.NewDefaultIssuer(jose.JSONWebKey{Key: key, KeyID: kid, Algorithm: string(jose.RS256), Use: jwt.JSONWebTokenUseSignature})
-	require.NoError(t, err)
-
-	return &hoauth2.JWTProfileCoreStrategy{
-		HMACCoreStrategy: hoauth2.NewHMACCoreStrategy(config, "authelia_%s_"),
-		Strategy:         &jwt.DefaultStrategy{Config: config, Issuer: issuer},
-		Config:           config,
-	}
-}
-
-func publicJWK(t *testing.T, strategy *hoauth2.JWTProfileCoreStrategy) jose.JSONWebKey {
-	t.Helper()
-
-	key, err := strategy.Strategy.(*jwt.DefaultStrategy).Issuer.GetIssuerJWK(context.Background(), "", string(jose.RS256), jwt.JSONWebTokenUseSignature)
-	require.NoError(t, err)
-
-	return key.Public()
-}
-
-func newJWKSServer(t *testing.T, jwks *jose.JSONWebKeySet) *httptest.Server {
-	t.Helper()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-
-		_ = json.NewEncoder(w).Encode(jwks)
-	}))
-
-	t.Cleanup(server.Close)
-
-	return server
-}
-
-func signJWTAuthToken(t *testing.T, strategy *hoauth2.JWTProfileCoreStrategy, typ string, overrides jwt.MapClaims) string {
-	t.Helper()
-
-	token, _, err := strategy.Encode(context.Background(), signJWTAuthClaims(overrides), jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: typ}}))
-	require.NoError(t, err)
-
-	return token
-}
-
-func signJWTAuthClaims(overrides jwt.MapClaims) jwt.MapClaims {
-	claims := jwt.MapClaims{
-		jwt.ClaimIssuer:           testJWTIssuer,
-		jwt.ClaimSubject:          "onboarding-bot",
-		jwt.ClaimAudience:         []string{testEndpoint},
-		jwt.ClaimScope:            testRegistrationScope,
-		jwt.ClaimClientIdentifier: testOnboardingClientID,
-		jwt.ClaimJWTID:            "j1",
-		jwt.ClaimIssuedAt:         time.Now().Unix(),
-		jwt.ClaimExpirationTime:   time.Now().Add(time.Hour).Unix(),
-		testJWTIssuer + ":authelia:oauth2:dynamic-client-registration:policy": map[string]any{policyMemberMaxRegistrations: 2},
-	}
-
-	for name, value := range overrides {
-		if value == nil {
-			delete(claims, name)
-
-			continue
-		}
-
-		claims[name] = value
-	}
-
-	return claims
 }
 
 func TestAuthenticateClientRegistrationJWTResolvesAnIssuedToken(t *testing.T) {
@@ -826,7 +715,7 @@ func TestAuthenticateClientRegistrationJWTResolvesAnIssuedToken(t *testing.T) {
 			"HydratingMemoryStore": storage.NewHydratingMemoryStore(),
 		} {
 			t.Run(tc.name+"/"+name, func(t *testing.T) {
-				ctx := context.Background()
+				ctx := t.Context()
 
 				auth, config, _, access := newJWTAuthFixtures(t)
 
@@ -858,4 +747,113 @@ func TestAuthenticateClientRegistrationJWTResolvesAnIssuedToken(t *testing.T) {
 			})
 		}
 	}
+}
+
+func persistJWTAuthToken(t *testing.T, store *storage.MemoryStore, token string) {
+	t.Helper()
+
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return
+	}
+
+	require.NoError(t, store.CreateAccessTokenSession(t.Context(), parts[2], &oauth2.Request{ID: testJWTRequestID, Client: &oauth2.DefaultClient{ID: testOnboardingClientID}, Session: &oauth2.DefaultSession{}}))
+}
+
+func newJWTAuthFixtures(t *testing.T) (auth *DefaultEndpointAuthStrategy, config *oauth2.Config, store *storage.MemoryStore, access *hoauth2.JWTProfileCoreStrategy) {
+	t.Helper()
+
+	_, config, store, _ = newAuthFixtures(t)
+
+	config.Issuer = testJWTIssuer
+	config.DPoPEnabled = true
+	config.DPoPStrategy = rfc9449.NewDefaultStrategy(config, store)
+
+	access = newJWTAuthSigner(config)
+
+	registerTokenClient(t, t.Context(), store, &oauth2.DefaultClient{ID: testOnboardingClientID})
+
+	return NewDefaultEndpointAuthStrategy(config, store, access, access), config, store, access
+}
+
+func newJWTAuthSigner(config *oauth2.Config) (strategy *hoauth2.JWTProfileCoreStrategy) {
+	return &hoauth2.JWTProfileCoreStrategy{
+		HMACCoreStrategy: hoauth2.NewHMACCoreStrategy(config, "authelia_%s_"),
+		Strategy: &jwt.DefaultStrategy{
+			Config: config,
+			Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey()),
+		},
+		Config: config,
+	}
+}
+
+func newJWTAuthKeyedSigner(t *testing.T, config *oauth2.Config, key any, kid string) (strategy *hoauth2.JWTProfileCoreStrategy) {
+	t.Helper()
+
+	issuer, err := jwt.NewDefaultIssuer(jose.JSONWebKey{Key: key, KeyID: kid, Algorithm: string(jose.RS256), Use: jwt.JSONWebTokenUseSignature})
+	require.NoError(t, err)
+
+	return &hoauth2.JWTProfileCoreStrategy{
+		HMACCoreStrategy: hoauth2.NewHMACCoreStrategy(config, "authelia_%s_"),
+		Strategy:         &jwt.DefaultStrategy{Config: config, Issuer: issuer},
+		Config:           config,
+	}
+}
+
+func publicJWK(t *testing.T, strategy *hoauth2.JWTProfileCoreStrategy) jose.JSONWebKey {
+	t.Helper()
+
+	key, err := strategy.Strategy.(*jwt.DefaultStrategy).Issuer.GetIssuerJWK(t.Context(), "", string(jose.RS256), jwt.JSONWebTokenUseSignature)
+	require.NoError(t, err)
+
+	return key.Public()
+}
+
+func newJWKSServer(t *testing.T, jwks *jose.JSONWebKeySet) *httptest.Server {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		_ = json.NewEncoder(w).Encode(jwks)
+	}))
+
+	t.Cleanup(server.Close)
+
+	return server
+}
+
+func signJWTAuthToken(t *testing.T, strategy *hoauth2.JWTProfileCoreStrategy, typ string, overrides jwt.MapClaims) string {
+	t.Helper()
+
+	token, _, err := strategy.Encode(t.Context(), signJWTAuthClaims(overrides), jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: typ}}))
+	require.NoError(t, err)
+
+	return token
+}
+
+func signJWTAuthClaims(overrides jwt.MapClaims) jwt.MapClaims {
+	claims := jwt.MapClaims{
+		jwt.ClaimIssuer:           testJWTIssuer,
+		jwt.ClaimSubject:          "onboarding-bot",
+		jwt.ClaimAudience:         []string{testEndpoint},
+		jwt.ClaimScope:            testRegistrationScope,
+		jwt.ClaimClientIdentifier: testOnboardingClientID,
+		jwt.ClaimJWTID:            "j1",
+		jwt.ClaimIssuedAt:         time.Now().Unix(),
+		jwt.ClaimExpirationTime:   time.Now().Add(time.Hour).Unix(),
+		testJWTIssuer + ":authelia:oauth2:dynamic-client-registration:policy": map[string]any{policyMemberMaxRegistrations: 2},
+	}
+
+	for name, value := range overrides {
+		if value == nil {
+			delete(claims, name)
+
+			continue
+		}
+
+		claims[name] = value
+	}
+
+	return claims
 }

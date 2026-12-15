@@ -133,96 +133,55 @@ func TestWriteAccessResponseMarshalError(t *testing.T) {
 	}
 }
 
-func TestWriteAccessResponseRotatesDPoPNonce(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
+func TestWriteAccessResponseDPoPNonceRotation(t *testing.T) {
+	testCases := []struct {
+		name     string
+		enabled  bool
+		required bool
+		bound    bool
+		rotated  bool
+	}{
+		{"ShouldRotateWhenBound", true, true, true, true},
+		{"ShouldNotRotateWhenSessionNotBound", true, true, false, false},
+		{"ShouldNotRotateWhenDisabled", false, true, true, false},
+		{"ShouldNotRotateWhenNotRequired", true, false, true, false},
+	}
 
-	store := storage.NewMemoryStore()
-	strategy := rfc9449.NewDefaultStrategy(&Config{DPoPEnabled: true}, store)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
 
-	provider := &Fosite{Config: &Config{DPoPEnabled: true, DPoPNonceRequired: true, DPoPStrategy: strategy}}
+			store := storage.NewMemoryStore()
+			strategy := rfc9449.NewDefaultStrategy(&Config{DPoPEnabled: true}, store)
 
-	session := &DefaultSession{}
-	session.SetDPoPJWKThumbprint("some-thumbprint")
+			provider := &Fosite{Config: &Config{DPoPEnabled: tc.enabled, DPoPNonceRequired: tc.required, DPoPStrategy: strategy}}
 
-	requester := mock.NewMockAccessRequester(ctrl)
-	requester.EXPECT().GetSession().AnyTimes().Return(session)
+			session := &DefaultSession{}
+			if tc.bound {
+				session.SetDPoPJWKThumbprint("some-thumbprint")
+			}
 
-	responder := mock.NewMockAccessResponder(ctrl)
-	responder.EXPECT().ToMap().Return(map[string]any{})
+			requester := mock.NewMockAccessRequester(ctrl)
+			requester.EXPECT().GetSession().AnyTimes().Return(session)
 
-	rw := httptest.NewRecorder()
-	provider.WriteAccessResponse(t.Context(), rw, requester, responder)
+			responder := mock.NewMockAccessResponder(ctrl)
+			responder.EXPECT().ToMap().Return(map[string]any{})
 
-	assert.NotEmpty(t, rw.Header().Get(consts.HeaderDPoPNonce))
-}
+			rw := httptest.NewRecorder()
+			provider.WriteAccessResponse(t.Context(), rw, requester, responder)
 
-func TestWriteAccessResponseDoesNotRotateDPoPNonceWhenSessionNotBound(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
+			if tc.rotated {
+				assert.NotEmpty(t, rw.Header().Get(consts.HeaderDPoPNonce))
 
-	store := storage.NewMemoryStore()
-	strategy := rfc9449.NewDefaultStrategy(&Config{DPoPEnabled: true}, store)
+				return
+			}
 
-	provider := &Fosite{Config: &Config{DPoPEnabled: true, DPoPNonceRequired: true, DPoPStrategy: strategy}}
+			assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
 
-	requester := mock.NewMockAccessRequester(ctrl)
-	requester.EXPECT().GetSession().AnyTimes().Return(&DefaultSession{})
-
-	responder := mock.NewMockAccessResponder(ctrl)
-	responder.EXPECT().ToMap().Return(map[string]any{})
-
-	rw := httptest.NewRecorder()
-	provider.WriteAccessResponse(t.Context(), rw, requester, responder)
-
-	assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
-}
-
-func TestWriteAccessResponseDoesNotRotateDPoPNonceWhenDisabled(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	store := storage.NewMemoryStore()
-	strategy := rfc9449.NewDefaultStrategy(&Config{DPoPEnabled: true}, store)
-
-	provider := &Fosite{Config: &Config{DPoPEnabled: false, DPoPNonceRequired: true, DPoPStrategy: strategy}}
-
-	session := &DefaultSession{}
-	session.SetDPoPJWKThumbprint("some-thumbprint")
-
-	requester := mock.NewMockAccessRequester(ctrl)
-	requester.EXPECT().GetSession().AnyTimes().Return(session)
-
-	responder := mock.NewMockAccessResponder(ctrl)
-	responder.EXPECT().ToMap().Return(map[string]any{})
-
-	rw := httptest.NewRecorder()
-	provider.WriteAccessResponse(t.Context(), rw, requester, responder)
-
-	assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
-}
-
-func TestWriteAccessResponseDoesNotRotateDPoPNonceWhenNotRequired(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	store := storage.NewMemoryStore()
-	strategy := rfc9449.NewDefaultStrategy(&Config{DPoPEnabled: true}, store)
-
-	provider := &Fosite{Config: &Config{DPoPEnabled: true, DPoPNonceRequired: false, DPoPStrategy: strategy}}
-
-	session := &DefaultSession{}
-	session.SetDPoPJWKThumbprint("some-thumbprint")
-
-	requester := mock.NewMockAccessRequester(ctrl)
-	requester.EXPECT().GetSession().AnyTimes().Return(session)
-
-	responder := mock.NewMockAccessResponder(ctrl)
-	responder.EXPECT().ToMap().Return(map[string]any{})
-
-	rw := httptest.NewRecorder()
-	provider.WriteAccessResponse(t.Context(), rw, requester, responder)
-
-	assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
-	assert.Empty(t, store.DPoPNonces, "a nonce was persisted for a client that will never be asked for one")
+			if !tc.required {
+				assert.Empty(t, store.DPoPNonces, "a nonce was persisted for a client that will never be asked for one")
+			}
+		})
+	}
 }

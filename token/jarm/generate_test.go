@@ -262,7 +262,7 @@ func TestGenerate(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			token, signature, err := Generate(context.Background(), tc.config, tc.client, tc.session, tc.parameters)
+			token, signature, err := Generate(t.Context(), tc.config, tc.client, tc.session, tc.parameters)
 
 			if tc.err != "" {
 				assert.Empty(t, token)
@@ -302,6 +302,8 @@ func (c *stubConfigurator) GetJWTSecuredAuthorizeResponseModeLifespan(_ context.
 }
 
 type stubClient struct {
+	jwt.BaseClient
+
 	id, alg, kid           string
 	encAlg, encKid, encEnc string
 	public                 bool
@@ -371,3 +373,7 @@ type jwtSessionContainer struct {
 func (s *jwtSessionContainer) GetJWTHeader() *jwt.Headers { return &jwt.Headers{} }
 
 func (s *jwtSessionContainer) GetJWTClaims() jwt.JWTClaimsContainer { return s.claims }
+
+var (
+	_ jwt.JARMClient = (*stubClient)(nil)
+)

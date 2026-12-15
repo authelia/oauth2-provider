@@ -22,9 +22,7 @@ func TestDiscoveryMetadataUniqueJSONNames(t *testing.T) {
 	var walk func(rt reflect.Type, path string)
 
 	walk = func(rt reflect.Type, path string) {
-		for i := 0; i < rt.NumField(); i++ {
-			f := rt.Field(i)
-
+		for f := range rt.Fields() {
 			if f.Anonymous {
 				ft := f.Type
 				if ft.Kind() == reflect.Pointer {
@@ -47,7 +45,7 @@ func TestDiscoveryMetadataUniqueJSONNames(t *testing.T) {
 				continue
 			}
 
-			name := strings.Split(tag, ",")[0]
+			name, _, _ := strings.Cut(tag, ",")
 			if prev, dup := seen[name]; dup {
 				t.Errorf("json name %q is defined by both %s and %s.%s", name, prev, path, f.Name)
 			}
@@ -56,13 +54,13 @@ func TestDiscoveryMetadataUniqueJSONNames(t *testing.T) {
 		}
 	}
 
-	walk(reflect.TypeOf(oauth2.OpenIDConnectProviderMetadata{}), "OpenIDConnectProviderMetadata")
+	walk(reflect.TypeFor[oauth2.OpenIDConnectProviderMetadata](), "OpenIDConnectProviderMetadata")
 
 	assert.Greater(t, len(seen), 100)
 }
 
 func TestDiscoveryMetadataNilExtensionsOmitted(t *testing.T) {
-	data, err := json.Marshal(oauth2.OpenIDConnectProviderMetadata{OAuth2AuthorizationServerMetadata: oauth2.OAuth2AuthorizationServerMetadata{Issuer: "https://op"}})
+	data, err := json.Marshal(oauth2.OpenIDConnectProviderMetadata{Issuer: "https://op"})
 	require.NoError(t, err)
 	assert.Equal(t, `{"issuer":"https://op"}`, string(data))
 

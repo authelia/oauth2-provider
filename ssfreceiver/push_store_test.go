@@ -27,12 +27,134 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	testStreamID   = "stream-1"
-	testPushSecret = "Bearer cHVzaC1zZWNyZXQ"
-)
+func TestReceiverHandlePushOverStore(t *testing.T) {
+	for _, st := range testStores() {
+		t.Run(st.name, func(t *testing.T) {
+			t.Run("ShouldAcknowledgeKnownJTIWithoutSecondDispatch", func(t *testing.T) {
+				p := newTestStorePush(t, st)
 
-// testLoopbackGuard keeps the special-use address guard enabled and permits the loopback network of the test server.
+				for range 2 {
+					rw, err := p.deliverSessionRevoked(t, "jti-1")
+
+					require.NoError(t, err)
+					assert.Equal(t, http.StatusAccepted, rw.Code)
+					assert.Empty(t, rw.Body.Bytes())
+				}
+
+				require.Len(t, p.handler.events, 1)
+				assert.Equal(t, "principal-1", p.handler.events[0].Principal)
+				assert.IsType(t, &jwt.CAEPSessionRevoked{}, p.handler.events[0].Event)
+
+				known, err := p.store.IsSSFReceiverTokenKnown(t.Context(), p.server.URL, testStreamID, "jti-1")
+
+				require.NoError(t, err)
+				assert.True(t, known)
+
+				rw, err := p.deliverSessionRevoked(t, "jti-2")
+
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusAccepted, rw.Code)
+				assert.Len(t, p.handler.events, 2)
+			})
+
+			t.Run("ShouldHandResolverTheCloneNotTheStoredRecord", func(t *testing.T) {
+				p := newTestStorePush(t, st)
+
+				expected := p.stored(t)
+
+				rw, err := p.deliverSessionRevoked(t, "jti-1")
+
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusAccepted, rw.Code)
+
+				require.Len(t, p.handler.resolved, 1)
+				require.Len(t, p.handler.events, 1)
+
+				assert.Empty(t, p.handler.resolved[0].Delivery.AuthorizationHeader)
+				assert.Equal(t, expected.EventsDelivered, p.handler.resolved[0].EventsDelivered)
+
+				assert.Equal(t, "mutated", p.handler.events[0].Stream.Delivery.AuthorizationHeader)
+				assert.Equal(t, expected, p.stored(t))
+				assert.Equal(t, testPushSecret, p.stored(t).Delivery.AuthorizationHeader)
+			})
+		})
+	}
+}
+
+func TestReceiverStreamEventsOverStore(t *testing.T) {
+	subject := map[string]any{"format": "opaque", "id": testStreamID}
+
+	for _, st := range testStores() {
+		t.Run(st.name, func(t *testing.T) {
+			t.Run("ShouldConsumeStateOnce", func(t *testing.T) {
+				p := newTestStorePush(t, st)
+
+				require.NoError(t, p.store.SetSSFReceiverStreamVerificationState(t.Context(), p.server.URL, testStreamID, "expected", time.Now()))
+
+				rw, err := p.deliver(t, "jti-1", subject, jwt.SecurityEventTypeSSFVerification, map[string]any{"state": "other"})
+
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusBadRequest, rw.Code)
+				assert.JSONEq(t, `{"err":"invalid_state","description":"The state of the verification event is not the requested one."}`, rw.Body.String())
+				assert.True(t, p.stored(t).VerifiedAt.IsZero())
+				assert.Equal(t, "expected", p.stored(t).VerificationState)
+
+				rw, err = p.deliver(t, "jti-2", subject, jwt.SecurityEventTypeSSFVerification, map[string]any{"state": "expected"})
+
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusAccepted, rw.Code)
+
+				stored := p.stored(t)
+
+				assert.WithinDuration(t, time.Now(), stored.VerifiedAt, time.Minute)
+				assert.Empty(t, stored.VerificationState)
+				assert.True(t, stored.VerificationRequestedAt.IsZero())
+
+				rw, err = p.deliver(t, "jti-3", subject, jwt.SecurityEventTypeSSFVerification, map[string]any{"state": "expected"})
+
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusAccepted, rw.Code)
+				assert.Empty(t, rw.Body.Bytes())
+				assert.Equal(t, stored, p.stored(t))
+				assert.Empty(t, p.handler.events)
+			})
+
+			t.Run("ShouldAcceptVerificationWithoutState", func(t *testing.T) {
+				p := newTestStorePush(t, st)
+
+				require.NoError(t, p.store.SetSSFReceiverStreamVerificationState(t.Context(), p.server.URL, testStreamID, "expected", time.Now()))
+
+				rw, err := p.deliver(t, "jti-1", subject, jwt.SecurityEventTypeSSFVerification, map[string]any{})
+
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusAccepted, rw.Code)
+
+				stored := p.stored(t)
+
+				assert.WithinDuration(t, time.Now(), stored.VerifiedAt, time.Minute)
+				assert.Equal(t, "expected", stored.VerificationState)
+				assert.False(t, stored.VerificationRequestedAt.IsZero())
+			})
+
+			t.Run("ShouldStoreStatusAndReason", func(t *testing.T) {
+				p := newTestStorePush(t, st)
+
+				before := p.stored(t)
+
+				rw, err := p.deliver(t, "jti-1", subject, jwt.SecurityEventTypeSSFStreamUpdated, map[string]any{"status": oauth2.SSFStreamStatusPaused, "reason": "License is not valid"})
+
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusAccepted, rw.Code)
+
+				before.Status, before.StatusReason = oauth2.SSFStreamStatusPaused, "License is not valid"
+
+				assert.Equal(t, before, p.stored(t))
+				assert.Empty(t, p.handler.events)
+			})
+		})
+	}
+}
+
 type testLoopbackGuard struct{}
 
 func (testLoopbackGuard) GetDisableSpecialUseAddressGuard(context.Context) bool {
@@ -45,7 +167,6 @@ func (testLoopbackGuard) GetSpecialUseAddressGuardAllowedNetworks(context.Contex
 	return []*net.IPNet{network}
 }
 
-// testStoreHandler is an EventHandler and a SubjectResolver which change what they are handed.
 type testStoreHandler struct {
 	events   []*ssfreceiver.ReceivedEvent
 	resolved []*ssfreceiver.StreamRecord
@@ -67,8 +188,6 @@ func (h *testStoreHandler) ResolveSubject(_ context.Context, record *ssfreceiver
 	return "principal-1", nil
 }
 
-// testStorePush is a Transmitter with one ES256 signing key, and a Receiver over a store with the record of one push
-// stream of it.
 type testStorePush struct {
 	server   *httptest.Server
 	key      *ecdsa.PrivateKey
@@ -143,8 +262,6 @@ func (p *testStorePush) stored(t *testing.T) *ssfreceiver.StreamRecord {
 	return record
 }
 
-// deliver pushes a SET of the event to the endpoint of the stream, as the application routes it: the record is
-// looked up from the request URL.
 func (p *testStorePush) deliver(t *testing.T, jti string, subject map[string]any, eventType string, payload map[string]any) (rw *httptest.ResponseRecorder, err error) {
 	t.Helper()
 
@@ -186,136 +303,4 @@ func (p *testStorePush) deliverSessionRevoked(t *testing.T, jti string) (rw *htt
 	t.Helper()
 
 	return p.deliver(t, jti, map[string]any{"format": "email", "email": "user@example.com"}, jwt.SecurityEventTypeCAEPSessionRevoked, map[string]any{"event_timestamp": time.Now().Unix()})
-}
-
-func TestReceiverHandlePushOverStore(t *testing.T) {
-	for _, st := range testStores() {
-		t.Run(st.name, func(t *testing.T) {
-			t.Run("ShouldAcknowledgeKnownJTIWithoutSecondDispatch", func(t *testing.T) {
-				p := newTestStorePush(t, st)
-
-				for range 2 {
-					rw, err := p.deliverSessionRevoked(t, "jti-1")
-
-					require.NoError(t, err)
-					assert.Equal(t, http.StatusAccepted, rw.Code)
-					assert.Empty(t, rw.Body.Bytes())
-				}
-
-				require.Len(t, p.handler.events, 1)
-				assert.Equal(t, "principal-1", p.handler.events[0].Principal)
-				assert.IsType(t, &jwt.CAEPSessionRevoked{}, p.handler.events[0].Event)
-
-				known, err := p.store.IsSSFReceiverTokenKnown(t.Context(), p.server.URL, testStreamID, "jti-1")
-
-				require.NoError(t, err)
-				assert.True(t, known)
-
-				// Another SET of the stream is dispatched.
-				rw, err := p.deliverSessionRevoked(t, "jti-2")
-
-				require.NoError(t, err)
-				assert.Equal(t, http.StatusAccepted, rw.Code)
-				assert.Len(t, p.handler.events, 2)
-			})
-
-			t.Run("ShouldHandResolverTheCloneNotTheStoredRecord", func(t *testing.T) {
-				p := newTestStorePush(t, st)
-
-				expected := p.stored(t)
-
-				rw, err := p.deliverSessionRevoked(t, "jti-1")
-
-				require.NoError(t, err)
-				assert.Equal(t, http.StatusAccepted, rw.Code)
-
-				require.Len(t, p.handler.resolved, 1)
-				require.Len(t, p.handler.events, 1)
-
-				// The secret of the stream is not handed to the application.
-				assert.Empty(t, p.handler.resolved[0].Delivery.AuthorizationHeader)
-				assert.Equal(t, expected.EventsDelivered, p.handler.resolved[0].EventsDelivered)
-
-				// The resolver and the handler changed what they were handed.
-				assert.Equal(t, "mutated", p.handler.events[0].Stream.Delivery.AuthorizationHeader)
-				assert.Equal(t, expected, p.stored(t))
-				assert.Equal(t, testPushSecret, p.stored(t).Delivery.AuthorizationHeader)
-			})
-		})
-	}
-}
-
-func TestReceiverStreamEventsOverStore(t *testing.T) {
-	subject := map[string]any{"format": "opaque", "id": testStreamID}
-
-	for _, st := range testStores() {
-		t.Run(st.name, func(t *testing.T) {
-			t.Run("ShouldConsumeStateOnce", func(t *testing.T) {
-				p := newTestStorePush(t, st)
-
-				require.NoError(t, p.store.SetSSFReceiverStreamVerificationState(t.Context(), p.server.URL, testStreamID, "expected", time.Now()))
-
-				rw, err := p.deliver(t, "jti-1", subject, jwt.SecurityEventTypeSSFVerification, map[string]any{"state": "other"})
-
-				require.NoError(t, err)
-				assert.Equal(t, http.StatusBadRequest, rw.Code)
-				assert.JSONEq(t, `{"err":"invalid_state","description":"The state of the verification event is not the requested one."}`, rw.Body.String())
-				assert.True(t, p.stored(t).VerifiedAt.IsZero())
-				assert.Equal(t, "expected", p.stored(t).VerificationState)
-
-				rw, err = p.deliver(t, "jti-2", subject, jwt.SecurityEventTypeSSFVerification, map[string]any{"state": "expected"})
-
-				require.NoError(t, err)
-				assert.Equal(t, http.StatusAccepted, rw.Code)
-
-				stored := p.stored(t)
-
-				assert.WithinDuration(t, time.Now(), stored.VerifiedAt, time.Minute)
-				assert.Empty(t, stored.VerificationState)
-				assert.True(t, stored.VerificationRequestedAt.IsZero())
-
-				// No verification is requested now, so the 'state' verifies nothing and is not a failure to verify.
-				rw, err = p.deliver(t, "jti-3", subject, jwt.SecurityEventTypeSSFVerification, map[string]any{"state": "expected"})
-
-				require.NoError(t, err)
-				assert.Equal(t, http.StatusAccepted, rw.Code)
-				assert.Empty(t, rw.Body.Bytes())
-				assert.Equal(t, stored, p.stored(t))
-				assert.Empty(t, p.handler.events)
-			})
-
-			t.Run("ShouldAcceptVerificationWithoutState", func(t *testing.T) {
-				p := newTestStorePush(t, st)
-
-				require.NoError(t, p.store.SetSSFReceiverStreamVerificationState(t.Context(), p.server.URL, testStreamID, "expected", time.Now()))
-
-				rw, err := p.deliver(t, "jti-1", subject, jwt.SecurityEventTypeSSFVerification, map[string]any{})
-
-				require.NoError(t, err)
-				assert.Equal(t, http.StatusAccepted, rw.Code)
-
-				stored := p.stored(t)
-
-				assert.WithinDuration(t, time.Now(), stored.VerifiedAt, time.Minute)
-				assert.Equal(t, "expected", stored.VerificationState)
-				assert.False(t, stored.VerificationRequestedAt.IsZero())
-			})
-
-			t.Run("ShouldStoreStatusAndReason", func(t *testing.T) {
-				p := newTestStorePush(t, st)
-
-				before := p.stored(t)
-
-				rw, err := p.deliver(t, "jti-1", subject, jwt.SecurityEventTypeSSFStreamUpdated, map[string]any{"status": oauth2.SSFStreamStatusPaused, "reason": "License is not valid"})
-
-				require.NoError(t, err)
-				assert.Equal(t, http.StatusAccepted, rw.Code)
-
-				before.Status, before.StatusReason = oauth2.SSFStreamStatusPaused, "License is not valid"
-
-				assert.Equal(t, before, p.stored(t))
-				assert.Empty(t, p.handler.events)
-			})
-		})
-	}
 }

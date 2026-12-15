@@ -258,3 +258,29 @@ func getSessionExpiresAt(request oauth2.Requester, key oauth2.TokenType, fallbac
 
 	return time.Now().UTC().Add(fallback)
 }
+
+func getOpenIDConnectSession(ctx context.Context, storage OpenIDConnectRequestStorage, signature string, request oauth2.AccessRequester, missing string) (session oauth2.Requester, err error) {
+	if session, err = storage.GetOpenIDConnectSession(ctx, signature, request); oauth2.IsOutermostError(err, ErrNoSessionFound) {
+		if request.GetGrantedScopes().Has(consts.ScopeOpenID) {
+			return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebug(missing))
+		}
+
+		return nil, errorsx.WithStack(oauth2.ErrUnknownRequest.WithWrap(err).WithDebugError(err))
+	} else if err != nil {
+		return nil, errorsx.WithStack(oauth2.ServerFailureError(err))
+	}
+
+	return session, nil
+}
+
+func deleteOpenIDConnectSession(ctx context.Context, storage OpenIDConnectRequestStorage, signature string, claims *jwt.IDTokenClaims) (err error) {
+	if claims.Subject == "" {
+		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because subject is an empty string."))
+	}
+
+	if err = storage.DeleteOpenIDConnectSession(ctx, signature); err != nil {
+		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	return nil
+}

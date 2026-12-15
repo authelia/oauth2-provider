@@ -45,7 +45,7 @@ func TestSectorIdentifierValidatorBoundsTheFetch(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`["https://example.com/cb"]`)), Request: r}, nil
 		})
 
-		require.NoError(t, newValidator(transport).ValidateClientRegistrationMetadata(context.Background(), nil, metadata))
+		require.NoError(t, newValidator(transport).ValidateClientRegistrationMetadata(t.Context(), nil, metadata))
 
 		require.False(t, deadline.IsZero())
 		assert.LessOrEqual(t, time.Until(deadline), oauth2.FetchTimeout)
@@ -60,7 +60,7 @@ func TestSectorIdentifierValidatorBoundsTheFetch(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Retry-After": {"86400"}}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		})
 
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 
 		start := time.Now()

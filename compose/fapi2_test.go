@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -516,7 +515,7 @@ func TestValidateFAPI2SecurityProfile(t *testing.T) {
 				strategies = tc.strategies(config)
 			}
 
-			err := ValidateFAPI2SecurityProfile(context.Background(), config, strategies...)
+			err := ValidateFAPI2SecurityProfile(t.Context(), config, strategies...)
 
 			if len(tc.expected) == 0 {
 				assert.NoError(t, err)
@@ -539,7 +538,7 @@ func TestValidateFAPI2SecurityProfileWithoutTheProfile(t *testing.T) {
 
 	ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
 
-	err := ValidateFAPI2SecurityProfile(context.Background(), config)
+	err := ValidateFAPI2SecurityProfile(t.Context(), config)
 	require.Error(t, err)
 
 	for _, expected := range []string{
@@ -564,7 +563,7 @@ func TestValidateFAPI2SecurityProfileMissingHandlers(t *testing.T) {
 
 	Compose(config, storage.NewMemoryStore(), NewOAuth2HMACStrategy(config), OAuth2AuthorizeExplicitFactory)
 
-	err := ValidateFAPI2SecurityProfile(context.Background(), config)
+	err := ValidateFAPI2SecurityProfile(t.Context(), config)
 	require.Error(t, err)
 
 	for _, expected := range []string{
@@ -678,17 +677,6 @@ func newFAPI2Config() *oauth2.Config {
 func composeFAPI2(t *testing.T, config *oauth2.Config, extra ...Factory) {
 	t.Helper()
 
-	key := gen.MustRSAKey()
-
-	keyGetter := func(context.Context) (any, error) {
-		return key, nil
-	}
-
-	strategy := &jwt.DefaultStrategy{
-		Config: config,
-		Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
-	}
-
 	factories := append([]Factory{
 		OAuth2AuthorizeExplicitFactory,
 		OAuth2RefreshTokenGrantFactory,
@@ -704,11 +692,7 @@ func composeFAPI2(t *testing.T, config *oauth2.Config, extra ...Factory) {
 	Compose(
 		config,
 		storage.NewMemoryStore(),
-		&CommonStrategy{
-			CoreStrategy:               NewOAuth2HMACStrategy(config),
-			OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(keyGetter, strategy, config),
-			Strategy:                   strategy,
-		},
+		newTestCommonStrategy(config),
 		factories...,
 	)
 }

@@ -20,12 +20,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// interoperabilityProfileKeyBits is the least size of the RSA key that signs a SET under the CAEP Interoperability
-// Profile.
-//
-// See: https://openid.net/specs/openid-caep-interoperability-profile-1_0.html#section-2.6
-const interoperabilityProfileKeyBits = 2048
-
 // keyFunc returns the function which resolves the key that verifies a SET received on the stream of the record. The
 // Transmitter is the Issuer of the record and never a value of the SET.
 //
@@ -142,9 +136,7 @@ func isInteroperabilityProfileKey(key *jose.JSONWebKey) bool {
 }
 
 func signingKeyError(err error) error {
-	var lookup *jwt.JWKLookupError
-
-	if errors.As(err, &lookup) {
+	if lookup, ok := errors.AsType[*jwt.JWKLookupError](err); ok {
 		return fmt.Errorf("%w: %s", ErrSigningKey, lookup.Description)
 	}
 

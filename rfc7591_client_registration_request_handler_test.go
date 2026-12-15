@@ -21,7 +21,7 @@ import (
 )
 
 func TestFositeNewRFC7591ClientRegistrationRequest(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	authenticated := NewRequest()
 
@@ -65,7 +65,6 @@ func TestFositeNewRFC7591ClientRegistrationRequest(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	// RFC 7591 Section 3.1: the request body is a JSON object.
 	t.Run("ShouldRejectNullBody", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`null`))
 		r.Header.Set("Content-Type", "application/json")
@@ -146,7 +145,7 @@ func TestFositeNewRFC7591ClientRegistrationRequest(t *testing.T) {
 }
 
 func TestFositeWriteRFC7591ClientRegistrationResponse(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	provider := &Fosite{Config: new(Config)}
 
@@ -171,7 +170,7 @@ func TestFositeWriteRFC7591ClientRegistrationError(t *testing.T) {
 
 	rw := httptest.NewRecorder()
 
-	provider.WriteRFC7591ClientRegistrationError(context.Background(), rw, nil, NewClientRegistrationRequest(), errorsx.WithStack(ErrInvalidClientMetadata.WithHint("bad metadata")))
+	provider.WriteRFC7591ClientRegistrationError(t.Context(), rw, nil, NewClientRegistrationRequest(), errorsx.WithStack(ErrInvalidClientMetadata.WithHint("bad metadata")))
 
 	assert.Equal(t, http.StatusBadRequest, rw.Code)
 	assert.Contains(t, rw.Body.String(), `"error":"invalid_client_metadata"`)

@@ -28,9 +28,8 @@ func TestSecurityEventTokenClaimsReceiver(t *testing.T) {
 	now := ValidateTimeFunc(func() time.Time { return time.Unix(1520364020, 0) })
 
 	testCases := []struct {
-		name string
-		have string
-		// The validation error flags as a receiver and as a transmitter.
+		name                  string
+		have                  string
 		receiver, transmitter uint32
 	}{
 		{"ShouldAcceptKnownSubjectFormat", head + email + event, 0, 0},

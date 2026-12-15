@@ -141,7 +141,7 @@ func (f *Fosite) encodeUserinfoJWT(ctx context.Context, client Client, values ma
 
 	values[consts.ClaimIssuer] = issuer
 	values[consts.ClaimAudience] = []string{client.GetID()}
-	values[consts.ClaimIssuedAt] = time.Now().UTC().Unix()
+	values[consts.ClaimIssuedAt] = GetClock(ctx, f.Config).NowUTC().Unix()
 	values[consts.ClaimJWTID] = jti.String()
 
 	var token string

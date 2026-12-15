@@ -107,7 +107,7 @@ func (h *Handler) issuedUnder(ctx context.Context, id, requestID string, refresh
 		return nil, nil
 	case err != nil:
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
-	case !grant.IsActive(time.Now().UTC()), !grant.HasRequest(requestID), refresh && !grant.CanRefresh(requestID):
+	case !grant.IsActive(oauth2.GetClock(ctx, h.Config).NowUTC()), !grant.HasRequest(requestID), refresh && !grant.CanRefresh(requestID):
 		return nil, nil
 	}
 
@@ -173,7 +173,7 @@ func (h *Handler) resolveExisting(ctx context.Context, request oauth2.AccessRequ
 		return nil, err
 	}
 
-	if err = validateCurrent(grant, request.GetID(), session); err != nil {
+	if err = validateCurrent(grant, request.GetID(), session, oauth2.GetClock(ctx, h.Config).NowUTC()); err != nil {
 		return nil, err
 	}
 
@@ -187,9 +187,9 @@ func (h *Handler) resolveExisting(ctx context.Context, request oauth2.AccessRequ
 // includes has been applied, and is not refused for what it changed itself.
 //
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
-func validateCurrent(grant *oauth2.Grant, requestID string, session oauth2.GrantManagementSession) (err error) {
+func validateCurrent(grant *oauth2.Grant, requestID string, session oauth2.GrantManagementSession, now time.Time) (err error) {
 	switch {
-	case !grant.IsActive(time.Now().UTC()):
+	case !grant.IsActive(now):
 		return errGrantUnavailable("The grant has expired or is revoked.")
 	case grant.HasRequest(requestID):
 		return nil
@@ -299,7 +299,7 @@ func (h *Handler) claimGrant(ctx context.Context, id, requestID string, refresh 
 			return false, nil
 		}
 
-		grant.ClaimedAt = time.Now().UTC()
+		grant.ClaimedAt = oauth2.GetClock(ctx, h.Config).NowUTC()
 
 		return true, nil
 	})
@@ -312,7 +312,7 @@ func (h *Handler) claimGrant(ctx context.Context, id, requestID string, refresh 
 }
 
 func (h *Handler) createGrant(ctx context.Context, request oauth2.AccessRequester, session oauth2.GrantManagementSession) (err error) {
-	id, now := session.GetGrantID(), time.Now().UTC()
+	id, now := session.GetGrantID(), oauth2.GetClock(ctx, h.Config).NowUTC()
 
 	grant := &oauth2.Grant{
 		ID:          id,
@@ -339,11 +339,12 @@ func (h *Handler) createGrant(ctx context.Context, request oauth2.AccessRequeste
 
 func (h *Handler) mergeGrant(ctx context.Context, request oauth2.AccessRequester, id string, session oauth2.GrantManagementSession) (err error) {
 	current := request.GetID()
+	clock := oauth2.GetClock(ctx, h.Config)
 
 	var grant *oauth2.Grant
 
 	if grant, err = h.modifyGrant(ctx, id, func(grant *oauth2.Grant) (changed bool, err error) {
-		if err = validateCurrent(grant, current, session); err != nil || grant.HasRequest(current) {
+		if err = validateCurrent(grant, current, session, clock.NowUTC()); err != nil || grant.HasRequest(current) {
 			return false, err
 		}
 
@@ -365,7 +366,7 @@ func (h *Handler) mergeGrant(ctx context.Context, request oauth2.AccessRequester
 
 		grant.AddRequest(oauth2.GrantRequest{ID: current, Refreshable: true})
 
-		updatedByClient(grant)
+		updatedByClient(grant, clock.NowUTC())
 
 		return true, nil
 	}); err != nil {
@@ -389,11 +390,12 @@ func (h *Handler) mergeGrant(ctx context.Context, request oauth2.AccessRequester
 
 func (h *Handler) replaceGrant(ctx context.Context, request oauth2.AccessRequester, id string, session oauth2.GrantManagementSession) (err error) {
 	current := request.GetID()
+	clock := oauth2.GetClock(ctx, h.Config)
 
 	var grant *oauth2.Grant
 
 	if grant, err = h.modifyGrant(ctx, id, func(grant *oauth2.Grant) (changed bool, err error) {
-		if err = validateCurrent(grant, current, session); err != nil || grant.HasRequest(current) {
+		if err = validateCurrent(grant, current, session, clock.NowUTC()); err != nil || grant.HasRequest(current) {
 			return false, err
 		}
 
@@ -408,7 +410,7 @@ func (h *Handler) replaceGrant(ctx context.Context, request oauth2.AccessRequest
 		grant.Generation++
 		grant.ApprovedAt = session.GetGrantApprovedAt()
 
-		updatedByClient(grant)
+		updatedByClient(grant, clock.NowUTC())
 
 		return true, nil
 	}); err != nil {
@@ -443,7 +445,7 @@ func (h *Handler) revokePending(ctx context.Context, grant *oauth2.Grant) (err e
 }
 
 func (h *Handler) modifyGrant(ctx context.Context, id string, modify func(grant *oauth2.Grant) (changed bool, err error)) (grant *oauth2.Grant, err error) {
-	grant, err = oauth2.ModifyGrant(ctx, h.Storage, id, modify)
+	grant, err = oauth2.ModifyGrant(ctx, oauth2.GetClock(ctx, h.Config), h.Storage, id, modify)
 
 	switch {
 	case err == nil:
@@ -475,8 +477,8 @@ func (h *Handler) revokeRequests(ctx context.Context, ids []string, access bool)
 	return nil
 }
 
-func updatedByClient(grant *oauth2.Grant) {
-	grant.UpdatedAt = time.Now().UTC()
+func updatedByClient(grant *oauth2.Grant, now time.Time) {
+	grant.UpdatedAt = now
 	grant.UpdatedBy = oauth2.GrantUpdatedByClient
 }
 

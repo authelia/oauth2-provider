@@ -184,7 +184,10 @@ func (f *Fosite) validateIDTokenHintForClient(ctx context.Context, client Client
 
 	clientID := client.GetID()
 
+	clock := GetClock(ctx, f.Config)
+
 	if err = claims.Valid(
+		jwt.ValidateTimeFunc(clock.NowUTC),
 		jwt.ValidateIgnoreExpiration(),
 		jwt.ValidateClockSkew(NewIDTokenValidationOpts(opts...).ClockSkew),
 		jwt.ValidateIssuer(issuer),
@@ -204,7 +207,7 @@ func (f *Fosite) validateIDTokenHintForClient(ctx context.Context, client Client
 	if maxAgeAfterExp > 0 {
 		exp, errExp := claims.GetExpirationTime()
 
-		if errExp != nil || exp == nil || time.Now().After(exp.Add(maxAgeAfterExp)) {
+		if errExp != nil || exp == nil || clock.NowUTC().After(exp.Add(maxAgeAfterExp)) {
 			return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'id_token_hint' expired too long ago to be accepted."))
 		}
 	}

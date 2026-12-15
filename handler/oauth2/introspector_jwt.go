@@ -126,7 +126,7 @@ func (v *StatelessJWTValidator) decode(ctx context.Context, request oauth2.Acces
 		}
 	}
 
-	return validateJWT(ctx, v.StatelessJWTStrategy, client, tokenString)
+	return validateJWT(ctx, oauth2.GetClock(ctx, v.Config), v.StatelessJWTStrategy, client, tokenString)
 }
 
 // validateRegistration validates the token against the current registration of the client it was issued to, and sets
@@ -141,10 +141,12 @@ func (v *StatelessJWTValidator) validateIssuerAndExpiry(ctx context.Context, tok
 
 	exp, err := claims.GetExpirationTime()
 
+	clock := oauth2.GetClock(ctx, v.Config)
+
 	switch {
 	case err != nil || exp == nil:
 		return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithDebug("The provided token is not a valid RFC9068 JWT Profile Access Token as it is missing the 'exp' claim."))
-	case !time.Now().Before(exp.Time):
+	case !clock.NowUTC().Before(exp.Time):
 		return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithDebug("The provided token is not a valid RFC9068 JWT Profile Access Token as its 'exp' claim is not after the current time."))
 	}
 

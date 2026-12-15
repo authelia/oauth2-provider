@@ -24,11 +24,11 @@ func NewDefaultClientRegistrationStrategy() (strategy *DefaultClientRegistration
 	return &DefaultClientRegistrationStrategy{}
 }
 
-// NewClient constructs a new *oauth2.DefaultRegisteredClient from the given id, secret, and metadata.
+// NewClient constructs a new *oauth2.DefaultRegisteredClient from the given id, secret, and metadata. The
+// ClientIDIssuedAt is left unset for the registration endpoint to record.
 func (s *DefaultClientRegistrationStrategy) NewClient(ctx context.Context, id string, secret oauth2.ClientSecret, metadata *oauth2.ClientRegistrationMetadata) (client oauth2.Client, err error) {
 	registered := &oauth2.DefaultRegisteredClient{
-		DefaultClient:    &oauth2.DefaultClient{},
-		ClientIDIssuedAt: time.Now().UTC(),
+		DefaultClient: &oauth2.DefaultClient{},
 	}
 
 	s.apply(registered, metadata)

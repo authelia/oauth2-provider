@@ -181,7 +181,7 @@ func TestMemoryStoreGrant(t *testing.T) {
 					expected = append(expected, id)
 
 					wg.Go(func() {
-						_, err := oauth2.ModifyGrant(ctx, s, "g1", func(grant *oauth2.Grant) (changed bool, err error) {
+						_, err := oauth2.ModifyGrant(ctx, oauth2.RealClock{}, s, "g1", func(grant *oauth2.Grant) (changed bool, err error) {
 							grant.AddRequest(oauth2.GrantRequest{ID: id, Refreshable: true})
 
 							return true, nil
@@ -221,7 +221,7 @@ func TestModifyGrantRemovesExpiredRequests(t *testing.T) {
 
 	require.NoError(t, store.CreateGrant(t.Context(), grant))
 
-	modified, err := oauth2.ModifyGrant(t.Context(), store, "grant-1", func(*oauth2.Grant) (bool, error) { return true, nil })
+	modified, err := oauth2.ModifyGrant(t.Context(), oauth2.RealClock{}, store, "grant-1", func(*oauth2.Grant) (bool, error) { return true, nil })
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"code", "active"}, modified.RequestIDs())
@@ -241,7 +241,7 @@ func TestModifyGrantAppliesEveryConcurrentChange(t *testing.T) {
 
 	for i := range changes {
 		wg.Go(func() {
-			_, err := oauth2.ModifyGrant(t.Context(), store, "grant-1", func(grant *oauth2.Grant) (bool, error) {
+			_, err := oauth2.ModifyGrant(t.Context(), oauth2.RealClock{}, store, "grant-1", func(grant *oauth2.Grant) (bool, error) {
 				grant.AddRequest(oauth2.GrantRequest{ID: strconv.Itoa(i)})
 
 				return true, nil

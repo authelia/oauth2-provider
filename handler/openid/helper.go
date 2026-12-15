@@ -178,12 +178,12 @@ func isAuthTimeUnknown(claims *jwt.IDTokenClaims) bool {
 // nonce.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
-func getIDTokenExpiresAt(session any, lifespan time.Duration) (expiresAt time.Time) {
+func getIDTokenExpiresAt(session any, lifespan time.Duration, now time.Time) (expiresAt time.Time) {
 	if lifespan == 0 {
 		lifespan = defaultExpiryTime
 	}
 
-	expiresAt = time.Now().UTC().Add(lifespan)
+	expiresAt = now.Add(lifespan)
 
 	if s, ok := session.(Session); ok {
 		if claims := s.IDTokenClaims(); claims != nil && claims.ExpirationTime != nil && claims.ExpirationTime.After(expiresAt) {
@@ -249,14 +249,14 @@ func getSessionSubject(request oauth2.Requester) (subject string) {
 	return ""
 }
 
-func getSessionExpiresAt(request oauth2.Requester, key oauth2.TokenType, fallback time.Duration) (expiresAt time.Time) {
+func getSessionExpiresAt(request oauth2.Requester, key oauth2.TokenType, fallback time.Duration, now time.Time) (expiresAt time.Time) {
 	if session := request.GetSession(); !reflection.IsNil(session) {
 		if expiresAt = session.GetExpiresAt(key); !expiresAt.IsZero() {
 			return expiresAt
 		}
 	}
 
-	return time.Now().UTC().Add(fallback)
+	return now.Add(fallback)
 }
 
 func getOpenIDConnectSession(ctx context.Context, storage OpenIDConnectRequestStorage, signature string, request oauth2.AccessRequester, missing string) (session oauth2.Requester, err error) {

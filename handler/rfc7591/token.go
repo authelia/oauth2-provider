@@ -32,7 +32,7 @@ func NewClientManagementToken(ctx context.Context, strategy ClientRegistrationTo
 
 	// A management token never expires, as RFC 7592 provides no way to re-issue a registration_access_token. The
 	// lifespan is not routed through oauth2.GetEffectiveLifespan, so a CustomTokenLifespansClient cannot shorten it.
-	return newClientRegistrationToken(ctx, strategy, store, client, &oauth2.DefaultSession{}, ClientConfigurationURL(config.GetRFC7591ClientRegistrationEndpointURL(ctx), id), NonExpiringTokenLifespan, scopes, audience, resource)
+	return newClientRegistrationToken(ctx, strategy, store, config, client, &oauth2.DefaultSession{}, ClientConfigurationURL(config.GetRFC7591ClientRegistrationEndpointURL(ctx), id), NonExpiringTokenLifespan, scopes, audience, resource)
 }
 
 // NewClientManagementTokenWithPolicy mints a client management token, as NewClientManagementToken does, for a client
@@ -42,7 +42,7 @@ func NewClientManagementToken(ctx context.Context, strategy ClientRegistrationTo
 func NewClientManagementTokenWithPolicy(ctx context.Context, strategy ClientRegistrationTokenStrategy, store Storage, config oauth2.RFC7591ClientRegistrationConfigProvider, client oauth2.Client, policy map[string]any) (tokenString string, err error) {
 	session := &oauth2.DefaultSession{Extra: map[string]any{consts.ClientRegistrationPolicyInternalKey: policy}}
 
-	return newClientRegistrationToken(ctx, strategy, store, client, session, ClientConfigurationURL(config.GetRFC7591ClientRegistrationEndpointURL(ctx), client.GetID()), NonExpiringTokenLifespan, nil, nil, nil)
+	return newClientRegistrationToken(ctx, strategy, store, config, client, session, ClientConfigurationURL(config.GetRFC7591ClientRegistrationEndpointURL(ctx), client.GetID()), NonExpiringTokenLifespan, nil, nil, nil)
 }
 
 // newClientRegistrationToken mints and persists a client registration access token. A zero lifespan means the token
@@ -53,12 +53,12 @@ func NewClientManagementTokenWithPolicy(ctx context.Context, strategy ClientRegi
 // creates or manages; they are recorded as the requester's own granted scopes, audience and resource -
 // CheckGrantableScopes, CheckGrantableAudience and CheckGrantableResource read them back from there - alongside the
 // endpoint audience every such token carries.
-func newClientRegistrationToken(ctx context.Context, strategy ClientRegistrationTokenStrategy, store Storage, client oauth2.Client, session *oauth2.DefaultSession, audience string, lifespan time.Duration, scopes, ceilingAudience, ceilingResource oauth2.Arguments) (tokenString string, err error) {
+func newClientRegistrationToken(ctx context.Context, strategy ClientRegistrationTokenStrategy, store Storage, config any, client oauth2.Client, session *oauth2.DefaultSession, audience string, lifespan time.Duration, scopes, ceilingAudience, ceilingResource oauth2.Arguments) (tokenString string, err error) {
 	if lifespan <= 0 {
 		lifespan = NonExpiringTokenLifespan
 	}
 
-	session.SetExpiresAt(oauth2.AccessToken, time.Now().UTC().Add(lifespan))
+	session.SetExpiresAt(oauth2.AccessToken, oauth2.GetClock(ctx, config).NowUTC().Add(lifespan))
 
 	requester := oauth2.NewRequest()
 	requester.ID = uuid.New().String()

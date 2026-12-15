@@ -66,8 +66,6 @@ var softwareStatementExcludedClaims = []string{
 	consts.ClientRegistrationResponseRegistrationClientURI,
 }
 
-var jwksRefreshes jwksRefreshLimiter
-
 var humanReadableMetadata = []string{
 	consts.ClientMetadataClientName,
 	consts.ClientMetadataClientURI,

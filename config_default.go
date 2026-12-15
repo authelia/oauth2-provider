@@ -769,6 +769,10 @@ type Config struct {
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 	JWTClockSkew time.Duration
 
+	// Clock returns the current time. RealClock is used when nil. The storage must decide the expiry of the records it
+	// keeps with the same Clock, such as by setting storage.MemoryStore.Clock to its Now method.
+	Clock Clock
+
 	// SSF is the OpenID Shared Signals Framework transmitter configuration. Has no default and may be nil.
 	SSF *SSFConfig
 
@@ -1808,6 +1812,11 @@ func (c *Config) GetMinParameterEntropy(_ context.Context) int {
 // Defaults to a day.
 func (c *Config) GetJWTMaxDuration(_ context.Context) time.Duration {
 	return cmp.Or(c.GrantTypeJWTBearerMaxDuration, time.Hour*24)
+}
+
+// GetClock returns the Clock, which is nil when unset.
+func (c *Config) GetClock(_ context.Context) Clock {
+	return c.Clock
 }
 
 // GetJWTClockSkew returns how far into the future an 'iat' or 'nbf' claim may be in a JWT received from a client.

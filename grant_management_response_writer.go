@@ -49,15 +49,17 @@ func (f *Fosite) NewGrantManagementResponse(ctx context.Context, requester Grant
 		return nil, errorsx.WithStack(ErrNotFound.WithDebug("The grant belongs to another client."))
 	}
 
+	clock := GetClock(ctx, f.Config)
+
 	if requester.GetMethod() == http.MethodDelete {
-		if err = revokeGrant(ctx, storage, grant.ID); err != nil {
+		if err = revokeGrant(ctx, clock, storage, grant.ID); err != nil {
 			return nil, err
 		}
 
 		return &GrantManagementResponse{StatusCode: http.StatusNoContent}, nil
 	}
 
-	if !grant.IsActive(time.Now().UTC()) {
+	if !grant.IsActive(clock.NowUTC()) {
 		return nil, errorsx.WithStack(ErrNotFound.WithDebug("The grant has expired or is revoked."))
 	}
 
@@ -87,7 +89,7 @@ func (f *Fosite) RevokeGrant(ctx context.Context, id string) (err error) {
 		return err
 	}
 
-	return revokeGrant(ctx, storage, id)
+	return revokeGrant(ctx, GetClock(ctx, f.Config), storage, id)
 }
 
 func getGrant(ctx context.Context, storage GrantManagementStorage, id string) (grant *Grant, err error) {
@@ -104,10 +106,10 @@ func getGrant(ctx context.Context, storage GrantManagementStorage, id string) (g
 	return grant, nil
 }
 
-func revokeGrant(ctx context.Context, storage GrantManagementStorage, id string) (err error) {
+func revokeGrant(ctx context.Context, clock Clock, storage GrantManagementStorage, id string) (err error) {
 	var grant *Grant
 
-	if grant, err = markGrantRevoked(ctx, storage, id); err != nil {
+	if grant, err = markGrantRevoked(ctx, clock, storage, id); err != nil {
 		return grantNotDeleted(err)
 	}
 
@@ -124,9 +126,9 @@ func revokeGrant(ctx context.Context, storage GrantManagementStorage, id string)
 	return nil
 }
 
-func markGrantRevoked(ctx context.Context, storage GrantManagementStorage, id string) (grant *Grant, err error) {
-	grant, err = ModifyGrant(ctx, storage, id, func(grant *Grant) (changed bool, err error) {
-		grant.RevokedAt = time.Now().UTC()
+func markGrantRevoked(ctx context.Context, clock Clock, storage GrantManagementStorage, id string) (grant *Grant, err error) {
+	grant, err = ModifyGrant(ctx, clock, storage, id, func(grant *Grant) (changed bool, err error) {
+		grant.RevokedAt = clock.NowUTC()
 
 		return true, nil
 	})

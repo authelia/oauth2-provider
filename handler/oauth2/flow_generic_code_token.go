@@ -201,7 +201,9 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 
 	lifespan = oauth2.GetEffectiveLifespan(request.GetClient(), gt, oauth2.RefreshToken, c.Config.GetRefreshTokenLifespan(ctx))
 
-	now := time.Now().UTC()
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	now := clock.NowUTC()
 
 	mode := getRefreshTokenMode(ctx, c.Config, deviceRequester)
 
@@ -415,8 +417,10 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 	response.SetAccessToken(access)
 	response.SetTokenType(oauth2.BearerAccessToken)
 
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	atLifespan := oauth2.GetEffectiveLifespan(request.GetClient(), gt, oauth2.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
-	response.SetExpiresIn(getExpiresIn(request, oauth2.AccessToken, atLifespan, time.Now().UTC()))
+	response.SetExpiresIn(getExpiresIn(request, oauth2.AccessToken, atLifespan, clock.NowUTC()))
 	response.SetScopes(request.GetGrantedScopes())
 	setAuthorizationDetailsResponse(response, request)
 

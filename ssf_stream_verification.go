@@ -7,7 +7,6 @@ package oauth2
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"authelia.com/provider/oauth2/internal/ssfjson"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -110,7 +109,7 @@ func (f *Fosite) HandleSSFVerificationRequest(ctx context.Context, r *http.Reque
 
 	stream = f.currentSSFStream(ctx, config, stream)
 
-	now := time.Now().UTC()
+	now := GetClock(ctx, f.Config).NowUTC()
 
 	if config.isVerificationThrottled(stream, now) {
 		return errorsx.WithStack(ErrSSFVerificationThrottled.WithHintf("A verification event may be requested once every %d seconds.", stream.MinVerificationInterval))

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/url"
 	"slices"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -99,7 +98,7 @@ func (h *Handler) getGrant(ctx context.Context, client oauth2.Client, id string)
 		return nil, errorsx.WithStack(oauth2.ErrInvalidGrantID.WithDebug("The grant was not issued to this client."))
 	}
 
-	if !grant.IsActive(time.Now().UTC()) {
+	if !grant.IsActive(oauth2.GetClock(ctx, h.Config).NowUTC()) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidGrantID.WithDebug("The grant has expired or is revoked."))
 	}
 

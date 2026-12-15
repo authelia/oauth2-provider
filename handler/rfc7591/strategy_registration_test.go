@@ -45,7 +45,7 @@ func TestDefaultClientRegistrationStrategyNewClient(t *testing.T) {
 	assert.Equal(t, oauth2.Arguments{"openid", "profile"}, registered.GetScopes())
 	assert.Equal(t, "Example", registered.ClientName)
 	assert.Equal(t, secret, registered.GetClientSecret())
-	assert.False(t, registered.ClientIDIssuedAt.IsZero())
+	assert.True(t, registered.ClientIDIssuedAt.IsZero())
 }
 
 func TestDefaultClientRegistrationStrategyPatchClientReplaces(t *testing.T) {
@@ -62,6 +62,9 @@ func TestDefaultClientRegistrationStrategyPatchClientReplaces(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	issued := time.Unix(1700000000, 0).UTC()
+	client.(*oauth2.DefaultRegisteredClient).ClientIDIssuedAt = issued
+
 	patched, err := strategy.PatchClient(ctx, client, nil, &oauth2.ClientRegistrationMetadata{
 		RedirectURIs: []string{"https://example.com/other"},
 		Scope:        "openid",
@@ -77,7 +80,7 @@ func TestDefaultClientRegistrationStrategyPatchClientReplaces(t *testing.T) {
 	assert.Empty(t, registered.ClientName)
 	assert.Empty(t, registered.Contacts)
 	assert.Equal(t, secret, registered.GetClientSecret())
-	assert.False(t, registered.ClientIDIssuedAt.IsZero())
+	assert.Equal(t, issued, registered.ClientIDIssuedAt)
 }
 
 func TestDefaultClientRegistrationStrategyPatchClientPreservesServerPolicy(t *testing.T) {

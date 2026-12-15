@@ -21,6 +21,7 @@ import (
 // request.
 func (f *Fosite) NewRFC862DeviceAuthorizeRequest(ctx context.Context, r *http.Request) (requester DeviceAuthorizeRequester, err error) {
 	request := NewDeviceAuthorizeRequest()
+	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
 	if r.Method != http.MethodPost {

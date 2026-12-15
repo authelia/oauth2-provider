@@ -113,6 +113,8 @@ func (f *Fosite) IntrospectToken(ctx context.Context, token string, tokenUse Tok
 	)
 
 	ar := NewAccessRequest(session)
+	ar.RequestedAt = GetClock(ctx, f.Config).NowUTC()
+
 	for _, validator := range f.Config.GetTokenIntrospectionHandlers(ctx) {
 		tu, err := validator.IntrospectToken(ctx, token, tokenUse, ar, scopes)
 

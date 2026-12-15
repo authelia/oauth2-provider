@@ -121,7 +121,9 @@ func (c *Handler) getChallengeExpiresAt(ctx context.Context, request oauth2.Auth
 		}
 	}
 
-	return time.Now().UTC().Add(oauth2.GetAuthorizeCodeLifespan(ctx, c.Config, request.GetClient()))
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	return clock.NowUTC().Add(oauth2.GetAuthorizeCodeLifespan(ctx, c.Config, request.GetClient()))
 }
 
 func validateChallengeSyntax(challenge, method string) (err error) {

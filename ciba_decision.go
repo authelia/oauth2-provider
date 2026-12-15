@@ -269,7 +269,7 @@ func (f *Fosite) validateBackChannelAuthenticationDecision(ctx context.Context, 
 		exp = request.GetRequestedAt().Add(f.Config.GetCIBAAuthRequestLifespan(ctx))
 	}
 
-	if exp.Before(time.Now().UTC()) {
+	if exp.Before(GetClock(ctx, f.Config).NowUTC()) {
 		return errorsx.WithStack(ErrDeviceExpiredToken.WithHintf("The backchannel authentication request expired at '%s'.", exp))
 	}
 

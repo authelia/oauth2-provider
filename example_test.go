@@ -177,6 +177,7 @@ func ExampleRFC8628UserCodeRateLimiter() {
 // removal cannot restore the scope.
 func ExampleModifyGrant() {
 	ctx := context.Background()
+	clock := oauth2.RealClock{}
 	store := storage.NewMemoryStore()
 
 	_ = store.CreateGrant(ctx, &oauth2.Grant{
@@ -187,7 +188,7 @@ func ExampleModifyGrant() {
 		},
 	})
 
-	grant, err := oauth2.ModifyGrant(ctx, store, "grant-1", func(grant *oauth2.Grant) (changed bool, err error) {
+	grant, err := oauth2.ModifyGrant(ctx, clock, store, "grant-1", func(grant *oauth2.Grant) (changed bool, err error) {
 		remaining := oauth2.GrantPermissions{
 			Claims:               grant.Permissions.Claims,
 			AuthorizationDetails: grant.Permissions.AuthorizationDetails,
@@ -207,7 +208,7 @@ func ExampleModifyGrant() {
 		}
 
 		if changed {
-			grant.RemovePermissions(remaining)
+			grant.RemovePermissions(remaining, clock)
 		}
 
 		return changed, nil

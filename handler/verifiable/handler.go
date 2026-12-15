@@ -7,7 +7,6 @@ package verifiable
 
 import (
 	"context"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -39,8 +38,10 @@ func (c *Handler) PopulateTokenEndpointResponse(ctx context.Context, request oau
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	lifespan := c.Config.GetVerifiableCredentialsNonceLifespan(ctx)
-	expiry := time.Now().UTC().Add(lifespan)
+	expiry := clock.NowUTC().Add(lifespan)
 
 	nonce, err := c.NewNonce(ctx, response.GetAccessToken(), expiry)
 	if err != nil {

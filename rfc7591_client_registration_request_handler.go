@@ -25,6 +25,7 @@ import (
 // See: https://datatracker.ietf.org/doc/html/rfc7591#section-3.1
 func (f *Fosite) NewRFC7591ClientRegistrationRequest(ctx context.Context, r *http.Request) (requester ClientRegistrationRequester, err error) {
 	request := NewClientRegistrationRequest()
+	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
 	if r.Method != http.MethodPost {

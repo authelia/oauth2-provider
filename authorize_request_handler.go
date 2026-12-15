@@ -38,6 +38,7 @@ func (f *Fosite) NewAuthorizeRequest(ctx context.Context, r *http.Request) (Auth
 		return f.newAuthorizeRequest(ctx, r, false)
 	default:
 		request := NewAuthorizeRequest()
+		request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 		request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'GET' or 'POST'.", r.Method))
@@ -49,6 +50,7 @@ func (f *Fosite) NewAuthorizeRequest(ctx context.Context, r *http.Request) (Auth
 //nolint:gocyclo
 func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, isPARRequest bool) (requester AuthorizeRequester, err error) {
 	request := NewAuthorizeRequest()
+	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
 	defer func() {
@@ -637,9 +639,7 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 	}
 
 	optsValidClaims := []jwt.ClaimValidationOption{
-		jwt.ValidateTimeFunc(func() time.Time {
-			return time.Now().UTC()
-		}),
+		jwt.ValidateTimeFunc(GetClock(ctx, f.Config).NowUTC),
 		jwt.ValidateClockSkew(GetJWTClockSkew(ctx, f.Config, client)),
 		jwt.ValidateIssuer(client.GetID()),
 		jwt.ValidateDoNotRequireIssuer(),
@@ -1168,7 +1168,7 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 		return false, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	if session := par.GetSession(); session == nil || session.GetExpiresAt(PushedAuthorizeRequestContext).Before(time.Now()) {
+	if session := par.GetSession(); session == nil || session.GetExpiresAt(PushedAuthorizeRequestContext).Before(GetClock(ctx, f.Config).NowUTC()) {
 		return false, errorsx.WithStack(ErrInvalidRequestURI.WithHint("The 'request_uri' provided is invalid, expired, or otherwise incorrect.").WithDebug("The Pushed Authorization Request session is expired."))
 	}
 

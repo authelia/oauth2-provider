@@ -37,6 +37,9 @@ type Config struct {
 	// ClockSkew accepts an 'iat' or 'nbf' claim up to this duration in the future on a token whose signature was
 	// verified. It does not apply to 'exp'. A value that is not positive accepts neither claim in the future.
 	ClockSkew time.Duration
+
+	// Clock returns the current time the token is validated at. RealClock is used when nil.
+	Clock oauth2.Clock
 }
 
 // DefaultAlgorithms returns the asymmetric signature algorithms accepted when Config.Algorithms is empty.
@@ -123,7 +126,12 @@ func Validate(token string, config Config) (*Claims, error) {
 		return key, err
 	}
 
-	parsed, err := jwt.ParseCustomWithClaims(token, jwt.MapClaims{}, keyfunc, algs...)
+	clock := config.Clock
+	if clock == nil {
+		clock = oauth2.RealClock{}
+	}
+
+	parsed, err := jwt.ParseCustomWithClaimsOptions(token, jwt.MapClaims{}, keyfunc, algs, jwt.ValidateTimeFunc(clock.NowUTC))
 
 	switch {
 	case err == nil:
@@ -133,7 +141,7 @@ func Validate(token string, config Config) (*Claims, error) {
 	case !resolved || !jwt.IsTimingValidationError(err):
 		return nil, invalid(err)
 	default:
-		if err = parsed.Claims.Valid(jwt.ValidateClockSkew(config.ClockSkew)); err != nil {
+		if err = parsed.Claims.Valid(jwt.ValidateTimeFunc(clock.NowUTC), jwt.ValidateClockSkew(config.ClockSkew)); err != nil {
 			return nil, invalid(err)
 		}
 	}
@@ -147,10 +155,10 @@ func Validate(token string, config Config) (*Claims, error) {
 		return nil, invalid(errors.New("the claims are not an object"))
 	}
 
-	return extract(mc, config.TrustDomain)
+	return extract(mc, config.TrustDomain, clock.NowUTC())
 }
 
-func extract(mc jwt.MapClaims, trustDomain string) (*Claims, error) {
+func extract(mc jwt.MapClaims, trustDomain string, now time.Time) (*Claims, error) {
 	claims := &Claims{}
 
 	exp, ok := claimvalue.Time(mc[consts.ClaimExpirationTime])
@@ -158,7 +166,7 @@ func extract(mc jwt.MapClaims, trustDomain string) (*Claims, error) {
 		return nil, invalid(errors.New("the 'exp' claim is missing or not numeric"))
 	}
 
-	if !exp.After(jwt.TimeFunc()) {
+	if !exp.After(now) {
 		return nil, invalid(errors.New("the token is expired"))
 	}
 

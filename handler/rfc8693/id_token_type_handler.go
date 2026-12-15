@@ -6,7 +6,6 @@ package rfc8693
 
 import (
 	"context"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
@@ -284,10 +283,11 @@ func (c *IDTokenTypeHandler) issue(ctx context.Context, request oauth2.AccessReq
 
 	claims := session.IDTokenClaims()
 
+	clock := oauth2.GetClock(ctx, c.Config)
 	lifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeTokenExchange, oauth2.IDToken, c.Config.GetIDTokenLifespan(ctx))
 
 	if claims.ExpirationTime == nil || claims.ExpirationTime.IsZero() {
-		claims.ExpirationTime = jwt.NewNumericDate(time.Now().Add(lifespan))
+		claims.ExpirationTime = jwt.NewNumericDate(clock.NowUTC().Add(lifespan))
 	}
 
 	claims.ExpirationTime = jwt.NewNumericDate(capToSubjectTokenExpiry(ctx, c.Config, request, claims.ExpirationTime.Time))
@@ -304,7 +304,7 @@ func (c *IDTokenTypeHandler) issue(ctx context.Context, request oauth2.AccessReq
 
 	response.SetAccessToken(token)
 	response.SetTokenType(oauth2.RFC8693NAToken)
-	response.SetExpiresIn(time.Until(claims.ExpirationTime.Time))
+	response.SetExpiresIn(claims.ExpirationTime.Sub(clock.NowUTC()))
 	response.SetScopes(request.GetGrantedScopes())
 	response.SetExtra(consts.FormParameterIssuedTokenType, consts.TokenTypeRFC8693IDToken)
 

@@ -327,6 +327,8 @@ func (h DefaultStrategy) SigningAlgValues(ctx context.Context) (algs []string) {
 //
 //nolint:gocyclo
 func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Duration, request oauth2.Requester) (token string, err error) {
+	clock := oauth2.GetClock(ctx, h.Config)
+
 	if lifespan == 0 {
 		lifespan = defaultExpiryTime
 	}
@@ -375,7 +377,7 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		}
 
 		// Adds a bit of wiggle room for timing issues.
-		if claims.GetAuthTimeSafe().After(time.Now().UTC().Add(time.Second * 5)) {
+		if claims.GetAuthTimeSafe().After(clock.NowUTC().Add(time.Second * 5)) {
 			return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because authentication time is in the future."))
 		}
 
@@ -430,10 +432,10 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 	}
 
 	if claims.ExpirationTime == nil || claims.ExpirationTime.IsZero() {
-		claims.ExpirationTime = jwt.NewNumericDate(time.Now().Add(lifespan))
+		claims.ExpirationTime = jwt.NewNumericDate(clock.NowUTC().Add(lifespan))
 	}
 
-	if claims.ExpirationTime.Before(time.Now().UTC()) {
+	if claims.ExpirationTime.Before(clock.NowUTC()) {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because expiry claim can not be in the past."))
 	}
 
@@ -459,7 +461,7 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 	}
 
 	claims.Audience = slicesx.Unique(append(claims.Audience, request.GetClient().GetID()))
-	claims.IssuedAt = jwt.Now()
+	claims.IssuedAt = jwt.NewNumericDate(clock.NowUTC())
 
 	// OpenID Connect Key Binding 1.0 Section 4. Applied last so the confirmation reflects the final claim set, and
 	// before the headers are read by Encode.
@@ -481,11 +483,14 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 // GenerateBackChannelLogoutToken generates a signed Logout Token for the client with the given subject, session ID,
 // audience and extra claims. The 'iss' claim defaults to the ID Token issuer and the lifespan to 2 minutes when zero.
 func (h DefaultStrategy) GenerateBackChannelLogoutToken(ctx context.Context, client oauth2.Client, lifespan time.Duration, subject, sid string, audience []string, extra map[string]any) (token string, err error) {
+	clock := oauth2.GetClock(ctx, h.Config)
+
 	if lifespan == 0 {
 		lifespan = defaultBackChannelLogoutExpiryTime
 	}
 
 	claims := jwt.NewLogoutTokenClaims(subject, audience, sid, extra)
+	claims.IssuedAt = jwt.NewNumericDate(clock.NowUTC())
 
 	// REQUIRED. The 'iss' claim. LogoutTokenClaims.ToMap deletes 'iss' when empty and the JWT strategy injects
 	// no claims of its own, so the issuer must be set here as it is for ID Tokens.
@@ -494,10 +499,10 @@ func (h DefaultStrategy) GenerateBackChannelLogoutToken(ctx context.Context, cli
 	}
 
 	if claims.ExpirationTime == nil || claims.ExpirationTime.IsZero() {
-		claims.ExpirationTime = jwt.NewNumericDate(time.Now().UTC().Add(lifespan))
+		claims.ExpirationTime = jwt.NewNumericDate(clock.NowUTC().Add(lifespan))
 	}
 
-	if claims.ExpirationTime.Before(time.Now().UTC()) {
+	if claims.ExpirationTime.Before(clock.NowUTC()) {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate Logout Token because expiry claim can not be in the past."))
 	}
 

@@ -289,15 +289,20 @@ func (g *Grant) AddRequest(request GrantRequest) {
 
 // RemovePermissions sets the permissions of the grant to those which remain once some are removed without an approval,
 // such as by the resource owner at the authorization server, so an authorization approved before then is refused.
-func (g *Grant) RemovePermissions(remaining GrantPermissions) {
+func (g *Grant) RemovePermissions(remaining GrantPermissions, clock Clock) {
 	g.Permissions = remaining
 	g.Generation++
-	g.ApprovedAt = GrantApprovalTime()
+	g.ApprovedAt = GrantApprovalTime(clock)
 }
 
-// GrantApprovalTime returns the current time as the time of an approval, to the microsecond a store keeps.
-func GrantApprovalTime() (at time.Time) {
-	return time.Now().UTC().Truncate(time.Microsecond)
+// GrantApprovalTime returns the current time of clock as the time of an approval, to the microsecond a store keeps.
+// RealClock is used when clock is nil.
+func GrantApprovalTime(clock Clock) (at time.Time) {
+	if clock == nil {
+		clock = RealClock{}
+	}
+
+	return clock.NowUTC().Truncate(time.Microsecond)
 }
 
 // IsActive returns true if the grant is neither revoked nor expired at the given time.
@@ -401,13 +406,18 @@ type GrantManagementHandler interface {
 }
 
 // ModifyGrant reads the grant with the given ID, applies modify to it, and stores the result, again from the start
-// after a short delay when the grant was changed meanwhile. It also removes the requests which have expired. The modify
+// after a short delay when the grant was changed meanwhile. It also removes the requests which have expired at the time
+// of clock, which is RealClock when nil. The modify
 // function returns false to leave the grant as it is, must not have side effects, and must use RemovePermissions to
 // remove permissions. The error of modify is returned as it is, as are those of the store: ErrNotFound when the grant
 // does not exist or is revoked, and ErrSerializationFailure when every attempt met a concurrent change.
 //
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.6.2
-func ModifyGrant(ctx context.Context, storage GrantManagementStorage, id string, modify func(grant *Grant) (changed bool, err error)) (grant *Grant, err error) {
+func ModifyGrant(ctx context.Context, clock Clock, storage GrantManagementStorage, id string, modify func(grant *Grant) (changed bool, err error)) (grant *Grant, err error) {
+	if clock == nil {
+		clock = RealClock{}
+	}
+
 	for attempt := range grantUpdateAttempts {
 		if grant, err = storage.GetGrant(ctx, id); err != nil {
 			return nil, err
@@ -427,7 +437,7 @@ func ModifyGrant(ctx context.Context, storage GrantManagementStorage, id string,
 			return grant, nil
 		}
 
-		now := time.Now().UTC()
+		now := clock.NowUTC()
 
 		grant.Requests = slices.DeleteFunc(grant.Requests, func(r GrantRequest) bool {
 			return !r.ExpiresAt.IsZero() && !r.ExpiresAt.After(now)

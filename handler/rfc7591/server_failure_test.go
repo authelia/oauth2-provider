@@ -437,7 +437,7 @@ func TestApplySoftwareStatementReportsKeySourceFailures(t *testing.T) {
 				JWKSFetcherStrategy:             oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClient(newServerFailureHTTPClient())),
 			}
 
-			err := applySoftwareStatement(t.Context(), config, &oauth2.ClientRegistrationMetadata{SoftwareStatement: fixture.sign(t, nil)})
+			err := applySoftwareStatement(t.Context(), config, &jwksRefreshLimiter{}, &oauth2.ClientRegistrationMetadata{SoftwareStatement: fixture.sign(t, nil)})
 
 			require.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
 			assert.Equal(t, "The keys of the software statement issuer could not be retrieved.", oauth2.ErrorToRFC6749Error(err).HintField)

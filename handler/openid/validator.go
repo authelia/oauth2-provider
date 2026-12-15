@@ -151,8 +151,16 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect 1.0 request because the session subject is empty."))
 	}
 
+	var config any
+
+	if v != nil {
+		config = v.Config
+	}
+
+	clock := oauth2.GetClock(ctx, config)
+
 	// Adds a bit of wiggle room for timing issues.
-	if claims.GetAuthTimeSafe().After(time.Now().UTC().Add(time.Second * 5)) {
+	if claims.GetAuthTimeSafe().After(clock.NowUTC().Add(time.Second * 5)) {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect 1.0 request because authentication time is in the future."))
 	}
 

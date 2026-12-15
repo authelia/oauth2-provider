@@ -220,6 +220,8 @@ type MemoryStore struct {
 	ClientIDMetadataDocuments map[string]StoreClientIDMetadataDocument
 	Grants                    map[string]oauth2.Grant
 
+	// Clock returns the current time, and must return the time of the oauth2.Clock of the provider. time.Now is used
+	// when nil.
 	Clock func() time.Time
 
 	clientsMutex                  sync.RWMutex
@@ -465,7 +467,7 @@ func (s *MemoryStore) SetOpenIDConnectNonceUsed(_ context.Context, clientID, non
 		s.OpenIDConnectNonces = make(map[ClientValueMarker]time.Time)
 	}
 
-	if !setUnexpired(s.OpenIDConnectNonces, &s.openIDConnectNoncesPruneAt, ClientValueMarker{ClientID: clientID, Value: nonce}, expiresAt, time.Now()) {
+	if !setUnexpired(s.OpenIDConnectNonces, &s.openIDConnectNoncesPruneAt, ClientValueMarker{ClientID: clientID, Value: nonce}, expiresAt, s.now()) {
 		return oauth2.ErrOpenIDConnectNonceReused
 	}
 
@@ -664,7 +666,7 @@ func (s *MemoryStore) isJTIKnown(jtis map[JTIMarker]time.Time, marker JTIMarker)
 	s.jtisMutex.RLock()
 	defer s.jtisMutex.RUnlock()
 
-	if exp, exists := jtis[marker]; exists && exp.After(time.Now()) {
+	if exp, exists := jtis[marker]; exists && exp.After(s.now()) {
 		return oauth2.ErrJTIKnown
 	}
 
@@ -675,7 +677,7 @@ func (s *MemoryStore) setJTI(jtis map[JTIMarker]time.Time, pruneAt *time.Time, m
 	s.jtisMutex.Lock()
 	defer s.jtisMutex.Unlock()
 
-	if !setUnexpired(jtis, pruneAt, marker, exp, time.Now()) {
+	if !setUnexpired(jtis, pruneAt, marker, exp, s.now()) {
 		return oauth2.ErrJTIKnown
 	}
 
@@ -814,7 +816,7 @@ func (s *MemoryStore) SetPKCEChallengeUsed(_ context.Context, clientID, challeng
 		s.PKCEChallenges = make(map[ClientValueMarker]time.Time)
 	}
 
-	if !setUnexpired(s.PKCEChallenges, &s.pkceChallengesPruneAt, ClientValueMarker{ClientID: clientID, Value: challenge}, expiresAt, time.Now()) {
+	if !setUnexpired(s.PKCEChallenges, &s.pkceChallengesPruneAt, ClientValueMarker{ClientID: clientID, Value: challenge}, expiresAt, s.now()) {
 		return oauth2.ErrPKCEChallengeReused
 	}
 
@@ -1363,7 +1365,7 @@ func (s *MemoryStore) SetTokenExchangeCustomJWTs(_ context.Context, tokens []oau
 	s.jtisMutex.Lock()
 	defer s.jtisMutex.Unlock()
 
-	now := time.Now()
+	now := s.now()
 
 	pruneExpired(s.TokenExchangeJTIs, &s.tokenExchangeJTIsPruneAt, now)
 
@@ -1764,11 +1766,11 @@ func (s *MemoryStore) CheckAndSetDPoPProofUsed(_ context.Context, jti, _, _, htm
 
 	marker := DPoPProofMarker{JTI: jti, Method: htm, URL: htu}
 
-	if existing, ok := s.DPoPProofJTIs[marker]; ok && existing.After(time.Now()) {
+	if existing, ok := s.DPoPProofJTIs[marker]; ok && existing.After(s.now()) {
 		return true, nil
 	}
 
-	pruneExpired(s.DPoPProofJTIs, &s.dpopProofJTIsPruneAt, time.Now())
+	pruneExpired(s.DPoPProofJTIs, &s.dpopProofJTIsPruneAt, s.now())
 
 	s.DPoPProofJTIs[marker] = exp
 
@@ -1780,7 +1782,7 @@ func (s *MemoryStore) CreateDPoPNonce(_ context.Context, nonce string, exp time.
 	s.dpopNoncesMutex.Lock()
 	defer s.dpopNoncesMutex.Unlock()
 
-	pruneExpired(s.DPoPNonces, &s.dpopNoncesPruneAt, time.Now())
+	pruneExpired(s.DPoPNonces, &s.dpopNoncesPruneAt, s.now())
 
 	s.DPoPNonces[nonce] = exp
 
@@ -1797,7 +1799,7 @@ func (s *MemoryStore) IsDPoPNonceValid(_ context.Context, nonce string) (bool, e
 		return false, nil
 	}
 
-	return exp.After(time.Now()), nil
+	return exp.After(s.now()), nil
 }
 
 // GetDPoPNonceExpiry implements rfc9449.DPoPNonceExpiryStorage. It returns the time the DPoP nonce is stored until, or

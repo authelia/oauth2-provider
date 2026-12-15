@@ -212,7 +212,9 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	request.SetGrantedAuthorizationDetails(request.GetRequestedAuthorizationDetails())
 
-	now := time.Now().UTC()
+	clock := oauth2.GetClock(ctx, c.Config)
+
+	now := clock.NowUTC()
 
 	// RFC 10017 Section 6.3.2.3: a grant issued without a deadline, such as before the maximum lifespan was set, is
 	// limited from its first refresh.
@@ -450,9 +452,11 @@ func (c *RefreshTokenGrantHandler) populateTokenEndpointResponseWithoutRotation(
 }
 
 func (c *RefreshTokenGrantHandler) setAccessTokenResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder, accessToken string) {
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	response.SetAccessToken(accessToken)
 	response.SetTokenType(oauth2.BearerAccessToken)
-	response.SetExpiresIn(getExpiresIn(request, oauth2.AccessToken, oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeRefreshToken, oauth2.AccessToken, c.Config.GetAccessTokenLifespan(ctx)), time.Now().UTC()))
+	response.SetExpiresIn(getExpiresIn(request, oauth2.AccessToken, oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypeRefreshToken, oauth2.AccessToken, c.Config.GetAccessTokenLifespan(ctx)), clock.NowUTC()))
 	response.SetScopes(request.GetGrantedScopes())
 	setAuthorizationDetailsResponse(response, request)
 }

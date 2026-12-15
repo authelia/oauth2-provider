@@ -38,6 +38,7 @@ import (
 //nolint:gocyclo
 func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *http.Request, session Session) (requester BackChannelAuthenticationRequester, err error) {
 	request := NewBackChannelAuthenticationRequest()
+	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 	request.Session = session
 	request.httpRequest = r

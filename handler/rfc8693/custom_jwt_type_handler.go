@@ -164,7 +164,7 @@ func (c *CustomJWTTypeHandler) parse(ctx context.Context, client oauth2.Client, 
 	}
 
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-	if token, err = jwt.ParseCustomWithClaimsOptions(value, jwt.MapClaims{}, validation.ValidateFunc, customJWTAlgorithms(ctx, c.Config, client, validation), jwt.ValidateTimeFunc(time.Now), jwt.ValidateClockSkew(oauth2.GetJWTClockSkew(ctx, config, client))); err != nil {
+	if token, err = jwt.ParseCustomWithClaimsOptions(value, jwt.MapClaims{}, validation.ValidateFunc, customJWTAlgorithms(ctx, c.Config, client, validation), jwt.ValidateTimeFunc(oauth2.GetClock(ctx, c.Config).NowUTC), jwt.ValidateClockSkew(oauth2.GetJWTClockSkew(ctx, config, client))); err != nil {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Unable to parse the JSON web token").WithWrap(err).WithDebugError(err))
 	}
 
@@ -245,6 +245,8 @@ func (c *CustomJWTTypeHandler) validate(ctx context.Context, request oauth2.Acce
 		return nil, err
 	}
 
+	clock := oauth2.GetClock(ctx, c.Config)
+
 	window := validation.JWTLifetimeToleranceWindow
 	if window == 0 {
 		window = 1 * time.Hour
@@ -253,7 +255,7 @@ func (c *CustomJWTTypeHandler) validate(ctx context.Context, request oauth2.Acce
 	claims := ftoken.Claims.ToMapClaims()
 
 	if issued, exists := claims[consts.ClaimIssuedAt]; exists {
-		if iat, _ := claimvalue.Number[int64](issued); time.Unix(iat, 0).Add(window).Before(time.Now()) {
+		if iat, _ := claimvalue.Number[int64](issued); time.Unix(iat, 0).Add(window).Before(clock.NowUTC()) {
 			return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'iat' from token is too far in the past."))
 		}
 	}
@@ -271,7 +273,7 @@ func (c *CustomJWTTypeHandler) validate(ctx context.Context, request oauth2.Acce
 	switch {
 	case !ok || expiry < 1:
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'exp' from token is not a valid expiration time."))
-	case expiry > float64(time.Now().Add(window).Unix()):
+	case expiry > float64(clock.NowUTC().Add(window).Unix()):
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'exp' from token is too far in the future."))
 	}
 
@@ -428,6 +430,7 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate JWT because session must be of type 'openid.Session'."))
 	}
 
+	clock := oauth2.GetClock(ctx, c.Config)
 	claims := session.IDTokenClaims()
 
 	if claims.Subject = session.GetSubject(); claims.Subject == "" {
@@ -436,7 +439,7 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 	}
 
 	if claims.ExpirationTime == nil || claims.ExpirationTime.IsZero() {
-		claims.ExpirationTime = jwt.NewNumericDate(time.Now().Add(c.expiry(ctx, request.GetClient(), jwtType)))
+		claims.ExpirationTime = jwt.NewNumericDate(clock.NowUTC().Add(c.expiry(ctx, request.GetClient(), jwtType)))
 	}
 
 	claims.ExpirationTime = jwt.NewNumericDate(capToSubjectTokenExpiry(ctx, c.Config, request, claims.ExpirationTime.Time))
@@ -468,7 +471,7 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 		claims.JTI = uuid.New().String()
 	}
 
-	claims.IssuedAt = jwt.Now()
+	claims.IssuedAt = jwt.NewNumericDate(clock.NowUTC())
 
 	// OpenID Connect Key Binding 1.0 Section 4 pairs the 'cnf' claim with a 'typ' of 'dpop+id_token', and Section 9.3
 	// has the Relying Party read that pair as the marker of a key-bound ID Token. The exchanged token is not an ID
@@ -503,7 +506,7 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 
 	response.SetAccessToken(token)
 	response.SetTokenType(oauth2.RFC8693NAToken)
-	response.SetExpiresIn(time.Duration(claims.GetExpirationTimeSafe().UnixNano() - time.Now().UTC().UnixNano()))
+	response.SetExpiresIn(time.Duration(claims.GetExpirationTimeSafe().UnixNano() - clock.NowUTC().UnixNano()))
 	response.SetScopes(request.GetGrantedScopes())
 	response.SetExtra(consts.FormParameterIssuedTokenType, requestedTokenTypeIdentifier(ctx, request, c.Config))
 
@@ -532,7 +535,8 @@ func (c *CustomJWTTypeHandler) issueAuthorizationGrant(ctx context.Context, requ
 		return err
 	}
 
-	now := time.Now().UTC()
+	clock := oauth2.GetClock(ctx, c.Config)
+	now := clock.NowUTC()
 	expires := capToSubjectTokenExpiry(ctx, c.Config, request, now.Add(c.grantExpiry(request.GetClient(), jwtType)))
 
 	if expires.Unix() <= now.Unix() {
@@ -604,7 +608,7 @@ func (c *CustomJWTTypeHandler) issueAuthorizationGrant(ctx context.Context, requ
 
 	response.SetAccessToken(token)
 	response.SetTokenType(oauth2.RFC8693NAToken)
-	response.SetExpiresIn(time.Until(expires))
+	response.SetExpiresIn(expires.Sub(clock.NowUTC()))
 
 	if scopes := scopeClaim(claims); len(scopes) > 0 {
 		response.SetScopes(scopes)

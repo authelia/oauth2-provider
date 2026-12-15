@@ -284,6 +284,12 @@ const (
 )
 
 const (
+	suffixJWT               = "+jwt"
+	restrictedNameSymbols   = "!#$&-^_.+"
+	maxRestrictedNameLength = 127
+)
+
+const (
 	errorCodeLimit           = 64
 	errorDescriptionLimit    = 256
 	maxErrorBodyBytes        = 4096

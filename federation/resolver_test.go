@@ -1865,12 +1865,6 @@ func TestResolveErrors(t *testing.T) {
 
 				return testLeafID
 			}, 2},
-			{"ShouldRefuseMetadataPolicyWhichFails", func(s *testSimple) string {
-				s.rp.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: {"client_name": "rp"}})
-				s.ta.SetPolicyFor(testIntermediateID, federation.MetadataPolicy{federation.EntityTypeOpenIDRelyingParty: {"client_name": {"one_of": []byte(`["other"]`)}}})
-
-				return testLeafID
-			}, 5},
 		}
 
 		for _, tc := range testCases {
@@ -1885,6 +1879,61 @@ func TestResolveErrors(t *testing.T) {
 				assert.Empty(t, cache.keys())
 			})
 		}
+	})
+
+	t.Run("ShouldReturnInvalidMetadataWhenTheMetadataPolicyOfTheTrustChainFails", func(t *testing.T) {
+		conflict := federation.MetadataPolicy{federation.EntityTypeOpenIDRelyingParty: {"client_name": {"one_of": []byte(`["other"]`)}}}
+
+		s := testNewSimple(t)
+		cache := &testCache{}
+
+		s.rp.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: {"client_name": "rp"}})
+		s.ta.SetPolicyFor(testIntermediateID, conflict)
+
+		resolver := s.resolver(t, func(config *federation.ChainResolverConfig) { config.Cache = cache })
+
+		_, err := resolver.Resolve(t.Context(), testLeafID)
+
+		testAssertError(t, err, federation.ErrInvalidMetadata)
+		assert.Equal(t, 5, s.f.Requests(""))
+		assert.Empty(t, cache.keys())
+
+		// A Trust Chain which is not valid for another reason beside it does not change the error.
+		s.f.AddEntity("https://im2.example").SetAuthorityHints(testAnchorID)
+		s.rp.SetAuthorityHints("https://im2.example", testIntermediateID)
+
+		_, err = resolver.Resolve(t.Context(), testLeafID)
+
+		testAssertError(t, err, federation.ErrInvalidMetadata)
+
+		// A Trust Chain which is valid beside it is returned.
+		s.f.AddEntity("https://im3.example", testAnchorID)
+		s.f.AddEntity("https://rp3.example", testIntermediateID, "https://im3.example").SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: {"client_name": "rp"}})
+		s.im.SetPolicyFor("https://rp3.example", conflict)
+
+		chain, err := resolver.Resolve(t.Context(), "https://rp3.example")
+		require.NoError(t, err)
+
+		assert.Equal(t, "https://im3.example", chain.Statements[1].Issuer)
+
+		// A failure for a transient reason is reported before it.
+		s.f.Fail("im2.example", http.StatusServiceUnavailable)
+
+		_, err = resolver.Resolve(t.Context(), testLeafID)
+
+		testAssertError(t, err, federation.ErrTemporarilyUnavailable)
+	})
+
+	t.Run("ShouldReturnInvalidTrustChainWhenTheFetcherReturnsInvalidMetadata", func(t *testing.T) {
+		s := testNewSimple(t)
+
+		resolver := s.resolver(t, func(config *federation.ChainResolverConfig) {
+			config.Fetcher = &testRefusingFetcher{Fetcher: config.Fetcher, err: federation.ErrInvalidMetadata.WithDescription("The metadata of the fetch endpoint is malformed.")}
+		})
+
+		_, err := resolver.Resolve(t.Context(), testLeafID)
+
+		testAssertError(t, err, federation.ErrInvalidTrustChain)
 	})
 
 	t.Run("ShouldReturnTemporarilyUnavailableWhenFetchFailsForATransientReason", func(t *testing.T) {
@@ -2460,6 +2509,12 @@ type testFetcher struct {
 	cancel context.CancelFunc
 }
 
+type testRefusingFetcher struct {
+	federation.Fetcher
+
+	err error
+}
+
 func (f *testFetcher) EntityConfiguration(ctx context.Context, _ string) (compact string, err error) {
 	<-ctx.Done()
 
@@ -2472,6 +2527,10 @@ func (f *testFetcher) EntityConfiguration(ctx context.Context, _ string) (compac
 
 func (f *testFetcher) SubordinateStatement(ctx context.Context, _, _, _ string) (compact string, err error) {
 	return f.EntityConfiguration(ctx, "")
+}
+
+func (f *testRefusingFetcher) SubordinateStatement(_ context.Context, _, _, _ string) (compact string, err error) {
+	return "", f.err
 }
 
 func testNewSimple(t *testing.T) (s *testSimple) {

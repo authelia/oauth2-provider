@@ -326,6 +326,44 @@ func TestEndpointClientEndpointQuery(t *testing.T) {
 	})
 }
 
+func TestValidateEndpoint(t *testing.T) {
+	testCases := []struct {
+		name     string
+		endpoint string
+		metadata []string
+		err      *federation.Error
+	}{
+		{"ShouldAcceptEndpoint", "https://ta.example/fetch", testEndpointNames, nil},
+		{"ShouldAcceptPortPathAndQuery", "https://ta.example:8443/a/b?tenant=a&x=1", testEndpointNames, nil},
+		{"ShouldRefuseHTTPScheme", "http://ta.example/fetch", testEndpointNames, federation.ErrInvalidRequest},
+		{"ShouldRefuseFragment", "https://ta.example/fetch#a", testEndpointNames, federation.ErrInvalidRequest},
+		{"ShouldRefuseEmptyFragment", "https://ta.example/fetch#", testEndpointNames, federation.ErrInvalidRequest},
+		{"ShouldRefuseEmpty", "", testEndpointNames, federation.ErrInvalidRequest},
+		{"ShouldRefuseNoHost", "https:///fetch", testEndpointNames, federation.ErrInvalidRequest},
+		{"ShouldRefuseUserinfo", "https://a@ta.example/fetch", testEndpointNames, federation.ErrInvalidRequest},
+		{"ShouldRefuseClientAssertionParameter", "https://ta.example/fetch?client_assertion=x", testEndpointNames, federation.ErrInvalidRequest},
+		{"ShouldRefuseSubjectAtFetch", "https://ta.example/fetch?sub=x", []string{federation.MetadataFetchEndpoint, federation.MetadataResolveEndpoint, federation.MetadataTrustMarkEndpoint, federation.MetadataTrustMarkListEndpoint}, federation.ErrInvalidRequest},
+		{"ShouldAcceptSubjectWhereItIsNotAParameter", "https://ta.example/fetch?sub=x", []string{federation.MetadataListEndpoint, federation.MetadataTrustMarkStatusEndpoint, federation.MetadataHistoricalKeysEndpoint}, nil},
+		{"ShouldRefuseEntityTypeAtList", "https://ta.example/list?entity_type=x", []string{federation.MetadataListEndpoint, federation.MetadataResolveEndpoint}, federation.ErrInvalidRequest},
+		{"ShouldRefuseTrustMarkAtStatus", "https://ta.example/status?trust_mark=x", []string{federation.MetadataTrustMarkStatusEndpoint}, federation.ErrInvalidRequest},
+		{"ShouldRefuseNameWhichIsNotAnEndpoint", "https://ta.example/fetch", []string{"", "organization_name", "federation_fetch_endpoint_auth_methods"}, federation.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, name := range tc.metadata {
+				err := federation.ValidateEndpoint(name, tc.endpoint)
+
+				if tc.err == nil {
+					assert.NoError(t, err, name)
+				} else {
+					assert.ErrorIs(t, err, tc.err, name)
+				}
+			}
+		})
+	}
+}
+
 func TestEndpointClientParameters(t *testing.T) {
 	t.Run("ShouldRefuseParameterBeforeAnyRequest", func(t *testing.T) {
 		e := testNewEndpoint(t, testBody(federation.MediaTypeJWKSet, "k.e.y"))
@@ -2321,4 +2359,10 @@ func testChangePayload(t *testing.T, compact string, claims map[string]any) (cha
 	require.NoError(t, err)
 
 	return segments[0] + "." + testEncodeSegment(string(payload)) + "." + segments[2]
+}
+
+var testEndpointNames = []string{
+	federation.MetadataFetchEndpoint, federation.MetadataListEndpoint, federation.MetadataResolveEndpoint,
+	federation.MetadataTrustMarkStatusEndpoint, federation.MetadataTrustMarkListEndpoint,
+	federation.MetadataTrustMarkEndpoint, federation.MetadataHistoricalKeysEndpoint,
 }

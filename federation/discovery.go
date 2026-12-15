@@ -50,6 +50,7 @@ type discovery struct {
 	capped      bool
 	dropped     bool
 	refused     error
+	conflict    error
 	found       []*discovered
 }
 
@@ -131,7 +132,7 @@ func (d *discovery) attempt(cached bool) {
 
 	d.cached, d.statements = cached, kept
 	d.branches, d.validations = 0, 0
-	d.hit, d.undone, d.capped, d.dropped, d.refused = false, false, false, false, nil
+	d.hit, d.undone, d.capped, d.dropped, d.refused, d.conflict = false, false, false, false, nil, nil
 
 	if key := (statementKey{d.subject, d.subject}); d.supplied != nil && kept[key] == nil {
 		o := &obtained{source: sourceSupplied}
@@ -158,6 +159,8 @@ func (d *discovery) failure() (err error) {
 		return ErrInvalidTrustChain.WithDescription("The Entity Configuration which was supplied is not a valid Entity Configuration of the subject.").WithCause(withoutCode(root.err))
 	case root.err != nil:
 		return ErrInvalidTrustChain.WithDescription("The Entity Configuration which the subject publishes is not a valid Entity Configuration of the subject.").WithCause(withoutCode(root.err))
+	case d.conflict != nil:
+		return ErrInvalidMetadata.WithDescription("The metadata of the subject does not comply with the metadata policies of a Trust Chain to a Trust Anchor which is trusted, and the subject has no valid Trust Chain.").WithCause(withoutCode(d.conflict))
 	case d.capped:
 		return ErrInvalidTrustChain.WithDescription("The subject has more candidate Trust Chains than are inspected, and none of those which were inspected is valid.").WithCause(withoutCode(d.refused))
 	case d.dropped:
@@ -398,10 +401,15 @@ func (d *discovery) candidate(b *branch, anchor *TrustAnchor) (done bool) {
 
 	d.validations++
 
-	var chain *TrustChain
+	var (
+		chain    *TrustChain
+		conflict error
+	)
 
 	if err == nil {
-		chain, err = validateTrustChain(raw, d.anchors, d.opts, d.kind)
+		if chain, err = validateTrustChain(raw, d.anchors, d.opts, d.kind); errors.Is(err, ErrInvalidMetadata) {
+			conflict = err
+		}
 	}
 
 	if err == nil {
@@ -418,7 +426,9 @@ func (d *discovery) candidate(b *branch, anchor *TrustAnchor) (done bool) {
 	case errors.Is(err, ErrServerError):
 		d.stop = err
 	default:
-		d.refused = err
+		if d.refused = err; d.conflict == nil {
+			d.conflict = conflict
+		}
 	}
 
 	return true

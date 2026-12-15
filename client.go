@@ -353,7 +353,8 @@ func IsNativeClient(client Client) (native bool) {
 // token's audience or resource shares a value with GetIntrospectionAudience. A token without an audience is therefore
 // visible to no resource server. A client not implementing it may introspect any token. When
 // IntrospectionPermissionProvider requires it, only a resource server may call the introspection endpoint, as FAPI 2.0
-// Message Signing Section 6.2 requires.
+// Message Signing Section 6.2 requires. With a bearer credential, these checks use the caller's current registration
+// rather than the one recorded with the credential.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc7662#section-4
 // See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-6.2
@@ -509,7 +510,10 @@ type RequireAuthTimeClient interface {
 	Client
 }
 
-// ResponseModeClient represents a client capable of handling response_mode.
+// ResponseModeClient represents a client capable of handling response_mode. A client which registers only JWT response
+// modes is required to use JWT Secured Authorization Response Mode, as FAPI 2.0 Message Signing Section 5.4.1 requires.
+//
+// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.4.1
 type ResponseModeClient interface {
 	// GetResponseModes returns the response modes that client is allowed to send. When it returns any, a request which
 	// omits the 'response_mode' parameter must have a default response mode among them. When it returns none, the client

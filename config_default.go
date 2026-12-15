@@ -37,7 +37,8 @@ type Config struct {
 	// refresh tokens that never expire.
 	RefreshTokenLifespan time.Duration
 
-	// AuthorizeCodeLifespan sets how long an authorize code is going to be valid. Defaults to two minutes.
+	// AuthorizeCodeLifespan sets how long an authorize code is going to be valid. Defaults to two minutes. Keep it
+	// short, as an authorization code only has to survive a single redirect.
 	AuthorizeCodeLifespan time.Duration
 
 	// IDTokenLifespan sets the default id token lifetime. Defaults to one hour.
@@ -53,7 +54,8 @@ type Config struct {
 	// See: https://datatracker.ietf.org/doc/html/rfc8414#section-2
 	Issuer string
 
-	// EndpointURLs are the absolute URLs of the endpoints of the authorization server.
+	// EndpointURLs are the absolute URLs of the endpoints of the authorization server. An endpoint without one uses the
+	// URL RequestURL rebuilds from the request, so set them to keep audiences independent of the request.
 	EndpointURLs EndpointURLs
 
 	// JWTProfileAccessTokenDefaultAudience is the default resource indicators used as the 'aud' claim of a JWT profile
@@ -69,7 +71,11 @@ type Config struct {
 	// omits the 'authorization_response_iss_parameter_supported' discovery member and disables Client ID Metadata
 	// Document resolution, which requires the 'iss' parameter.
 	//
+	// The parameter is a mix-up defense, so this should stay disabled. Compose and ComposeAllEnabled register the
+	// RFC9207ResponseModeParameterHandler; it must be registered when composing by other means.
+	//
 	// See: https://datatracker.ietf.org/doc/html/rfc9207#section-2
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.1
 	DisableAuthorizationServerIdentification bool
 
 	// IntrospectionJWTResponseStrategy is the signer for Introspection Responses. Has no default.
@@ -120,8 +126,20 @@ type Config struct {
 	// refresh token of the grant may expire, however often it is rotated. RefreshTokenLifespan then acts as the time
 	// a refresh token expires after if it is not used. RFC 10017 Section 6.3.2.3 requires this for browser-based
 	// applications when refresh tokens are rotated. Defaults to 0, which applies no limit. A client can set its own
-	// through RefreshTokenMaximumLifespanClient. A session not implementing ExpiryDeadlineSetterSession fails with
-	// server_error when a limit applies.
+	// through RefreshTokenMaximumLifespanClient, or opt out with a negative duration. A session not implementing
+	// ExpiryDeadlineSetterSession fails with server_error when a limit applies, and a grant issued without a limit is
+	// limited from its next refresh.
+	//
+	// Without it, each rotation issues a refresh token with the full RefreshTokenLifespan, so a client which keeps
+	// refreshing keeps its grant indefinitely. Each rotated refresh token expires at whichever comes first.
+	//
+	// An authorization is extended out of band by updating the deadline on the persisted session and raising the stored
+	// expiry of the grant's current refresh token. With rotation, updating the deadline alone only helps a client that
+	// refreshes before the old deadline. Without rotation, through DisableRefreshTokenRotation or a client that disables
+	// it, the stored refresh token keeps its issued expiry, so its stored expiry must always be raised. An application
+	// can record a deadline of its own, such as one the user chose, with ExpiryDeadlineSetterSession.
+	//
+	// See: https://datatracker.ietf.org/doc/html/rfc10017#section-6.3.2.3
 	RefreshTokenMaximumLifespan time.Duration
 
 	// DisableRefreshTokenExpirationParameters disables the refresh_token_timeout and authorization_expires_in token
@@ -170,7 +188,11 @@ type Config struct {
 
 	ClientCredentialsFlowImplicitGrantRequested bool
 
-	// EnforcePKCE, if set to true, requires clients to perform authorize code flows with PKCE. Defaults to false.
+	// EnforcePKCE, if set to true, requires clients to perform authorize code flows with PKCE, which RFC 9700 Section
+	// 2.1.1 recommends for confidential clients. A client which does not send a 'code_challenge' is refused. A client
+	// can be required individually through ProofKeyCodeExchangeClient. Defaults to false.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 	EnforcePKCE bool
 
 	// AllowPublicClientsWithoutPKCE, if set to true, permits public clients and clients with the 'native'
@@ -206,16 +228,28 @@ type Config struct {
 
 	// AllowPostLogoutRedirectWithoutIDTokenHint exposes a registered 'post_logout_redirect_uri' from an RP-Initiated
 	// Logout request that carries no 'id_token_hint'. Only enable it when the caller has other means of confirming the
-	// legitimacy of the post-logout redirection target. Defaults to false.
+	// legitimacy of the post-logout redirection target, and confirm it before redirecting, or the logout endpoint
+	// becomes an open redirector. Defaults to false.
 	//
 	// See: https://openid.net/specs/openid-connect-rpinitiated-1_0.html#RedirectionAfterLogout
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.11
 	AllowPostLogoutRedirectWithoutIDTokenHint bool
 
 	// EnforceAuthenticationRequirements treats the 'acr_values' and 'max_age' authorization request parameters as
 	// requirements for every response type and for the approval of a device authorization request: it fails with
 	// unmet_authentication_requirements unless the 'acr' recorded on the ID Token claims of the session is one of the
-	// requested values, and the 'auth_time' recorded there is no older than 'max_age' seconds before the request.
-	// Defaults to false.
+	// requested values, and the 'auth_time' recorded there is no older than 'max_age' seconds before the request. When
+	// a request names neither, the client's registered 'default_acr_values' and 'default_max_age' apply. Defaults to
+	// false.
+	//
+	// Without it the classes are only requested, and the client must check the 'acr' claim it receives. The OpenID
+	// Connect handlers hold an ID Token to the Maximum Authentication Age either way, and to the client's registered
+	// 'require_auth_time'; GetRequestedMaxAge returns the age which applies to a request. An attacker can alter or remove
+	// the requested classes in an unsigned request, including by adding an 'acr' claim request with its own values,
+	// which replaces the defaults, so a client which depends on a class should send signed or pushed requests. The
+	// application decides which class an authentication meets, such as 'phr' for a phishing-resistant method.
+	//
+	// See: https://openid.net/specs/openid-connect-eap-acr-values-1_0.html#section-4
 	EnforceAuthenticationRequirements bool
 
 	// RFC9470StepUpAuthenticationEnabled advertises 'acr_values_supported' in the OAuth 2.0 Authorization Server
@@ -223,7 +257,10 @@ type Config struct {
 	// requests which do not grant the 'openid' scope. Defaults to false.
 	RFC9470StepUpAuthenticationEnabled bool
 
-	// EnablePKCEPlainChallengeMethod sets whether or not to allow the plain challenge method (S256 should be used whenever possible, plain is really discouraged). Defaults to false.
+	// EnablePKCEPlainChallengeMethod permits the 'plain' PKCE challenge method, which exposes the verifier in the
+	// authorization request. It should stay disabled. Defaults to false.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 	EnablePKCEPlainChallengeMethod bool
 
 	// PKCEMissingVerifierInvalidRequest sets whether a token request which omits the 'code_verifier' for an
@@ -358,7 +395,13 @@ type Config struct {
 	BackChannelNotifier BackChannelNotifier
 
 	// PublicClientIdentityChecker is a function that returns true if the authorization request assures the identity of
-	// a public client, which is required to process a 'prompt' of 'none' for a public client.
+	// a public client, which is required to process a 'prompt' of 'none' for a public client. Any app can send the
+	// client ID of a public client, so the application also checks it before approving a public client's authorization
+	// request without asking the user, a client the user approved before included. Defaults to
+	// IsPublicClientIdentityAssured.
+	//
+	// See: https://datatracker.ietf.org/doc/html/rfc10017#section-6.3.3.2
+	// See: https://datatracker.ietf.org/doc/html/rfc8252#section-8.6
 	PublicClientIdentityChecker func(context.Context, AuthorizeRequester) bool
 
 	// RedirectSecureChecker is a function that returns true if the provided URL can be securely used as a redirect URL.
@@ -371,7 +414,11 @@ type Config struct {
 	// This is not compliant with RFC 9700 Section 2.6. Defaults to false.
 	AllowInsecureRedirectURIForPublicClients bool
 
-	// RefreshTokenScopes defines which OAuth scopes will be given refresh tokens during the authorization code grant exchange. This defaults to "offline" and "offline_access". When set to an empty array, all exchanges will be given refresh tokens.
+	// RefreshTokenScopes limits refresh tokens to grants including one of these scopes, in line with the risk
+	// assessment RFC 9700 Section 4.14.2 asks for. Defaults to 'offline' and 'offline_access'. An empty list issues a
+	// refresh token for every authorization code and device code grant.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.14.2
 	RefreshTokenScopes []string
 
 	// RefreshTokenOnlineScopes defines which OAuth scopes give a grant without any of the RefreshTokenScopes an online
@@ -444,7 +491,8 @@ type Config struct {
 
 	// AuthorizeErrorRedirectPolicy decides whether an authorization error is delivered by redirecting the user agent
 	// automatically to the redirect URI, or written by the AuthorizeErrorFieldResponseStrategy. Defaults to a
-	// DefaultAuthorizeErrorRedirectPolicy.
+	// DefaultAuthorizeErrorRedirectPolicy, which trusts dynamically registered clients, so set a policy which also
+	// distrusts them when Dynamic Client Registration is allowed.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.11.2
 	AuthorizeErrorRedirectPolicy AuthorizeErrorRedirectPolicy
@@ -485,17 +533,25 @@ type Config struct {
 	// Response Mode response, and those offered for the 'authorization_signed_response_alg' client metadata. A client
 	// registered with another algorithm is refused a signed response, and the first value signs the response of a
 	// client registered with none. Empty permits every algorithm the JARM strategy and the client secret support,
-	// including the HMAC algorithms, which provide no non-repudiation.
+	// including the HMAC algorithms, which provide no non-repudiation. When set, only the listed algorithms are
+	// advertised and accepted at registration.
+	//
+	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.2
 	AuthorizationSignedResponseAlgValues []string
 
 	// IntrospectionSignedResponseAlgValues restricts the JWS algorithms which may sign an RFC 9701 introspection
 	// response, and those offered for the 'introspection_signed_response_alg' client metadata. A caller registered
 	// with another algorithm is answered with 'server_error', and a caller registered with none is answered with RS256
 	// when it is permitted and otherwise the first value. Empty permits every algorithm the introspection JWT response
-	// strategy and the client secret support, including the HMAC algorithms, which provide no non-repudiation.
+	// strategy and the client secret support, including the HMAC algorithms, which provide no non-repudiation. When
+	// set, only the listed algorithms are advertised and accepted at registration.
+	//
+	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.2
 	IntrospectionSignedResponseAlgValues []string
 
-	// JWTSecuredAuthorizeResponseModeStrategy is the signer for JWT Secured Authorization Response Mode. Has no default.
+	// JWTSecuredAuthorizeResponseModeStrategy is the signer for JWT Secured Authorization Response Mode, whose signed
+	// authorization responses carry the issuer. Only clients that request a JWT response mode are affected; see
+	// ResponseModeClient to require it. Has no default.
 	JWTSecuredAuthorizeResponseModeStrategy jwt.Strategy
 
 	// JWTStrategy handles less specific jwt.Strategy cases.
@@ -633,7 +689,13 @@ type Config struct {
 	// PushedAuthorizeContextLifespan is the lifespan of the PAR context.
 	PushedAuthorizeContextLifespan time.Duration
 
-	// RequirePushedAuthorizationRequests requires pushed authorization request for /authorize.
+	// RequirePushedAuthorizationRequests requires pushed authorization requests at the authorization endpoint, so the
+	// client sends the authorization request, the redirect URI included, directly to the authorization server, which
+	// authenticates a confidential client. A public client pushes its request with the 'none' authentication method, so
+	// PAR alone does not establish its identity. Every client must support PAR. A client can be required individually
+	// through PushedAuthorizationRequestClient.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.1.3
 	RequirePushedAuthorizationRequests bool
 
 	// RequireRedirectURIPushedAuthorizationRequests requires the 'redirect_uri' parameter in Pushed Authorization
@@ -823,10 +885,14 @@ type Config struct {
 	// 'resource_metadata' parameter of the 'WWW-Authenticate' challenge for the request. Has no default and may be nil.
 	ProtectedResourceMetadataURL func(ctx context.Context, r *http.Request) string
 
-	// DPoPEnabled enables RFC 9449 DPoP handling.
+	// DPoPEnabled enables RFC 9449 DPoP handling, which sender-constrains the tokens of clients that request it.
+	// Resource servers must also verify the binding.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.2.1
 	DPoPEnabled bool
 
-	// DPoPEnforce requires DPoP for all clients regardless of client metadata.
+	// DPoPEnforce requires DPoP for all clients regardless of client metadata, so every client must support it. See
+	// EnforceSenderConstrainedAccessTokens to accept either DPoP or mutual-TLS.
 	DPoPEnforce bool
 
 	// DPoPAllowedJWSAlgorithms is the permitted asymmetric DPoP proof signing algorithms.
@@ -874,10 +940,14 @@ type Config struct {
 	// claim of a DPoP proof-of-possession key. Requires DPoPEnabled. Defaults to false.
 	OIDCKeyBindingEnabled bool
 
-	// MTLSEnabled enables RFC 8705 Mutual-TLS handling.
+	// MTLSEnabled enables RFC 8705 Mutual-TLS handling, which sender-constrains the tokens of clients that request it.
+	// Resource servers must also verify the binding.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.2.1
 	MTLSEnabled bool
 
-	// MTLSEnforce requires certificate-bound access tokens for all clients regardless of client metadata.
+	// MTLSEnforce requires certificate-bound access tokens for all clients regardless of client metadata, so every
+	// client must support it. See EnforceSenderConstrainedAccessTokens to accept either DPoP or mutual-TLS.
 	MTLSEnforce bool
 
 	// AcceptBoundTokensWhenBindingDisabled accepts a grant or token bound to a DPoP key or a client certificate while
@@ -935,7 +1005,9 @@ type Config struct {
 	// that only a certificate from the TLS connection itself is used.
 	//
 	// The header is not authenticated: it is trusted as authored by the proxy, and establishing that trust is the
-	// responsibility of the application, not this package. An application that sets this MUST:
+	// responsibility of the application, not this package. The header carries no proof of possession, so the proxy must
+	// complete the TLS handshake in which the client proves possession of the certificate's private key. An application
+	// that sets this MUST:
 	//
 	//   - accept the header only from the trusted proxy, and remove both this header and
 	//     MTLSClientCertificateChainHeader from every request that did not arrive through it;

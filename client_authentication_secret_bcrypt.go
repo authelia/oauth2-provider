@@ -28,7 +28,8 @@ func NewBCryptClientSecretPlain(rawSecret string, cost int) (secret *BCryptClien
 	return &BCryptClientSecret{value: hashed}, nil
 }
 
-// BCryptClientSecret is a ClientSecret stored as a bcrypt hash.
+// BCryptClientSecret is a ClientSecret stored as a bcrypt hash. Hashing slows each guess of a secret but does not limit
+// how many are made; see ClientSecret.
 type BCryptClientSecret struct {
 	value []byte
 }

@@ -115,6 +115,12 @@ func applyFAPI2SecurityProfileLimits(config *oauth2.Config) {
 // The signing algorithm of an Identity Assertion JWT Authorization Grant relationship is held by the storage and not
 // checked, though under FAPI2SecurityProfile a grant is never signed with one the profile does not permit.
 //
+// Every JWT the server issues must be signed with a permitted algorithm, so it also reports a transaction token trust
+// domain, a JWT authorization grant token type, or a DefaultSecurityEventTokenStrategy signing with another algorithm,
+// RS256 when unset, and SSFConfig.EnforceCAEPInteroperabilityProfile, which requires RS256. It reports the algorithms
+// accepted for a CIBA signed authentication request and a redeemed Identity Assertion JWT Authorization Grant when
+// their handlers are registered.
+//
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2
 func ValidateFAPI2SecurityProfile(ctx context.Context, config oauth2.Configurator, strategies ...any) (err error) {
 	v := &fapi2Violations{}

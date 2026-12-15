@@ -848,6 +848,10 @@ type RFC8628UserCodeSubjectBindingProvider interface {
 
 // RFC8628UserCodeRateLimiter limits the user code attempts made at the device grant user interaction endpoint.
 //
+// A user code is short enough to be guessed, so the verification page where a user enters one before
+// NewRFC8628UserAuthorizeRequest needs the same brute force protection as a client secret; see ClientSecret. No limiter
+// is configured by default.
+//
 // See: https://www.rfc-editor.org/rfc/rfc8628#section-5.1
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.11
 type RFC8628UserCodeRateLimiter interface {

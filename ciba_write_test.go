@@ -128,7 +128,6 @@ func TestWriteBackChannelAuthenticationResponseDPoPNonce(t *testing.T) {
 func TestWriteBackChannelAuthenticationError(t *testing.T) {
 	_, provider, _ := newCIBATestProvider(gen.MustRSAKey(), gen.MustRSAKey())
 
-	// An authenticated-client failure carries the WWW-Authenticate challenge.
 	_, challenged := provider.NewBackChannelAuthenticationRequest(t.Context(), newCIBATestRequest(t, nil, "", cibaTestClientPoll, "wrong", "scope=openid&login_hint=alice"), &DefaultSession{})
 	require.Error(t, challenged)
 

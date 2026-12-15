@@ -16,9 +16,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-// verificationStateBytes is the number of random bytes of a verification 'state'.
-const verificationStateBytes = 32
-
 // streamVerificationRequest is the body of a verification request.
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4.2

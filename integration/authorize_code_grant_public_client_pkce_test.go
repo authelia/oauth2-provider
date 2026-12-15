@@ -48,9 +48,6 @@ func runAuthorizeCodeGrantWithPublicClientAndPKCETest(t *testing.T, strategy any
 		verifier    string
 	)
 
-	// The store refuses a PKCE code challenge a client used before, so each run uses new ones.
-	//
-	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 	testCases := []struct {
 		name            string
 		setup           func()

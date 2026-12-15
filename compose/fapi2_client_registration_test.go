@@ -14,7 +14,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// FAPI 2.0 Security Profile Sections 5.3.2.1 and 5.3.2.2.
 func TestValidateFAPI2SecurityProfileClient(t *testing.T) {
 	testCases := []struct {
 		name     string

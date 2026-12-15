@@ -245,20 +245,6 @@ func TestPollKeyBoundIDToken(t *testing.T) {
 	}
 }
 
-func cibaDecodeHeader(t *testing.T, token string) (header map[string]any) {
-	t.Helper()
-
-	parts := strings.Split(token, ".")
-	require.Len(t, parts, 3)
-
-	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
-	require.NoError(t, err)
-
-	require.NoError(t, json.Unmarshal(raw, &header))
-
-	return header
-}
-
 func TestPollLongPollingWithDPoP(t *testing.T) {
 	stores := []struct {
 		name string
@@ -320,4 +306,18 @@ func TestPollLongPollingWithDPoP(t *testing.T) {
 			})
 		})
 	}
+}
+
+func cibaDecodeHeader(t *testing.T, token string) (header map[string]any) {
+	t.Helper()
+
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 3)
+
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	require.NoError(t, err)
+
+	require.NoError(t, json.Unmarshal(raw, &header))
+
+	return header
 }

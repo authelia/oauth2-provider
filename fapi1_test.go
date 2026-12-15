@@ -305,20 +305,6 @@ func TestFAPI1SecurityProfileContext(t *testing.T) {
 	assert.Equal(t, context.Background(), newSecurityProfileContext(context.Background(), &Config{}))
 }
 
-const testFAPI1RedirectURI = "https://client.example.com/cb"
-
-func newFAPI1Client(profile FAPI1SecurityProfile) *DefaultRegisteredClient {
-	return &DefaultRegisteredClient{
-		DefaultClient: &DefaultClient{
-			ID:            "fapi1-client",
-			RedirectURIs:  []string{testFAPI1RedirectURI},
-			ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
-		},
-		FAPI1SecurityProfile: profile,
-	}
-}
-
-// FAPI 1.0 Advanced Section 5.2.2 includes FAPI 1.0 Baseline Sections 5.2.2.2 and 5.2.2.3.
 func TestFAPI1AdvancedNonceAndState(t *testing.T) {
 	jarm := Arguments{consts.ResponseTypeAuthorizationCodeFlow}
 	hybrid := Arguments{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowIDToken}
@@ -378,5 +364,16 @@ func TestFAPI1AdvancedNonceAndState(t *testing.T) {
 			assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.err)
 			assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), FAPI1SecurityProfileAdvanced.String())
 		})
+	}
+}
+
+func newFAPI1Client(profile FAPI1SecurityProfile) *DefaultRegisteredClient {
+	return &DefaultRegisteredClient{
+		DefaultClient: &DefaultClient{
+			ID:            "fapi1-client",
+			RedirectURIs:  []string{testFAPI1RedirectURI},
+			ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow},
+		},
+		FAPI1SecurityProfile: profile,
 	}
 }

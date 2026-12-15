@@ -97,17 +97,6 @@ func (f *Fosite) WriteRevocationResponse(ctx context.Context, rw http.ResponseWr
 	}
 }
 
-var revocationResponseErrors = map[string]*RFC6749Error{
-	errInvalidRequestName:         ErrInvalidRequest,
-	errInvalidGrantName:           ErrInvalidGrant,
-	errUnauthorizedClientName:     ErrUnauthorizedClient,
-	errUnsupportedGrantTypeName:   ErrUnsupportedGrantType,
-	errInvalidScopeName:           ErrInvalidScope,
-	errUnsupportedTokenTypeName:   ErrUnsupportedTokenType,
-	errTemporarilyUnavailableName: ErrTemporarilyUnavailable,
-	errTooManyRequestsName:        ErrTooManyRequests,
-}
-
 //nolint:unparam
 func (f *Fosite) writeRevocationResponseError(ctx context.Context, rw http.ResponseWriter, rfc *RFC6749Error) {
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)

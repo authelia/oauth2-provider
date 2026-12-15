@@ -13,12 +13,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-var fallbackScopeStrategies = []oauth2.ScopeStrategy{
-	oauth2.ExactScopeStrategy,
-	oauth2.HierarchicScopeStrategy,
-	oauth2.WildcardScopeStrategy,
-}
-
 func (r *Resolver) applyCeiling(ctx context.Context, metadata *oauth2.ClientRegistrationMetadata) (err error) {
 	if err = r.applyBounds(ctx, metadata); err != nil {
 		return err

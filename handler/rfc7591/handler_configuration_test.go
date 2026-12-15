@@ -113,7 +113,6 @@ func TestClientConfigurationHandlerUpdateRejectsSectorIdentifierURIByDefault(t *
 	assert.Empty(t, registered.SectorIdentifierURI)
 }
 
-// RFC 7592 §2.2: an update replaces the client's metadata, so a PUT carrying none is rejected.
 func TestClientConfigurationHandlerUpdateRejectsNilMetadata(t *testing.T) {
 	ctx := context.Background()
 	handler, registrar, config, store := newConfigurationHandler(t)
@@ -633,7 +632,6 @@ func TestClientConfigurationHandlerCeilingIgnoresClientAudienceStrategy(t *testi
 	assert.ErrorIs(t, err, oauth2.ErrInvalidClientMetadata)
 }
 
-// RFC 7592 Section 2.1, Section 2.2, and Section 2.3.
 func TestClientConfigurationHandlerRejectsUnknownClient(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
@@ -1009,9 +1007,6 @@ func TestClientConfigurationHandlerUpdateChangesNothingWhenTheResponseFails(t *t
 	}
 }
 
-const testPatchedRedirectURI = "https://example.com/other"
-
-// RFC 10027 Section 6.1.7.
 func TestClientConfigurationHandlerCrossDeviceGrantTypes(t *testing.T) {
 	testCases := []struct {
 		name      string

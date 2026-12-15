@@ -136,6 +136,5 @@ func TestGenerateBackChannelLogoutTokenReplicatesTheIssuerInTheJWEHeader(t *test
 	header := map[string]any{}
 	require.NoError(t, json.Unmarshal(raw, &header))
 
-	// Back-Channel Logout 1.0 Section 2.4.
 	assert.Equal(t, "https://op.example/", header["iss"])
 }

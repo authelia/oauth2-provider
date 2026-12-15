@@ -33,17 +33,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// noSSFStore hides the SSFStreamStorage methods of the embedded Storage.
-type noSSFStore struct {
-	Storage
-}
-
-type ssfDocumentClient struct {
-	*DefaultClient
-}
-
-func (c *ssfDocumentClient) IsClientIDMetadataDocumentClient() bool { return true }
-
 func TestAuthorizeSSFRequest(t *testing.T) {
 	const (
 		issuer      = "https://ssf.example.com"
@@ -184,14 +173,6 @@ func TestAuthorizeSSFRequest(t *testing.T) {
 	}
 }
 
-func cmpUse(use TokenUse) TokenUse {
-	if use == "" {
-		return AccessToken
-	}
-
-	return use
-}
-
 func TestAuthorizeSSFRequestShouldNotRevealIntrospectionFailure(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -254,12 +235,6 @@ func TestGetSSFConfigRetainsHooks(t *testing.T) {
 	require.NotNil(t, config)
 	assert.Same(t, policy, config.Policy)
 	assert.EqualValues(t, 5, config.MinVerificationInterval)
-}
-
-type testSSFPolicy struct{}
-
-func (*testSSFPolicy) SSFStreamPolicy(ctx context.Context, client Client) (policy *SSFClientPolicy, err error) {
-	return nil, nil
 }
 
 func TestAuthorizeSSFRequestDPoP(t *testing.T) {
@@ -472,17 +447,6 @@ func TestAuthorizeSSFRequestHeaderOnly(t *testing.T) {
 	})
 }
 
-// ssfRawConfig is a provider returning its SSFConfig as is, without defaults.
-type ssfRawConfig struct {
-	*Config
-
-	raw *SSFConfig
-}
-
-func (c *ssfRawConfig) GetSSFConfig(ctx context.Context) (config *SSFConfig) {
-	return c.raw
-}
-
 func TestSSFConfigWithDefaults(t *testing.T) {
 	config := SSFConfig{}.WithDefaults()
 
@@ -504,7 +468,6 @@ func TestSSFRawConfigProvider(t *testing.T) {
 
 	base := h.provider.Config.(*Config)
 
-	// The token audience of the harness is ssfHandlerAudience, reached here only through the issuer default.
 	base.Issuer = ssfHandlerAudience
 	raw := &SSFConfig{Policy: base.SSF.Policy, PollEndpointURL: base.SSF.PollEndpointURL}
 
@@ -528,4 +491,38 @@ func TestSSFRawConfigProvider(t *testing.T) {
 		rw := h.do(t, "c", http.MethodGet, ssfHandlerURL, "", "")
 		assert.Equal(t, http.StatusInternalServerError, rw.Code)
 	})
+}
+
+type noSSFStore struct {
+	Storage
+}
+
+type ssfDocumentClient struct {
+	*DefaultClient
+}
+
+func (c *ssfDocumentClient) IsClientIDMetadataDocumentClient() bool { return true }
+
+func cmpUse(use TokenUse) TokenUse {
+	if use == "" {
+		return AccessToken
+	}
+
+	return use
+}
+
+type testSSFPolicy struct{}
+
+func (*testSSFPolicy) SSFStreamPolicy(ctx context.Context, client Client) (policy *SSFClientPolicy, err error) {
+	return nil, nil
+}
+
+type ssfRawConfig struct {
+	*Config
+
+	raw *SSFConfig
+}
+
+func (c *ssfRawConfig) GetSSFConfig(ctx context.Context) (config *SSFConfig) {
+	return c.raw
 }

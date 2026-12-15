@@ -377,35 +377,6 @@ func TestAccessTokenJWTToRequestIgnoresAuthorizationDetails(t *testing.T) {
 	assert.Nil(t, AccessTokenJWTToRequest(token).GetGrantedAuthorizationDetails())
 }
 
-func BenchmarkIntrospectJWT(b *testing.B) {
-	config := &oauth2.Config{}
-
-	strategy := &JWTProfileCoreStrategy{
-		Strategy: &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey()),
-		},
-		Config: config,
-	}
-
-	v := &StatelessJWTValidator{
-		StatelessJWTStrategy: strategy,
-	}
-
-	jwt := jwtValidCase(oauth2.AccessToken)
-	token, _, err := strategy.GenerateAccessToken(b.Context(), jwt)
-	assert.NoError(b, err)
-
-	areq := oauth2.NewAccessRequest(nil)
-
-	for n := 0; n < b.N; n++ {
-		_, err = v.IntrospectToken(b.Context(), token, oauth2.AccessToken, areq, []string{})
-	}
-
-	assert.NoError(b, err)
-}
-
-// FAPI 2.0 Security Profile Section 5.3.4.
 func TestStatelessJWTValidatorFAPI2SecurityProfile(t *testing.T) {
 	config := &oauth2.Config{
 		EnforceJWTProfileAccessTokens: true,
@@ -535,17 +506,6 @@ func TestStatelessJWTValidatorCarriesTheRegisteredClient(t *testing.T) {
 	}
 }
 
-type scopeStrategyClient struct {
-	*oauth2.DefaultClient
-
-	strategy oauth2.ScopeStrategy
-}
-
-func (c *scopeStrategyClient) GetScopeStrategy(_ context.Context) oauth2.ScopeStrategy {
-	return c.strategy
-}
-
-// RFC 9068 Sections 2.2 and 4.
 func TestStatelessJWTValidatorIssuerAndExpiry(t *testing.T) {
 	const issuer = "https://as.example.com"
 
@@ -631,7 +591,6 @@ func TestStatelessJWTValidatorIssuerAndExpiry(t *testing.T) {
 	}
 }
 
-// RFC 9068 Section 4 and RFC 7519 Section 4.1.4: an 'exp' claim at or before the epoch is expired, however it is decoded.
 func TestStatelessJWTValidatorRejectsAnEpochExpiry(t *testing.T) {
 	validator := &StatelessJWTValidator{Config: &oauth2.Config{}}
 
@@ -642,24 +601,6 @@ func TestStatelessJWTValidatorRejectsAnEpochExpiry(t *testing.T) {
 	}
 
 	require.NoError(t, validator.validateIssuerAndExpiry(t.Context(), &jwt.Token{Claims: jwt.MapClaims{consts.ClaimExpirationTime: json.Number(strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))}}))
-}
-
-type statelessClientsFailure struct{}
-
-func (statelessClientsFailure) GetClient(context.Context, string) (client oauth2.Client, err error) {
-	return nil, errors.New("storage failure")
-}
-
-type statelessClients map[string]oauth2.Client
-
-func (c statelessClients) GetClient(_ context.Context, id string) (client oauth2.Client, err error) {
-	var ok bool
-
-	if client, ok = c[id]; !ok {
-		return nil, oauth2.ErrNotFound
-	}
-
-	return client, nil
 }
 
 func TestStatelessJWTValidatorTokenFormat(t *testing.T) {
@@ -704,4 +645,60 @@ func TestStatelessJWTValidatorTokenFormat(t *testing.T) {
 			}
 		})
 	}
+}
+
+func BenchmarkIntrospectJWT(b *testing.B) {
+	config := &oauth2.Config{}
+
+	strategy := &JWTProfileCoreStrategy{
+		Strategy: &jwt.DefaultStrategy{
+			Config: config,
+			Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey()),
+		},
+		Config: config,
+	}
+
+	v := &StatelessJWTValidator{
+		StatelessJWTStrategy: strategy,
+	}
+
+	jwt := jwtValidCase(oauth2.AccessToken)
+	token, _, err := strategy.GenerateAccessToken(b.Context(), jwt)
+	assert.NoError(b, err)
+
+	areq := oauth2.NewAccessRequest(nil)
+
+	for n := 0; n < b.N; n++ {
+		_, err = v.IntrospectToken(b.Context(), token, oauth2.AccessToken, areq, []string{})
+	}
+
+	assert.NoError(b, err)
+}
+
+type scopeStrategyClient struct {
+	*oauth2.DefaultClient
+
+	strategy oauth2.ScopeStrategy
+}
+
+func (c *scopeStrategyClient) GetScopeStrategy(_ context.Context) oauth2.ScopeStrategy {
+	return c.strategy
+}
+
+type statelessClientsFailure struct{}
+
+func (statelessClientsFailure) GetClient(context.Context, string) (client oauth2.Client, err error) {
+	return nil, errors.New("storage failure")
+}
+
+type statelessClients map[string]oauth2.Client
+
+func (c statelessClients) GetClient(_ context.Context, id string) (client oauth2.Client, err error) {
+	var ok bool
+
+	if client, ok = c[id]; !ok {
+		return nil, oauth2.ErrNotFound
+	}
+
+	return client, nil
 }

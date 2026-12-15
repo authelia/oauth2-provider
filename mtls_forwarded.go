@@ -17,13 +17,6 @@ import (
 	"strings"
 )
 
-const (
-	pemArmorBegin = "-----BEGIN"
-	pemArmorEnd   = "-----END"
-	pemArmorDelim = "-----"
-	pemLabelCert  = " CERTIFICATE"
-)
-
 // ParseClientCertificateHeader decodes the client certificate a TLS terminating proxy forwarded, returning the leaf.
 // It returns a nil certificate and no error for an empty RFC 9440 Byte Sequence, which is what a proxy wrapping an
 // empty placeholder in colons sends when the client presented no certificate.
@@ -449,8 +442,6 @@ func decodeCertificateBase64(value string) (der []byte, err error) {
 
 	return der, nil
 }
-
-var xfccKeys = []string{"by", "hash", "cert", "chain", "subject", "uri", "dns", "issuer"}
 
 func isXFCCText(value string) bool {
 	index := strings.IndexByte(value, '=')

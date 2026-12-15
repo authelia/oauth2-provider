@@ -253,7 +253,6 @@ func TestDefaultIssuerLookupWithoutKeys(t *testing.T) {
 func TestDefaultStrategyVerificationOnlyKeys(t *testing.T) {
 	issuer := newRotationIssuer(t)
 
-	// The issuer before the rotation, for which the retiring keys are still issuing keys.
 	previous := NewDefaultIssuerUnverifiedFromJWKS(issuer.verification)
 
 	signed, _, err := (&DefaultStrategy{Config: &testConfig{}, Issuer: previous}).Encode(t.Context(), MapClaims{ClaimSubject: "peter"}, WithIssuerSigningKeyID("sig-old"))

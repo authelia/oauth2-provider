@@ -98,7 +98,6 @@ func TestIssueHandlerPopulate(t *testing.T) {
 	}{
 		{name: "ShouldIssueTheClaimSet", subjectExp: time.Now().Add(time.Hour), resources: oauth2.Arguments{redeemResource}},
 		{name: "ShouldIssueResourceArray", subjectExp: time.Now().Add(time.Hour), resources: oauth2.Arguments{redeemResource, issueFiles}},
-		// Section 9.11.1.1: 'cnf' only when a proof was validated on this request.
 		{name: "ShouldBindWhenDPoPEnabled", dpop: true, jkt: redeemJKT, subjectExp: time.Now().Add(time.Hour), resources: oauth2.Arguments{redeemResource}, expectCNF: true},
 		{name: "ShouldNotBindWhenDPoPDisabled", jkt: redeemJKT, subjectExp: time.Now().Add(time.Hour), resources: oauth2.Arguments{redeemResource}},
 		{name: "ShouldCapToSubjectTokenExpiry", subjectExp: time.Now().Add(time.Minute), resources: oauth2.Arguments{redeemResource}, expectExpCap: true},
@@ -282,7 +281,6 @@ func TestIssueHandlerSubject(t *testing.T) {
 		err     error
 		debug   string
 	}{
-		// Section 10: the hint discloses no more about the End-User than the code.
 		{name: "ShouldRejectASubjectWithoutAnIdentifierForTheAudience", storage: func(store *storage.MemoryStore) idjag.IssueStorage {
 			clear(store.IDJAGAudienceSubjects)
 
@@ -354,7 +352,6 @@ func TestIssueHandlerClaimsStorageError(t *testing.T) {
 	}
 }
 
-// Section 3.2.2: a transient NameID Format cannot serve as a cross-trust-domain identifier.
 func TestIssueHandlerRefusesATransientSubjectIdentifier(t *testing.T) {
 	type identifier struct {
 		Format       string `json:"format"`
@@ -641,7 +638,6 @@ func TestIssueHandlerAuthenticationRequirements(t *testing.T) {
 				return
 			}
 
-			// Section 9.3: the error response conveys the authentication requirements.
 			require.ErrorIs(t, err, oauth2.ErrInsufficientUserAuthentication)
 			assert.Empty(t, response.GetAccessToken())
 
@@ -675,15 +671,12 @@ func TestIssueHandlerAuthorizationDetails(t *testing.T) {
 		response  bool
 		err       error
 	}{
-		// Section 4.3.3: for another server the details have that server's meaning, so policy evaluates them.
 		{name: "ShouldGrantATypeWithoutALocalHandlerForAnotherServer", audience: redeemAudience, requested: oauth2.AuthorizationDetails{foreign}, expected: oauth2.AuthorizationDetails{foreign}, claim: true, response: true},
 		{name: "ShouldGrantATypeOutsideTheClientTypesForAnotherServer", audience: redeemAudience, types: []string{internal.AuthorizationDetailsTypePaymentInitiation}, requested: oauth2.AuthorizationDetails{foreign}, expected: oauth2.AuthorizationDetails{foreign}, claim: true, response: true},
 		{name: "ShouldRejectATypeWithoutALocalHandlerForThisServer", audience: redeemIssuer, requested: oauth2.AuthorizationDetails{foreign}, err: oauth2.ErrInvalidAuthorizationDetails},
 		{name: "ShouldRejectATypeOutsideTheClientTypesForThisServer", audience: redeemIssuer, types: []string{issueOtherType}, requested: oauth2.AuthorizationDetails{payment}, err: oauth2.ErrInvalidAuthorizationDetails},
 		{name: "ShouldGrantEveryTypeWhenUnrestricted", audience: redeemAudience, requested: oauth2.AuthorizationDetails{payment, other}, expected: oauth2.AuthorizationDetails{payment, other}, claim: true, response: true},
-		// Section 4.3.3: the IdP MAY filter authorization details based on policy.
 		{name: "ShouldDropTypesTheRelationshipDoesNotPermit", audience: issueAudienceTyped, requested: oauth2.AuthorizationDetails{payment, other}, expected: oauth2.AuthorizationDetails{payment}, claim: true, response: true},
-		// Section 4.3.4: the response carries the granted details whenever they differ from those requested.
 		{name: "ShouldReturnEmptyWhenNonePermitted", audience: issueAudienceNone, requested: oauth2.AuthorizationDetails{payment}, expected: oauth2.AuthorizationDetails{}, response: true},
 		{name: "ShouldOmitWhenNoneRequested", audience: redeemAudience},
 	}

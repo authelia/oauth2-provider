@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"authelia.com/provider/jose"
 
@@ -28,19 +27,6 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc8705"
 	"authelia.com/provider/oauth2/handler/rfc9449"
 	"authelia.com/provider/oauth2/internal/slicesx"
-)
-
-const (
-	fapi2SectionGeneral               = "5.3.2.1"
-	fapi2SectionAuthorizationEndpoint = "5.3.2.2"
-	fapi2SectionResourceServer        = "5.3.4"
-	fapi2SectionCryptography          = "5.4.1"
-
-	fapi2MaximumAuthorizeCodeLifespan = oauth2.FAPI2SecurityProfileMaximumAuthorizeCodeLifespan
-	fapi2MaximumPushedAuthorizeLife   = 10 * time.Minute
-	fapi2MinimumClockSkew             = oauth2.FAPI2SecurityProfileMinimumClockSkew
-	fapi2MaximumClockSkew             = oauth2.FAPI2SecurityProfileMaximumClockSkew
-	fapi2MaximumNonceLength           = 64
 )
 
 // ApplyFAPI2SecurityProfile sets the options of config which the FAPI 2.0 Security Profile requires of an authorization

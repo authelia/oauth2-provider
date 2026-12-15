@@ -41,7 +41,6 @@ func TestClientRegistrationResponseToMap(t *testing.T) {
 	assert.Equal(t, "Example", values["client_name"])
 	assert.Equal(t, "x", values["vendor"])
 
-	// RFC 7591 Section 3.2.1: a secret that does not expire is reported as 0.
 	response.SetClientSecretExpiresAt(time.Time{})
 	assert.Equal(t, int64(0), response.ToMap()["client_secret_expires_at"])
 

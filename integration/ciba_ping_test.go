@@ -21,11 +21,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	cibaPingClientID          = "ciba-ping-client"
-	cibaPingNotificationToken = "ping-notification-token"
-)
-
 func TestCIBAPingFlow(t *testing.T) {
 	stores := []struct {
 		name string

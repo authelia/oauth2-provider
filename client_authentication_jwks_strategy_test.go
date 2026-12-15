@@ -18,7 +18,6 @@ import (
 
 	"github.com/dgraph-io/ristretto/v2"
 	"github.com/hashicorp/go-retryablehttp"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -269,7 +268,6 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		srv.set.Store(setB)
 
-		// The second forced refresh is inside the refresh interval, and waits for the first in place of the cache.
 		first := resolve(s, context.Background(), srv.URL, true)
 
 		<-srv.received
@@ -359,7 +357,6 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 			assert.ErrorIs(t, err, ErrServerError)
 		}
 
-		// The cached set is kept, and the refresh interval still applies.
 		set, err := s.Resolve(context.Background(), srv.URL, true)
 		require.NoError(t, ErrorToDebugRFC6749Error(err))
 		assert.Equal(t, "a", kid(set))
@@ -385,7 +382,6 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 
 		assert.ErrorIs(t, err, context.DeadlineExceeded)
 
-		// The fetch of the first lookup ends at its deadline, and the second fetches again with its own.
 		select {
 		case <-srv.received:
 		case <-time.After(10 * time.Second):
@@ -467,7 +463,6 @@ func TestDefaultJWKSFetcherStrategyRefresh(t *testing.T) {
 
 			strategy.WaitForCache()
 
-			// The location was refreshed within the refresh interval, so the cached set is returned.
 			set, fetched, err = tc.strategy.Refresh(context.Background(), ts.URL)
 			require.NoError(t, ErrorToDebugRFC6749Error(err))
 			assert.NotNil(t, set)
@@ -722,5 +717,3 @@ type failingTripper struct{}
 func (r *failingTripper) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errRoundTrip
 }
-
-var errRoundTrip = errors.New("roundtrip error")

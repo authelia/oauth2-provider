@@ -46,7 +46,3 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 
 	return nil
 }
-
-var (
-	_ oauth2.BackChannelAuthenticationEndpointBindingHandler = (*Handler)(nil)
-)

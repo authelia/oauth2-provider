@@ -37,10 +37,6 @@ func revokeCodeGrant(ctx context.Context, store TokenRevocationStorage, requestI
 	return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hint).WithDebug(debug))
 }
 
-// validateAuthorizeCodeBinding checks that the token request comes from the client the authorization code was issued
-// to and repeats the 'redirect_uri' from the authorization request, per RFC 6749 Section 4.1.3.
-var pkceParameters = []string{consts.FormParameterCodeChallenge, consts.FormParameterCodeChallengeMethod}
-
 func validateReplayedAuthorizeCode(authorizeRequest oauth2.Requester, request oauth2.AccessRequester, pkce, optional bool) (err error) {
 	if err = validateAuthorizeCodeBinding(authorizeRequest, request, optional); err != nil {
 		return err

@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"authelia.com/provider/oauth2/internal/consts"
 	. "authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -307,7 +306,6 @@ func TestJWTClaims_WithScopeField(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// WithScopeField sets the field on its receiver, so it is applied to a copy of the shared fixture.
 			claims := *tc.original
 			claims.Extra = maps.Clone(tc.original.Extra)
 
@@ -339,35 +337,4 @@ func TestJWTClaimsToMapKeepsAPopulatedAudience(t *testing.T) {
 	ret := claims.ToMap()
 
 	assert.Equal(t, []string{"https://api.example.com"}, ret[ClaimAudience])
-}
-
-const scopeEmailOffline = "email offline"
-
-var jwtClaims = &JWTClaims{
-	Subject:   "peter",
-	IssuedAt:  time.Now().UTC().Truncate(TimePrecision),
-	Issuer:    "authelia",
-	NotBefore: time.Now().UTC().Truncate(TimePrecision),
-	Audience:  []string{"tests"},
-	ExpiresAt: time.Now().UTC().Add(time.Hour).Truncate(TimePrecision),
-	JTI:       "abcdef",
-	Scope:     []string{consts.ScopeEmail, consts.ScopeOffline},
-	Extra: map[string]any{
-		"foo": "bar",
-		"baz": "bar",
-	},
-	ScopeField: JWTScopeFieldList,
-}
-
-var jwtClaimsMap = map[string]any{
-	ClaimSubject:          jwtClaims.Subject,
-	ClaimIssuedAt:         jwtClaims.IssuedAt.Unix(),
-	ClaimIssuer:           jwtClaims.Issuer,
-	ClaimNotBefore:        jwtClaims.NotBefore.Unix(),
-	ClaimAudience:         jwtClaims.Audience,
-	ClaimExpirationTime:   jwtClaims.ExpiresAt.Unix(),
-	ClaimJWTID:            jwtClaims.JTI,
-	ClaimScopeNonStandard: []string{consts.ScopeEmail, consts.ScopeOffline},
-	"foo":                 jwtClaims.Extra["foo"],
-	"baz":                 jwtClaims.Extra["baz"],
 }

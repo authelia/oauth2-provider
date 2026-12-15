@@ -27,8 +27,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const authMethodsTestSecret = "0123456789abcdef0123456789abcdef"
-
 func TestIntrospectionEndpointAuthMethodsEnforced(t *testing.T) {
 	config := &Config{IntrospectionEndpointAuthMethods: []string{consts.ClientAuthMethodPrivateKeyJWT}}
 
@@ -243,7 +241,6 @@ func TestIntrospectionBearerCredentialHonorsAuthMethods(t *testing.T) {
 		scheme    string
 		challenge string
 	}{
-		// RFC 7662 Section 2.3: a bearer token invalid for the request is answered as described in RFC 6750 Section 3.
 		{"ShouldRejectBearerWhenOnlyPrivateKeyJWTListed", []string{consts.ClientAuthMethodPrivateKeyJWT}, "Bearer", `Bearer error="invalid_token", error_description="The access token provided is expired, revoked, malformed, or invalid for other reasons.", DPoP algs="ES256"`},
 		{"ShouldAcceptBearerWhenBearerListed", []string{"Bearer"}, "Bearer", ""},
 		{"ShouldRejectDPoPWhenOnlyBearerListed", []string{"Bearer"}, "DPoP", `Bearer, DPoP error="invalid_token", error_description="The access token provided is expired, revoked, malformed, or invalid for other reasons.", algs="ES256"`},
@@ -297,7 +294,6 @@ func TestIntrospectionIgnoresTheDPoPSchemeWhenDPoPDisabled(t *testing.T) {
 		challenge string
 	}{
 		{name: "ShouldFallBackToClientAuthentication", expected: ErrInvalidClient, code: http.StatusUnauthorized, challenge: `Basic realm="oauth2"`},
-		// RFC 6750 Section 3.1: a request lacking any authentication information carries no error information.
 		{name: "ShouldChallengeWithoutErrorWhenClientAuthenticationIsDisabled", disabled: true, expected: ErrInvalidToken, code: http.StatusUnauthorized, challenge: `Bearer`},
 		{name: "ShouldReadTheCredentialWhenDPoPEnabled", dpop: true},
 	}
@@ -342,12 +338,6 @@ func TestIntrospectionIgnoresTheDPoPSchemeWhenDPoPDisabled(t *testing.T) {
 	}
 }
 
-type customEndpointClientAuthStrategy struct {
-	*IntrospectionEndpointClientAuthStrategy
-}
-
-func (s *customEndpointClientAuthStrategy) Name() string { return "introspection" }
-
 func TestCustomEndpointStrategyAuthMethodsEnforced(t *testing.T) {
 	config := &Config{IntrospectionEndpointAuthMethods: []string{consts.ClientAuthMethodPrivateKeyJWT}}
 
@@ -355,6 +345,12 @@ func TestCustomEndpointStrategyAuthMethodsEnforced(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrInvalidClient))
 }
+
+type customEndpointClientAuthStrategy struct {
+	*IntrospectionEndpointClientAuthStrategy
+}
+
+func (s *customEndpointClientAuthStrategy) Name() string { return "introspection" }
 
 type bearerIntrospector struct{}
 

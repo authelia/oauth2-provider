@@ -32,28 +32,50 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	// ssfTestServerClient is the client of the authorization server at the upstream Transmitter, and
-	// ssfTestDownstreamClient the client of the downstream Receiver at the authorization server.
-	ssfTestServerClient     = "authorization-server"
-	ssfTestDownstreamClient = "downstream"
+func TestSSFTransmitterAgainstReceiver(t *testing.T) {
+	keys := ssfTestKeys{upstream: gen.MustRSAKey(), server: gen.MustRSAKey()}
 
-	ssfTestTokenPrefix = "tok-"
-	ssfTestPushSecret  = "Bearer cHVzaC1zZWNyZXQ"
-	ssfTestPushRotated = "Bearer cm90YXRlZC1zZWNyZXQ"
-	ssfTestPushPath    = "/ssf/push/"
-	ssfTestPollPath    = "/ssf/poll/"
+	for _, st := range ssfTestStoreTypes() {
+		t.Run(st.name, func(t *testing.T) {
+			t.Run("ShouldReceivePushedEvents", func(t *testing.T) {
+				testSSFPushDelivery(t, newSSFTestEnvironment(t, st, keys, false))
+			})
 
-	ssfTestUpstreamEmail = "user@upstream.example.com"
-	ssfTestPrincipal     = "user-1"
-	ssfTestPairwise      = "pairwise-user-1"
+			t.Run("ShouldReceiveEncryptedPushedEvents", func(t *testing.T) {
+				env := newSSFTestEnvironment(t, st, keys, true)
 
-	// ssfTestLongPoll is how long the Transmitter holds a poll request which has no SET.
-	ssfTestLongPoll = 200 * time.Millisecond
-)
+				env.server.create(t, env.upstream, ssfTestServerClient, oauth2.SSFDeliveryMethodPush)
 
-// ssfTestStore is the storage of a Transmitter, of a Receiver and of a Relay, which one authorization server has in
-// one store.
+				sent := env.upstream.emit(t, ssfTestEmailSubject(t, ssfTestUpstreamEmail), ssfTestSessionRevoked(), "txn-1")
+
+				require.True(t, jwt.IsEncryptedJWT(sent.token))
+				require.Equal(t, oauth2.SSFPushDelivered, sent.result.Outcome, "%+v", sent.result)
+
+				events := env.server.received()
+
+				require.Len(t, events, 1)
+				assert.True(t, events[0].Encrypted)
+				assert.True(t, jwt.IsSignedJWT(events[0].Token))
+				assert.Equal(t, sent.jti, events[0].Claims.JTI)
+				assert.Equal(t, ssfTestPrincipal, events[0].Principal)
+				assert.Empty(t, env.server.pushFailures())
+			})
+
+			t.Run("ShouldReceivePolledEvents", func(t *testing.T) {
+				testSSFPollDelivery(t, newSSFTestEnvironment(t, st, keys, true))
+			})
+
+			t.Run("ShouldReceivePolledEventsWithPoller", func(t *testing.T) {
+				testSSFPoller(t, newSSFTestEnvironment(t, st, keys, false))
+			})
+
+			t.Run("ShouldRelayReceivedEvent", func(t *testing.T) {
+				testSSFRelay(t, newSSFTestEnvironment(t, st, keys, false))
+			})
+		})
+	}
+}
+
 type ssfTestStore interface {
 	oauth2.Storage
 	oauth2.SSFStreamStorage
@@ -87,8 +109,6 @@ func ssfTestStoreTypes() []ssfTestStoreType {
 	}
 }
 
-// ssfTestLoopbackGuard keeps the special-use address guard enabled and permits the loopback network of the test
-// servers.
 type ssfTestLoopbackGuard struct{}
 
 func (ssfTestLoopbackGuard) GetDisableSpecialUseAddressGuard(context.Context) bool {
@@ -109,8 +129,6 @@ func ssfTestAudience(clientID string) string {
 	return "https://" + clientID + ".example.com"
 }
 
-// ssfTestIntrospector resolves the access token 'tok-<client id>' to the registered client, with the 'ssf.manage'
-// scope and the audience of the Transmitter.
 type ssfTestIntrospector struct {
 	tx *ssfTestTransmitter
 }
@@ -138,14 +156,11 @@ func (i ssfTestIntrospector) IntrospectToken(ctx context.Context, token string, 
 	return oauth2.AccessToken, nil
 }
 
-// ssfTestSent is a SET the Transmitter issued, and the outcome of the push when its stream is a push stream.
 type ssfTestSent struct {
 	token, jti string
 	result     oauth2.SSFPushResult
 }
 
-// ssfTestTransmitter is this library's Transmitter with the routes, the queue of the poll streams and the delivery of
-// the verification event an application adds to it.
 type ssfTestTransmitter struct {
 	server   *httptest.Server
 	provider *oauth2.Fosite
@@ -212,7 +227,6 @@ func newSSFTestTransmitter(t *testing.T, store ssfTestStore, key *rsa.PrivateKey
 	return tx
 }
 
-// SSFStreamPolicy implements oauth2.SSFStreamPolicy.
 func (tx *ssfTestTransmitter) SSFStreamPolicy(_ context.Context, client oauth2.Client) (policy *oauth2.SSFClientPolicy, err error) {
 	return &oauth2.SSFClientPolicy{
 		Audience:        []string{ssfTestAudience(client.GetID())},
@@ -221,7 +235,6 @@ func (tx *ssfTestTransmitter) SSFStreamPolicy(_ context.Context, client oauth2.C
 	}, nil
 }
 
-// ValidateSSFEndpoint implements oauth2.SSFEndpointValidator.
 func (tx *ssfTestTransmitter) ValidateSSFEndpoint(_ context.Context, _ oauth2.Client, endpoint *url.URL) (err error) {
 	if !ssfTestLoopback().Contains(net.ParseIP(endpoint.Hostname())) {
 		return errors.New("the endpoint is not a test server")
@@ -230,8 +243,6 @@ func (tx *ssfTestTransmitter) ValidateSSFEndpoint(_ context.Context, _ oauth2.Cl
 	return nil
 }
 
-// HandleSSFVerification implements oauth2.SSFVerificationHandler: the event is pushed before the request is answered,
-// or queued for the next poll.
 func (tx *ssfTestTransmitter) HandleSSFVerification(ctx context.Context, stream *oauth2.SSFStream, state *string) (err error) {
 	var (
 		subject *jwt.SubjectIdentifier
@@ -253,8 +264,6 @@ func (tx *ssfTestTransmitter) HandleSSFVerification(ctx context.Context, stream 
 	return nil
 }
 
-// send issues the SET of the event for the stream and delivers it as the stream is delivered: a push stream with one
-// push attempt, a poll stream by the queue its poll endpoint answers from.
 func (tx *ssfTestTransmitter) send(ctx context.Context, stream *oauth2.SSFStream, subject *jwt.SubjectIdentifier, event jwt.SecurityEvent, txn string) (sent ssfTestSent, err error) {
 	if sent.token, sent.jti, err = tx.provider.GenerateSecurityEventToken(ctx, stream, subject, event, "", txn); err != nil {
 		return sent, err
@@ -281,7 +290,6 @@ func (tx *ssfTestTransmitter) push(ctx context.Context, stream *oauth2.SSFStream
 	return tx.provider.PushSecurityEventTokenToStream(ctx, client, stream.StreamID, eventType, token), nil
 }
 
-// stream returns the stored stream of the client, which has at most one.
 func (tx *ssfTestTransmitter) stream(t *testing.T, clientID string) *oauth2.SSFStream {
 	t.Helper()
 
@@ -293,7 +301,6 @@ func (tx *ssfTestTransmitter) stream(t *testing.T, clientID string) *oauth2.SSFS
 	return streams[0]
 }
 
-// emit sends the event on the stream of the authorization server.
 func (tx *ssfTestTransmitter) emit(t *testing.T, subject *jwt.SubjectIdentifier, event jwt.SecurityEvent, txn string) ssfTestSent {
 	t.Helper()
 
@@ -321,9 +328,6 @@ func (tx *ssfTestTransmitter) enqueue(streamID, jti, token string) {
 	}
 }
 
-// settle removes the SETs of the stream the Receiver acknowledged or reported.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8936#section-2.4
 func (tx *ssfTestTransmitter) settle(streamID string, ack []string, setErrs map[string]oauth2.SSFPollSetError) {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -345,7 +349,6 @@ func (tx *ssfTestTransmitter) settle(streamID string, ack []string, setErrs map[
 	}
 }
 
-// take returns up to limit SETs of the stream, which stay queued until they are settled.
 func (tx *ssfTestTransmitter) take(streamID string, limit int) (sets map[string]string, more bool) {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -447,10 +450,6 @@ func (tx *ssfTestTransmitter) serveVerification(w http.ResponseWriter, r *http.R
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// servePoll answers a poll request from the queue of the stream, and holds one which asks to wait until a SET is
-// queued or ssfTestLongPoll has passed.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8936#section-2.5
 func (tx *ssfTestTransmitter) servePoll(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -485,14 +484,11 @@ func (tx *ssfTestTransmitter) servePoll(w http.ResponseWriter, r *http.Request) 
 	tx.provider.WriteSSFPollResponse(ctx, w, sets, more)
 }
 
-// ssfTestReceiver is a Receiver with the route of its push endpoints, an EventHandler which only records, and a
-// SubjectResolver.
 type ssfTestReceiver struct {
 	server   *httptest.Server
 	receiver *ssfreceiver.Receiver
 	store    ssfTestStore
 
-	// principals is the principal of each 'email' or opaque 'id' the application knows.
 	principals map[string]string
 
 	mu           sync.Mutex
@@ -528,9 +524,6 @@ func newSSFTestReceiver(t *testing.T, store ssfTestStore, clientID string, decry
 	return rx
 }
 
-// servePush routes a push delivery request: the record is looked up from the request URL, one per stream.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8935#section-2
 func (rx *ssfTestReceiver) servePush(w http.ResponseWriter, r *http.Request) {
 	record, err := rx.store.GetSSFReceiverStreamByPushEndpoint(r.Context(), rx.server.URL+r.URL.Path)
 	if err != nil {
@@ -546,7 +539,6 @@ func (rx *ssfTestReceiver) servePush(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// HandleSecurityEvent implements ssfreceiver.EventHandler. It persists the event and does not act on it.
 func (rx *ssfTestReceiver) HandleSecurityEvent(_ context.Context, event *ssfreceiver.ReceivedEvent) (err error) {
 	rx.mu.Lock()
 	defer rx.mu.Unlock()
@@ -556,7 +548,6 @@ func (rx *ssfTestReceiver) HandleSecurityEvent(_ context.Context, event *ssfrece
 	return nil
 }
 
-// HandleStreamEvent implements ssfreceiver.StreamEventHandler.
 func (rx *ssfTestReceiver) HandleStreamEvent(_ context.Context, event *ssfreceiver.ReceivedEvent) (err error) {
 	rx.mu.Lock()
 	defer rx.mu.Unlock()
@@ -566,7 +557,6 @@ func (rx *ssfTestReceiver) HandleStreamEvent(_ context.Context, event *ssfreceiv
 	return nil
 }
 
-// ResolveSubject implements ssfreceiver.SubjectResolver.
 func (rx *ssfTestReceiver) ResolveSubject(_ context.Context, _ *ssfreceiver.StreamRecord, subject *jwt.SubjectIdentifier) (principal any, err error) {
 	if name, ok := rx.principals[subject.Email+subject.ID]; ok {
 		return name, nil
@@ -606,8 +596,6 @@ func (rx *ssfTestReceiver) stored(t *testing.T, issuer, streamID string) *ssfrec
 	return record
 }
 
-// create creates a stream of the delivery method at the Transmitter, which is a push stream to a new endpoint URL of
-// the Receiver or a poll stream.
 func (rx *ssfTestReceiver) create(t *testing.T, tx *ssfTestTransmitter, clientID, method string) *ssfreceiver.StreamRecord {
 	t.Helper()
 
@@ -636,13 +624,10 @@ func (rx *ssfTestReceiver) create(t *testing.T, tx *ssfTestTransmitter, clientID
 	return record
 }
 
-// ssfTestKeys are the RSA signing keys of the two Transmitters, which every subtest shares.
 type ssfTestKeys struct {
 	upstream, server *rsa.PrivateKey
 }
 
-// ssfTestEnvironment is an upstream Transmitter, the authorization server which is a Receiver of it and a Transmitter
-// over the same store, and a downstream Receiver of the authorization server.
 type ssfTestEnvironment struct {
 	upstream    *ssfTestTransmitter
 	server      *ssfTestReceiver
@@ -650,8 +635,6 @@ type ssfTestEnvironment struct {
 	downstream  *ssfTestReceiver
 }
 
-// newSSFTestEnvironment returns the environment over new stores. When encrypted the upstream Transmitter encrypts
-// each SET to the key of the authorization server.
 func newSSFTestEnvironment(t *testing.T, st ssfTestStoreType, keys ssfTestKeys, encrypted bool) *ssfTestEnvironment {
 	t.Helper()
 
@@ -725,55 +708,6 @@ func (f ssfTestRelaySubjects) MapRelaySubject(ctx context.Context, stream *oauth
 	return f(ctx, stream, event)
 }
 
-// TestSSFTransmitterAgainstReceiver runs this library's Transmitter against its Receiver in one process: the streams
-// are created, verified, updated and deleted through the stream management endpoints, the SETs are delivered by push
-// and by poll, signed and encrypted, and a received event is relayed to a stream of the authorization server.
-func TestSSFTransmitterAgainstReceiver(t *testing.T) {
-	keys := ssfTestKeys{upstream: gen.MustRSAKey(), server: gen.MustRSAKey()}
-
-	for _, st := range ssfTestStoreTypes() {
-		t.Run(st.name, func(t *testing.T) {
-			t.Run("ShouldReceivePushedEvents", func(t *testing.T) {
-				testSSFPushDelivery(t, newSSFTestEnvironment(t, st, keys, false))
-			})
-
-			t.Run("ShouldReceiveEncryptedPushedEvents", func(t *testing.T) {
-				env := newSSFTestEnvironment(t, st, keys, true)
-
-				env.server.create(t, env.upstream, ssfTestServerClient, oauth2.SSFDeliveryMethodPush)
-
-				sent := env.upstream.emit(t, ssfTestEmailSubject(t, ssfTestUpstreamEmail), ssfTestSessionRevoked(), "txn-1")
-
-				require.True(t, jwt.IsEncryptedJWT(sent.token))
-				require.Equal(t, oauth2.SSFPushDelivered, sent.result.Outcome, "%+v", sent.result)
-
-				events := env.server.received()
-
-				require.Len(t, events, 1)
-				assert.True(t, events[0].Encrypted)
-				assert.True(t, jwt.IsSignedJWT(events[0].Token))
-				assert.Equal(t, sent.jti, events[0].Claims.JTI)
-				assert.Equal(t, ssfTestPrincipal, events[0].Principal)
-				assert.Empty(t, env.server.pushFailures())
-			})
-
-			t.Run("ShouldReceivePolledEvents", func(t *testing.T) {
-				testSSFPollDelivery(t, newSSFTestEnvironment(t, st, keys, true))
-			})
-
-			t.Run("ShouldReceivePolledEventsWithPoller", func(t *testing.T) {
-				testSSFPoller(t, newSSFTestEnvironment(t, st, keys, false))
-			})
-
-			t.Run("ShouldRelayReceivedEvent", func(t *testing.T) {
-				testSSFRelay(t, newSSFTestEnvironment(t, st, keys, false))
-			})
-		})
-	}
-}
-
-// testSSFPushDelivery covers a push stream: create, verification, delivery, a repeated delivery, an unknown subject,
-// a status change of each party, a rotated secret and delete.
 func testSSFPushDelivery(t *testing.T, env *ssfTestEnvironment) {
 	ctx, issuer := t.Context(), env.upstream.server.URL
 
@@ -787,7 +721,6 @@ func testSSFPushDelivery(t *testing.T, env *ssfTestEnvironment) {
 	require.NoError(t, err)
 	assert.Equal(t, oauth2.SSFStreamStatusEnabled, status.Status)
 
-	// SSF Section 8.1.4.2: the event is pushed before the verification request is answered.
 	require.NoError(t, env.server.receiver.RequestStreamVerification(ctx, issuer, record.StreamID))
 
 	stored := env.server.stored(t, issuer, record.StreamID)
@@ -821,20 +754,17 @@ func testSSFPushDelivery(t *testing.T, env *ssfTestEnvironment) {
 	assert.False(t, events[0].Encrypted)
 	assert.Empty(t, events[0].Stream.Delivery.AuthorizationHeader)
 
-	// RFC 8935 Section 2: a SET delivered again is acknowledged and not handled again.
 	result, err := env.upstream.push(ctx, env.upstream.stream(t, ssfTestServerClient), jwt.SecurityEventTypeCAEPSessionRevoked, sent.token)
 
 	require.NoError(t, err)
 	assert.Equal(t, oauth2.SSFPushDelivered, result.Outcome)
 	assert.Len(t, env.server.received(), 1)
 
-	// SSF Section 9.3: a subject the Receiver does not know is acknowledged and not handled.
 	sent = env.upstream.emit(t, ssfTestEmailSubject(t, "unknown@upstream.example.com"), ssfTestSessionRevoked(), "txn-2")
 
 	assert.Equal(t, oauth2.SSFPushDelivered, sent.result.Outcome)
 	assert.Len(t, env.server.received(), 1)
 
-	// SSF Section 8.1.5: the Transmitter pauses the stream and tells the Receiver.
 	subject, err := oauth2.NewSSFVerificationSubject(record.StreamID)
 
 	require.NoError(t, err)
@@ -855,14 +785,12 @@ func testSSFPushDelivery(t *testing.T, env *ssfTestEnvironment) {
 	assert.Equal(t, jwt.SecurityEventTypeSSFStreamUpdated, streamEvents[1].Type)
 	assert.Equal(t, oauth2.SSFStreamStatusPaused, streamEvents[1].Stream.Status)
 
-	// SSF Section 8.1.2.1: the Transmitter holds the events of a paused stream.
 	sent = env.upstream.emit(t, ssfTestEmailSubject(t, ssfTestUpstreamEmail), ssfTestSessionRevoked(), "txn-3")
 
 	assert.Equal(t, oauth2.SSFPushRetryable, sent.result.Outcome)
 	require.ErrorIs(t, sent.result.Err, oauth2.ErrSSFStreamPaused)
 	assert.Len(t, env.server.received(), 1)
 
-	// SSF Section 8.1.2.2: the Receiver enables the stream, and the held SET is delivered.
 	updated, err := env.server.receiver.UpdateStreamStatus(ctx, issuer, record.StreamID, oauth2.SSFStreamStatusEnabled, "")
 
 	require.NoError(t, err)
@@ -880,7 +808,6 @@ func testSSFPushDelivery(t *testing.T, env *ssfTestEnvironment) {
 	require.Len(t, events, 2)
 	assert.Equal(t, "txn-3", events[1].Claims.Transaction)
 
-	// SSF Section 8.1.1.4: the secret is rotated by replacing the stream, and the next push has the new one.
 	replaced, err := env.server.receiver.ReplaceStream(ctx, issuer, record.StreamID, ssfreceiver.StreamReplacement{
 		Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: record.Delivery.EndpointURL, AuthorizationHeader: ssfTestPushRotated},
 		EventsRequested: []string{jwt.SecurityEventTypeCAEPSessionRevoked},
@@ -896,7 +823,6 @@ func testSSFPushDelivery(t *testing.T, env *ssfTestEnvironment) {
 	require.Equal(t, oauth2.SSFPushDelivered, sent.result.Outcome, "%+v", sent.result)
 	assert.Len(t, env.server.received(), 3)
 
-	// The activity which restarts the inactivity timeout of a push stream.
 	require.NoError(t, env.server.receiver.Touch(ctx, issuer, record.StreamID))
 
 	configurations, err := env.server.receiver.ListStreams(ctx, issuer)
@@ -918,8 +844,6 @@ func testSSFPushDelivery(t *testing.T, env *ssfTestEnvironment) {
 	assert.Empty(t, env.server.pushFailures())
 }
 
-// testSSFPollDelivery covers a poll stream with Receiver.Poll: create, verification, an encrypted SET, a SET the
-// Transmitter delivers again, and the acknowledgement.
 func testSSFPollDelivery(t *testing.T, env *ssfTestEnvironment) {
 	ctx, issuer := t.Context(), env.upstream.server.URL
 
@@ -937,7 +861,6 @@ func testSSFPollDelivery(t *testing.T, env *ssfTestEnvironment) {
 
 	require.NoError(t, env.server.receiver.RequestStreamVerification(ctx, issuer, record.StreamID))
 
-	// SSF Section 8.1.4.2: the verification event is queued, so the request is still pending.
 	assert.NotEmpty(t, env.server.stored(t, issuer, record.StreamID).VerificationState)
 	assert.True(t, env.server.stored(t, issuer, record.StreamID).VerifiedAt.IsZero())
 
@@ -967,8 +890,6 @@ func testSSFPollDelivery(t *testing.T, env *ssfTestEnvironment) {
 	assert.Empty(t, stored.VerificationState)
 	require.Len(t, env.server.receivedStreamEvents(), 1)
 
-	// RFC 8936 Section 2.4: the SETs are not acknowledged yet, so the Transmitter delivers them again, and they are
-	// acknowledged and not handled again.
 	again, err := env.server.receiver.Poll(ctx, issuer, record.StreamID, ssfreceiver.PollRequest{ReturnImmediately: true})
 
 	require.NoError(t, err)
@@ -979,7 +900,6 @@ func testSSFPollDelivery(t *testing.T, env *ssfTestEnvironment) {
 
 	none := 0
 
-	// RFC 8936 Section 2.4.2: an acknowledge-only request.
 	last, err := env.server.receiver.Poll(ctx, issuer, record.StreamID, ssfreceiver.PollRequest{MaxEvents: &none, ReturnImmediately: true, Ack: again.Ack})
 
 	require.NoError(t, err)
@@ -989,8 +909,6 @@ func testSSFPollDelivery(t *testing.T, env *ssfTestEnvironment) {
 	assert.Zero(t, env.upstream.reported())
 }
 
-// testSSFPoller covers a poll stream with a Poller, which long polls, hands each event to the EventHandler and
-// acknowledges it in the next request, and in a last request when its context is done.
 func testSSFPoller(t *testing.T, env *ssfTestEnvironment) {
 	issuer := env.upstream.server.URL
 
@@ -1028,7 +946,6 @@ func testSSFPoller(t *testing.T, env *ssfTestEnvironment) {
 
 	require.Eventually(t, func() bool { return len(env.server.received()) == 1 }, 10*time.Second, 5*time.Millisecond)
 
-	// The Poller acknowledged the first SET or is about to, and its next long poll returns the second.
 	second := env.upstream.emit(t, ssfTestEmailSubject(t, ssfTestUpstreamEmail), ssfTestSessionRevoked(), "txn-2")
 
 	require.Eventually(t, func() bool { return len(env.server.received()) == 2 }, 10*time.Second, 5*time.Millisecond)
@@ -1047,7 +964,6 @@ func testSSFPoller(t *testing.T, env *ssfTestEnvironment) {
 	require.Len(t, events, 2)
 	assert.ElementsMatch(t, []string{first.jti, second.jti}, []string{events[0].Claims.JTI, events[1].Claims.JTI})
 
-	// Each SET is acknowledged by the request after it, or by the last request of the Poller.
 	assert.ElementsMatch(t, []string{first.jti, second.jti}, env.upstream.acknowledged())
 	assert.Zero(t, env.upstream.queued(record.StreamID))
 	assert.Zero(t, env.upstream.reported())
@@ -1058,8 +974,6 @@ func testSSFPoller(t *testing.T, env *ssfTestEnvironment) {
 	assert.Empty(t, failures)
 }
 
-// testSSFRelay covers one event from the upstream Transmitter to the downstream Receiver: the authorization server
-// receives it, prepares the SET of its own stream after its handler returned, and pushes it as it pushes its own.
 func testSSFRelay(t *testing.T, env *ssfTestEnvironment) {
 	ctx := t.Context()
 
@@ -1105,7 +1019,6 @@ func testSSFRelay(t *testing.T, env *ssfTestEnvironment) {
 	assert.NotEqual(t, sent.token, tokens[0].Token)
 	assert.NotEqual(t, sent.jti, tokens[0].JTI)
 
-	// Prepare delivers nothing.
 	assert.Empty(t, env.downstream.received())
 
 	stream := env.transmitter.stream(t, ssfTestDownstreamClient)
@@ -1121,7 +1034,6 @@ func testSSFRelay(t *testing.T, env *ssfTestEnvironment) {
 
 	require.Len(t, relayed, 1)
 
-	// SSF Section 10.1: a new SET of the authorization server, with the subject and the 'txn' of the stream.
 	assert.Equal(t, env.transmitter.server.URL, relayed[0].Claims.Issuer)
 	assert.Equal(t, []string{ssfTestAudience(ssfTestDownstreamClient)}, relayed[0].Claims.Audience)
 	assert.Equal(t, tokens[0].JTI, relayed[0].Claims.JTI)
@@ -1139,7 +1051,6 @@ func testSSFRelay(t *testing.T, env *ssfTestEnvironment) {
 	assert.Equal(t, jwt.SecurityEventInitiatingEntityPolicy, revoked.InitiatingEntity)
 	assert.Empty(t, revoked.ReasonAdmin)
 
-	// The same event is prepared again with the same identifiers, so the SET is acknowledged and not handled again.
 	again, skipped, err := relay.Prepare(ctx, event)
 
 	require.NoError(t, err)
@@ -1153,7 +1064,6 @@ func testSSFRelay(t *testing.T, env *ssfTestEnvironment) {
 	assert.Equal(t, oauth2.SSFPushDelivered, result.Outcome)
 	assert.Len(t, env.downstream.received(), 1)
 
-	// SSF Section 4.1.9: the copy of the event in another SET, which has its 'txn', is not relayed.
 	copied := *event
 	copied.OriginJTI = "another-jti"
 

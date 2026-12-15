@@ -418,7 +418,6 @@ func TestAuthorizeHandler_RecordsTheRequestedThumbprint(t *testing.T) {
 	assert.Equal(t, jkt, session.GetRequestedDPoPJWKThumbprint())
 }
 
-// RFC 9449 Section 10: the proof key must match the 'dpop_jkt' the authentication request carried.
 func TestHandlerEnforcesTheRequestedThumbprint(t *testing.T) {
 	const endpoint = "https://as.example.com/token"
 
@@ -675,5 +674,3 @@ func (nonDPoPSession) GetUsername() string { return "" }
 func (nonDPoPSession) GetSubject() string { return "" }
 
 func (nonDPoPSession) Clone() oauth2.Session { return nonDPoPSession{} }
-
-const testAuthorizeJKT = "kM1FTfCFVzO9tGKBVBEAWCVoWZ2WcOK1EbSPxNjQfSw"

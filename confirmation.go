@@ -42,52 +42,6 @@ type confirmationMethod struct {
 	set func(session Session, value string)
 }
 
-// confirmationMethods enumerates every RFC 7800 confirmation method this library understands. Adding an entry is all
-// that is required for a binding to be minted into JWT profile access tokens, reported by token introspection, and
-// recovered from a stateless token; the call sites iterate this table and need no change.
-var confirmationMethods = []confirmationMethod{
-	{
-		name:    jwt.ClaimConfirmationJWKThumbprint,
-		binding: "a DPoP key",
-		method:  "DPoP",
-		enabled: func(ctx context.Context, config ConfirmationConfigProvider) bool {
-			return config.GetDPoPEnabled(ctx)
-		},
-		get: func(session Session) (jkt string) {
-			if bound, ok := session.(DPoPBoundSession); ok {
-				return bound.GetDPoPJWKThumbprint()
-			}
-
-			return ""
-		},
-		set: func(session Session, value string) {
-			if bound, ok := session.(DPoPBoundSession); ok {
-				bound.SetDPoPJWKThumbprint(value)
-			}
-		},
-	},
-	{
-		name:    jwt.ClaimConfirmationX509SHA256Thumbprint,
-		binding: "a client certificate",
-		method:  "mutual-TLS",
-		enabled: func(ctx context.Context, config ConfirmationConfigProvider) bool {
-			return config.GetMTLSEnabled(ctx)
-		},
-		get: func(session Session) (x5t string) {
-			if bound, ok := session.(MTLSBoundSession); ok {
-				return bound.GetClientCertificateSHA256Thumbprint()
-			}
-
-			return ""
-		},
-		set: func(session Session, value string) {
-			if bound, ok := session.(MTLSBoundSession); ok {
-				bound.SetClientCertificateSHA256Thumbprint(value)
-			}
-		},
-	},
-}
-
 // disabledBinding returns the first confirmation method recorded on session whose binding method is disabled, or nil
 // when there is none or config implements AcceptBoundTokensWhenBindingDisabledProvider and accepts such a binding. A
 // config which implements no ConfirmationConfigProvider enables no method.
@@ -211,17 +165,6 @@ func confirmationClaim(claims map[string]any) map[string]any {
 	default:
 		return nil
 	}
-}
-
-// idTokenConfirmationGrants are the grant types that may produce a key-bound ID Token. OpenID Connect Key Binding 1.0
-// Section 1.4 defines key binding for the Authorization Code Flow and the Device Authorization Flow, and Section 5
-// extends it to a refresh of either. The OpenID Connect CIBA grant is included as an extension: its key is the DPoP
-// proof verified at the backchannel authentication endpoint.
-var idTokenConfirmationGrants = []string{
-	consts.GrantTypeAuthorizationCode,
-	consts.GrantTypeOAuthDeviceCode,
-	consts.GrantTypeOpenIDCIBA,
-	consts.GrantTypeRefreshToken,
 }
 
 // ApplyIDTokenConfirmation writes the OpenID Connect Key Binding 1.0 Section 4 confirmation into an ID Token's claims

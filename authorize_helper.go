@@ -11,22 +11,6 @@ import (
 	"net/url"
 )
 
-// DefaultFormPostTemplate is the HTML template used for the form_post response mode.
-var DefaultFormPostTemplate = template.Must(template.New("form_post").Parse(`<html>
-   <head>
-      <title>Submit This Form</title>
-   </head>
-   <body onload="javascript:document.forms[0].submit()">
-      <form method="post" action="{{ .RedirURL }}">
-         {{ range $key,$value := .Parameters }}
-            {{ range $parameter:= $value }}
-		      <input type="hidden" name="{{ $key }}" value="{{ $parameter }}"/>
-            {{ end }}
-         {{ end }}
-      </form>
-   </body>
-</html>`))
-
 // FormPostResponseWriter renders a form_post response to wr using the given template, redirect URL and parameters.
 type FormPostResponseWriter func(wr io.Writer, template *template.Template, redirectURL string, parameters url.Values)
 

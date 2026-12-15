@@ -9,35 +9,12 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/handler/rfc7591"
 	"authelia.com/provider/oauth2/internal/consts"
-)
-
-const (
-	oauth21Document = "OAuth 2.1"
-
-	oauth21SectionCommunicationSecurity = "1.5"
-	oauth21SectionClientAuthentication  = "2.4"
-	oauth21SectionClientSecret          = "2.4.1"
-	oauth21SectionAuthorizationRequest  = "4.1.1"
-	oauth21SectionAuthorizationResponse = "4.1.2"
-	oauth21SectionAuthorizationError    = "4.1.2.1"
-	oauth21SectionBearerTokenRequests   = "5.1"
-	oauth21SectionPKCEPlain             = "7.5.2"
-	oauth21SectionCredentialsGuessing   = "7.7"
-	oauth21SectionBrowserRefreshTokens  = "9.3.2"
-	oauth21SectionDifferences           = "10"
-	oauth21SectionImplicitGrant         = "10.1"
-	oauth21SectionRedirectURIParameter  = "10.2"
-
-	oauth21MaximumAuthorizeCodeLifespan   = 10 * time.Minute
-	oauth21DefaultRefreshTokenMaxLifespan = 30 * 24 * time.Hour
-	oauth21MinimumTokenEntropy            = 22
 )
 
 // ApplyOAuth21Profile sets the options of config which The OAuth 2.1 Authorization Framework requires of an
@@ -249,14 +226,6 @@ func ValidateOAuth21ProfileClient(ctx context.Context, config oauth2.Configurato
 	}
 
 	return errors.Join(v.errs...)
-}
-
-var oauth21RefreshTokenIssuingGrants = []oauth2.GrantType{
-	oauth2.GrantTypeAuthorizationCode,
-	oauth2.GrantTypeDeviceCode,
-	oauth2.GrantTypeCIBA,
-	oauth2.GrantTypePassword,
-	oauth2.GrantTypeTokenExchange,
 }
 
 func oauth21AcceptsClientSecretWithoutPost(methods []string) bool {

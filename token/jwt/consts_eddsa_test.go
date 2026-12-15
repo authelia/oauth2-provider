@@ -16,7 +16,6 @@ import (
 	"authelia.com/provider/jose"
 )
 
-// RFC 8037 Section 3.1 registers 'EdDSA'; RFC 9864 Table 2 registers 'Ed25519' and 'Ed448'.
 func TestSignatureAlgorithmsEdDSAValues(t *testing.T) {
 	edDSA := func(algs []jose.SignatureAlgorithm) (out []string) {
 		for _, alg := range algs {

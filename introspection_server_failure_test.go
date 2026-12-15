@@ -35,7 +35,6 @@ func TestIntrospectorErrorClassification(t *testing.T) {
 		name string
 		err  error
 
-		// status is the HTTP status of a server failure or rate limit, and zero for a rejection of the token.
 		status int
 		field  string
 	}{
@@ -202,8 +201,6 @@ func TestIntrospectionServerFailure(t *testing.T) {
 		})
 	}
 }
-
-const introspectorErrorTestToken = "introspector-error-test-token"
 
 type introspectorErrorTestFailingStore struct {
 	hoauth2.CoreStorage

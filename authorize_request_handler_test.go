@@ -57,7 +57,6 @@ func TestParseResponseModeAcceptsJWTWithJARM(t *testing.T) {
 	assert.Equal(t, ResponseModeQueryJWT, request.ResponseMode)
 }
 
-// See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#Terminology
 func TestNewAuthorizeRequest(t *testing.T) {
 	redir, _ := url.Parse("https://foo.bar/cb")
 	specialCharRedir, _ := url.Parse("web+application://callback")
@@ -1608,7 +1607,6 @@ func TestNewAuthorizeRequestClaimsFromRequestObject(t *testing.T) {
 	ar, err := provider.NewAuthorizeRequest(context.Background(), r)
 	require.NoError(t, ErrorToDebugRFC6749Error(err))
 
-	// The request object value replaces the query value.
 	assert.Equal(t, &ClaimsRequest{IDToken: map[string]*ClaimRequest{"acr": {Essential: true, Values: []any{"gold"}}}}, ar.GetClaims())
 }
 
@@ -1951,7 +1949,6 @@ func TestNewAuthorizeRequestErrorDescriptionDoesNotReflectParameters(t *testing.
 			assert.NotContains(t, description, tc.payload)
 			assert.NotContains(t, description, "<")
 
-			// RFC 6749 Section 4.1.2.1.
 			for _, c := range description {
 				assert.True(t, c == 0x20 || c == 0x21 || (c >= 0x23 && c <= 0x5B) || (c >= 0x5D && c <= 0x7E), "character %q is outside the permitted set", c)
 			}

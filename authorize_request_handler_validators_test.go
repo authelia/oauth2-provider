@@ -24,7 +24,6 @@ import (
 	"authelia.com/provider/oauth2/testing/mock"
 )
 
-// OAuth 2.1 Section 4.1.1: the request is validated before the resource owner is authenticated.
 func TestNewAuthorizeRequestRunsAuthorizeRequestValidators(t *testing.T) {
 	const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 

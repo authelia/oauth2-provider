@@ -22,131 +22,6 @@ import (
 	"authelia.com/provider/oauth2/ssfreceiver"
 )
 
-const (
-	testPollerInterval   = 7 * time.Second
-	testPollerBackoffMin = time.Second
-	testPollerBackoffMax = 8 * time.Second
-)
-
-// testPollerRun is a Poller of the stream of a testStorePoll whose clock never waits, and what it reported.
-type testPollerRun struct {
-	poller *ssfreceiver.Poller
-	cancel context.CancelFunc
-
-	mu       sync.Mutex
-	sleeps   []time.Duration
-	results  []*ssfreceiver.PollResult
-	failures []error
-	delays   []time.Duration
-
-	// onResult, onSleep and onFailure are called with the count of the results, sleeps and failures so far.
-	onResult  func(n int)
-	onSleep   func(n int)
-	onFailure func(n int)
-}
-
-func newTestPollerRun(p *testStorePoll) *testPollerRun {
-	run := &testPollerRun{}
-
-	run.poller = &ssfreceiver.Poller{
-		Receiver: p.receiver,
-		Issuer:   p.server.URL,
-		StreamID: testStreamID,
-		Interval: testPollerInterval,
-		Backoff:  ssfreceiver.PollBackoff{Min: testPollerBackoffMin, Max: testPollerBackoffMax},
-		Sleep: func(_ context.Context, d time.Duration) {
-			run.mu.Lock()
-			run.sleeps = append(run.sleeps, d)
-			n, hook := len(run.sleeps), run.onSleep
-			run.mu.Unlock()
-
-			if hook != nil {
-				hook(n)
-			}
-		},
-		Result: func(result *ssfreceiver.PollResult) {
-			run.mu.Lock()
-			run.results = append(run.results, result)
-			n, hook := len(run.results), run.onResult
-			run.mu.Unlock()
-
-			if hook != nil {
-				hook(n)
-			}
-		},
-		Failure: func(err error, delay time.Duration) {
-			run.mu.Lock()
-			run.failures = append(run.failures, err)
-			run.delays = append(run.delays, delay)
-			n, hook := len(run.failures), run.onFailure
-			run.mu.Unlock()
-
-			if hook != nil {
-				hook(n)
-			}
-		},
-	}
-
-	return run
-}
-
-// run runs the Poller until it returns, which a hook causes by calling cancel.
-func (run *testPollerRun) run(t *testing.T) (err error) {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-
-	ctx, run.cancel = context.WithCancel(ctx)
-	defer run.cancel()
-
-	done := make(chan error, 1)
-
-	go func() { done <- run.poller.Run(ctx) }()
-
-	select {
-	case err = <-done:
-		require.NotErrorIs(t, err, context.DeadlineExceeded)
-
-		return err
-	case <-time.After(time.Minute):
-		require.FailNow(t, "the poller did not return")
-
-		return nil
-	}
-}
-
-func seconds(values ...int) (durations []time.Duration) {
-	for _, value := range values {
-		durations = append(durations, time.Duration(value)*time.Second)
-	}
-
-	return durations
-}
-
-// requireTestPollBodies requires the body of each poll request, where one which is expected without a 'maxEvents' has
-// the default of the Poller.
-func requireTestPollBodies(t *testing.T, calls []testPollCall, expected ...string) {
-	t.Helper()
-
-	require.Len(t, calls, len(expected))
-
-	for i, call := range calls {
-		var body map[string]any
-
-		require.NoError(t, json.Unmarshal([]byte(expected[i]), &body))
-
-		if _, ok := body["maxEvents"]; !ok {
-			body["maxEvents"] = ssfreceiver.DefaultMaxPollSets
-		}
-
-		data, err := json.Marshal(body)
-		require.NoError(t, err)
-
-		assert.JSONEq(t, string(data), call.body, "the body of poll request %d", i+1)
-	}
-}
-
 func TestPollerRun(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -168,7 +43,6 @@ func TestPollerRun(t *testing.T) {
 
 				calls := p.received()
 
-				// RFC 8936 Section 2.2: a long poll has no 'returnImmediately'. Nothing is left to flush.
 				require.Len(t, calls, 2)
 				assert.JSONEq(t, `{"maxEvents":5}`, calls[0].body)
 				assert.Empty(t, calls[0].language)
@@ -223,7 +97,6 @@ func TestPollerRun(t *testing.T) {
 				p := newTestStorePoll(t, st)
 				run := newTestPollerRun(p)
 
-				// A 'moreAvailable' without a SET is not polled again at once.
 				p.respond(false)
 				p.respond(true)
 
@@ -269,7 +142,6 @@ func TestPollerRun(t *testing.T) {
 
 				assert.Len(t, p.received(), 7)
 
-				// The delay doubles to the most, a longer 'Retry-After' is honored, and a response starts it over.
 				assert.Equal(t, seconds(1, 2, 4, 120, 8, 7, 1), run.sleeps)
 				assert.Equal(t, seconds(1, 2, 4, 120, 8, 1), run.delays)
 
@@ -327,8 +199,6 @@ func TestPollerRun(t *testing.T) {
 
 				assert.ErrorIs(t, run.run(t), context.Canceled)
 
-				// The first response has a SET to acknowledge, so the next request follows at once. Each response
-				// after it only has the SET which fails, whatever its 'moreAvailable'.
 				requireTestPollBodies(t, p.received(), `{}`, `{"ack":["jti-2"]}`, `{}`)
 
 				assert.Equal(t, seconds(1, 2), run.sleeps)
@@ -354,7 +224,6 @@ func TestPollerRun(t *testing.T) {
 
 				calls := p.received()
 
-				// RFC 8936 Section 2.4.2: the acknowledge-only request.
 				require.Len(t, calls, 2)
 
 				var body map[string]json.RawMessage
@@ -381,7 +250,6 @@ func TestPollerRun(t *testing.T) {
 						return false
 					}
 
-					// The Transmitter holds the long poll until the Receiver gives up.
 					run.cancel()
 
 					<-r.Context().Done()
@@ -428,7 +296,6 @@ func TestPollerRun(t *testing.T) {
 
 				require.NoError(t, p.store.UpdateSSFReceiverStreamStatus(t.Context(), p.server.URL, testStreamID, oauth2.SSFStreamStatusPaused, "maintenance"))
 
-				// A paused Transmitter answers without a SET, and delivers the held ones when it resumes.
 				p.respond(false)
 				p.respond(false)
 				p.respond(false, "jti-1", p.sessionRevoked(t, "jti-1"))
@@ -520,7 +387,6 @@ func TestPollerRun(t *testing.T) {
 		p := newTestStorePoll(t, testStores()[0])
 		run := newTestPollerRun(p)
 
-		// The default clock: a long wait ends when the context does.
 		run.poller.Sleep = nil
 		run.poller.Interval = time.Hour
 
@@ -540,7 +406,6 @@ func TestPollerRunAuthorizerNotFound(t *testing.T) {
 				p := newTestStorePoll(t, st)
 				run := newTestPollerRun(p)
 
-				// Only a record which is not found stops the poller.
 				p.receiver.Config.Authorizer = &ssfreceiver.BearerAuthorizer{Token: func(context.Context, string, string) (token string, err error) {
 					return "", oauth2.ErrNotFound
 				}}
@@ -575,7 +440,6 @@ func TestPollerRunPacing(t *testing.T) {
 				p.hook = func(w http.ResponseWriter, r *http.Request, n int) (handled bool) {
 					switch n {
 					case 2, 3, 4:
-						// The Transmitter holds the request longer than the Receiver waits.
 						<-r.Context().Done()
 					case 5:
 						w.WriteHeader(http.StatusServiceUnavailable)
@@ -594,12 +458,10 @@ func TestPollerRunPacing(t *testing.T) {
 
 				assert.ErrorIs(t, run.run(t), context.Canceled)
 
-				// The acknowledgement is not confirmed, and is in each request which follows.
 				ack := `{"ack":["jti-1"]}`
 
 				requireTestPollBodies(t, p.received(), `{}`, ack, ack, ack, ack, `{"maxEvents":0,"returnImmediately":true,"ack":["jti-1"]}`)
 
-				// The end of a long poll is not a failure, and the failure after them starts from the least delay.
 				assert.Equal(t, seconds(7, 7, 7, 1), run.sleeps)
 				assert.Equal(t, seconds(1), run.delays)
 				require.Len(t, run.failures, 1)
@@ -646,7 +508,6 @@ func TestPollerRunPacing(t *testing.T) {
 				p := newTestStorePoll(t, st)
 				run := newTestPollerRun(p)
 
-				// The Transmitter delivers the same SET again whatever is acknowledged.
 				for range 4 {
 					p.respond(false, "jti-1", p.sessionRevoked(t, "jti-1"))
 				}
@@ -661,7 +522,6 @@ func TestPollerRunPacing(t *testing.T) {
 
 				ack := `{"ack":["jti-1"]}`
 
-				// The first repeat is followed at once to acknowledge it, and each one after it waits.
 				requireTestPollBodies(t, p.received(), `{}`, ack, ack, ack, `{"maxEvents":0,"returnImmediately":true,"ack":["jti-1"]}`)
 
 				assert.Equal(t, []time.Duration{testPollerInterval, testPollerInterval}, run.sleeps)
@@ -768,7 +628,6 @@ func TestPollerRunLongPollEnd(t *testing.T) {
 				p := newTestStorePoll(t, st)
 				run := newTestPollerRun(p)
 
-				// A deadline which is not the one of the long poll request is a failure.
 				p.receiver.Config.Authorizer = &ssfreceiver.BearerAuthorizer{Token: func(context.Context, string, string) (token string, err error) {
 					return "", fmt.Errorf("the token endpoint did not answer: %w", context.DeadlineExceeded)
 				}}
@@ -793,7 +652,6 @@ func TestPollerRunLongPollEnd(t *testing.T) {
 				p := newTestStorePoll(t, st)
 				run := newTestPollerRun(p)
 
-				// The timeout of the HTTP client is shorter than the one of the long poll.
 				p.receiver.Config.HTTPClient.HTTPClient.Timeout = 50 * time.Millisecond
 
 				p.hook = func(_ http.ResponseWriter, r *http.Request, _ int) (handled bool) {
@@ -840,7 +698,6 @@ func TestPollerRunLongPollEnd(t *testing.T) {
 
 				assert.ErrorIs(t, run.run(t), context.Canceled)
 
-				// The longer of the interval and the 'Retry-After'.
 				assert.Equal(t, seconds(60, 7, 7), run.sleeps)
 				assert.Empty(t, run.failures)
 			})
@@ -871,7 +728,6 @@ func TestPollerRunLongPollEnd(t *testing.T) {
 
 				ack := `{"ack":["jti-1"]}`
 
-				// The repeat after the long poll which ended is followed at once, and the one after it waits.
 				requireTestPollBodies(t, p.received(), `{}`, ack, ack, ack, ack, `{"maxEvents":0,"returnImmediately":true,"ack":["jti-1"]}`)
 
 				assert.Equal(t, []time.Duration{testPollerInterval, testPollerInterval}, run.sleeps)
@@ -880,7 +736,6 @@ func TestPollerRunLongPollEnd(t *testing.T) {
 	}
 }
 
-// TestPollerRunMaxEvents has the 'maxEvents' of the requests of the loop.
 func TestPollerRunMaxEvents(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -909,7 +764,6 @@ func TestPollerRunMaxEvents(t *testing.T) {
 
 						assert.ErrorIs(t, run.run(t), context.Canceled)
 
-						// RFC 8936 Section 2.2: the Transmitter returns no more SETs than the 'maxEvents'.
 						calls := p.received()
 
 						require.Len(t, calls, 1)
@@ -921,7 +775,6 @@ func TestPollerRunMaxEvents(t *testing.T) {
 	}
 }
 
-// TestPollerRunRepeats has the pacing of the loop when the Transmitter delivers SETs received before.
 func TestPollerRunRepeats(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -929,7 +782,6 @@ func TestPollerRunRepeats(t *testing.T) {
 				p := newTestStorePoll(t, st)
 				run := newTestPollerRun(p)
 
-				// The Transmitter delivers the same SET again whatever is acknowledged, and says it has more.
 				for range 6 {
 					p.respond(true, "jti-1", p.sessionRevoked(t, "jti-1"))
 				}
@@ -944,7 +796,6 @@ func TestPollerRunRepeats(t *testing.T) {
 
 				ack := `{"ack":["jti-1"]}`
 
-				// The first repeat is followed at once to acknowledge it, and each one after it waits.
 				requireTestPollBodies(t, p.received(), `{}`, ack, ack, ack, `{"maxEvents":0,"returnImmediately":true,"ack":["jti-1"]}`)
 
 				assert.Equal(t, []time.Duration{testPollerInterval, testPollerInterval}, run.sleeps)
@@ -956,7 +807,6 @@ func TestPollerRunRepeats(t *testing.T) {
 				p := newTestStorePoll(t, st)
 				run := newTestPollerRun(p)
 
-				// A repeat between two SETs which are new does not make the Poller wait.
 				p.respond(true, "jti-1", p.sessionRevoked(t, "jti-1"))
 				p.respond(true, "jti-1", p.sessionRevoked(t, "jti-1"))
 				p.respond(true, "jti-2", p.sessionRevoked(t, "jti-2"))
@@ -979,7 +829,6 @@ func TestPollerRunRepeats(t *testing.T) {
 	}
 }
 
-// TestPollerRunUnheldLongPoll has the long polls a 504 ends without the request having been held.
 func TestPollerRunUnheldLongPoll(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -989,7 +838,6 @@ func TestPollerRunUnheldLongPoll(t *testing.T) {
 
 				p.respond(false, "jti-1", p.sessionRevoked(t, "jti-1"))
 
-				// The 504 is answered at once, time after time, so the request is not held as a long poll is.
 				p.hook = func(w http.ResponseWriter, _ *http.Request, n int) (handled bool) {
 					if n >= 2 && n <= 8 {
 						w.WriteHeader(http.StatusGatewayTimeout)
@@ -1006,8 +854,6 @@ func TestPollerRunUnheldLongPoll(t *testing.T) {
 
 				assert.ErrorIs(t, run.run(t), context.Canceled)
 
-				// The first three are the end of a long poll. Each one after them is a failure, which waits the
-				// longer of the interval and the backoff, and the response which follows starts over.
 				assert.Equal(t, seconds(7, 7, 7, 7, 7, 7, 8, 7, 7, 7), run.sleeps)
 				assert.Equal(t, seconds(7, 7, 7, 8), run.delays)
 				require.Len(t, run.failures, 4)
@@ -1017,7 +863,6 @@ func TestPollerRunUnheldLongPoll(t *testing.T) {
 				require.ErrorAs(t, run.failures[0], &terr)
 				assert.Equal(t, http.StatusGatewayTimeout, terr.Status)
 
-				// The Ack is sent again with each request until one is answered.
 				calls := p.received()
 
 				require.GreaterOrEqual(t, len(calls), 9)
@@ -1033,7 +878,6 @@ func TestPollerRunUnheldLongPoll(t *testing.T) {
 
 				run.poller.Interval = 20 * time.Millisecond
 
-				// Every third 504 is answered after the request was held for longer than the interval.
 				p.hook = func(w http.ResponseWriter, _ *http.Request, n int) (handled bool) {
 					if n%3 == 0 {
 						time.Sleep(60 * time.Millisecond)
@@ -1056,5 +900,119 @@ func TestPollerRunUnheldLongPoll(t *testing.T) {
 				assert.Empty(t, run.failures)
 			})
 		})
+	}
+}
+
+type testPollerRun struct {
+	poller *ssfreceiver.Poller
+	cancel context.CancelFunc
+
+	mu       sync.Mutex
+	sleeps   []time.Duration
+	results  []*ssfreceiver.PollResult
+	failures []error
+	delays   []time.Duration
+
+	onResult  func(n int)
+	onSleep   func(n int)
+	onFailure func(n int)
+}
+
+func newTestPollerRun(p *testStorePoll) *testPollerRun {
+	run := &testPollerRun{}
+
+	run.poller = &ssfreceiver.Poller{
+		Receiver: p.receiver,
+		Issuer:   p.server.URL,
+		StreamID: testStreamID,
+		Interval: testPollerInterval,
+		Backoff:  ssfreceiver.PollBackoff{Min: testPollerBackoffMin, Max: testPollerBackoffMax},
+		Sleep: func(_ context.Context, d time.Duration) {
+			run.mu.Lock()
+			run.sleeps = append(run.sleeps, d)
+			n, hook := len(run.sleeps), run.onSleep
+			run.mu.Unlock()
+
+			if hook != nil {
+				hook(n)
+			}
+		},
+		Result: func(result *ssfreceiver.PollResult) {
+			run.mu.Lock()
+			run.results = append(run.results, result)
+			n, hook := len(run.results), run.onResult
+			run.mu.Unlock()
+
+			if hook != nil {
+				hook(n)
+			}
+		},
+		Failure: func(err error, delay time.Duration) {
+			run.mu.Lock()
+			run.failures = append(run.failures, err)
+			run.delays = append(run.delays, delay)
+			n, hook := len(run.failures), run.onFailure
+			run.mu.Unlock()
+
+			if hook != nil {
+				hook(n)
+			}
+		},
+	}
+
+	return run
+}
+
+func (run *testPollerRun) run(t *testing.T) (err error) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	ctx, run.cancel = context.WithCancel(ctx)
+	defer run.cancel()
+
+	done := make(chan error, 1)
+
+	go func() { done <- run.poller.Run(ctx) }()
+
+	select {
+	case err = <-done:
+		require.NotErrorIs(t, err, context.DeadlineExceeded)
+
+		return err
+	case <-time.After(time.Minute):
+		require.FailNow(t, "the poller did not return")
+
+		return nil
+	}
+}
+
+func seconds(values ...int) (durations []time.Duration) {
+	for _, value := range values {
+		durations = append(durations, time.Duration(value)*time.Second)
+	}
+
+	return durations
+}
+
+func requireTestPollBodies(t *testing.T, calls []testPollCall, expected ...string) {
+	t.Helper()
+
+	require.Len(t, calls, len(expected))
+
+	for i, call := range calls {
+		var body map[string]any
+
+		require.NoError(t, json.Unmarshal([]byte(expected[i]), &body))
+
+		if _, ok := body["maxEvents"]; !ok {
+			body["maxEvents"] = ssfreceiver.DefaultMaxPollSets
+		}
+
+		data, err := json.Marshal(body)
+		require.NoError(t, err)
+
+		assert.JSONEq(t, string(data), call.body, "the body of poll request %d", i+1)
 	}
 }

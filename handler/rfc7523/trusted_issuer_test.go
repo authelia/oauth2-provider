@@ -540,7 +540,7 @@ func TestHandlerStorageResults(t *testing.T) {
 				f.expectVerified(trusted)
 				f.mockStore.EXPECT().ResolveRFC7523Subject(f.ctx, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 					func(_ context.Context, client oauth2.Client, issuer *oauth2.RFC7523TrustedIssuer, kid string, claims map[string]any) (string, error) {
-						assert.True(f.t, client == nil) //nolint:testifylint // A typed nil must fail.
+						assert.True(f.t, client == nil) //nolint:testifylint
 						assert.Equal(f.t, "b", kid)
 						assert.Equal(f.t, "some_ro", claims[consts.ClaimSubject])
 						assert.Equal(f.t, &trusted, issuer)
@@ -693,8 +693,6 @@ func (s *stubJWKSFetcher) Resolve(_ context.Context, location string, ignoreCach
 	return s.jwks, nil
 }
 
-var _ oauth2jwt.JWKSFetcherStrategy = (*stubJWKSFetcher)(nil)
-
 type grantIssuerTokenType struct {
 	issuer string
 }
@@ -711,4 +709,7 @@ func (c grantIssuerTokenType) GetAuthorizationGrantIssuer(_ context.Context) (is
 	return c.issuer
 }
 
-var _ oauth2.AuthorizationGrantIssuerProvider = grantIssuerTokenType{}
+var (
+	_ oauth2jwt.JWKSFetcherStrategy           = (*stubJWKSFetcher)(nil)
+	_ oauth2.AuthorizationGrantIssuerProvider = grantIssuerTokenType{}
+)

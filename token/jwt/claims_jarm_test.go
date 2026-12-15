@@ -297,25 +297,3 @@ func TestJARMClaims_ToMapEdgeCases(t *testing.T) {
 		assert.False(t, ok)
 	})
 }
-
-var jarmClaims = &JARMClaims{
-	Issuer:         "authelia",
-	Audience:       []string{"tests"},
-	JTI:            "abcdef",
-	IssuedAt:       Now(),
-	ExpirationTime: NewNumericDate(time.Now().Add(time.Hour)),
-	Extra: map[string]any{
-		"foo": "bar",
-		"baz": "bar",
-	},
-}
-
-var jarmClaimsMap = map[string]any{
-	ClaimIssuer:         jwtClaims.Issuer,
-	ClaimAudience:       jwtClaims.Audience,
-	ClaimJWTID:          jwtClaims.JTI,
-	ClaimIssuedAt:       jwtClaims.IssuedAt.Unix(),
-	ClaimExpirationTime: jwtClaims.ExpiresAt.Unix(),
-	"foo":               jwtClaims.Extra["foo"],
-	"baz":               jwtClaims.Extra["baz"],
-}

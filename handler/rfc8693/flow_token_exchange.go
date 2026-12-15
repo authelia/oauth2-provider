@@ -1679,4 +1679,6 @@ func IsIssuable(t oauth2.RFC8693TokenType) bool {
 	return true
 }
 
-var _ oauth2.TokenEndpointHandler = (*TokenExchangeGrantHandler)(nil)
+var (
+	_ oauth2.TokenEndpointHandler = (*TokenExchangeGrantHandler)(nil)
+)

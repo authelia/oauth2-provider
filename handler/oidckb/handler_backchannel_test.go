@@ -82,8 +82,6 @@ func TestBackChannelKeyBinding(t *testing.T) {
 	}
 }
 
-// TestBackChannelKeyBindingIgnoresAnUnverifiedProof composes the handler without rfc9449.Handler: a DPoP header that
-// nothing verified must not satisfy the 'bound_key' scope.
 func TestBackChannelKeyBindingIgnoresAnUnverifiedProof(t *testing.T) {
 	config := &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: true}
 	config.BackChannelAuthenticationEndpointBindingHandlers.Append(&Handler{Config: config})

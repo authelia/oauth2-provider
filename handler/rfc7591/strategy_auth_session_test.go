@@ -22,11 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-type sessionBindingStore interface {
-	Storage
-	rfc9449.Storage
-}
-
 func TestAuthReadsTheSessionStateOfEverySessionType(t *testing.T) {
 	stores := map[string]func() sessionBindingStore{
 		"MemoryStore":          func() sessionBindingStore { return storage.NewMemoryStore() },
@@ -207,4 +202,9 @@ func TestAuthReadsThePolicyClaimOfEverySessionType(t *testing.T) {
 			})
 		}
 	}
+}
+
+type sessionBindingStore interface {
+	Storage
+	rfc9449.Storage
 }

@@ -30,11 +30,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	refreshOpenIDExchanger = "refresh-openid-exchanger"
-	refreshOpenIDSecret    = "foobarfoobarfoobarfoobarfoobar12"
-)
-
 func TestRefreshTokenFromAnExchangeRefreshesTheIDToken(t *testing.T) {
 	authTime := time.Now().Add(-time.Hour).Truncate(time.Second)
 

@@ -19,51 +19,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// testSubjectCall is an add or a remove of a subject of the stream.
-type testSubjectCall struct {
-	name     string
-	path     string
-	endpoint string
-	call     func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer, streamID string, subject *jwt.SubjectIdentifier) (err error)
-}
-
-func testSubjectCalls() []testSubjectCall {
-	return []testSubjectCall{
-		{
-			name:     "Add",
-			path:     testAddPath,
-			endpoint: "add_subject_endpoint",
-			call: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer, streamID string, subject *jwt.SubjectIdentifier) (err error) {
-				return receiver.AddSubject(ctx, issuer, streamID, subject, nil)
-			},
-		},
-		{
-			name:     "Remove",
-			path:     testRemovePath,
-			endpoint: "remove_subject_endpoint",
-			call: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer, streamID string, subject *jwt.SubjectIdentifier) (err error) {
-				return receiver.RemoveSubject(ctx, issuer, streamID, subject)
-			},
-		},
-	}
-}
-
-func newTestSubjectTransmitter(t *testing.T) *testStreamTransmitter {
-	t.Helper()
-
-	tx := newTestStreamTransmitter(t)
-
-	tx.metadata = map[string]any{"add_subject_endpoint": tx.URL + testAddPath, "remove_subject_endpoint": tx.URL + testRemovePath}
-
-	return tx
-}
-
-func testEmailSubject() *jwt.SubjectIdentifier {
-	return &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatEmail, Email: "example.user@example.com"}
-}
-
-const testEmailSubjectJSON = `{"format":"email","email":"example.user@example.com"}`
-
 func TestReceiverStreamSubjects(t *testing.T) {
 	for _, st := range testStores() {
 		for _, sc := range testSubjectCalls() {
@@ -115,7 +70,6 @@ func TestReceiverStreamSubjects(t *testing.T) {
 							assert.JSONEq(t, `{"stream_id":"`+testStreamID+`","subject":`+tc.body+`}`, call.body)
 							assert.Equal(t, []string{oauth2.ScopeSSFManage}, tx.requestedScopes())
 
-							// The subjects of a stream are not stored.
 							requireNoStreamRecords(t, receiver.Store, tx.URL)
 						})
 					}
@@ -130,7 +84,6 @@ func TestReceiverStreamSubjects(t *testing.T) {
 
 							require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
 
-							// The body of the response is not read as anything.
 							tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 								w.WriteHeader(status)
 
@@ -196,7 +149,6 @@ func TestReceiverStreamSubjects(t *testing.T) {
 								require.ErrorIs(t, err, tc.expected)
 							}
 
-							// A POST is not sent again.
 							assert.Len(t, tx.received(), 1)
 						})
 					}
@@ -223,9 +175,7 @@ func TestReceiverStreamSubjects(t *testing.T) {
 							}},
 							true,
 						},
-						// A format which is not defined has no members that are sent.
 						{"ShouldRejectFormatNotDefined", testStreamID, &jwt.SubjectIdentifier{Format: "catalog_item", Additional: map[string]any{"item_id": "1"}}, true},
-						// SSF Sections 3.3.1 and 8.1.3.1: a member that is not sent would widen the subject.
 						{"ShouldRejectAdditionalMember", testStreamID, &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatEmail, Email: "example.user@example.com", Additional: map[string]any{"workspace": "a"}}, false},
 						{
 							"ShouldRejectComplexWithAdditionalMember", testStreamID,
@@ -283,7 +233,6 @@ func TestReceiverStreamSubjects(t *testing.T) {
 				t.Run("ShouldReturnNotSupportedWithoutEndpoint", func(t *testing.T) {
 					tx := newTestSubjectTransmitter(t)
 
-					// SSF Section 7.1: the endpoint is optional. The other one does not stand in for it.
 					tx.metadata[sc.endpoint] = nil
 
 					receiver := tx.receiver(st)
@@ -308,10 +257,8 @@ func TestReceiverStreamSubjects(t *testing.T) {
 					assert.Empty(t, tx.received())
 					assert.Empty(t, tx.requestedScopes())
 
-					// It is refused before the metadata is requested, which this issuer has none of.
 					require.ErrorIs(t, sc.call(t.Context(), receiver, "http://tx.example.com", testStreamID, testEmailSubject()), ssfreceiver.ErrSubjectsImplicit)
 
-					// The subject is not looked at.
 					require.ErrorIs(t, sc.call(t.Context(), receiver, tx.URL, "", nil), ssfreceiver.ErrSubjectsImplicit)
 				})
 			})
@@ -355,7 +302,6 @@ func TestReceiverAddSubjectFollowsOnlyMembersOfFormat(t *testing.T) {
 
 	tx.answer(http.StatusOK, nil)
 
-	// The complex members of an email subject are not sent, so they are neither followed nor checked.
 	subject := testEmailSubject()
 	subject.User = subject
 	subject.Device = &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatOpaque, ID: "x", Additional: map[string]any{"region": "eu"}}
@@ -366,19 +312,6 @@ func TestReceiverAddSubjectFollowsOnlyMembersOfFormat(t *testing.T) {
 	assert.JSONEq(t, `{"stream_id":"`+testStreamID+`","subject":`+testEmailSubjectJSON+`}`, tx.received()[0].body)
 }
 
-func containsVerified(body string) (ok bool) {
-	var members map[string]json.RawMessage
-
-	if json.Unmarshal([]byte(body), &members) != nil {
-		return false
-	}
-
-	_, ok = members["verified"]
-
-	return ok
-}
-
-// TestReceiverInteroperabilityProfileSubjects has the subject half of the CAEP Interoperability Profile requirements.
 func TestReceiverInteroperabilityProfileSubjects(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -399,7 +332,6 @@ func TestReceiverInteroperabilityProfileSubjects(t *testing.T) {
 
 			tx.answer(http.StatusOK, nil)
 
-			// Profile Section 2.4.4: every subject is implicitly in the stream.
 			receiver.Config.EnforceCAEPInteroperabilityProfile = true
 
 			require.ErrorIs(t, tc.call(t.Context(), receiver, tx.URL), ssfreceiver.ErrSubjectsImplicit)
@@ -412,4 +344,58 @@ func TestReceiverInteroperabilityProfileSubjects(t *testing.T) {
 			assert.Len(t, tx.received(), 1)
 		})
 	}
+}
+
+type testSubjectCall struct {
+	name     string
+	path     string
+	endpoint string
+	call     func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer, streamID string, subject *jwt.SubjectIdentifier) (err error)
+}
+
+func testSubjectCalls() []testSubjectCall {
+	return []testSubjectCall{
+		{
+			name:     "Add",
+			path:     testAddPath,
+			endpoint: "add_subject_endpoint",
+			call: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer, streamID string, subject *jwt.SubjectIdentifier) (err error) {
+				return receiver.AddSubject(ctx, issuer, streamID, subject, nil)
+			},
+		},
+		{
+			name:     "Remove",
+			path:     testRemovePath,
+			endpoint: "remove_subject_endpoint",
+			call: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer, streamID string, subject *jwt.SubjectIdentifier) (err error) {
+				return receiver.RemoveSubject(ctx, issuer, streamID, subject)
+			},
+		},
+	}
+}
+
+func newTestSubjectTransmitter(t *testing.T) *testStreamTransmitter {
+	t.Helper()
+
+	tx := newTestStreamTransmitter(t)
+
+	tx.metadata = map[string]any{"add_subject_endpoint": tx.URL + testAddPath, "remove_subject_endpoint": tx.URL + testRemovePath}
+
+	return tx
+}
+
+func testEmailSubject() *jwt.SubjectIdentifier {
+	return &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatEmail, Email: "example.user@example.com"}
+}
+
+func containsVerified(body string) (ok bool) {
+	var members map[string]json.RawMessage
+
+	if json.Unmarshal([]byte(body), &members) != nil {
+		return false
+	}
+
+	_, ok = members["verified"]
+
+	return ok
 }

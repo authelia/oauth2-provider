@@ -70,9 +70,6 @@ func TestOIDCImplicitFlowPublicClientPKCE(t *testing.T) {
 				tc.setup(t)
 			}
 
-			// The store refuses a nonce or a PKCE code challenge a client used before, so each run uses new ones.
-			//
-			// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 			nonce := newTestNonce()
 			verifier := newTestNonce() + newTestNonce()
 			sum := sha256.Sum256([]byte(verifier))

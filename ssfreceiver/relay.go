@@ -23,32 +23,6 @@ import (
 // RelayTransactionMode is how the 'txn' of a relayed SET is derived.
 type RelayTransactionMode int
 
-const (
-	// RelayTransactionPerStream gives each stream its own 'txn', a keyed digest of the 'txn' of the event and the
-	// stream ID, and a keyed 'jti', so two Receivers can not correlate their subjects. It is the default and requires
-	// the Relay.TransactionKey.
-	//
-	// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-10.1
-	RelayTransactionPerStream RelayTransactionMode = iota
-
-	// RelayTransactionPropagate carries the 'txn' of the event unchanged to the stream, which lets the Receivers
-	// correlate the SETs of the event, and their subjects. The 'jti' is a digest without a key.
-	//
-	// See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-4.1.9
-	RelayTransactionPropagate
-)
-
-// DefaultRelayMarkerRetention is how long a relayed event is remembered when Relay.MarkerRetention is not positive.
-const DefaultRelayMarkerRetention = 30 * 24 * time.Hour
-
-// relayTransactionKeyBytes is the minimum length of the Relay.TransactionKey, the output length of HMAC-SHA-256.
-//
-// See: https://www.rfc-editor.org/rfc/rfc2104#section-3
-const relayTransactionKeyBytes = sha256.Size
-
-// relayIdentifierJTI is the first part of the keyed digest of a 'jti', which no keyed digest of a 'txn' has.
-const relayIdentifierJTI = "jti"
-
 // RelayIssuer issues the relayed SET of a stream. An oauth2.Provider is one.
 type RelayIssuer interface {
 	// GenerateSecurityEventToken returns a SET with the 'iss' and the 'aud' of the stream, signed with the key of

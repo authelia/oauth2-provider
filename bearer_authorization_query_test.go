@@ -17,7 +17,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// FAPI 2.0 Security Profile Section 5.3.4 and FAPI 1.0 Baseline Section 6.2.1.
 func TestValidateBearerAuthorizationURIQueryAccessToken(t *testing.T) {
 	const queryRejection = "An access token in the URI query is not accepted under the FAPI 2.0 Security Profile."
 
@@ -86,7 +85,6 @@ func TestValidateBearerAuthorizationURIQueryAccessToken(t *testing.T) {
 	}
 }
 
-// FAPI 2.0 Security Profile Section 5.3.4.
 func TestAccessTokenCredentialFromRequestFAPI2SecurityProfile(t *testing.T) {
 	testCases := []struct {
 		name     string

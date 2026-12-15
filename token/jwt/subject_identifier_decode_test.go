@@ -208,8 +208,6 @@ func TestSubjectIdentifierDecodeNesting(t *testing.T) {
 	})
 }
 
-// RFC 9493 Section 3.2.8 and SSF Section 3.3 bound the nesting, so the cost of decoding is linear in the size of the
-// input: twice the depth costs less than three times as much.
 func TestSubjectIdentifierDecodeNestingCost(t *testing.T) {
 	const depth = 1000
 

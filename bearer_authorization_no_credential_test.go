@@ -60,7 +60,6 @@ func TestProtectedResourceRequestWithoutCredential(t *testing.T) {
 
 	for _, ec := range endpoints {
 		t.Run(ec.name, func(t *testing.T) {
-			// RFC 6750 Section 3.1.
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
 					rw := ec.do(t, tc.dpop, tc.header)

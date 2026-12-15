@@ -79,7 +79,6 @@ func TestDefaultResponseModeHandlerJWTRedirectURIQuery(t *testing.T) {
 
 			query := location.Query()
 
-			// RFC 6749 Section 3.1.2: the query component of the redirection URI MUST be retained.
 			assert.Equal(t, "victim", query.Get("sub"))
 			assert.Equal(t, "bar", query.Get("foo"))
 			assert.Empty(t, query.Get(consts.FormParameterAuthorizationCode))
@@ -367,7 +366,6 @@ func TestDefaultResponseModeHandlerRedirectFragmentGuard(t *testing.T) {
 
 			location := rw.Header().Get(consts.HeaderLocation)
 
-			// RFC 9700 Section 4.1.3.
 			if tc.err {
 				assert.Contains(t, location, "?error=access_denied&")
 				assert.True(t, strings.HasSuffix(location, tc.expected))

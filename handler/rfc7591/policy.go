@@ -19,25 +19,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	policyMemberMaxRegistrations = "max_registrations"
-	policyMemberJWKS             = "jwks"
-	policyMemberScope            = "scope"
-
-	policyDefaultSigningAlg        = "RS256"
-	policyDefaultContentEncryption = "A128CBC-HS256"
-
-	policyRulePattern  = "pattern"
-	policyRuleOneOf    = "one_of"
-	policyRuleSubsetOf = "subset_of"
-)
-
-var (
-	policyStandardMembers = policyReflectStandardMembers()
-	policyMemberFields    = policyReflectMemberFields()
-	policyOmittedMembers  = policyOmissions()
-)
-
 type policyOmission func(metadata *oauth2.ClientRegistrationMetadata) (values []string, required bool)
 
 type policyRule struct {

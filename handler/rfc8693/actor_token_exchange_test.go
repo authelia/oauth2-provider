@@ -2,9 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// RFC 8693 §2.1 and Appendix A.2: an actor token issued to the requesting client is the ordinary delegation case,
-// whereas a subject token issued to it is a self-exchange and is refused.
-
 package rfc8693_test
 
 import (
@@ -27,7 +24,6 @@ import (
 	"authelia.com/provider/oauth2/token/hmac"
 )
 
-// §2.1: an actor token issued to the requesting client is accepted, unlike a subject token.
 func TestSpec_2_1_ActorToken_AccessTokenIssuedToRequestingClientIsAccepted(t *testing.T) {
 	cfg, store, strategy := newExchangeFixture(t)
 
@@ -53,7 +49,6 @@ func TestSpec_2_1_ActorToken_AccessTokenIssuedToRequestingClientIsAccepted(t *te
 	assert.Equal(t, subjectClient.GetID(), subject[consts.ClaimClientIdentifier])
 }
 
-// §2.1: likewise for a refresh token supplied as the 'actor_token'.
 func TestSpec_2_1_ActorToken_RefreshTokenIssuedToRequestingClientIsAccepted(t *testing.T) {
 	cfg, store, strategy := newExchangeFixture(t)
 
@@ -74,8 +69,6 @@ func TestSpec_2_1_ActorToken_RefreshTokenIssuedToRequestingClientIsAccepted(t *t
 	assert.Equal(t, client.GetID(), actor[consts.ClaimClientIdentifier])
 }
 
-// §2.2.2 'invalid_request': a refresh token supplied as the 'subject_token' by the client it was issued to is refused
-// unless that client opts in.
 func TestSpec_2_1_SubjectToken_RefreshTokenOfTheRequestingClientRequiresOptIn(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -285,7 +278,6 @@ func TestSpec_2_1_ActorToken_GrantedScopesDoNotConstrainRequestedScopes(t *testi
 	require.NoError(t, newAccessTokenTypeHandler(cfg, store, strategy).HandleTokenEndpointRequest(context.Background(), req))
 }
 
-// RFC 6749 §5.2 'invalid_scope': the subject token's granted scopes still bound the requested scopes.
 func TestSpec_2_4_Errors_SubjectTokenMissingRequestedScopeReturnsInvalidScope(t *testing.T) {
 	cfg, store, strategy := newExchangeFixture(t)
 
@@ -303,7 +295,6 @@ func TestSpec_2_4_Errors_SubjectTokenMissingRequestedScopeReturnsInvalidScope(t 
 	assert.ErrorIs(t, err, oauth2.ErrInvalidScope)
 }
 
-// §2.2.2: an expired subject or actor token is 'invalid_request'.
 func TestSpec_2_2_2_Errors_ExpiredTokenReturnsInvalidRequest(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -515,15 +506,12 @@ func newIssuedRequest(client oauth2.Client, subject string, scopes []string, key
 	return request
 }
 
-var fixtureAudience = []string{"my-client", "requester", "chaining-client", "exchange-client", "exchange-refresh-client"}
-
 func grantFixtureAudience(request *oauth2.AccessRequest) {
 	for _, audience := range fixtureAudience {
 		request.GrantAudience(audience)
 	}
 }
 
-// registerFixtureAudience permits the client the audiences grantFixtureAudience grants.
 func registerFixtureAudience(t *testing.T, client oauth2.Client) {
 	t.Helper()
 
@@ -571,11 +559,6 @@ func (c *documentListingClient) IsClientIDMetadataDocumentClient() bool { return
 
 func (c *documentListingClient) GetTokenExchangePermittedClientIDs() []string { return c.ids }
 
-var (
-	_ TokenExchangePermittedClientsClient = (*oauth2.DefaultRegisteredClient)(nil)
-	_ TokenExchangePermittedClientsClient = (*cimd.Client)(nil)
-)
-
 type documentRegisteredClient struct {
 	*oauth2.DefaultRegisteredClient
 }
@@ -587,3 +570,8 @@ type documentClient struct {
 }
 
 func (c *documentClient) IsClientIDMetadataDocumentClient() bool { return true }
+
+var (
+	_ TokenExchangePermittedClientsClient = (*oauth2.DefaultRegisteredClient)(nil)
+	_ TokenExchangePermittedClientsClient = (*cimd.Client)(nil)
+)

@@ -24,33 +24,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	testStatementIssuer      = "https://statements.example.com"
-	testStatementOtherIssuer = "https://other-statements.example.com"
-	testStatementKeyID       = "statement-1"
-	testStatementSoftwareID  = "4NRB1-0XZABZI9E6-5SM3R"
-	testMetadataClientName   = "client_name"
-	testMetadataSoftwareID   = "software_id"
-	testStatementNotAJWT     = "not-a-jwt"
-	testStatementRedirectURI = "https://client.example.com/cb"
-	testStatementClientName  = "From Statement"
-	testStatementVendorValue = "enabled"
-	testStatementVendorClaim = "https://statements.example.com/vendor_feature"
-
-	testStatementLargeNumberName = "https://client.example.com/large_number"
-	testStatementLargeNumber     = "9007199254740993"
-
-	testStatementUnapprovedReason = "The software statement issuer 'https://statements.example.com' is not approved."
-	testStatementNotSignedReason  = "is not a signed JWT"
-	testUnexpectedHS256Reason     = "unexpected signature algorithm 'HS256'"
-	testStatementInvalidTypReason = "token was signed with an invalid typ"
-	testStatementType             = consts.JSONWebTokenTypeSoftwareStatement
-
-	testStatementCustomType         = "ssa+jwt"
-	testStatementNoSoftwareIDReason = "the software statement does not have a 'software_id' claim"
-	testStatementUnchanged          = "Unchanged"
-)
-
 func TestApplySoftwareStatement(t *testing.T) {
 	fixture := newSoftwareStatementFixture(t)
 
@@ -504,7 +477,6 @@ func TestApplySoftwareStatementWithoutStatement(t *testing.T) {
 	assert.Equal(t, &oauth2.ClientRegistrationMetadata{ClientName: testStatementUnchanged}, metadata)
 }
 
-// FAPI 2.0 Security Profile §5.4.1: a JWT signed with an algorithm other than PS256, ES256 or EdDSA is not accepted.
 func TestApplySoftwareStatementFAPI2SecurityProfile(t *testing.T) {
 	rsaKey, ecKey := gen.MustRSAKey(), gen.MustES256Key()
 

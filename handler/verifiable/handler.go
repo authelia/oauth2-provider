@@ -14,11 +14,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	draftNonceField    = "c_nonce_draft_00"
-	draftNonceExpField = "c_nonce_expires_in_draft_00"
-)
-
 // Handler issues the nonce of the OpenID for Verifiable Credential Issuance flow at the token endpoint.
 type Handler struct {
 	Config interface {

@@ -101,10 +101,6 @@ func (s *DefaultIDTokenValidationStrategy) ValidateIDToken(ctx context.Context, 
 	return claims, nil
 }
 
-var (
-	_ TokenValidationStrategy = (*DefaultIDTokenValidationStrategy)(nil)
-)
-
 // validateIDTokenHint returns the subject of an 'id_token_hint': an ID Token previously issued by this authorization
 // server to the client, which may be expired.
 //
@@ -143,3 +139,7 @@ func validateIDTokenHint(ctx context.Context, strategy jwt.Strategy, config any,
 
 	return subject, nil
 }
+
+var (
+	_ TokenValidationStrategy = (*DefaultIDTokenValidationStrategy)(nil)
+)

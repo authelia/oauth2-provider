@@ -491,7 +491,6 @@ func TestDefaultClientRegistrationStrategyRoundTripsEveryMetadataField(t *testin
 
 	assert.Equal(t, in, out)
 
-	// RFC 7592 Section 2.2: an update carries every field returned by a read, so a read followed by an update is a no-op.
 	patched, err := strategy.PatchClient(ctx, client, nil, out)
 	require.NoError(t, err)
 

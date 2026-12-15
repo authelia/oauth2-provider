@@ -42,7 +42,6 @@ func TestWriteAccessError(t *testing.T) {
 			requester: nil,
 			code:      http.StatusInternalServerError,
 		},
-		// RFC 6749 Section 5.2.
 		{
 			name:      "ShouldWriteAccessDeniedAsBadRequest",
 			err:       errorsx.WithStack(ErrAccessDenied.WithHint("hint")),
@@ -252,7 +251,6 @@ func TestWriteAccessErrorDoesNotEmitDPoPNonceForOtherErrors(t *testing.T) {
 	assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
 }
 
-// RFC 9449 Section 8 and Section 8.2.
 func TestWriteAccessErrorDPoPNonceForMarkedErrors(t *testing.T) {
 	testCases := []struct {
 		name     string

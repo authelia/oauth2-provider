@@ -23,16 +23,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	fapi1BaselineDocument = "FAPI 1.0 Baseline"
-	fapi1AdvancedDocument = "FAPI 1.0 Advanced"
-
-	fapi1SectionAuthorizationServer = "5.2.2"
-	fapi1SectionProtectedResources  = "6.2.1"
-	fapi1SectionAlgorithms          = "8.6"
-	fapi1SectionEncryption          = "8.6.1"
-)
-
 // ApplyFAPI1SecurityProfile sets the options of config which the FAPI 1.0 profile requires of an authorization server,
 // and sets FAPI1SecurityProfile to it unless config is already held to a stricter one.
 //

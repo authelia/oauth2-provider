@@ -14,8 +14,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const slowDownIncrement = 5 * time.Second
-
 // DeviceCodeTokenHandler is a response handler for the Device Code introduced in the Device Authorize Grant
 // as defined in https://www.rfc-editor.org/rfc/rfc8628
 type DeviceCodeTokenHandler struct {

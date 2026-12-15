@@ -6,7 +6,6 @@ package rfc7591
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -18,15 +17,6 @@ import (
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
-)
-
-const (
-	policyHandlerKey      = "session:example"
-	policyHandlerOtherKey = "session:other"
-	policyHandlerRedirect = "https://a.apps.example.com/oauth/callback"
-	policyHandlerPattern  = "^https://[a-z0-9-]+\\.apps\\.example\\.com/oauth/callback$"
-
-	policyHintLimitReached = "The presented Client Registration Token has reached its registration limit."
 )
 
 func TestClientRegistrationHandlerPolicy(t *testing.T) {
@@ -55,7 +45,6 @@ func TestClientRegistrationHandlerPolicy(t *testing.T) {
 				assert.Zero(t, memory.ClientRegistrationCounts[policyHandlerKey])
 			})
 
-			// RFC 10027 Section 6.1.7.
 			t.Run("ShouldNotPermitACrossDeviceGrantTypeByPolicyAlone", func(t *testing.T) {
 				newRequest := func() *oauth2.ClientRegistrationRequest {
 					claim := policyHandlerExample(1)
@@ -493,10 +482,6 @@ type failingCountedStore struct {
 	*failingSessionStore
 	oauth2.ClientRegistrationCounterStorage
 }
-
-var errTestCreateClientFailed = errors.New("create client failed")
-
-var errTestDeleteClientFailed = errors.New("delete client failed")
 
 type undeletableStore struct {
 	*failingCountedStore

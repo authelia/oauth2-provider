@@ -896,7 +896,6 @@ func TestResolverReducesADocumentToWhatTheAuthorizationServerSupports(t *testing
 		deliveryMode  string
 		err           string
 	}{
-		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
 		{
 			name:     "ShouldSelectNoneWhenSelfSignedMutualTLSIsNotSupported",
 			document: `"token_endpoint_auth_methods_supported":["self_signed_tls_client_auth","none"],"jwks_uri":"https://client.example.com/jwks.json"`,
@@ -963,7 +962,6 @@ func TestResolverReducesADocumentToWhatTheAuthorizationServerSupports(t *testing
 			document: `"token_endpoint_auth_method":"tls_client_auth","tls_client_auth_subject_dn":"CN=client"`,
 			err:      "'token_endpoint_auth_method' member has the value 'tls_client_auth' which this authorization server does not support",
 		},
-		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
 		{
 			name: "ShouldKeepAGrantTypeNotPermittedForRegistration",
 			configure: func(_ *Config, as *oauth2.Config) {

@@ -83,13 +83,6 @@ func normalizePath(scheme, raw string, authority bool) string {
 	return path
 }
 
-var defaultPorts = map[string]string{
-	"ftp":              "21",
-	consts.SchemeHTTP:  "80",
-	consts.SchemeHTTPS: "443",
-	"ldap":             "389",
-}
-
 func normalizeHost(scheme, host string) string {
 	name, port := splitHostPort(host)
 
@@ -176,8 +169,6 @@ func rawPath(u *url.URL) string {
 
 	return u.EscapedPath()
 }
-
-const upperhex = "0123456789ABCDEF"
 
 func normalizePercentEncoding(s, extra string) string {
 	var b strings.Builder

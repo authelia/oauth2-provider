@@ -20,8 +20,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const fapiCIBATestErrPush = "FAPI-CIBA Profile Section 4.1.1: the push token delivery mode must not be supported"
-
 func TestApplyFAPICIBAProfile(t *testing.T) {
 	testCases := []struct {
 		name     string

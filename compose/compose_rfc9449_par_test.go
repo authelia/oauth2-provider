@@ -162,7 +162,6 @@ func TestPARDPoPProofRejections(t *testing.T) {
 }
 
 func TestPARDPoPWithoutStrategy(t *testing.T) {
-	// RFC 9449 Section 10.1.
 	t.Run("ShouldRejectProof", func(t *testing.T) {
 		provider, _, config := newPARProvider(t, false)
 

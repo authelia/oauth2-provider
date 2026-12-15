@@ -509,5 +509,3 @@ func signProofNoneRaw(t *testing.T, key *jose.JSONWebKey, typ string, claims map
 
 	return base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload) + "."
 }
-
-var testAlgs = []jose.SignatureAlgorithm{jose.ES256}

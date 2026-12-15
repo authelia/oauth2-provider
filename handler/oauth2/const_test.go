@@ -190,3 +190,5 @@ var jwtExpiredCase = func(tokenType oauth2.TokenType, now time.Time) *oauth2.Req
 
 	return r
 }
+
+const joinCode = "join-code"

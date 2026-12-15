@@ -120,7 +120,6 @@ func TestIDTokenSubjectExchangeOptIn(t *testing.T) {
 				return
 			}
 
-			// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2.2
 			assert.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 			assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), hint)
 			assert.Nil(t, session.GetSubjectToken())

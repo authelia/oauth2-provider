@@ -19,8 +19,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const ssfInteroperabilityProfileSignatureBytes = 2048 / 8
-
 // DefaultSecurityEventTokenStrategy signs a Security Event Token with the issuer key through a jwt.Strategy, setting
 // the 'typ' header to 'secevent+jwt'. Claims that are nil or that fail SecurityEventTokenClaims.Valid are not signed and
 // give ErrServerError.

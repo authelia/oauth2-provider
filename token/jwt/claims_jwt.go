@@ -21,17 +21,6 @@ import (
 // JWTScopeFieldEnum is the enum for different types of scope encoding.
 type JWTScopeFieldEnum int
 
-const (
-	// JWTScopeFieldUnset indicates the scope encoding is not set.
-	JWTScopeFieldUnset JWTScopeFieldEnum = iota
-	// JWTScopeFieldList encodes the scope as a list of strings.
-	JWTScopeFieldList
-	// JWTScopeFieldString encodes the scope as a single space delimited string.
-	JWTScopeFieldString
-	// JWTScopeFieldBoth encodes the scope as both a list and a string.
-	JWTScopeFieldBoth
-)
-
 // JWTClaimsDefaults holds default values applied to JWT claims when they are unset.
 type JWTClaimsDefaults struct {
 	ExpiresAt time.Time

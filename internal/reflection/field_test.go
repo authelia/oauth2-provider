@@ -97,9 +97,3 @@ type testStruct struct {
 	Exported   string
 	unexported string
 }
-
-const (
-	fieldExported = "Exported"
-	fieldValue    = "value"
-	errNonStruct  = "cannot use GetField on a non-struct interface"
-)

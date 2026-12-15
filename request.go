@@ -12,8 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"golang.org/x/text/language"
-
-	"authelia.com/provider/oauth2/internal/consts"
 )
 
 // Request is an implementation of Requester.
@@ -288,13 +286,6 @@ func (a *Request) Merge(request Requester) {
 	maps.Copy(a.Form, request.GetRequestForm())
 }
 
-var alwaysAllowedParameters = []string{
-	consts.FormParameterGrantType,
-	consts.FormParameterResponseType,
-	consts.FormParameterScope,
-	consts.FormParameterClientID,
-}
-
 // Sanitize returns a shallow copy of the request with its form values restricted to allowedParameters and a small set
 // of always-allowed parameters (grant_type, response_type, scope, client_id). It is used by handlers to scrub
 // credentials and other sensitive form fields before persisting the request to storage.
@@ -344,3 +335,7 @@ func deduplicateArguments(arguments Arguments) (deduplicated Arguments) {
 
 	return deduplicated
 }
+
+var (
+	_ GrantedRestorer = (*Request)(nil)
+)

@@ -1443,11 +1443,6 @@ func (h *serverFailureCodeHandler) DeviceCodeSignature(_ context.Context, code s
 	return code, nil
 }
 
-const (
-	serverFailureKeySetPath = "/secret/internal/path"
-	serverFailureKeySetHint = "The JSON Web Key Set of the client could not be retrieved."
-)
-
 func assertServerFailureKeySetNotDisclosed(t *testing.T, location string, err error, rw *httptest.ResponseRecorder, expected *RFC6749Error) {
 	t.Helper()
 
@@ -1573,8 +1568,6 @@ func (i *serverFailureIssuer) GetIssuerStrictJWK(_ context.Context, _, _, _ stri
 	return nil, i.err
 }
 
-// writtenStatus returns the status an error is written with for a request without the Authorization header, where an
-// 'invalid_client' error carries no challenge and so is answered with 400 rather than 401.
 func writtenStatus(rfc *RFC6749Error) int {
 	if rfc.ErrorField == "invalid_client" && rfc.CodeField == http.StatusUnauthorized {
 		return http.StatusBadRequest

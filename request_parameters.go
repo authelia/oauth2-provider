@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"slices"
 
-	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -60,62 +59,3 @@ func validateRequestParametersNotRepeated(form url.Values, parameters []string) 
 
 	return nil
 }
-
-var authorizeRedirectRequestParameters = []string{
-	consts.FormParameterClientID,
-	consts.FormParameterRedirectURI,
-	consts.FormParameterResponseType,
-	consts.FormParameterResponseMode,
-	consts.FormParameterState,
-	consts.FormParameterRequest,
-	consts.FormParameterRequestURI,
-}
-
-var singleValuedRequestParameters = append(append([]string{}, authorizeRedirectRequestParameters...),
-	consts.FormParameterScope,
-	consts.FormParameterNonce,
-	consts.FormParameterCodeChallenge,
-	consts.FormParameterCodeChallengeMethod,
-	consts.FormParameterClaims,
-	consts.FormParameterAuthorizationDetails,
-	consts.FormParameterRegistration,
-	consts.FormParameterPrompt,
-	consts.FormParameterMaximumAge,
-	consts.FormParameterDisplay,
-	consts.FormParameterUILocales,
-	consts.FormParameterAuthenticationContextClassReferenceValues,
-	consts.FormParameterIDTokenHint,
-	consts.FormParameterDPoPJKT,
-	consts.FormParameterGrantType,
-	consts.FormParameterAuthorizationCode,
-	consts.FormParameterCodeVerifier,
-	consts.FormParameterRefreshToken,
-	consts.FormParameterUsername,
-	consts.FormParameterPassword,
-	consts.FormParameterAssertion,
-	consts.FormParameterClientSecret,
-	consts.FormParameterClientAssertion,
-	consts.FormParameterClientAssertionType,
-	consts.FormParameterDeviceCode,
-	consts.FormParameterUserCode,
-	consts.FormParameterSubjectToken,
-	consts.FormParameterSubjectTokenType,
-	consts.FormParameterActorToken,
-	consts.FormParameterActorTokenType,
-	consts.FormParameterRequestedTokenType,
-	consts.FormParameterRequestContext,
-	consts.FormParameterRequestDetails,
-	consts.FormParameterToken,
-	consts.FormParameterTokenTypeHint,
-	consts.FormParameterAccessToken,
-	consts.FormParameterAuthReqID,
-	consts.FormParameterLoginHint,
-	consts.FormParameterLoginHintToken,
-	consts.FormParameterBindingMessage,
-	consts.FormParameterRequestedExpiry,
-	consts.FormParameterClientNotificationToken,
-	consts.FormParameterLogoutHint,
-	consts.FormParameterPostLogoutRedirectURI,
-	consts.FormParameterGrantManagementAction,
-	consts.FormParameterGrantID,
-)

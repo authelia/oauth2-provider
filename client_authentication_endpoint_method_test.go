@@ -108,7 +108,6 @@ func TestEndpointClientAuthStrategyFallsBackToTheTokenEndpoint(t *testing.T) {
 			method:   consts.ClientAuthMethodPrivateKeyJWT,
 		},
 		{
-			// RFC 7009 Section 2.1.
 			name: "ShouldAuthenticatePublicClientAtRevocation",
 			client: &DefaultJARClient{
 				DefaultClient:           &DefaultClient{ID: "test", Public: true},

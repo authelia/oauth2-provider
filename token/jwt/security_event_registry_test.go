@@ -5,7 +5,6 @@
 package jwt
 
 import (
-	"errors"
 	"reflect"
 	"testing"
 
@@ -127,11 +126,6 @@ func TestRegisterSecurityEventTypes(t *testing.T) {
 		assert.ErrorIs(t, vErr.Inner, errRegisteredSubject)
 	})
 }
-
-var (
-	errRegisteredLevel   = errors.New("the level is not valid")
-	errRegisteredSubject = errors.New("the subject must be an email")
-)
 
 type registeredEvent struct {
 	Level string `json:"level"`

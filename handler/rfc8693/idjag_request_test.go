@@ -34,7 +34,6 @@ func TestIDJAGRequestGrantHandler(t *testing.T) {
 		{name: "ShouldAcceptARefreshToken", subjectTokenType: consts.TokenTypeRFC8693RefreshToken, audience: idjagAudience},
 		{name: "ShouldRejectAnAccessTokenSubject", subjectTokenType: consts.TokenTypeRFC8693AccessToken, err: oauth2.ErrInvalidRequest},
 		{name: "ShouldRejectAnIDJAG", subjectTokenType: consts.TokenTypeRFC8693IDJAG, err: oauth2.ErrInvalidRequest},
-		// Section 4.3.3: the subject token is one the IdP issued for that purpose.
 		{name: "ShouldRejectACustomJWTSubject", subjectTokenType: idjagSubjectType, audience: idjagAudience, err: oauth2.ErrInvalidRequest},
 	}
 
@@ -73,7 +72,6 @@ func TestIDJAGRequestGrantHandler(t *testing.T) {
 	}
 }
 
-// Section 4.3.3: the IdP MUST respond to more than one audience value with invalid_request.
 func TestIDJAGRequestRejectsMultipleAudiences(t *testing.T) {
 	cfg := newIDJAGSpecConfig(t)
 	store := storage.NewExampleStore()
@@ -88,7 +86,6 @@ func TestIDJAGRequestRejectsMultipleAudiences(t *testing.T) {
 	require.ErrorIs(t, runGrantHandler(t, cfg, request), oauth2.ErrInvalidRequest)
 }
 
-// Section 4.3.3: the IdP MUST reject a request without client authentication with invalid_client.
 func TestIDJAGRequestRejectsAPublicClient(t *testing.T) {
 	cfg := newIDJAGSpecConfig(t)
 
@@ -148,30 +145,25 @@ func TestIDJAGRequestRefreshTokenSubject(t *testing.T) {
 		narrow             func(client *oauth2.DefaultClient)
 		err                error
 	}{
-		// Section 4.3.3: the refresh token is bound to the authenticated client.
 		{name: "ShouldAcceptTheRequestersRefreshToken", owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience},
 		{name: "ShouldRejectAnotherClientsRefreshToken", owner: idjagOtherOwner, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, err: oauth2.ErrInvalidRequest},
-		// Section 4.3.3: the scopes have the meaning of the Resource Authorization Server unless the audience is this server.
 		{name: "ShouldAcceptAScopeNotGrantedForAnotherServer", owner: idjagClientID, grantedScopes: []string{idjagOtherScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience},
 		{name: "ShouldAcceptAScopeNotRegisteredForAnotherServer", owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, narrow: func(client *oauth2.DefaultClient) { client.Scopes = []string{idjagOtherScope} }},
 		{name: "ShouldAcceptAScopeSubset", owner: idjagClientID, grantedScopes: []string{idjagScope, idjagOtherScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience},
 		{name: "ShouldAcceptNoScope", owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, requestedAudience: idjagAudience},
 		{name: "ShouldRejectAScopeNotGranted", own: true, owner: idjagClientID, grantedScopes: []string{idjagOtherScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, err: oauth2.ErrInvalidScope},
 		{name: "ShouldRejectAScopeOutsideAPartialGrant", own: true, owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope, idjagOtherScope}, requestedAudience: idjagAudience, err: oauth2.ErrInvalidScope},
-		// Section 4.3.3: the relationship governs the audience and resources of another server.
 		{name: "ShouldAcceptAnAudienceNotGrantedForAnotherServer", owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagOtherAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience},
 		{name: "ShouldAcceptAnAudienceWhenNoneWasGrantedForAnotherServer", owner: idjagClientID, grantedScopes: []string{idjagScope}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience},
 		{name: "ShouldAcceptAnAudienceNotRegisteredForAnotherServer", owner: idjagClientID, grantedScopes: []string{idjagScope}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, narrow: func(client *oauth2.DefaultClient) { client.Audience = nil }},
 		{name: "ShouldAcceptAResourceNotGrantedForAnotherServer", owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedResources: []string{idjagOtherResource}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, requestedResources: []string{idjagResource}},
 		{name: "ShouldAcceptAResourceWhenNoneWasGrantedForAnotherServer", owner: idjagClientID, grantedScopes: []string{idjagScope}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, requestedResources: []string{idjagResource}},
 		{name: "ShouldAcceptAResourceNotRegisteredForAnotherServer", owner: idjagClientID, grantedScopes: []string{idjagScope}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, requestedResources: []string{idjagResource}, narrow: func(client *oauth2.DefaultClient) { client.Resource = nil }},
-		// Section 4.3.4.3: this server is recognized, so an audience the client may not use is denied.
 		{name: "ShouldRejectAnAudienceNotGranted", own: true, owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagOtherAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, err: oauth2.ErrAccessDenied},
 		{name: "ShouldRejectAnAudienceWhenNoneWasGranted", own: true, owner: idjagClientID, grantedScopes: []string{idjagScope}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, err: oauth2.ErrAccessDenied},
 		{name: "ShouldAcceptAGrantedResource", owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, grantedResources: []string{idjagResource, idjagOtherResource}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, requestedResources: []string{idjagResource}},
 		{name: "ShouldRejectAResourceNotGranted", own: true, owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, grantedResources: []string{idjagOtherResource}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, requestedResources: []string{idjagResource}, err: oauth2.ErrInvalidTarget},
 		{name: "ShouldRejectAResourceWhenNoneWasGranted", own: true, owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, requestedResources: []string{idjagResource}, err: oauth2.ErrInvalidTarget},
-		// Section 4.3.3: the refresh token is validated as for a refresh_token grant, against the current registration.
 		{name: "ShouldRejectAScopeRemovedFromTheClient", own: true, owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, narrow: func(client *oauth2.DefaultClient) { client.Scopes = []string{idjagOtherScope} }, err: oauth2.ErrInvalidScope},
 		{name: "ShouldRejectAnAudienceRemovedFromTheClient", own: true, owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, narrow: func(client *oauth2.DefaultClient) { client.Audience = []string{idjagResource} }, err: oauth2.ErrAccessDenied},
 		{name: "ShouldRejectAResourceRemovedFromTheClient", own: true, owner: idjagClientID, grantedScopes: []string{idjagScope}, grantedAudience: []string{idjagAudience}, grantedResources: []string{idjagResource}, requestedScopes: []string{idjagScope}, requestedAudience: idjagAudience, requestedResources: []string{idjagResource}, narrow: func(client *oauth2.DefaultClient) { client.Resource = nil }, err: oauth2.ErrInvalidTarget},
@@ -296,7 +288,6 @@ func TestIDJAGRequestRefreshTokenSubjectAuthorizationDetails(t *testing.T) {
 		own       bool
 		err       error
 	}{
-		// Section 4.3.3: the requested details remain within the authorization context of the refresh token.
 		{name: "ShouldAcceptContainedDetails", own: true, granted: oauth2.AuthorizationDetails{both}, requested: oauth2.AuthorizationDetails{status}},
 		{name: "ShouldAcceptNoDetails", granted: oauth2.AuthorizationDetails{both}},
 		{name: "ShouldAcceptNoDetailsWhenNoneWereGranted"},
@@ -420,7 +411,6 @@ func TestIDJAGRequestRefreshTokenAuthenticationContext(t *testing.T) {
 		login     *jwt.IDTokenClaims
 		expected  map[string]any
 	}{
-		// Section 4.3.3: the claims are assembled as for an Identity Assertion issued at a token request.
 		{name: "ShouldCarryTheAuthenticationContextIntoAnIDJAG", owner: idjagClientID, requested: consts.TokenTypeRFC8693IDJAG, login: login, expected: map[string]any{consts.ClaimAuthenticationTime: authTime.Unix(), consts.ClaimAuthenticationContextClassReference: idjagACR, consts.ClaimAuthenticationMethodsReference: []string{idjagAMR}}},
 		{name: "ShouldCarryOnlyThePresentAuthenticationContext", owner: idjagClientID, requested: consts.TokenTypeRFC8693IDJAG, login: &jwt.IDTokenClaims{Subject: idjagSubject, AuthenticationContextClassReference: idjagACR}, expected: map[string]any{consts.ClaimAuthenticationContextClassReference: idjagACR}},
 		{name: "ShouldOmitAnAuthenticationContextTheLoginLacks", owner: idjagClientID, requested: consts.TokenTypeRFC8693IDJAG, login: &jwt.IDTokenClaims{Subject: idjagSubject}},
@@ -512,7 +502,6 @@ func TestIDJAGRequestOtherExchangesAreRestrictedToTheRefreshTokenGrant(t *testin
 			request.RequestedAudience = oauth2.Arguments{idjagAudience}
 			request.RequestedResource = oauth2.Arguments{idjagResource}
 
-			// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
 			assert.ErrorIs(t, handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrInvalidTarget)
 		})
 	}
@@ -552,7 +541,6 @@ func TestIDJAGCustomJWTSubjectRejected(t *testing.T) {
 	}, jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: consts.JSONWebTokenTypeIDJAG}}))
 	require.NoError(t, err)
 
-	// Section 4.3.3: an ID-JAG is never an exchange input.
 	request := newExchangeRequest(t, store.Clients[idjagClientID], newSpecSession(idjagSubject), url.Values{
 		consts.FormParameterSubjectToken:       {token},
 		consts.FormParameterSubjectTokenType:   {idjagSubjectType},

@@ -94,7 +94,6 @@ func TestRefreshTokenSubjectExchangeKeepsTheGrantSession(t *testing.T) {
 
 				require.NotEmpty(t, refresh)
 
-				// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
 				issued, err := f.store.GetRefreshTokenSession(t.Context(), f.strategy.RefreshTokenSignature(t.Context(), refresh), NewDefaultSession())
 				require.NoError(t, err)
 
@@ -110,7 +109,6 @@ func TestRefreshTokenSubjectExchangeKeepsTheGrantSession(t *testing.T) {
 				assert.WithinDuration(t, request.GetSession().GetExpiresAt(oauth2.RefreshToken), replacement.GetExpiresAt(oauth2.RefreshToken), time.Second)
 				assert.False(t, replacement.GetExpiresAt(oauth2.RefreshToken).After(granted.GetExpiresAt(oauth2.RefreshToken)))
 
-				// See: https://datatracker.ietf.org/doc/html/rfc8693#section-4.1
 				if tc.actor {
 					assert.Equal(t, act, replacement.AccessTokenClaimsMap()[consts.ClaimActor])
 					assert.Equal(t, act, replacement.Claims.Extra[consts.ClaimActor])
@@ -160,7 +158,6 @@ func TestRefreshTokenSubjectExchangeKeepsTheActorWhenTheGrantSessionCannotRecord
 			replacement, ok := issued.GetSession().(Session)
 			require.True(t, ok)
 
-			// See: https://datatracker.ietf.org/doc/html/rfc8693#section-4.1
 			assert.Equal(t, act, replacement.AccessTokenClaimsMap()[consts.ClaimActor])
 		})
 	}

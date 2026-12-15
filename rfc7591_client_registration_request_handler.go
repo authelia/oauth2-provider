@@ -17,15 +17,7 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	// DebugRFC7591ConfigMissing is the debug message returned when no RFC 7591 client registration endpoint auth
-	// strategy is configured.
-	DebugRFC7591ConfigMissing = "'RFC7591ClientRegistrationConfigProvider' not implemented"
-)
-
-// maxClientRegistrationRequestBodyBytes bounds the size of the JSON request body read at the client registration
-// (RFC 7591) and client configuration (RFC 7592) endpoints, both of which read it before the caller is authenticated.
-const maxClientRegistrationRequestBodyBytes = 1 << 20 // 1 MiB.
+// 1 MiB.
 
 // NewRFC7591ClientRegistrationRequest validates the request and produces a ClientRegistrationRequester that can be
 // passed to NewRFC7591ClientRegistrationResponse.

@@ -46,7 +46,6 @@ func TestIsTxnTokenType(t *testing.T) {
 	}
 }
 
-// §13.12: a Txn-Token is not a client assertion.
 func TestTxnTokenIsNotAcceptedAsClientAssertion(t *testing.T) {
 	const (
 		clientID = "workload"

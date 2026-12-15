@@ -246,4 +246,6 @@ func (p *PARCTestClient) GetPushedAuthorizeContextLifespan() (lifespan time.Dura
 	return p.lifespan
 }
 
-var _ oauth2.PushedAuthorizationRequestClient = (*PARCTestClient)(nil)
+var (
+	_ oauth2.PushedAuthorizationRequestClient = (*PARCTestClient)(nil)
+)

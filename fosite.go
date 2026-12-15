@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// MinParameterEntropy is the default minimum length of the state and nonce parameters.
-const MinParameterEntropy = 8
-
 // ResponseModeHandlers is a list of ResponseModeHandler.
 type ResponseModeHandlers []ResponseModeHandler
 

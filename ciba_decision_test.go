@@ -24,60 +24,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-type cibaDecisionTestStore interface {
-	ciba.Storage
-	oauth2.Storage
-}
-
-var cibaDecisionTestStores = []struct {
-	name string
-	new  func() cibaDecisionTestStore
-}{
-	{"MemoryStore", func() cibaDecisionTestStore { return storage.NewMemoryStore() }},
-	{"HydratingMemoryStore", func() cibaDecisionTestStore { return storage.NewHydratingMemoryStore() }},
-}
-
-const cibaDecisionTestRequestID = "request-id"
-
-func newCIBADecisionTestProvider(store cibaDecisionTestStore) (provider *oauth2.Fosite) {
-	config := &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}
-
-	strategy := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
-
-	config.BackChannelAuthenticationEndpointHandlers.Append(&ciba.EndpointHandler{Strategy: strategy, Storage: store, Config: config})
-	config.BackChannelAuthenticationDecisionHandlers.Append(&ciba.DecisionHandler{Strategy: strategy, Storage: store, Config: config})
-
-	return &oauth2.Fosite{Store: store, Config: config}
-}
-
-func newCIBADecisionTestRequest(session oauth2.Session) (request *oauth2.BackChannelAuthenticationRequest) {
-	request = oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID(cibaDecisionTestRequestID)
-	request.DeliveryMode = consts.CIBAModePoll
-	request.Client = &oauth2.DefaultClient{ID: "client"}
-	request.Session = session
-	request.RequestedScope = oauth2.Arguments{consts.ScopeOpenID, "profile", "email"}
-	request.RequestedAudience = oauth2.Arguments{"https://api.example.com", "https://other.example.com"}
-	request.SetRequestedAuthorizationDetails(oauth2.AuthorizationDetails{{Type: "payment", Actions: []string{"read", "write"}}})
-
-	return request
-}
-
-func newCIBADecisionTestSession(subject string) (session *openid.DefaultSession) {
-	session = openid.NewDefaultSession()
-	session.Subject = subject
-	session.Claims.Subject = subject
-
-	return session
-}
-
-func createCIBADecisionTestRequest(t *testing.T, provider *oauth2.Fosite, request *oauth2.BackChannelAuthenticationRequest) {
-	t.Helper()
-
-	_, err := provider.NewBackChannelAuthenticationResponse(t.Context(), request)
-	require.NoError(t, err)
-}
-
 func TestApproveCarriesBackchannelState(t *testing.T) {
 	const (
 		jkt       = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
@@ -851,35 +797,6 @@ func TestApproveAMergedGrantWithAWrappedRequest(t *testing.T) {
 	}
 }
 
-type cibaStructWrapperTestRequest struct {
-	*oauth2.BackChannelAuthenticationRequest
-}
-
-type cibaInterfaceWrapperTestRequest struct {
-	oauth2.BackChannelAuthenticationRequester
-}
-
-type cibaWideningTestDecisionHandler struct {
-	err   error
-	calls int
-}
-
-func (h *cibaWideningTestDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, request oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
-	h.calls++
-
-	request.GrantScope("unrequested")
-	request.GrantAudience("https://unrequested.example.com")
-	request.GrantResource("https://unrequested.example.com")
-	request.SetGrantedAuthorizationDetails(append(request.GetGrantedAuthorizationDetails(), oauth2.AuthorizationDetail{Type: "unrequested"}))
-
-	return h.err
-}
-
-// cibaUnboundTestSession is an oauth2.Session which carries neither a DPoP nor a certificate binding.
-type cibaUnboundTestSession struct {
-	oauth2.Session
-}
-
 func TestApproveRejectsASessionWhichCannotCarryTheBinding(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -936,4 +853,76 @@ func TestApproveRejectsASessionWhichCannotCarryTheBinding(t *testing.T) {
 			}
 		})
 	}
+}
+
+type cibaDecisionTestStore interface {
+	ciba.Storage
+	oauth2.Storage
+}
+
+func newCIBADecisionTestProvider(store cibaDecisionTestStore) (provider *oauth2.Fosite) {
+	config := &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}
+
+	strategy := hoauth2.NewHMACCoreStrategy(config, "authelia_%s_")
+
+	config.BackChannelAuthenticationEndpointHandlers.Append(&ciba.EndpointHandler{Strategy: strategy, Storage: store, Config: config})
+	config.BackChannelAuthenticationDecisionHandlers.Append(&ciba.DecisionHandler{Strategy: strategy, Storage: store, Config: config})
+
+	return &oauth2.Fosite{Store: store, Config: config}
+}
+
+func newCIBADecisionTestRequest(session oauth2.Session) (request *oauth2.BackChannelAuthenticationRequest) {
+	request = oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID(cibaDecisionTestRequestID)
+	request.DeliveryMode = consts.CIBAModePoll
+	request.Client = &oauth2.DefaultClient{ID: "client"}
+	request.Session = session
+	request.RequestedScope = oauth2.Arguments{consts.ScopeOpenID, "profile", "email"}
+	request.RequestedAudience = oauth2.Arguments{"https://api.example.com", "https://other.example.com"}
+	request.SetRequestedAuthorizationDetails(oauth2.AuthorizationDetails{{Type: "payment", Actions: []string{"read", "write"}}})
+
+	return request
+}
+
+func newCIBADecisionTestSession(subject string) (session *openid.DefaultSession) {
+	session = openid.NewDefaultSession()
+	session.Subject = subject
+	session.Claims.Subject = subject
+
+	return session
+}
+
+func createCIBADecisionTestRequest(t *testing.T, provider *oauth2.Fosite, request *oauth2.BackChannelAuthenticationRequest) {
+	t.Helper()
+
+	_, err := provider.NewBackChannelAuthenticationResponse(t.Context(), request)
+	require.NoError(t, err)
+}
+
+type cibaStructWrapperTestRequest struct {
+	*oauth2.BackChannelAuthenticationRequest
+}
+
+type cibaInterfaceWrapperTestRequest struct {
+	oauth2.BackChannelAuthenticationRequester
+}
+
+type cibaWideningTestDecisionHandler struct {
+	err   error
+	calls int
+}
+
+func (h *cibaWideningTestDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, request oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
+	h.calls++
+
+	request.GrantScope("unrequested")
+	request.GrantAudience("https://unrequested.example.com")
+	request.GrantResource("https://unrequested.example.com")
+	request.SetGrantedAuthorizationDetails(append(request.GetGrantedAuthorizationDetails(), oauth2.AuthorizationDetail{Type: "unrequested"}))
+
+	return h.err
+}
+
+type cibaUnboundTestSession struct {
+	oauth2.Session
 }

@@ -39,12 +39,6 @@ type IdentityChainingHandler interface {
 	IdentityChainingRequestedTokenTypesSupported(ctx context.Context) (types []string)
 }
 
-// ErrDiscoveryOpenIDConnectNotRegistered is returned when the OpenID Provider Metadata is requested but no OpenID
-// Connect handler is registered.
-//
-// See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
-var ErrDiscoveryOpenIDConnectNotRegistered = errors.New("the openid provider metadata requires an OpenID Connect handler to be registered")
-
 type registrationTokenIntrospectorMarker interface {
 	IsRegistrationTokenIntrospector()
 }

@@ -202,23 +202,6 @@ func TestIdentityChaining(t *testing.T) {
 	}
 }
 
-const (
-	chainingClientA         = "chain-a"
-	chainingClientB         = "chain-b"
-	chainingClientOtherB    = "other-b"
-	chainingSubject         = "peter"
-	chainingSubjectB        = "b-peter"
-	chainingActor           = "https://svc.a.example"
-	chainingScope           = "photos"
-	chainingScopeAdmin      = "admin"
-	chainingGrantIssuerPath = "/grants"
-	chainingIntrospectPath  = "/introspect"
-	chainingError           = "error"
-
-	chainingErrorDescription  = "error_description"
-	chainingTrustingTokenType = "urn:example:token-type:trusting-jwt"
-)
-
 type chainingSession struct {
 	*oauth2.DefaultSession
 
@@ -251,8 +234,6 @@ func (s *chainingSession) Clone() oauth2.Session {
 
 	return cloned
 }
-
-var _ rfc7523.GrantClaimsSession = (*chainingSession)(nil)
 
 type chainingEnvironment struct {
 	a, b *httptest.Server
@@ -513,3 +494,7 @@ func postChaining(t *testing.T, endpoint, clientID string, form url.Values) (sta
 
 	return resp.StatusCode, body
 }
+
+var (
+	_ rfc7523.GrantClaimsSession = (*chainingSession)(nil)
+)

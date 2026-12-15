@@ -34,14 +34,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	boundEndpoint = "https://idp.example.com/token"
-	boundIssuer   = "https://assertions.example.com"
-	boundClient   = "bound-client"
-	boundSecret   = "foobarfoobarfoobarfoobarfoobar12"
-)
-
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-9.11.1.1
 func TestIssueHandlerWithABoundIDTokenSubject(t *testing.T) {
 	signing := gen.MustRSAKey()
 
@@ -80,9 +72,7 @@ func TestIssueHandlerWithABoundIDTokenSubject(t *testing.T) {
 		{name: "ShouldNotBindWithoutAProof", dpop: true},
 		{name: "ShouldRefuseABoundSubjectWhenDPoPIsDisabled", cnf: map[string]any{jwt.ClaimConfirmationJWKThumbprint: thumbprint(holder)}, proof: holder, code: "invalid_request"},
 		{name: "ShouldRefuseACertificateBoundSubjectWithoutTheCertificate", mtls: true, cnf: map[string]any{jwt.ClaimConfirmationX509SHA256Thumbprint: oauth2.X509CertificateSHA256Thumbprint(certificate)}, code: "invalid_request"},
-		// Section 9.11.2.1.
 		{name: "ShouldBindToTheCertificateOfABoundSubject", mtls: true, cnf: map[string]any{jwt.ClaimConfirmationX509SHA256Thumbprint: oauth2.X509CertificateSHA256Thumbprint(certificate)}, cert: certificate, member: consts.ClaimConfirmationX509SHA256Thumbprint, expected: oauth2.X509CertificateSHA256Thumbprint(certificate)},
-		// Section 9.11: a single binding, with the DPoP key preferred.
 		{name: "ShouldBindOnlyToTheDPoPKeyOfASubjectBoundToACertificate", dpop: true, mtls: true, cnf: map[string]any{jwt.ClaimConfirmationX509SHA256Thumbprint: oauth2.X509CertificateSHA256Thumbprint(certificate)}, cert: certificate, proof: holder, expected: thumbprint(holder)},
 	}
 

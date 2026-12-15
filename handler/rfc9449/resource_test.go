@@ -376,5 +376,3 @@ func newResourceRequest(rawURL, token, proof string) *http.Request {
 
 	return r
 }
-
-const resourceURL = "https://rs.example.com/userinfo"

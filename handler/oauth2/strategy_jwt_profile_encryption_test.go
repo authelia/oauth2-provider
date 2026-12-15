@@ -19,7 +19,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 9068 Sections 2.1 and 4, RFC 7516 Section 4.1, and RFC 7519 Section 5.2.
 func TestGenerateJWTEncryptedForTheClient(t *testing.T) {
 	issuer := gen.MustRSAKey()
 	rsaKey, otherRSAKey := gen.MustRSAKey(), gen.MustRSAKey()
@@ -145,7 +144,6 @@ func TestGenerateJWTEncryptedForTheClient(t *testing.T) {
 	}
 }
 
-// RFC 9068 Section 4.
 func TestGenerateJWTEncryptedNeverFallsBackToSigned(t *testing.T) {
 	config := &oauth2.Config{EnforceJWTProfileAccessTokens: true, GlobalSecret: []byte("foofoofoofoofoofoofoofoofoofoofoo")}
 
@@ -164,7 +162,6 @@ func TestGenerateJWTEncryptedNeverFallsBackToSigned(t *testing.T) {
 	assert.Empty(t, token)
 }
 
-// RFC 9068 Section 4.
 func TestValidateJWTSignedForAClientRegisteredForEncryption(t *testing.T) {
 	config := &oauth2.Config{EnforceJWTProfileAccessTokens: true, GlobalSecret: []byte("foofoofoofoofoofoofoofoofoofoofoo")}
 
@@ -185,7 +182,6 @@ func TestValidateJWTSignedForAClientRegisteredForEncryption(t *testing.T) {
 	assert.Error(t, strategy.ValidateAccessToken(t.Context(), request, token))
 }
 
-// RFC 9068 Section 4.
 func TestStatelessJWTValidatorSignedForAClientRegisteredForEncryption(t *testing.T) {
 	config := &oauth2.Config{EnforceJWTProfileAccessTokens: true, GlobalSecret: []byte("foofoofoofoofoofoofoofoofoofoofoo")}
 

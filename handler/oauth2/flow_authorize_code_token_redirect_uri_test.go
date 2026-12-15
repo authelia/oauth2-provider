@@ -236,7 +236,6 @@ func TestAuthorizeCode_TokenRequestRedirectURIOptional(t *testing.T) {
 				access.Form[consts.FormParameterRedirectURI] = tc.redirect
 			}
 
-			// OAuth 2.1 Section 10.2.
 			err := handler.HandleTokenEndpointRequest(t.Context(), access)
 
 			if tc.err == "" {
@@ -248,7 +247,6 @@ func TestAuthorizeCode_TokenRequestRedirectURIOptional(t *testing.T) {
 
 			require.NoError(t, store.InvalidateAuthorizeCodeSession(t.Context(), strategy.AuthorizeCodeSignature(t.Context(), code)))
 
-			// OAuth 2.1 Section 7.5.3.
 			err = handler.HandleTokenEndpointRequest(t.Context(), access)
 
 			require.ErrorIs(t, err, oauth2.ErrInvalidGrant)

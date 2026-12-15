@@ -267,23 +267,6 @@ func TestTokenExchangeJWTAccessTokenCarriesAuthorizationDetails(t *testing.T) {
 	}
 }
 
-const (
-	exchangeRARGranted               = `[{"type":"payment_initiation","actions":["initiate","status"],"instructedAmount":{"currency":"EUR","amount":"123.50"}}]`
-	exchangeRARStatus                = `[{"type":"payment_initiation","actions":["status"],"instructedAmount":{"currency":"EUR","amount":"123.50"}}]`
-	exchangeRARMixed                 = `[{"type":"payment_initiation","actions":["initiate","status"],"instructedAmount":{"currency":"EUR","amount":"123.50"}},{"type":"account_information","actions":["list_accounts"]}]`
-	exchangeRARRequestStatus         = `[{"type":"payment_initiation","actions":["status"]}]`
-	exchangeRARRequestCancel         = `[{"type":"payment_initiation","actions":["cancel"]}]`
-	exchangeRARRequestPayments       = `[{"type":"payment_initiation"}]`
-	exchangeRARRequestAccounts       = `[{"type":"account_information"}]`
-	exchangeRARErrorInvalid          = "invalid_authorization_details"
-	exchangeRARStoreMemory           = "MemoryStore"
-	exchangeRARStoreHydrating        = "HydratingMemoryStore"
-	exchangeRAROwnerClientID         = "rar-exchange-owner"
-	exchangeRARAudience              = "https://resource.example.com"
-	exchangeRARIssuer                = "https://issuer.example.com"
-	authorizationDetailsTypeAccounts = "account_information"
-)
-
 type exchangeRARStore struct {
 	name string
 	new  func() (hoauth2.CoreStorage, *storage.MemoryStore)

@@ -1602,7 +1602,6 @@ func TestPKCERequestSessionSurvivesAFailedTokenRequest(t *testing.T) {
 		return provider.NewAccessRequest(t.Context(), r, &oauth2.DefaultSession{})
 	}
 
-	// RFC 9449 Section 8: the client retries with a nonce.
 	_, err = post(verifier)
 	require.ErrorIs(t, err, oauth2.ErrUseDPoPNonce)
 
@@ -1678,7 +1677,6 @@ func TestHandlerTokenEndpointKeepsTheTokenRequestSession(t *testing.T) {
 	}
 }
 
-// RFC 7636 Section 4.6.
 func TestHandlerTokenEndpointReportsAMissingVerifier(t *testing.T) {
 	testCases := []struct {
 		name           string
@@ -1963,11 +1961,6 @@ func (h *failOnceBindingHandler) BindAccessRequest(_ context.Context, _ oauth2.A
 func (h *failOnceBindingHandler) PopulateBoundTokenEndpointResponse(_ context.Context, _ oauth2.AccessRequester, _ oauth2.AccessResponder) error {
 	return nil
 }
-
-const (
-	testChallengeS256          = "X_rhBVULlQ_7LU7Cv25I6ouGvJQLtum1M-Fjw0f24hI"
-	testErrChallengeS256Syntax = "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The PKCE code challenge for method 'S256' must be the base64url encoding of a SHA-256 hash without padding."
-)
 
 func newReusedChallengeRequest(clientID string, expiresAt time.Time) *oauth2.AuthorizeRequest {
 	return &oauth2.AuthorizeRequest{

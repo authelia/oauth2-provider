@@ -24,11 +24,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	defaultJWKSFetcherStrategyCachePrefix        = "authelia.com/provider/oauth2.DefaultJWKSFetcherStrategy:"
-	defaultJWKSFetcherStrategyGuardedCachePrefix = "authelia.com/provider/oauth2.DefaultJWKSFetcherStrategy:guarded:"
-)
-
 // DefaultJWKSFetcherStrategy is a default implementation of the jwt.JWKSFetcherStrategy and jwt.JWKSRefreshStrategy
 // interfaces.
 //
@@ -372,8 +367,6 @@ func TransientKeySetFetchError(err error, hint string) (failure error, ok bool) 
 
 	return errKeySourceFailure(err, hint), true
 }
-
-const hintClientKeySet = "The JSON Web Key Set of the client could not be retrieved."
 
 func errKeySourceFailure(failure error, hint string) error {
 	rfc := ErrorToRFC6749Error(failure)

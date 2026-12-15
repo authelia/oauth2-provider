@@ -59,7 +59,6 @@ func TestFositeNewRFC7592ClientConfigurationRequest(t *testing.T) {
 		assert.Equal(t, authenticated, requester.GetAuthenticatedRequester())
 	})
 
-	// RFC 7592 Section 2: every call to the client configuration endpoint requires a registration access token.
 	t.Run("ShouldRejectWhenAuthStrategyReturnsNoRequester", func(t *testing.T) {
 		provider := &Fosite{Config: &Config{
 			RFC7591ClientRegistrationEndpointAuthStrategy: &staticEndpointAuth{requester: nil},

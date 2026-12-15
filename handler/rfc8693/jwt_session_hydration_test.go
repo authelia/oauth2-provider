@@ -114,50 +114,6 @@ func TestTokenExchangeReadsTheJWTSessionOfASubjectToken(t *testing.T) {
 	}
 }
 
-func jwtSessionExpiry(expires time.Time) map[oauth2.TokenType]time.Time {
-	return map[oauth2.TokenType]time.Time{oauth2.AccessToken: expires, oauth2.RefreshToken: expires}
-}
-
-func mintJWTSessionAccessToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
-	client = permittingOwner(client)
-
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{"password"},
-		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client},
-	}
-
-	grantFixtureAudience(request)
-
-	token, signature, err := strategy.GenerateAccessToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	}
-
-	if err = store.(hoauth2.AccessTokenStorage).CreateAccessTokenSession(ctx, signature, request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
-}
-
-func mintJWTSessionRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{"password"},
-		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client},
-	}
-
-	token, signature, err := strategy.GenerateRefreshToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	}
-
-	if err = store.(hoauth2.TokenRevocationStorage).CreateRefreshTokenSession(ctx, signature, "", request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
-}
-
 func TestTokenExchangeValidatesAnEncryptedSubjectTokenOfAJWTSession(t *testing.T) {
 	for _, sc := range bindingExchangeStores() {
 		t.Run(sc.name, func(t *testing.T) {
@@ -203,4 +159,48 @@ func TestTokenExchangeValidatesAnEncryptedSubjectTokenOfAJWTSession(t *testing.T
 			assert.Equal(t, "peter", exchange.GetSession().GetSubject())
 		})
 	}
+}
+
+func jwtSessionExpiry(expires time.Time) map[oauth2.TokenType]time.Time {
+	return map[oauth2.TokenType]time.Time{oauth2.AccessToken: expires, oauth2.RefreshToken: expires}
+}
+
+func mintJWTSessionAccessToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
+	client = permittingOwner(client)
+
+	request := &oauth2.AccessRequest{
+		GrantTypes: oauth2.Arguments{"password"},
+		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client},
+	}
+
+	grantFixtureAudience(request)
+
+	token, signature, err := strategy.GenerateAccessToken(ctx, request)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	if err = store.(hoauth2.AccessTokenStorage).CreateAccessTokenSession(ctx, signature, request.Sanitize([]string{})); err != nil {
+		panic(err.Error())
+	}
+
+	return token
+}
+
+func mintJWTSessionRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
+	request := &oauth2.AccessRequest{
+		GrantTypes: oauth2.Arguments{"password"},
+		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client},
+	}
+
+	token, signature, err := strategy.GenerateRefreshToken(ctx, request)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	if err = store.(hoauth2.TokenRevocationStorage).CreateRefreshTokenSession(ctx, signature, "", request.Sanitize([]string{})); err != nil {
+		panic(err.Error())
+	}
+
+	return token
 }

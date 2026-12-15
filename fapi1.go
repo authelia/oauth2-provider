@@ -8,9 +8,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
-
-	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -23,21 +20,6 @@ import (
 // See: https://openid.net/specs/openid-financial-api-part-1-1_0.html
 // See: https://openid.net/specs/openid-financial-api-part-2-1_0.html
 type FAPI1SecurityProfile int
-
-const (
-	// FAPI1SecurityProfileNone holds the authorization server or client to neither FAPI 1.0 profile.
-	FAPI1SecurityProfileNone FAPI1SecurityProfile = iota
-
-	// FAPI1SecurityProfileBaseline holds the authorization server or client to FAPI 1.0 Part 1: Baseline.
-	//
-	// See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2
-	FAPI1SecurityProfileBaseline
-
-	// FAPI1SecurityProfileAdvanced holds the authorization server or client to FAPI 1.0 Part 2: Advanced.
-	//
-	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
-	FAPI1SecurityProfileAdvanced
-)
 
 // String returns the name of the profile.
 func (p FAPI1SecurityProfile) String() string {
@@ -52,32 +34,6 @@ func (p FAPI1SecurityProfile) String() string {
 		return fmt.Sprintf("FAPI1SecurityProfile(%d)", int(p))
 	}
 }
-
-const (
-	// FAPI1AdvancedMaximumRequestObjectLifetime is the longest a request object may be valid for, from its 'nbf' claim to
-	// its 'exp' claim, and the furthest in the past its 'nbf' claim may be, under FAPI 1.0 Advanced.
-	//
-	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
-	FAPI1AdvancedMaximumRequestObjectLifetime = 60 * time.Minute
-)
-
-var (
-	// FAPI1AdvancedSigningAlgValues are the JWS algorithms FAPI 1.0 Advanced permits: PS256 and ES256.
-	//
-	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
-	FAPI1AdvancedSigningAlgValues = []string{string(jose.PS256), string(jose.ES256)}
-
-	// FAPI1BaselineClientAuthMethods are the methods FAPI 1.0 Baseline permits a confidential client to authenticate
-	// with.
-	//
-	// See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2
-	FAPI1BaselineClientAuthMethods = []string{consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth, consts.ClientAuthMethodClientSecretJWT, consts.ClientAuthMethodPrivateKeyJWT}
-
-	// FAPI1AdvancedClientAuthMethods are the methods FAPI 1.0 Advanced permits a client to authenticate with.
-	//
-	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
-	FAPI1AdvancedClientAuthMethods = []string{consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth, consts.ClientAuthMethodPrivateKeyJWT}
-)
 
 // FAPI1SecurityProfileClient is a client held to a FAPI 1.0 profile at every request it makes, whatever the
 // provider-wide options.
@@ -124,8 +80,6 @@ func GetFAPI1SecurityProfile(ctx context.Context, config any, client Client) (pr
 
 	return profile
 }
-
-const fapi1SecurityProfileContextKey = ContextKey("fapi1SecurityProfile")
 
 // newSecurityProfileContext returns a context which carries the security profiles config holds the whole authorization
 // server to, so a strategy the authorization server calls can apply them with a nil config.

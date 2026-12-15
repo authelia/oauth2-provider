@@ -25,7 +25,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// OpenID Connect Session Management 1.0 Section 2.
 func TestComposeReturnsTheSessionStateAuthorizationResponseParameter(t *testing.T) {
 	const (
 		issuer      = "https://as.example.com"

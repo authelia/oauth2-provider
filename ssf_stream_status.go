@@ -15,8 +15,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const ssfStatusAllowedMethods = http.MethodGet + ", " + http.MethodPost
-
 // SSFStreamStatusRequester is a validated and authorized request to the SSF stream status endpoint.
 type SSFStreamStatusRequester interface {
 	// GetMethod returns the HTTP method of the request.

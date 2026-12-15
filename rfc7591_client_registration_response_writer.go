@@ -134,8 +134,6 @@ func (f *Fosite) writeClientRegistrationError(ctx context.Context, rw http.Respo
 	_, _ = rw.Write(data)
 }
 
-const clientConfigurationAllowedMethods = http.MethodGet + ", " + http.MethodPut + ", " + http.MethodDelete
-
 // clientConfigurationChallenge returns the Bearer challenge of the RFC 7592 client configuration endpoint, with the
 // RFC 9728 Section 5.1 'resource_metadata' parameter when the Configurator locates the metadata for r.
 func (f *Fosite) clientConfigurationChallenge(ctx context.Context, r *http.Request) (value string) {

@@ -29,23 +29,6 @@ type softwareStatementConfig interface {
 	oauth2.GrantAssertionAlgorithmsProvider
 }
 
-var softwareStatementExcludedClaims = []string{
-	consts.ClaimIssuer,
-	consts.ClaimSubject,
-	consts.ClaimAudience,
-	consts.ClaimExpirationTime,
-	consts.ClaimNotBefore,
-	consts.ClaimIssuedAt,
-	consts.ClaimJWTID,
-	consts.ClientMetadataSoftwareStatement,
-	consts.ClientRegistrationResponseClientID,
-	consts.ClientRegistrationResponseClientSecret,
-	consts.ClientRegistrationResponseClientIDIssuedAt,
-	consts.ClientRegistrationResponseClientSecretExpiresAt,
-	consts.ClientRegistrationResponseRegistrationAccessToken,
-	consts.ClientRegistrationResponseRegistrationClientURI,
-}
-
 func applySoftwareStatement(ctx context.Context, config softwareStatementConfig, metadata *oauth2.ClientRegistrationMetadata) (err error) {
 	if metadata == nil {
 		return nil

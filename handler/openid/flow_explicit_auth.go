@@ -108,22 +108,13 @@ func (c *OpenIDConnectExplicitHandler) RFC8693TokenTypesSupported(ctx context.Co
 	return nil
 }
 
-var oidcParameters = []string{
-	consts.FormParameterGrantType,
-	consts.FormParameterMaximumAge,
-	consts.FormParameterPrompt,
-	consts.FormParameterAuthenticationContextClassReferenceValues,
-	consts.FormParameterIDTokenHint,
-	consts.FormParameterNonce,
-}
+// IsOpenIDConnectHandler marks this handler as an OpenID Connect authorization flow handler.
+//
+// See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+func (c *OpenIDConnectExplicitHandler) IsOpenIDConnectHandler() {}
 
 var (
 	_ oauth2.AuthorizeEndpointHandler  = (*OpenIDConnectExplicitHandler)(nil)
 	_ oauth2.AuthorizeRequestValidator = (*OpenIDConnectExplicitHandler)(nil)
 	_ oauth2.TokenEndpointHandler      = (*OpenIDConnectExplicitHandler)(nil)
 )
-
-// IsOpenIDConnectHandler marks this handler as an OpenID Connect authorization flow handler.
-//
-// See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
-func (c *OpenIDConnectExplicitHandler) IsOpenIDConnectHandler() {}

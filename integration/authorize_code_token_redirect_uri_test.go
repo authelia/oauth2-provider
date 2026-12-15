@@ -76,7 +76,6 @@ func TestAuthorizeCodeTokenRequestRedirectURIOptional(t *testing.T) {
 
 			defer res.Body.Close()
 
-			// OAuth 2.1 Section 10.2.
 			assert.Equal(t, tc.expected, res.StatusCode)
 		})
 	}

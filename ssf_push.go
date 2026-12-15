@@ -24,31 +24,8 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const ssfContentTypeSecurityEventToken = "application/secevent+jwt"
-
 // SSFPushOutcome is the classification of a single push attempt.
 type SSFPushOutcome int
-
-const (
-	// SSFPushUnknown is the zero value, which no push attempt reports. A result holding it says nothing about the
-	// delivery, so the Security Event Token must not be treated as delivered.
-	SSFPushUnknown SSFPushOutcome = iota
-
-	// SSFPushDelivered means the receiver accepted the Security Event Token with a 202.
-	SSFPushDelivered
-
-	// SSFPushRejected means the token was not delivered and repeating the request unchanged is not expected to help,
-	// so it should not be retransmitted (RFC 8935 Section 2): a 400, a 501, a 505, a 511, any other status that is not
-	// retryable, a delivery that is refused without a request, a receiver certificate that fails verification, an
-	// error matching ErrSpecialUseAddress, which stays matchable in SSFPushResult.Err, or a disabled stream, which
-	// gives an error matching ErrSSFStreamDisabled.
-	SSFPushRejected
-
-	// SSFPushRetryable means the failure is potentially recoverable and the attempt may succeed later: a 408, a 425, a
-	// 429, any other 5xx, a network error, a timeout, an SSFEndpointValidator error matching ErrTemporarilyUnavailable,
-	// or a paused stream, which gives an error matching ErrSSFStreamPaused.
-	SSFPushRetryable
-)
 
 // String returns the name of the outcome.
 func (o SSFPushOutcome) String() string {

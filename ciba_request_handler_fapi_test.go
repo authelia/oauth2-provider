@@ -27,14 +27,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	cibaFAPITestAuthorizationDetails = `[{"type":"payment_initiation","actions":["initiate"]}]`
-	cibaFAPITestHintBindingMessage   = "The 'binding_message' parameter is required."
-	cibaFAPITestBindingMessage       = "W4SCT"
-	cibaFAPITestStoreMemory          = "MemoryStore"
-	cibaFAPITestStoreHydrating       = "HydratingMemoryStore"
-)
-
 func TestFAPICIBABindingMessageUniqueAuthorizationContext(t *testing.T) {
 	var (
 		payment       = internal.PaymentInitiationTypeHandler{}
@@ -424,6 +416,47 @@ func TestFAPICIBAPlainCIBARegression(t *testing.T) {
 	})
 }
 
+func TestBackChannelAuthenticationRejectsPublicClients(t *testing.T) {
+	const client = "public-poll"
+
+	for storeName, newStore := range cibaFAPITestStores() {
+		t.Run(storeName, func(t *testing.T) {
+			config, _, _ := newCIBATestProvider(gen.MustRSAKey(), gen.MustRSAKey())
+
+			store, memory := newStore()
+			memory.Clients[client] = &DefaultRegisteredClient{
+				DefaultClient: &DefaultClient{
+					ID:         client,
+					Public:     true,
+					GrantTypes: []string{consts.GrantTypeOpenIDCIBA},
+					Scopes:     []string{consts.ScopeOpenID},
+				},
+				TokenEndpointAuthMethod:      consts.ClientAuthMethodNone,
+				BackChannelTokenDeliveryMode: consts.CIBAModePoll,
+			}
+
+			provider := &Fosite{Store: store, Config: config}
+
+			form := url.Values{
+				consts.FormParameterClientID:  {client},
+				consts.FormParameterScope:     {consts.ScopeOpenID},
+				consts.FormParameterLoginHint: {cibaTestSubject},
+			}
+
+			r := httptest.NewRequest(http.MethodPost, cibaTestURL, strings.NewReader(form.Encode()))
+			r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+
+			_, err := provider.NewBackChannelAuthenticationRequest(t.Context(), r, &DefaultSession{})
+
+			assertCIBAFAPITestError(t, err, ErrInvalidClient, "")
+
+			rfc, ok := errors.AsType[*RFC6749Error](err)
+			require.True(t, ok)
+			assert.Equal(t, http.StatusUnauthorized, rfc.CodeField)
+		})
+	}
+}
+
 func sendCIBAFAPITestRequest(t *testing.T, provider *Fosite, client string, modify func(form url.Values)) (requester BackChannelAuthenticationRequester, err error) {
 	t.Helper()
 
@@ -494,47 +527,6 @@ func cibaFAPITestStores() map[string]func() (Storage, *storage.MemoryStore) {
 
 			return store, store.MemoryStore
 		},
-	}
-}
-
-func TestBackChannelAuthenticationRejectsPublicClients(t *testing.T) {
-	const client = "public-poll"
-
-	for storeName, newStore := range cibaFAPITestStores() {
-		t.Run(storeName, func(t *testing.T) {
-			config, _, _ := newCIBATestProvider(gen.MustRSAKey(), gen.MustRSAKey())
-
-			store, memory := newStore()
-			memory.Clients[client] = &DefaultRegisteredClient{
-				DefaultClient: &DefaultClient{
-					ID:         client,
-					Public:     true,
-					GrantTypes: []string{consts.GrantTypeOpenIDCIBA},
-					Scopes:     []string{consts.ScopeOpenID},
-				},
-				TokenEndpointAuthMethod:      consts.ClientAuthMethodNone,
-				BackChannelTokenDeliveryMode: consts.CIBAModePoll,
-			}
-
-			provider := &Fosite{Store: store, Config: config}
-
-			form := url.Values{
-				consts.FormParameterClientID:  {client},
-				consts.FormParameterScope:     {consts.ScopeOpenID},
-				consts.FormParameterLoginHint: {cibaTestSubject},
-			}
-
-			r := httptest.NewRequest(http.MethodPost, cibaTestURL, strings.NewReader(form.Encode()))
-			r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
-
-			_, err := provider.NewBackChannelAuthenticationRequest(t.Context(), r, &DefaultSession{})
-
-			assertCIBAFAPITestError(t, err, ErrInvalidClient, "")
-
-			rfc, ok := errors.AsType[*RFC6749Error](err)
-			require.True(t, ok)
-			assert.Equal(t, http.StatusUnauthorized, rfc.CodeField)
-		})
 	}
 }
 

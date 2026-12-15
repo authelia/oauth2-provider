@@ -244,8 +244,6 @@ func TestEnforceSenderConstrainedAccessTokensRequiresPossessionOfTheBinding(t *t
 	}
 }
 
-const testSenderConstrainedSubject = "sender-constrained-subject"
-
 func newSenderConstrainedProvider(t *testing.T, bindingFirst, mtlsFirst, enforce, client, mtls bool) oauth2.Provider {
 	t.Helper()
 

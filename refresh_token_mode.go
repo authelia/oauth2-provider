@@ -14,22 +14,6 @@ import (
 // RefreshTokenMode is the kind of refresh token a grant carries.
 type RefreshTokenMode string
 
-// ScopeOnlineAccess is the suggested value of Config.RefreshTokenOnlineScopes.
-const ScopeOnlineAccess = "online_access"
-
-const (
-	// RefreshTokenModeNone is a grant without a refresh token.
-	RefreshTokenModeNone RefreshTokenMode = ""
-
-	// RefreshTokenModeOnline is a grant whose refresh token was issued with one of the refresh token online scopes and
-	// without any of the refresh token scopes.
-	RefreshTokenModeOnline RefreshTokenMode = "online"
-
-	// RefreshTokenModeOffline is a grant whose refresh token was issued with one of the refresh token scopes, or while
-	// no refresh token scopes are configured.
-	RefreshTokenModeOffline RefreshTokenMode = "offline"
-)
-
 // RefreshTokenModeSession is a Session recording the RefreshTokenMode of its grant, which a token endpoint handler
 // sets before the tokens of the grant are stored; see RecordRefreshTokenMode.
 type RefreshTokenModeSession interface {

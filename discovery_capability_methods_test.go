@@ -223,11 +223,3 @@ func TestCapabilityMethodsAugmentingHandlersReturnNil(t *testing.T) {
 }
 
 type capabilityMethod int
-
-const (
-	capabilityResponseTypes capabilityMethod = iota
-	capabilityGrantTypes
-	capabilityCodeChallengeMethods
-	capabilityIDTokenSigningAlgValues
-	capabilityRFC8693TokenTypes
-)

@@ -33,12 +33,9 @@ func TestClientAuthenticationEndpointErrors(t *testing.T) {
 		status int
 		field  string
 
-		// challenged requires a 'WWW-Authenticate' challenge, and helper limits the case to the endpoints which classify
-		// client authentication errors, as the token and revocation endpoints answer them as they are.
 		challenged bool
 		helper     bool
 	}{
-		// RFC 6749 Section 5.2.
 		{name: "ShouldAnswerMoreThanOneMethodAsInvalidRequest", basic: clientAuthenticationEndpointErrorSecret, post: true, status: http.StatusBadRequest, field: "invalid_request"},
 		{name: "ShouldChallengeAWrongSecretInTheAuthorizationHeader", basic: "wrong", status: http.StatusUnauthorized, field: "invalid_client", challenged: true},
 		{name: "ShouldAnswerAnInvalidRequest", inject: errorsx.WithStack(ErrInvalidRequest), status: http.StatusBadRequest, field: "invalid_request"},
@@ -116,11 +113,6 @@ func TestClientAuthenticationEndpointErrors(t *testing.T) {
 		})
 	}
 }
-
-const (
-	clientAuthenticationEndpointErrorClientID = "client"
-	clientAuthenticationEndpointErrorSecret   = "foobarfoobarfoobarfoobar"
-)
 
 type clientAuthenticationEndpointErrorStrategy struct {
 	err error
@@ -222,7 +214,6 @@ func clientAuthenticationEndpointErrorTestDevice(t *testing.T, provider *Fosite,
 	_, err := provider.NewRFC862DeviceAuthorizeRequest(context.Background(), r)
 	require.Error(t, err)
 
-	// RFC 8628 Section 3.2: the device authorization endpoint responds to errors as the token endpoint does.
 	provider.WriteAccessError(context.Background(), rw, NewAccessRequest(&DefaultSession{}), err)
 
 	return rw

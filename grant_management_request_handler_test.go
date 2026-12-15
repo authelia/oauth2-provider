@@ -519,30 +519,6 @@ func TestGrantManagementAudienceFallsBackToTheIssuer(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, rw.Code)
 }
 
-const (
-	grantManagementAPIIssuer       = "https://as.example.com"
-	grantManagementAPIClientA      = "grant-client-a"
-	grantManagementAPIClientB      = "grant-client-b"
-	grantManagementAPIClientSecret = "grant-client-secret"
-	grantManagementAPIRedirectURI  = "https://client.example.com/cb"
-)
-
-var grantManagementAPIStores = []struct {
-	name string
-	new  func() (any, *storage.MemoryStore)
-}{
-	{"MemoryStore", func() (any, *storage.MemoryStore) {
-		store := storage.NewMemoryStore()
-
-		return store, store
-	}},
-	{"HydratingMemoryStore", func() (any, *storage.MemoryStore) {
-		store := storage.NewHydratingMemoryStore()
-
-		return store, store.MemoryStore
-	}},
-}
-
 type grantManagementAPIConfig struct {
 	*Config
 

@@ -189,8 +189,6 @@ func TestTxnTokenTrustDomainRequestRules(t *testing.T) {
 	}
 }
 
-const txnOtherTrustDomain = "domain-b.example"
-
 func newTxnTrustDomainFixture(t *testing.T, store txnIssueStore) *txnIssueFixture {
 	t.Helper()
 

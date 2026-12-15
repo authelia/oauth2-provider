@@ -156,7 +156,6 @@ func TestExchangeWithoutJTIValidationSkipsTheJTIStore(t *testing.T) {
 				f.client.TokenExchangeRefreshTokenRotationOverride = true
 				f.client.TokenExchangeRefreshTokenRotation = tc.rotate
 
-				// No presented token type sets ValidateJTI, so there is no 'jti' to mark.
 				failing := &failingJTIStore{Storage: f.store, err: errors.New("connection refused")}
 
 				f.access.Storage = failing

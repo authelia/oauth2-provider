@@ -7,7 +7,6 @@ package jwt
 import (
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -38,8 +37,6 @@ func (date *NumericDate) clone() *NumericDate {
 
 	return &cloned
 }
-
-const numericDateSecondsLimit = float64(1 << 62)
 
 func newNumericDateFromSeconds(f float64) *NumericDate {
 	// Converting a float64 outside the range of an int64 gives a result which differs between platforms, and a time.Time
@@ -204,8 +201,3 @@ func (s ClaimStrings) MarshalJSON() (b []byte, err error) {
 
 	return json.Marshal([]string(s))
 }
-
-var (
-	// ErrInvalidType is returned when a claim has an invalid type.
-	ErrInvalidType = errors.New("invalid type for claim")
-)

@@ -25,69 +25,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-const testWellKnown = "/.well-known/ssf-configuration"
-
-// testAddressGuard keeps the special-use address guard enabled and permits the given networks.
-type testAddressGuard struct {
-	networks []*net.IPNet
-}
-
-func (g testAddressGuard) GetDisableSpecialUseAddressGuard(context.Context) bool {
-	return false
-}
-
-func (g testAddressGuard) GetSpecialUseAddressGuardAllowedNetworks(context.Context) []*net.IPNet {
-	return g.networks
-}
-
-func testLoopbackGuard() testAddressGuard {
-	_, network, _ := net.ParseCIDR("127.0.0.0/8")
-
-	return testAddressGuard{networks: []*net.IPNet{network}}
-}
-
-func testHTTPClient(server *httptest.Server) *retryablehttp.Client {
-	return &retryablehttp.Client{
-		HTTPClient: server.Client(),
-		RetryMax:   0,
-		CheckRetry: retryablehttp.DefaultRetryPolicy,
-		Backoff:    retryablehttp.DefaultBackoff,
-	}
-}
-
-func testReceiver(server *httptest.Server) *Receiver {
-	return &Receiver{Config: Config{HTTPClient: testHTTPClient(server), SpecialUseAddressGuard: testLoopbackGuard()}}
-}
-
-func testMetadata(issuer string, extra map[string]any) []byte {
-	members := map[string]any{
-		"spec_version":           "1_0",
-		"issuer":                 issuer,
-		"jwks_uri":               issuer + "/jwks.json",
-		"configuration_endpoint": issuer + "/streams",
-		"status_endpoint":        issuer + "/status",
-		"verification_endpoint":  issuer + "/verify",
-	}
-
-	for name, value := range extra {
-		if value == nil {
-			delete(members, name)
-		} else {
-			members[name] = value
-		}
-	}
-
-	data, _ := json.Marshal(members)
-
-	return data
-}
-
-func writeTestJSON(w http.ResponseWriter, data []byte) {
-	w.Header().Set("Content-Type", "application/json")
-
-	_, _ = w.Write(data)
-}
-
 func TestReceiverDiscover(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -106,7 +43,6 @@ func TestReceiverDiscover(t *testing.T) {
 				return func(w http.ResponseWriter, r *http.Request) {
 					hits.Add(1)
 
-					// SSF Section 7.2.1 Figure 17: the well-known segment precedes the issuer path.
 					if r.Method != http.MethodGet || r.URL.Path != testWellKnown+"/issuer1" || r.Header.Get("Accept") != "application/json" {
 						http.NotFound(w, r)
 
@@ -441,7 +377,6 @@ func TestReceiverDiscover(t *testing.T) {
 				assert.ErrorIs(t, err, tc.is)
 			}
 
-			// A document that is refused is never cached.
 			assert.Empty(t, receiver.metadata.entries)
 		})
 	}
@@ -454,33 +389,6 @@ func TestReceiverDiscover(t *testing.T) {
 			assert.ErrorContains(t, err, "ssfreceiver: the issuer of the transmitter is not valid")
 		}
 	})
-}
-
-type testMetadataServer struct {
-	*httptest.Server
-
-	hits  atomic.Int32
-	extra atomic.Pointer[map[string]any]
-}
-
-func newTestMetadataServer(t *testing.T) *testMetadataServer {
-	s := &testMetadataServer{}
-
-	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.hits.Add(1)
-
-		var extra map[string]any
-
-		if p := s.extra.Load(); p != nil {
-			extra = *p
-		}
-
-		writeTestJSON(w, testMetadata(s.URL+strings.TrimPrefix(r.URL.Path, testWellKnown), extra))
-	}))
-
-	t.Cleanup(s.Close)
-
-	return s
 }
 
 func TestReceiverDiscoverCache(t *testing.T) {
@@ -569,7 +477,6 @@ func TestReceiverDiscoverCache(t *testing.T) {
 		assert.Equal(t, server.URL, configuration.Issuer)
 		assert.Equal(t, int32(3), server.hits.Load())
 
-		// SSF Section 7.2.4: a document that fails validation is not used, so the expired one is not served instead.
 		now = now.Add(2 * time.Hour)
 
 		server.extra.Store(&invalid)
@@ -594,7 +501,6 @@ func TestReceiverDiscoverCache(t *testing.T) {
 
 		receiver := testReceiver(server.Server)
 
-		// Mutate the result of the fetch, and then the result of a cache hit.
 		for range 2 {
 			configuration, err := receiver.Discover(t.Context(), server.URL)
 			require.NoError(t, err)
@@ -632,7 +538,6 @@ func TestReceiverDiscoverCache(t *testing.T) {
 
 		assert.Len(t, receiver.metadata.entries, maxCachedIssuers)
 
-		// The entries nearest their expiry made room.
 		assert.NotContains(t, receiver.metadata.entries, server.URL+"/0")
 		assert.NotContains(t, receiver.metadata.entries, server.URL+"/7")
 		assert.Contains(t, receiver.metadata.entries, server.URL+"/8")
@@ -702,4 +607,91 @@ func TestReceiverBaseHTTPClient(t *testing.T) {
 		assert.Same(t, configured, receiver.baseHTTPClient())
 		assert.NotNil(t, configured.Logger)
 	})
+}
+
+type testAddressGuard struct {
+	networks []*net.IPNet
+}
+
+func (g testAddressGuard) GetDisableSpecialUseAddressGuard(context.Context) bool {
+	return false
+}
+
+func (g testAddressGuard) GetSpecialUseAddressGuardAllowedNetworks(context.Context) []*net.IPNet {
+	return g.networks
+}
+
+func testLoopbackGuard() testAddressGuard {
+	_, network, _ := net.ParseCIDR("127.0.0.0/8")
+
+	return testAddressGuard{networks: []*net.IPNet{network}}
+}
+
+func testHTTPClient(server *httptest.Server) *retryablehttp.Client {
+	return &retryablehttp.Client{
+		HTTPClient: server.Client(),
+		RetryMax:   0,
+		CheckRetry: retryablehttp.DefaultRetryPolicy,
+		Backoff:    retryablehttp.DefaultBackoff,
+	}
+}
+
+func testReceiver(server *httptest.Server) *Receiver {
+	return &Receiver{Config: Config{HTTPClient: testHTTPClient(server), SpecialUseAddressGuard: testLoopbackGuard()}}
+}
+
+func testMetadata(issuer string, extra map[string]any) []byte {
+	members := map[string]any{
+		"spec_version":           "1_0",
+		"issuer":                 issuer,
+		"jwks_uri":               issuer + "/jwks.json",
+		"configuration_endpoint": issuer + "/streams",
+		"status_endpoint":        issuer + "/status",
+		"verification_endpoint":  issuer + "/verify",
+	}
+
+	for name, value := range extra {
+		if value == nil {
+			delete(members, name)
+		} else {
+			members[name] = value
+		}
+	}
+
+	data, _ := json.Marshal(members)
+
+	return data
+}
+
+func writeTestJSON(w http.ResponseWriter, data []byte) {
+	w.Header().Set("Content-Type", "application/json")
+
+	_, _ = w.Write(data)
+}
+
+type testMetadataServer struct {
+	*httptest.Server
+
+	hits  atomic.Int32
+	extra atomic.Pointer[map[string]any]
+}
+
+func newTestMetadataServer(t *testing.T) *testMetadataServer {
+	s := &testMetadataServer{}
+
+	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.hits.Add(1)
+
+		var extra map[string]any
+
+		if p := s.extra.Load(); p != nil {
+			extra = *p
+		}
+
+		writeTestJSON(w, testMetadata(s.URL+strings.TrimPrefix(r.URL.Path, testWellKnown), extra))
+	}))
+
+	t.Cleanup(s.Close)
+
+	return s
 }

@@ -36,8 +36,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const cimdIssuer = "https://as.example.com"
-
 func TestClientIDMetadataDocumentPublicClientAuthorizationCodeFlow(t *testing.T) {
 	for name, store := range cimdStores() {
 		t.Run(name, func(t *testing.T) {

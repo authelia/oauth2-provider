@@ -341,10 +341,3 @@ func TestHMACStrategySignature(t *testing.T) {
 		})
 	}
 }
-
-const (
-	validSecret   = "1234567890123456789012345678901234567890"
-	otherSecret   = "abcdefgh90123456789012345678901234567890"
-	rotatedSecret = "0000000090123456789012345678901234567890"
-	shortSecret   = "abcdefgh90123456789012345678901"
-)

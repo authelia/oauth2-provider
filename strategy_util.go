@@ -8,11 +8,6 @@ import (
 	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
-const (
-	pathSegmentCurrent = "."
-	pathSegmentParent  = ".."
-)
-
 // JoinGrantedAudienceAndResource returns the concatenation of the granted audience and resource
 // indicator values, deduplicated, for use as the 'aud' claim in tokens and introspection responses.
 func JoinGrantedAudienceAndResource(audience, resource Arguments) Arguments {

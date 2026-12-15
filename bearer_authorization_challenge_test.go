@@ -168,7 +168,6 @@ func TestWriteBearerAuthorizationChallengeTokenTransmission(t *testing.T) {
 		metadata bool
 		expected string
 	}{
-		// RFC 6750 Section 3.1: a request lacking any authentication information carries no error information.
 		{name: "ShouldOmitErrorWithoutAToken", method: http.MethodPost, expected: `Bearer`},
 		{name: "ShouldOmitErrorWithoutATokenInTheFormBody", method: http.MethodPost, body: "token=abc", expected: `Bearer`},
 		{name: "ShouldOmitErrorForAnEmptyFormBodyToken", method: http.MethodPost, body: "access_token=", expected: `Bearer`},
@@ -183,7 +182,6 @@ func TestWriteBearerAuthorizationChallengeTokenTransmission(t *testing.T) {
 		{name: "ShouldOmitErrorForABearerHeaderWithAnEmptyToken", method: http.MethodGet, header: "Bearer  ", expected: `Bearer`},
 		{name: "ShouldOmitErrorForADPoPHeaderWithAnEmptyToken", method: http.MethodGet, header: "DPoP ", dpop: true, expected: `Bearer, DPoP algs="ES256 RS256"`},
 		{name: "ShouldOmitErrorWithoutATokenWhenDPoPEnabled", method: http.MethodPost, body: "token=abc", dpop: true, expected: `Bearer, DPoP algs="ES256 RS256"`},
-		// RFC 6750 Section 3: a request which included an access token and failed authentication carries the error.
 		{name: "ShouldCarryErrorForAHeaderToken", method: http.MethodGet, header: "Bearer abc", expected: `Bearer ` + failed},
 		{name: "ShouldCarryErrorForAFormBodyToken", method: http.MethodPost, body: "access_token=abc", expected: `Bearer ` + failed},
 		{name: "ShouldCarryErrorForAFormBodyTokenWithAURIQueryPermitted", method: http.MethodPost, body: "access_token=abc", query: true, expected: `Bearer ` + failed},
@@ -591,18 +589,18 @@ func TestWriteBearerAuthorizationChallengeNonce(t *testing.T) {
 	})
 }
 
+func TestIsBearerCredentialError(t *testing.T) {
+	assert.True(t, IsBearerCredentialError(errorsx.WithStack(ErrInsufficientUserAuthentication.WithExtra("max_age", 5))))
+	assert.True(t, IsBearerCredentialError(errorsx.WithStack(ErrInsufficientScope)))
+	assert.False(t, IsBearerCredentialError(errorsx.WithStack(ErrRequestUnauthorized)))
+}
+
 type testNonceStrategy struct {
 	DPoPStrategy
 }
 
 func (testNonceStrategy) NewDPoPNonce(ctx context.Context) (nonce string, err error) {
 	return "fixed-nonce", nil
-}
-
-func TestIsBearerCredentialError(t *testing.T) {
-	assert.True(t, IsBearerCredentialError(errorsx.WithStack(ErrInsufficientUserAuthentication.WithExtra("max_age", 5))))
-	assert.True(t, IsBearerCredentialError(errorsx.WithStack(ErrInsufficientScope)))
-	assert.False(t, IsBearerCredentialError(errorsx.WithStack(ErrRequestUnauthorized)))
 }
 
 func testProtectedResourceMetadataURL(ctx context.Context, r *http.Request) string {

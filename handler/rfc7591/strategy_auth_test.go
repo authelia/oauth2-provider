@@ -962,8 +962,6 @@ func newAuthFixtures(t *testing.T) (*DefaultEndpointAuthStrategy, *oauth2.Config
 	return NewDefaultEndpointAuthStrategy(config, store, tokens, tokens), config, store, tokens
 }
 
-// registerTokenClient registers the client a credential is issued to, which the endpoint resolves when the credential
-// is presented.
 func registerTokenClient(t *testing.T, ctx context.Context, store oauth2.ClientManager, client oauth2.Client) {
 	t.Helper()
 

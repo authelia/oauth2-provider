@@ -24,62 +24,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-type cibaPushRecordingNotifier struct {
-	mu            sync.Mutex
-	notifications []*oauth2.BackChannelNotification
-}
-
-func (n *cibaPushRecordingNotifier) NotifyBackChannelClient(_ context.Context, notification *oauth2.BackChannelNotification) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	n.notifications = append(n.notifications, notification)
-
-	return nil
-}
-
-// usePush makes the fixture client a push client which may be issued refresh tokens, and records its notifications.
-func (f *cibaOpenIDFixture) usePush() *cibaPushRecordingNotifier {
-	notifier := &cibaPushRecordingNotifier{}
-
-	f.client.BackChannelTokenDeliveryMode = consts.CIBAModePush
-	f.client.BackChannelClientNotificationEndpoint = "https://client.example.com/cb"
-	f.client.GrantTypes = oauth2.Arguments{consts.GrantTypeRefreshToken}
-	f.client.Scopes = oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOffline, cibaTestScopeProfile}
-	f.config.BackChannelNotifier = notifier
-
-	return notifier
-}
-
-// pushRequest stores a pending push request for the scopes and returns its raw 'auth_req_id'.
-func (f *cibaOpenIDFixture) pushRequest(t *testing.T, scopes oauth2.Arguments) (authReqID string) {
-	t.Helper()
-
-	session := openid.NewDefaultSession()
-	session.Subject = cibaTestSubject
-	session.Claims.Subject = cibaTestSubject
-
-	request := oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID("request-id")
-	request.Client = f.client
-	request.DeliveryMode = consts.CIBAModePush
-	request.ClientNotificationToken = "push-notification-token"
-	request.RequestedAt = time.Now().UTC()
-	request.RequestedScope = scopes
-	request.Session = session
-
-	response, err := f.provider.NewBackChannelAuthenticationResponse(t.Context(), request)
-	require.NoError(t, err)
-
-	return response.GetAuthRequestID()
-}
-
-func cibaPushTestHash(value string) string {
-	sum := sha256.Sum256([]byte(value))
-
-	return base64.RawURLEncoding.EncodeToString(sum[:len(sum)/2])
-}
-
 func TestOpenIDCIBAPushIDTokenClaims(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -133,45 +77,6 @@ func TestOpenIDCIBAPushIDTokenClaims(t *testing.T) {
 			}
 		})
 	}
-}
-
-// cibaPushTransactionalStore simulates a transaction over the memory store: BeginTX snapshots the maps push issuance
-// writes, and Rollback restores them.
-type cibaPushTransactionalStore struct {
-	cibaOpenIDTestStore
-
-	memory    *storage.MemoryStore
-	restore   func()
-	rollbacks int
-}
-
-func (s *cibaPushTransactionalStore) BeginTX(ctx context.Context) (context.Context, error) {
-	m := s.memory
-
-	cibaSessions, invalidated := maps.Clone(m.CIBASessions), maps.Clone(m.InvalidatedCIBASessions)
-	accessTokens, accessIDs := maps.Clone(m.AccessTokens), maps.Clone(m.AccessTokenRequestIDs)
-	refreshTokens, refreshIDs := maps.Clone(m.RefreshTokens), maps.Clone(m.RefreshTokenRequestIDs)
-	idSessions := maps.Clone(m.IDSessions)
-
-	s.restore = func() {
-		m.CIBASessions, m.InvalidatedCIBASessions = cibaSessions, invalidated
-		m.AccessTokens, m.AccessTokenRequestIDs = accessTokens, accessIDs
-		m.RefreshTokens, m.RefreshTokenRequestIDs = refreshTokens, refreshIDs
-		m.IDSessions = idSessions
-	}
-
-	return ctx, nil
-}
-
-func (s *cibaPushTransactionalStore) Commit(_ context.Context) error {
-	return nil
-}
-
-func (s *cibaPushTransactionalStore) Rollback(_ context.Context) error {
-	s.rollbacks++
-	s.restore()
-
-	return nil
 }
 
 func TestOpenIDCIBAPushApprovalWithoutOpenIDIsDenied(t *testing.T) {
@@ -234,6 +139,97 @@ func TestPollIDTokenHasNoPushClaims(t *testing.T) {
 			assert.NotContains(t, claims, consts.ClaimRefreshTokenHash)
 		})
 	}
+}
+
+type cibaPushRecordingNotifier struct {
+	mu            sync.Mutex
+	notifications []*oauth2.BackChannelNotification
+}
+
+func (n *cibaPushRecordingNotifier) NotifyBackChannelClient(_ context.Context, notification *oauth2.BackChannelNotification) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.notifications = append(n.notifications, notification)
+
+	return nil
+}
+
+func (f *cibaOpenIDFixture) usePush() *cibaPushRecordingNotifier {
+	notifier := &cibaPushRecordingNotifier{}
+
+	f.client.BackChannelTokenDeliveryMode = consts.CIBAModePush
+	f.client.BackChannelClientNotificationEndpoint = "https://client.example.com/cb"
+	f.client.GrantTypes = oauth2.Arguments{consts.GrantTypeRefreshToken}
+	f.client.Scopes = oauth2.Arguments{consts.ScopeOpenID, consts.ScopeOffline, cibaTestScopeProfile}
+	f.config.BackChannelNotifier = notifier
+
+	return notifier
+}
+
+func (f *cibaOpenIDFixture) pushRequest(t *testing.T, scopes oauth2.Arguments) (authReqID string) {
+	t.Helper()
+
+	session := openid.NewDefaultSession()
+	session.Subject = cibaTestSubject
+	session.Claims.Subject = cibaTestSubject
+
+	request := oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID("request-id")
+	request.Client = f.client
+	request.DeliveryMode = consts.CIBAModePush
+	request.ClientNotificationToken = "push-notification-token"
+	request.RequestedAt = time.Now().UTC()
+	request.RequestedScope = scopes
+	request.Session = session
+
+	response, err := f.provider.NewBackChannelAuthenticationResponse(t.Context(), request)
+	require.NoError(t, err)
+
+	return response.GetAuthRequestID()
+}
+
+func cibaPushTestHash(value string) string {
+	sum := sha256.Sum256([]byte(value))
+
+	return base64.RawURLEncoding.EncodeToString(sum[:len(sum)/2])
+}
+
+type cibaPushTransactionalStore struct {
+	cibaOpenIDTestStore
+
+	memory    *storage.MemoryStore
+	restore   func()
+	rollbacks int
+}
+
+func (s *cibaPushTransactionalStore) BeginTX(ctx context.Context) (context.Context, error) {
+	m := s.memory
+
+	cibaSessions, invalidated := maps.Clone(m.CIBASessions), maps.Clone(m.InvalidatedCIBASessions)
+	accessTokens, accessIDs := maps.Clone(m.AccessTokens), maps.Clone(m.AccessTokenRequestIDs)
+	refreshTokens, refreshIDs := maps.Clone(m.RefreshTokens), maps.Clone(m.RefreshTokenRequestIDs)
+	idSessions := maps.Clone(m.IDSessions)
+
+	s.restore = func() {
+		m.CIBASessions, m.InvalidatedCIBASessions = cibaSessions, invalidated
+		m.AccessTokens, m.AccessTokenRequestIDs = accessTokens, accessIDs
+		m.RefreshTokens, m.RefreshTokenRequestIDs = refreshTokens, refreshIDs
+		m.IDSessions = idSessions
+	}
+
+	return ctx, nil
+}
+
+func (s *cibaPushTransactionalStore) Commit(_ context.Context) error {
+	return nil
+}
+
+func (s *cibaPushTransactionalStore) Rollback(_ context.Context) error {
+	s.rollbacks++
+	s.restore()
+
+	return nil
 }
 
 func newCIBAPushApproval() *openid.DefaultSession {

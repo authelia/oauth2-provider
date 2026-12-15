@@ -262,8 +262,6 @@ func TestFromRequest(t *testing.T) {
 	}
 }
 
-const trustDomain = "td.example.com"
-
 func newKey(t *testing.T) *ecdsa.PrivateKey {
 	t.Helper()
 

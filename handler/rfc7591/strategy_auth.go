@@ -433,10 +433,6 @@ func jwksKeyFunc(config oauth2.JWKSFetcherStrategyProvider, location string) jwt
 	}
 }
 
-const jwksRefreshInterval = time.Minute
-
-var jwksRefreshes jwksRefreshLimiter
-
 // jwksRefreshLimiter permits at most one forced refresh of each key set location per jwksRefreshInterval.
 type jwksRefreshLimiter struct {
 	mu   sync.Mutex
@@ -616,10 +612,6 @@ func endpointToken(r *http.Request, dpop bool) (token string, err error) {
 	return "", errorsx.WithStack(oauth2.ErrInvalidToken.WithHint("The Authorization header must use the Bearer scheme."))
 }
 
-var (
-	_ oauth2.ClientRegistrationEndpointAuthStrategy = (*DefaultEndpointAuthStrategy)(nil)
-)
-
 type accessTokenSession struct {
 	oauth2.DefaultSession
 }
@@ -670,3 +662,7 @@ func (s *DefaultEndpointAuthStrategy) registrationEndpoints(ctx context.Context)
 
 	return endpoints
 }
+
+var (
+	_ oauth2.ClientRegistrationEndpointAuthStrategy = (*DefaultEndpointAuthStrategy)(nil)
+)

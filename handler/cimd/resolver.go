@@ -30,56 +30,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	// DefaultMaxBodyBytes is the default number of bytes read from a Client ID Metadata Document response.
-	//
-	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.11
-	DefaultMaxBodyBytes = 5120
-
-	// DefaultMaxLifespan is the default upper bound on how long a Client ID Metadata Document is cached.
-	DefaultMaxLifespan = 24 * time.Hour
-
-	// DefaultLifespan is the default cache lifetime of a Client ID Metadata Document served without cache headers.
-	DefaultLifespan = time.Hour
-
-	// DefaultMaxConcurrentFetches is the default number of Client ID Metadata Document fetches in progress at once.
-	DefaultMaxConcurrentFetches = 16
-
-	// DefaultMaxConcurrentFetchesPerDomain is the default number of Client ID Metadata Document fetches in progress at
-	// once from one registrable domain. Half of them, rounded down, are only for a document which is stored.
-	DefaultMaxConcurrentFetchesPerDomain = 4
-
-	// DefaultFetchTimeout is the default time a Client ID Metadata Document fetch may take.
-	DefaultFetchTimeout = 5 * time.Second
-
-	// DefaultFetchRatePerDomain is the default number of Client ID Metadata Document fetches started per second from
-	// one registrable domain.
-	DefaultFetchRatePerDomain = 10
-
-	// DefaultFetchBurstPerDomain is the default number of Client ID Metadata Document fetches which may be started at
-	// once from one registrable domain before DefaultFetchRatePerDomain applies. Half of them, rounded down, are only
-	// for a document which is stored.
-	DefaultFetchBurstPerDomain = 20
-
-	// DefaultMaxDocumentsPerDomain is the default number of Client ID Metadata Documents stored for one registrable
-	// domain.
-	DefaultMaxDocumentsPerDomain = 100
-
-	// DefaultStaleGracePeriod is the default time after its cache lifetime that a Client ID Metadata Document is still
-	// served when fetching it again fails transiently.
-	DefaultStaleGracePeriod = 24 * time.Hour
-
-	pruneInterval = 5 * time.Minute
-)
-
-// DefaultTokenEndpointAuthMethods is the default value of Config.TokenEndpointAuthMethods.
-var DefaultTokenEndpointAuthMethods = []string{
-	consts.ClientAuthMethodPrivateKeyJWT,
-	consts.ClientAuthMethodSelfSignedTLSClientAuth,
-	consts.ClientAuthMethodTLSClientAuth,
-	consts.ClientAuthMethodNone,
-}
-
 // Config configures a Resolver.
 type Config struct {
 	// Storage persists validated documents. Required.
@@ -817,4 +767,6 @@ func errTransient(cause error, debug string, args ...any) (err error) {
 	return errorsx.WithStack(rfc)
 }
 
-var _ oauth2.ClientIDMetadataDocumentResolver = (*Resolver)(nil)
+var (
+	_ oauth2.ClientIDMetadataDocumentResolver = (*Resolver)(nil)
+)

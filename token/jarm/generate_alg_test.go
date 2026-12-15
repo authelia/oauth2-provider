@@ -243,8 +243,6 @@ func (c *realStrategyConfigurator) GetJWTSecuredAuthorizeResponseModeStrategy(_ 
 	return c.signer
 }
 
-var _ jwt.JARMClient = (*registeredJARMClient)(nil)
-
 type registeredJARMClient struct {
 	jwt.BaseClient
 
@@ -282,3 +280,7 @@ func (c *encryptedJARMClient) GetAuthorizationEncryptedResponseEnc() string {
 func (c *encryptedJARMClient) GetJSONWebKeys() *jose.JSONWebKeySet { return c.jwks }
 
 func (c *encryptedJARMClient) GetJSONWebKeysURI() string { return "" }
+
+var (
+	_ jwt.JARMClient = (*registeredJARMClient)(nil)
+)

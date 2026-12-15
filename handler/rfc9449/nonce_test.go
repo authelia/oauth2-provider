@@ -143,7 +143,6 @@ func TestStrategyStatelessNonce(t *testing.T) {
 	})
 }
 
-// RFC 9449 Section 8 and Section 11.1.
 func TestStrategyGetDPoPNonceExpiry(t *testing.T) {
 	ctx := context.Background()
 	secret := []byte("0123456789abcdef0123456789abcdef")

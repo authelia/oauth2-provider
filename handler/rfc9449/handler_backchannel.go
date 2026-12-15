@@ -102,7 +102,3 @@ func (h *Handler) bindBackChannelProof(ctx context.Context, r *http.Request, hea
 
 	return nil
 }
-
-var (
-	_ oauth2.BackChannelAuthenticationEndpointBindingHandler = (*Handler)(nil)
-)

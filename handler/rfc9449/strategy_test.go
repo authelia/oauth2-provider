@@ -624,4 +624,6 @@ func (c *testStrategyConfig) GetRotatedGlobalSecrets(context.Context) ([][]byte,
 	return c.rotated, nil
 }
 
-var _ = jose.ES256
+var (
+	_ = jose.ES256
+)

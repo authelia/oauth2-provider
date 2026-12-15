@@ -143,19 +143,6 @@ func capabilities[H any](handlers []H, get func(h H) []string) (values []string)
 // names.
 type ClientAuthEndpoint string
 
-const (
-	// ClientAuthEndpointToken is the token endpoint.
-	ClientAuthEndpointToken ClientAuthEndpoint = "token"
-	// ClientAuthEndpointRevocation is the token revocation endpoint.
-	ClientAuthEndpointRevocation ClientAuthEndpoint = "revocation"
-	// ClientAuthEndpointIntrospection is the token introspection endpoint.
-	ClientAuthEndpointIntrospection ClientAuthEndpoint = "introspection"
-
-	// ClientAuthEndpointBackChannelAuthentication is the OpenID Connect CIBA backchannel authentication endpoint,
-	// which authenticates clients as the token endpoint does.
-	ClientAuthEndpointBackChannelAuthentication ClientAuthEndpoint = "backchannel_authentication"
-)
-
 // SupportedTokenEndpointAuthMethods returns the configured token endpoint client authentication methods, otherwise the
 // methods reported by the ClientAuthenticationStrategy.
 //

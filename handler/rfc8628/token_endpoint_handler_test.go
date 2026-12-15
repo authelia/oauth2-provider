@@ -24,7 +24,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/testing/mock"
-	"authelia.com/provider/oauth2/token/hmac"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -615,14 +614,6 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 	}
 }
 
-type deviceTxKey struct{}
-
-func inDeviceTx(ctx any) bool {
-	c, ok := ctx.(context.Context)
-
-	return ok && c.Value(deviceTxKey{}) == true
-}
-
 func TestDeviceAuthorizeCodeTransactional_HandleTokenEndpointRequest(t *testing.T) {
 	strategy := o2hmacshaStrategy
 	deviceStrategy := o2hmacshaStrategy
@@ -1089,45 +1080,6 @@ func TestDeviceAuthorizeCodeSerializationFailure(t *testing.T) {
 			})
 		}
 	}
-}
-
-type deviceSerializationStorage interface {
-	hoauth2.CoreStorage
-	hoauth2.TokenRevocationStorage
-	Storage
-}
-
-type deviceSerializationStore struct {
-	deviceSerializationStorage
-
-	armed   bool
-	failure func(ctx context.Context)
-}
-
-func (s *deviceSerializationStore) InvalidateDeviceCodeSession(ctx context.Context, signature string) error {
-	if !s.armed {
-		return s.deviceSerializationStorage.InvalidateDeviceCodeSession(ctx, signature)
-	}
-
-	s.armed = false
-
-	if s.failure != nil {
-		s.failure(ctx)
-	}
-
-	return oauth2.ErrSerializationFailure
-}
-
-func (s *deviceSerializationStore) BeginTX(ctx context.Context) (context.Context, error) {
-	return ctx, nil
-}
-
-func (s *deviceSerializationStore) Commit(_ context.Context) error {
-	return nil
-}
-
-func (s *deviceSerializationStore) Rollback(_ context.Context) error {
-	return nil
 }
 
 func TestDeviceAuthorizeCodeConcurrentPollIsAnsweredWithSlowDownNotServerError(t *testing.T) {
@@ -1678,12 +1630,51 @@ func TestDeviceAuthorizeCode_RefreshTokenMaximumLifespanSessionWithoutDeadline(t
 	}
 }
 
-var o2hmacshaStrategy = hoauth2.HMACCoreStrategy{
-	Enigma: &hmac.HMACStrategy{Config: &oauth2.Config{GlobalSecret: []byte("foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobar")}},
-	Config: &oauth2.Config{
-		AccessTokenLifespan:   time.Hour * 24,
-		AuthorizeCodeLifespan: time.Hour * 24,
-	},
+type deviceTxKey struct{}
+
+func inDeviceTx(ctx any) bool {
+	c, ok := ctx.(context.Context)
+
+	return ok && c.Value(deviceTxKey{}) == true
+}
+
+type deviceSerializationStorage interface {
+	hoauth2.CoreStorage
+	hoauth2.TokenRevocationStorage
+	Storage
+}
+
+type deviceSerializationStore struct {
+	deviceSerializationStorage
+
+	armed   bool
+	failure func(ctx context.Context)
+}
+
+func (s *deviceSerializationStore) InvalidateDeviceCodeSession(ctx context.Context, signature string) error {
+	if !s.armed {
+		return s.deviceSerializationStorage.InvalidateDeviceCodeSession(ctx, signature)
+	}
+
+	s.armed = false
+
+	if s.failure != nil {
+		s.failure(ctx)
+	}
+
+	return oauth2.ErrSerializationFailure
+}
+
+func (s *deviceSerializationStore) BeginTX(ctx context.Context) (context.Context, error) {
+	return ctx, nil
+}
+
+func (s *deviceSerializationStore) Commit(_ context.Context) error {
+	return nil
+}
+
+func (s *deviceSerializationStore) Rollback(_ context.Context) error {
+	return nil
 }
 
 type hydratingDeviceCodeStore struct {

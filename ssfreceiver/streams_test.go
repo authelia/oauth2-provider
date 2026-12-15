@@ -23,285 +23,6 @@ import (
 	"authelia.com/provider/oauth2/ssfreceiver"
 )
 
-const (
-	testStreamToken    = "c3RyZWFtLXRva2Vu"
-	testStreamAudience = "https://rx.example.com"
-	testStreamsPath    = "/streams"
-	testStatusPath     = "/status"
-	testVerifyPath     = "/verify"
-	testAddPath        = "/subjects:add"
-	testRemovePath     = "/subjects:remove"
-	testEventType2     = "urn:example:secevent:events:type_2"
-	testEventType3     = "urn:example:secevent:events:type_3"
-	testEventType4     = "urn:example:secevent:events:type_4"
-)
-
-type testStreamCall struct {
-	path          string
-	method        string
-	query         string
-	authorization string
-	contentType   string
-	body          string
-
-	// done is closed when the client gives up the request.
-	done <-chan struct{}
-}
-
-// testStreamTransmitter is a Transmitter which serves its metadata and records the requests to its stream management
-// endpoints, which the respond function answers.
-type testStreamTransmitter struct {
-	*httptest.Server
-
-	mu       sync.Mutex
-	calls    []testStreamCall
-	scopes   []string
-	metadata map[string]any
-	respond  func(w http.ResponseWriter, call testStreamCall)
-}
-
-func newTestStreamTransmitter(t *testing.T) *testStreamTransmitter {
-	t.Helper()
-
-	tx := &testStreamTransmitter{}
-
-	tx.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/.well-known/ssf-configuration":
-			members := map[string]any{
-				"spec_version":           "1_0",
-				"issuer":                 tx.URL,
-				"jwks_uri":               tx.URL + "/jwks.json",
-				"configuration_endpoint": tx.URL + testStreamsPath,
-				"status_endpoint":        tx.URL + testStatusPath,
-				"verification_endpoint":  tx.URL + testVerifyPath,
-			}
-
-			tx.mu.Lock()
-
-			for name, value := range tx.metadata {
-				if value == nil {
-					delete(members, name)
-				} else {
-					members[name] = value
-				}
-			}
-
-			tx.mu.Unlock()
-
-			writeTestStream(w, http.StatusOK, members)
-		case testStreamsPath, testStatusPath, testVerifyPath, testAddPath, testRemovePath:
-			body, _ := io.ReadAll(r.Body)
-
-			call := testStreamCall{
-				path:          r.URL.Path,
-				method:        r.Method,
-				query:         r.URL.RawQuery,
-				authorization: r.Header.Get("Authorization"),
-				contentType:   r.Header.Get("Content-Type"),
-				body:          string(body),
-				done:          r.Context().Done(),
-			}
-
-			tx.mu.Lock()
-			tx.calls = append(tx.calls, call)
-			respond := tx.respond
-			tx.mu.Unlock()
-
-			if respond == nil {
-				w.WriteHeader(http.StatusInternalServerError)
-
-				return
-			}
-
-			respond(w, call)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-
-	t.Cleanup(tx.Close)
-
-	return tx
-}
-
-func (tx *testStreamTransmitter) on(respond func(w http.ResponseWriter, call testStreamCall)) {
-	tx.mu.Lock()
-	defer tx.mu.Unlock()
-
-	tx.respond = respond
-}
-
-// answer responds to every request with the status code and the JSON value.
-func (tx *testStreamTransmitter) answer(status int, value any) {
-	tx.on(func(w http.ResponseWriter, _ testStreamCall) {
-		writeTestStream(w, status, value)
-	})
-}
-
-func (tx *testStreamTransmitter) received() []testStreamCall {
-	tx.mu.Lock()
-	defer tx.mu.Unlock()
-
-	return append([]testStreamCall(nil), tx.calls...)
-}
-
-func (tx *testStreamTransmitter) requestedScopes() []string {
-	tx.mu.Lock()
-	defer tx.mu.Unlock()
-
-	return append([]string(nil), tx.scopes...)
-}
-
-// receiver returns a Receiver over a new store which authorizes with a bearer token.
-func (tx *testStreamTransmitter) receiver(st testStore) *ssfreceiver.Receiver {
-	client := &retryablehttp.Client{HTTPClient: tx.Client(), CheckRetry: retryablehttp.DefaultRetryPolicy, Backoff: retryablehttp.DefaultBackoff}
-
-	return &ssfreceiver.Receiver{
-		Store: st.new(nil),
-		Config: ssfreceiver.Config{
-			HTTPClient:             client,
-			SpecialUseAddressGuard: testLoopbackGuard{},
-			Authorizer: &ssfreceiver.BearerAuthorizer{Token: func(_ context.Context, _, scope string) (token string, err error) {
-				tx.mu.Lock()
-				defer tx.mu.Unlock()
-
-				tx.scopes = append(tx.scopes, scope)
-
-				return testStreamToken, nil
-			}},
-		},
-	}
-}
-
-// configuration returns the configuration of a push stream of the Transmitter with the extra members, where a nil
-// one is absent.
-func (tx *testStreamTransmitter) configuration(extra map[string]any) map[string]any {
-	members := map[string]any{
-		"stream_id":        testStreamID,
-		"iss":              tx.URL,
-		"aud":              []string{testStreamAudience},
-		"delivery":         map[string]any{"method": oauth2.SSFDeliveryMethodPush, "endpoint_url": testPushURL},
-		"events_supported": []string{testEventType2, testEventType3},
-		"events_requested": []string{testEventType2, testEventType3, testEventType4},
-		"events_delivered": []string{testEventType2, testEventType3},
-	}
-
-	for name, value := range extra {
-		if value == nil {
-			delete(members, name)
-		} else {
-			members[name] = value
-		}
-	}
-
-	return members
-}
-
-func (tx *testStreamTransmitter) pollDelivery() map[string]any {
-	return map[string]any{"method": oauth2.SSFDeliveryMethodPoll, "endpoint_url": tx.URL + "/poll"}
-}
-
-func (tx *testStreamTransmitter) pushRequest() ssfreceiver.CreateStreamRequest {
-	return ssfreceiver.CreateStreamRequest{
-		Issuer:          tx.URL,
-		Audience:        []string{testStreamAudience},
-		Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testPushSecret},
-		EventsRequested: []string{testEventType2, testEventType3, testEventType4},
-		Description:     "Stream for Receiver A",
-	}
-}
-
-func (tx *testStreamTransmitter) pollRequest() ssfreceiver.CreateStreamRequest {
-	request := tx.pushRequest()
-
-	request.Delivery = oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll}
-
-	return request
-}
-
-// testContextStore is a store which, as one over a database does, deletes nothing once the context is done.
-type testContextStore struct {
-	ssfreceiver.Storage
-}
-
-func (s testContextStore) UpdateSSFReceiverStream(ctx context.Context, issuer, streamID string, record *ssfreceiver.StreamRecord) (err error) {
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-
-	return s.Storage.UpdateSSFReceiverStream(ctx, issuer, streamID, record)
-}
-
-func (s testContextStore) SetSSFReceiverStreamPendingAuthorizationHeader(ctx context.Context, issuer, streamID, header string) (err error) {
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-
-	return s.Storage.SetSSFReceiverStreamPendingAuthorizationHeader(ctx, issuer, streamID, header)
-}
-
-func (s testContextStore) DeleteSSFReceiverStream(ctx context.Context, issuer, streamID string) (err error) {
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-
-	return s.Storage.DeleteSSFReceiverStream(ctx, issuer, streamID)
-}
-
-// cancelAfterResponse returns a context which is cancelled once the Receiver has the whole response of a request to
-// a stream management endpoint, as when the caller gives up after the Transmitter processed the request. The store of
-// the Receiver then stores nothing once a context is done.
-func (tx *testStreamTransmitter) cancelAfterResponse(t *testing.T, receiver *ssfreceiver.Receiver) (ctx context.Context) {
-	t.Helper()
-
-	ctx, cancel := context.WithCancel(t.Context())
-
-	t.Cleanup(cancel)
-
-	receiver.Config.HTTPClient.ResponseLogHook = func(_ retryablehttp.Logger, response *http.Response) {
-		if response.Request.URL.Path == "/.well-known/ssf-configuration" {
-			return
-		}
-
-		body, _ := io.ReadAll(response.Body)
-
-		_ = response.Body.Close()
-
-		response.Body = io.NopCloser(bytes.NewReader(body))
-
-		cancel()
-	}
-
-	receiver.Store = testContextStore{Storage: receiver.Store}
-
-	return ctx
-}
-
-func writeTestStream(w http.ResponseWriter, status int, value any) {
-	if value == nil {
-		w.WriteHeader(status)
-
-		return
-	}
-
-	data, _ := json.Marshal(value)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-
-	_, _ = w.Write(data)
-}
-
-func requireNoStreamRecords(t *testing.T, store ssfreceiver.Storage, issuer string) {
-	t.Helper()
-
-	records, err := store.ListSSFReceiverStreams(t.Context(), issuer)
-	require.NoError(t, err)
-
-	assert.Empty(t, records)
-}
-
 func TestStreamConfiguration(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -419,7 +140,6 @@ func TestReceiverCreateStream(t *testing.T) {
 				record, err := receiver.CreateStream(t.Context(), request)
 				require.NoError(t, err)
 
-				// The record is stored before the request, so a SET the Transmitter delivers at once finds it.
 				require.NoError(t, pendingErr)
 				assert.Equal(t, &ssfreceiver.StreamRecord{
 					Issuer:          tx.URL,
@@ -456,7 +176,6 @@ func TestReceiverCreateStream(t *testing.T) {
 
 				assert.Equal(t, expected, record)
 
-				// The returned record and the request share no memory with the stored record.
 				mutateTestRecord(record)
 
 				record.EventsSupported[0] = "mutated"
@@ -485,7 +204,6 @@ func TestReceiverCreateStream(t *testing.T) {
 
 				request := tx.pollRequest()
 
-				// The endpoint URL of a poll stream is supplied by the Transmitter, so one of the request is not sent.
 				request.Delivery.EndpointURL = "https://rx.example.com/not-sent"
 				request.Delivery.AuthorizationHeader = testPushSecret
 				request.EventsRequested = nil
@@ -581,7 +299,6 @@ func TestReceiverCreateStream(t *testing.T) {
 
 				tx.answer(http.StatusCreated, tx.configuration(nil))
 
-				// The Transmitter has the stream, so the record is stored though the caller gave up.
 				record, err := receiver.CreateStream(tx.cancelAfterResponse(t, receiver), tx.pushRequest())
 				require.NoError(t, err)
 
@@ -619,7 +336,6 @@ func TestReceiverCreateStream(t *testing.T) {
 
 				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), existing))
 
-				// The Transmitter must assign a new stream ID, and this one answers with the ID of another stream.
 				tx.answer(http.StatusCreated, tx.configuration(nil))
 
 				record, err := receiver.CreateStream(t.Context(), tx.pushRequest())
@@ -855,7 +571,6 @@ func TestReceiverCreateStreamFailure(t *testing.T) {
 
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
-			// SSF Section 8.1.1.1: every failure after the pending record is stored removes it.
 			t.Run("ShouldDeletePendingRecordOnFailure", func(t *testing.T) {
 				for _, tc := range testCases {
 					t.Run(tc.name, func(t *testing.T) {
@@ -894,7 +609,6 @@ func TestReceiverCreateStreamFailure(t *testing.T) {
 						assert.NotContains(t, err.Error(), testPushSecret)
 						assert.NotContains(t, err.Error(), testStreamToken)
 
-						// A POST is not sent again, and the record existed while it was sent.
 						require.Len(t, tx.received(), 1)
 						require.NoError(t, pendingErr)
 
@@ -914,7 +628,6 @@ func TestReceiverCreateStreamFailure(t *testing.T) {
 
 				ctx, cancel := context.WithCancel(t.Context())
 
-				// The response is written once the client gave up the request, so it is never read.
 				tx.on(func(w http.ResponseWriter, call testStreamCall) {
 					cancel()
 
@@ -1026,7 +739,6 @@ func TestReceiverCreateStreamRequest(t *testing.T) {
 
 			assert.NotContains(t, err.Error(), testPushSecret)
 
-			// Nothing is stored and nothing is sent for a request which could not be made.
 			assert.Empty(t, tx.received())
 			requireNoStreamRecords(t, receiver.Store, tx.URL)
 		})
@@ -1065,7 +777,6 @@ func TestReceiverReadStream(t *testing.T) {
 					Description:     "d",
 				}, configuration)
 
-				// A stream this Receiver has no record of is read and not stored.
 				requireNoStreamRecords(t, receiver.Store, tx.URL)
 			})
 
@@ -1099,7 +810,6 @@ func TestReceiverReadStream(t *testing.T) {
 				record.MinVerificationInterval = 30
 				record.InactivityTimeout = 600
 
-				// The Receiver-Supplied members, the secret, the status and the verification are kept.
 				assert.Equal(t, record, stored)
 			})
 
@@ -1221,7 +931,6 @@ func TestReceiverReadStream(t *testing.T) {
 
 				record := newTestRecord(tx.URL, testStreamID, testPushURL)
 
-				// A record without a delivery method is one of a push stream.
 				record.Delivery.Method = ""
 
 				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
@@ -1294,7 +1003,6 @@ func TestReceiverReadStream(t *testing.T) {
 						stored, err := receiver.Store.GetSSFReceiverStream(t.Context(), tx.URL, testStreamID)
 						require.NoError(t, err)
 
-						// SSF Section 8.1.1: the 'aud' cannot be updated, so the stored audience is kept as it is.
 						assert.Equal(t, tc.expected, stored.Audience)
 					})
 				}
@@ -1361,7 +1069,6 @@ func TestReceiverListStreams(t *testing.T) {
 		assert.Equal(t, []string{testStreamAudience}, configurations[1].Audience)
 		assert.Equal(t, oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll, EndpointURL: tx.URL + "/poll"}, configurations[1].Delivery)
 
-		// Listing stores nothing.
 		requireNoStreamRecords(t, receiver.Store, tx.URL)
 	})
 
@@ -1458,4 +1165,259 @@ func TestStreamRecordCloneOfStreamMembers(t *testing.T) {
 	clone.EventsSupported[0] = "mutated"
 
 	assert.Equal(t, []string{"a"}, record.EventsSupported)
+}
+
+type testStreamCall struct {
+	path          string
+	method        string
+	query         string
+	authorization string
+	contentType   string
+	body          string
+
+	done <-chan struct{}
+}
+
+type testStreamTransmitter struct {
+	*httptest.Server
+
+	mu       sync.Mutex
+	calls    []testStreamCall
+	scopes   []string
+	metadata map[string]any
+	respond  func(w http.ResponseWriter, call testStreamCall)
+}
+
+func newTestStreamTransmitter(t *testing.T) *testStreamTransmitter {
+	t.Helper()
+
+	tx := &testStreamTransmitter{}
+
+	tx.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/ssf-configuration":
+			members := map[string]any{
+				"spec_version":           "1_0",
+				"issuer":                 tx.URL,
+				"jwks_uri":               tx.URL + "/jwks.json",
+				"configuration_endpoint": tx.URL + testStreamsPath,
+				"status_endpoint":        tx.URL + testStatusPath,
+				"verification_endpoint":  tx.URL + testVerifyPath,
+			}
+
+			tx.mu.Lock()
+
+			for name, value := range tx.metadata {
+				if value == nil {
+					delete(members, name)
+				} else {
+					members[name] = value
+				}
+			}
+
+			tx.mu.Unlock()
+
+			writeTestStream(w, http.StatusOK, members)
+		case testStreamsPath, testStatusPath, testVerifyPath, testAddPath, testRemovePath:
+			body, _ := io.ReadAll(r.Body)
+
+			call := testStreamCall{
+				path:          r.URL.Path,
+				method:        r.Method,
+				query:         r.URL.RawQuery,
+				authorization: r.Header.Get("Authorization"),
+				contentType:   r.Header.Get("Content-Type"),
+				body:          string(body),
+				done:          r.Context().Done(),
+			}
+
+			tx.mu.Lock()
+			tx.calls = append(tx.calls, call)
+			respond := tx.respond
+			tx.mu.Unlock()
+
+			if respond == nil {
+				w.WriteHeader(http.StatusInternalServerError)
+
+				return
+			}
+
+			respond(w, call)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	t.Cleanup(tx.Close)
+
+	return tx
+}
+
+func (tx *testStreamTransmitter) on(respond func(w http.ResponseWriter, call testStreamCall)) {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+
+	tx.respond = respond
+}
+
+func (tx *testStreamTransmitter) answer(status int, value any) {
+	tx.on(func(w http.ResponseWriter, _ testStreamCall) {
+		writeTestStream(w, status, value)
+	})
+}
+
+func (tx *testStreamTransmitter) received() []testStreamCall {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+
+	return append([]testStreamCall(nil), tx.calls...)
+}
+
+func (tx *testStreamTransmitter) requestedScopes() []string {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+
+	return append([]string(nil), tx.scopes...)
+}
+
+func (tx *testStreamTransmitter) receiver(st testStore) *ssfreceiver.Receiver {
+	client := &retryablehttp.Client{HTTPClient: tx.Client(), CheckRetry: retryablehttp.DefaultRetryPolicy, Backoff: retryablehttp.DefaultBackoff}
+
+	return &ssfreceiver.Receiver{
+		Store: st.new(nil),
+		Config: ssfreceiver.Config{
+			HTTPClient:             client,
+			SpecialUseAddressGuard: testLoopbackGuard{},
+			Authorizer: &ssfreceiver.BearerAuthorizer{Token: func(_ context.Context, _, scope string) (token string, err error) {
+				tx.mu.Lock()
+				defer tx.mu.Unlock()
+
+				tx.scopes = append(tx.scopes, scope)
+
+				return testStreamToken, nil
+			}},
+		},
+	}
+}
+
+func (tx *testStreamTransmitter) configuration(extra map[string]any) map[string]any {
+	members := map[string]any{
+		"stream_id":        testStreamID,
+		"iss":              tx.URL,
+		"aud":              []string{testStreamAudience},
+		"delivery":         map[string]any{"method": oauth2.SSFDeliveryMethodPush, "endpoint_url": testPushURL},
+		"events_supported": []string{testEventType2, testEventType3},
+		"events_requested": []string{testEventType2, testEventType3, testEventType4},
+		"events_delivered": []string{testEventType2, testEventType3},
+	}
+
+	for name, value := range extra {
+		if value == nil {
+			delete(members, name)
+		} else {
+			members[name] = value
+		}
+	}
+
+	return members
+}
+
+func (tx *testStreamTransmitter) pollDelivery() map[string]any {
+	return map[string]any{"method": oauth2.SSFDeliveryMethodPoll, "endpoint_url": tx.URL + "/poll"}
+}
+
+func (tx *testStreamTransmitter) pushRequest() ssfreceiver.CreateStreamRequest {
+	return ssfreceiver.CreateStreamRequest{
+		Issuer:          tx.URL,
+		Audience:        []string{testStreamAudience},
+		Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: testPushURL, AuthorizationHeader: testPushSecret},
+		EventsRequested: []string{testEventType2, testEventType3, testEventType4},
+		Description:     "Stream for Receiver A",
+	}
+}
+
+func (tx *testStreamTransmitter) pollRequest() ssfreceiver.CreateStreamRequest {
+	request := tx.pushRequest()
+
+	request.Delivery = oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll}
+
+	return request
+}
+
+type testContextStore struct {
+	ssfreceiver.Storage
+}
+
+func (s testContextStore) UpdateSSFReceiverStream(ctx context.Context, issuer, streamID string, record *ssfreceiver.StreamRecord) (err error) {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+
+	return s.Storage.UpdateSSFReceiverStream(ctx, issuer, streamID, record)
+}
+
+func (s testContextStore) SetSSFReceiverStreamPendingAuthorizationHeader(ctx context.Context, issuer, streamID, header string) (err error) {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+
+	return s.Storage.SetSSFReceiverStreamPendingAuthorizationHeader(ctx, issuer, streamID, header)
+}
+
+func (s testContextStore) DeleteSSFReceiverStream(ctx context.Context, issuer, streamID string) (err error) {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+
+	return s.Storage.DeleteSSFReceiverStream(ctx, issuer, streamID)
+}
+
+func (tx *testStreamTransmitter) cancelAfterResponse(t *testing.T, receiver *ssfreceiver.Receiver) (ctx context.Context) {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	t.Cleanup(cancel)
+
+	receiver.Config.HTTPClient.ResponseLogHook = func(_ retryablehttp.Logger, response *http.Response) {
+		if response.Request.URL.Path == "/.well-known/ssf-configuration" {
+			return
+		}
+
+		body, _ := io.ReadAll(response.Body)
+
+		_ = response.Body.Close()
+
+		response.Body = io.NopCloser(bytes.NewReader(body))
+
+		cancel()
+	}
+
+	receiver.Store = testContextStore{Storage: receiver.Store}
+
+	return ctx
+}
+
+func writeTestStream(w http.ResponseWriter, status int, value any) {
+	if value == nil {
+		w.WriteHeader(status)
+
+		return
+	}
+
+	data, _ := json.Marshal(value)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+
+	_, _ = w.Write(data)
+}
+
+func requireNoStreamRecords(t *testing.T, store ssfreceiver.Storage, issuer string) {
+	t.Helper()
+
+	records, err := store.ListSSFReceiverStreams(t.Context(), issuer)
+	require.NoError(t, err)
+
+	assert.Empty(t, records)
 }

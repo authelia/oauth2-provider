@@ -21,96 +21,6 @@ import (
 	"authelia.com/provider/oauth2/token/hmac"
 )
 
-const txnTrustDomain = "trust-domain.example"
-
-type txnRequest struct {
-	form               url.Values
-	audience, resource []string
-	scopes             []string
-	omitRequestedType  bool
-	omitScope, omitAud bool
-	subjectTokenType   string
-}
-
-type txnFixture struct {
-	config  *oauth2.Config
-	client  *oauth2.DefaultClient
-	domain  *TxnTokenTrustDomain
-	handler *TokenExchangeGrantHandler
-}
-
-func newTxnFixture(t *testing.T) *txnFixture {
-	t.Helper()
-
-	config := newSpecConfig(t)
-	domain := &TxnTokenTrustDomain{}
-	config.RFC8693TokenTypes[consts.TokenTypeRFC8693TxnToken] = &TxnTokenType{Name: consts.TokenTypeRFC8693TxnToken, Domains: map[string]*TxnTokenTrustDomain{txnTrustDomain: domain}}
-
-	client := &oauth2.DefaultClient{
-		ID:           "txn-client",
-		ClientSecret: oauth2.NewPlainTextClientSecret("secret"),
-		GrantTypes:   []string{consts.GrantTypeOAuthTokenExchange},
-		Scopes:       []string{"photos", "oauth2"},
-		Audience:     []string{txnTrustDomain, "https://other.example"},
-		Resource:     []string{"https://res.example"},
-	}
-
-	return &txnFixture{
-		config: config,
-		client: client,
-		domain: domain,
-		handler: &TokenExchangeGrantHandler{
-			Config:           config,
-			ScopeStrategy:    oauth2.ExactScopeStrategy,
-			AudienceStrategy: oauth2.ExactAudienceStrategy,
-			ResourceStrategy: oauth2.ExactAudienceStrategy,
-		},
-	}
-}
-
-func (f *txnFixture) request(r txnRequest) *oauth2.AccessRequest {
-	form := url.Values{
-		consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
-		consts.FormParameterSubjectToken:     {"subject"},
-		consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693AccessToken},
-	}
-
-	if r.subjectTokenType != "" {
-		form.Set(consts.FormParameterSubjectTokenType, r.subjectTokenType)
-	}
-
-	if !r.omitRequestedType {
-		form.Set(consts.FormParameterRequestedTokenType, consts.TokenTypeRFC8693TxnToken)
-	}
-
-	for name, values := range r.form {
-		form[name] = values
-	}
-
-	audience, scopes := r.audience, r.scopes
-
-	if audience == nil && !r.omitAud {
-		audience = []string{txnTrustDomain}
-	}
-
-	if scopes == nil && !r.omitScope {
-		scopes = []string{"photos"}
-	}
-
-	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:                uuid.New().String(),
-			Client:            f.client,
-			Form:              form,
-			RequestedScope:    scopes,
-			RequestedAudience: audience,
-			RequestedResource: r.resource,
-			Session:           newSpecSession(""),
-		},
-	}
-}
-
 func TestTxnTokenRequestRules(t *testing.T) {
 	type testCase struct {
 		name     string
@@ -205,11 +115,6 @@ func TestTxnTokenClientAuthenticationMethods(t *testing.T) {
 	}
 }
 
-type txnRefreshStore interface {
-	hoauth2.RefreshTokenStorage
-	Storage
-}
-
 func TestTxnTokenRefusesRefreshTokenSubject(t *testing.T) {
 	stores := map[string]txnRefreshStore{
 		"ShouldNotRevokeWithExampleStore":   storage.NewExampleStore(),
@@ -275,4 +180,97 @@ func TestTxnTokenRulesDoNotAffectOtherTypes(t *testing.T) {
 
 	require.NoError(t, f.handler.HandleTokenEndpointRequest(t.Context(), request))
 	assert.Equal(t, oauth2.Arguments{txnTrustDomain, "https://other.example"}, request.GetGrantedAudience())
+}
+
+type txnRequest struct {
+	form               url.Values
+	audience, resource []string
+	scopes             []string
+	omitRequestedType  bool
+	omitScope, omitAud bool
+	subjectTokenType   string
+}
+
+type txnFixture struct {
+	config  *oauth2.Config
+	client  *oauth2.DefaultClient
+	domain  *TxnTokenTrustDomain
+	handler *TokenExchangeGrantHandler
+}
+
+func newTxnFixture(t *testing.T) *txnFixture {
+	t.Helper()
+
+	config := newSpecConfig(t)
+	domain := &TxnTokenTrustDomain{}
+	config.RFC8693TokenTypes[consts.TokenTypeRFC8693TxnToken] = &TxnTokenType{Name: consts.TokenTypeRFC8693TxnToken, Domains: map[string]*TxnTokenTrustDomain{txnTrustDomain: domain}}
+
+	client := &oauth2.DefaultClient{
+		ID:           "txn-client",
+		ClientSecret: oauth2.NewPlainTextClientSecret("secret"),
+		GrantTypes:   []string{consts.GrantTypeOAuthTokenExchange},
+		Scopes:       []string{"photos", "oauth2"},
+		Audience:     []string{txnTrustDomain, "https://other.example"},
+		Resource:     []string{"https://res.example"},
+	}
+
+	return &txnFixture{
+		config: config,
+		client: client,
+		domain: domain,
+		handler: &TokenExchangeGrantHandler{
+			Config:           config,
+			ScopeStrategy:    oauth2.ExactScopeStrategy,
+			AudienceStrategy: oauth2.ExactAudienceStrategy,
+			ResourceStrategy: oauth2.ExactAudienceStrategy,
+		},
+	}
+}
+
+func (f *txnFixture) request(r txnRequest) *oauth2.AccessRequest {
+	form := url.Values{
+		consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
+		consts.FormParameterSubjectToken:     {"subject"},
+		consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693AccessToken},
+	}
+
+	if r.subjectTokenType != "" {
+		form.Set(consts.FormParameterSubjectTokenType, r.subjectTokenType)
+	}
+
+	if !r.omitRequestedType {
+		form.Set(consts.FormParameterRequestedTokenType, consts.TokenTypeRFC8693TxnToken)
+	}
+
+	for name, values := range r.form {
+		form[name] = values
+	}
+
+	audience, scopes := r.audience, r.scopes
+
+	if audience == nil && !r.omitAud {
+		audience = []string{txnTrustDomain}
+	}
+
+	if scopes == nil && !r.omitScope {
+		scopes = []string{"photos"}
+	}
+
+	return &oauth2.AccessRequest{
+		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		Request: oauth2.Request{
+			ID:                uuid.New().String(),
+			Client:            f.client,
+			Form:              form,
+			RequestedScope:    scopes,
+			RequestedAudience: audience,
+			RequestedResource: r.resource,
+			Session:           newSpecSession(""),
+		},
+	}
+}
+
+type txnRefreshStore interface {
+	hoauth2.RefreshTokenStorage
+	Storage
 }

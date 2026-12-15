@@ -17,10 +17,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// DPoPJWKThumbprintLength is the length of a well-formed 'dpop_jkt' value, being the number of characters a 32 byte
-// SHA-256 digest occupies when base64url encoded without padding.
-const DPoPJWKThumbprintLength = 43
-
 // IsValidDPoPJWKThumbprint reports whether jkt is a well-formed 'dpop_jkt' value. Only the encoding can be checked, as
 // the thumbprint of a key the client has not yet presented cannot be recomputed.
 //

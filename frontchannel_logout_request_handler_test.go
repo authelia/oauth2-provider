@@ -281,7 +281,6 @@ func newFCLProvider(issuer string) *oauth2.Fosite {
 	return &oauth2.Fosite{Store: storage.NewMemoryStore(), Config: &oauth2.Config{Issuer: issuer}}
 }
 
-// fclClient returns a client with a redirect URI on the origin of the front-channel logout URI.
 func fclClient(id, uri string, sessionRequired bool) *oauth2.DefaultFrontChannelLogoutClient {
 	var redirectURIs []string
 

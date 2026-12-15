@@ -178,10 +178,6 @@ func securityEventNumber(literal string) (number any, err error) {
 	return f, nil
 }
 
-// securityEventMaxExponent bounds the exponent of a JSON number which is converted exactly, as the size of the result
-// grows with it.
-const securityEventMaxExponent = 1000
-
 // securityEventRat returns the exact value of a JSON number, or false when its exponent is beyond
 // securityEventMaxExponent.
 func securityEventRat(literal string) (r *big.Rat, ok bool) {

@@ -12,7 +12,6 @@ import (
 
 	"golang.org/x/text/language"
 
-	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -24,69 +23,6 @@ type TokenType string
 
 // GrantType is an OAuth 2.0 grant type.
 type GrantType string
-
-const (
-	// AccessToken is the access token type.
-	AccessToken TokenType = consts.TokenTypeAccessToken
-	// RefreshToken is the refresh token type.
-	RefreshToken TokenType = consts.TokenTypeRefreshToken
-	// ClientRegistrationToken is the client registration access token type.
-	ClientRegistrationToken TokenType = consts.TokenTypeClientRegistrationToken
-	// DeviceCode is the RFC 8628 device code type.
-	DeviceCode TokenType = consts.CodeDevice
-	// UserCode is the RFC 8628 user code type.
-	UserCode TokenType = consts.CodeUser
-
-	// CIBAAuthRequestID represents the CIBA auth_req_id.
-	CIBAAuthRequestID TokenType = consts.FormParameterAuthReqID
-
-	// PushedAuthorizeRequestContext represents the PAR context object.
-	PushedAuthorizeRequestContext TokenType = "par_context"
-
-	// AuthorizeCode is the authorization code type.
-	AuthorizeCode TokenType = "authorize_code"
-	// IDToken is the ID Token type.
-	IDToken TokenType = "id_token"
-	// LogoutToken is the OpenID Connect Back-Channel Logout 1.0 Logout Token type. It is not issued by a grant, so its
-	// lifespan is resolved independently of the GrantType.
-	LogoutToken TokenType = "logout_token"
-
-	// GrantTypeImplicit is the implicit grant type.
-	GrantTypeImplicit GrantType = consts.GrantTypeImplicit
-	// GrantTypeRefreshToken is the refresh token grant type.
-	GrantTypeRefreshToken GrantType = consts.GrantTypeRefreshToken
-	// GrantTypeAuthorizationCode is the authorization code grant type.
-	GrantTypeAuthorizationCode GrantType = consts.GrantTypeAuthorizationCode
-	// GrantTypePassword is the resource owner password credentials grant type.
-	GrantTypePassword GrantType = consts.GrantTypeResourceOwnerPasswordCredentials
-	// GrantTypeClientCredentials is the client credentials grant type.
-	GrantTypeClientCredentials GrantType = consts.GrantTypeClientCredentials
-	// GrantTypeJWTBearer is the JWT bearer grant type.
-	GrantTypeJWTBearer GrantType = consts.GrantTypeOAuthJWTBearer
-	// GrantTypeDeviceCode is the RFC 8628 device authorization grant type.
-	GrantTypeDeviceCode GrantType = consts.GrantTypeOAuthDeviceCode
-	// GrantTypeTokenExchange is the RFC 8693 token exchange grant type.
-	GrantTypeTokenExchange GrantType = consts.GrantTypeOAuthTokenExchange
-	// GrantTypeCIBA is the OpenID Connect CIBA grant type.
-	GrantTypeCIBA GrantType = consts.GrantTypeOpenIDCIBA
-
-	// BearerAccessToken is the standard OAuth 2.0 Token type.
-	BearerAccessToken string = "bearer"
-
-	// DPoPAccessToken is the RFC 9449 token_type value for access tokens bound to a DPoP proof-of-possession key.
-	DPoPAccessToken string = "DPoP"
-
-	// RFC8693NAToken is the N/A token.
-	RFC8693NAToken string = "N_A"
-
-	// AuthorizationServerMetadataIdentityChainingRequestedTokenTypesSupported is the authorization server metadata
-	// parameter listing the token types a client can request when performing identity and authorization chaining.
-	//
-	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17#section-3
-	//
-	// Deprecated: use the DraftIdentityChainingMetadata.IdentityChainingRequestedTokenTypesSupported field.
-	AuthorizationServerMetadataIdentityChainingRequestedTokenTypesSupported string = consts.DiscoveryIdentityChainingRequestedTokenTypesSupported
-)
 
 // Provider is an interface that enables you to write OAuth2 handlers with only a few lines of code.
 // Check Fosite for an implementation of this interface.

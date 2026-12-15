@@ -115,7 +115,3 @@ func isMutualTLSAuthenticated(client oauth2.Client) bool {
 		return false
 	}
 }
-
-var (
-	_ oauth2.BackChannelAuthenticationEndpointBindingHandler = (*Handler)(nil)
-)

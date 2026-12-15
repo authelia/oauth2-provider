@@ -477,15 +477,6 @@ func (s *HMACCoreStrategy) getPrefix(part string) string {
 	return fmt.Sprintf(s.prefix, part)
 }
 
-const (
-	tokenPrefixPartAuthorizeCode           = "ac"
-	tokenPrefixPartAccessToken             = "at"
-	tokenPrefixPartRefreshToken            = "rt"
-	tokenPrefixPartDeviceCode              = "dc"
-	tokenPrefixPartCIBAAuthRequestID       = "ar"
-	tokenPrefixPartClientRegistrationToken = "cr"
-)
-
 // CoreStrategyConfigurator is the configuration the core token strategy requires.
 type CoreStrategyConfigurator interface {
 	HMACCoreStrategyConfigurator
@@ -509,10 +500,6 @@ type HMACCoreStrategyConfigurator interface {
 	oauth2.RFC7591ClientRegistrationTokenSecretProvider
 }
 
-// defaultCIBAAuthRequestLifespan applies when the configuration does not provide GetCIBAAuthRequestLifespan, which is
-// deliberately not part of HMACCoreStrategyConfigurator so that existing implementers keep compiling.
-const defaultCIBAAuthRequestLifespan = 5 * time.Minute
-
 func isCIBAAuthRequestIDRune(r rune) bool {
 	return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_'
 }
@@ -520,8 +507,6 @@ func isCIBAAuthRequestIDRune(r rune) bool {
 type cibaAuthRequestLifespanProvider interface {
 	GetCIBAAuthRequestLifespan(ctx context.Context) (lifespan time.Duration)
 }
-
-const rfc8628UserCodeCharset = "BCDFGHJKLMNPQRSTVWXZ"
 
 func normalizeRFC8628UserCode(code string) string {
 	return strings.Map(func(r rune) rune {

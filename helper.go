@@ -83,20 +83,6 @@ func DeviceAuthorizeStatusToString(status DeviceAuthorizeStatus) string {
 	}
 }
 
-// MaxFetchedBodyBytes bounds the number of bytes read from a response to a fetch of a client-supplied URI, being a
-// 'jwks_uri' or a 'request_uri'. RFC 9101 Section 10.4.1 names a "request_uri" returning "extremely large content" as
-// a denial of service against the authorization server; the same reasoning covers a 'jwks_uri'.
-//
-// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
-const MaxFetchedBodyBytes = 1 << 20
-
-// FetchTimeout limits an outbound request for a location supplied by a client, including its retries and reading the
-// response body. RFC 9101 Section 10.4.1 calls for a timeout on a 'request_uri', and the same reasoning covers a
-// 'jwks_uri', a 'sector_identifier_uri' and a 'backchannel_logout_uri'.
-//
-// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
-const FetchTimeout = 30 * time.Second
-
 func boundedBackoff(backoff retryablehttp.Backoff) retryablehttp.Backoff {
 	if backoff == nil {
 		backoff = retryablehttp.DefaultBackoff

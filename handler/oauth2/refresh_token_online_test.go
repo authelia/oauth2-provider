@@ -17,36 +17,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-func newOnlineRefreshTokenClient() *oauth2.DefaultClient {
-	return &oauth2.DefaultClient{
-		ID:         "foo",
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
-		Scopes:     []string{"foo", consts.ScopeOffline, consts.ScopeOfflineAccess, oauth2.ScopeOnlineAccess},
-	}
-}
-
-func onlineRefreshTokenStores() []struct {
-	name string
-	new  func() deadlineStore
-} {
-	return []struct {
-		name string
-		new  func() deadlineStore
-	}{
-		{"MemoryStore", func() deadlineStore { return storage.NewMemoryStore() }},
-		{"HydratingMemoryStore", func() deadlineStore { return storage.NewHydratingMemoryStore() }},
-	}
-}
-
-func storedRefreshTokenMode(t *testing.T, requester oauth2.Requester) oauth2.RefreshTokenMode {
-	t.Helper()
-
-	session, ok := requester.GetSession().(oauth2.RefreshTokenModeSession)
-	require.True(t, ok)
-
-	return session.GetRefreshTokenMode()
-}
-
 func TestAuthorizeCodeGrantOnlineRefreshToken(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -245,4 +215,34 @@ func TestRefreshGrantOnlineRefreshToken(t *testing.T) {
 			})
 		}
 	}
+}
+
+func newOnlineRefreshTokenClient() *oauth2.DefaultClient {
+	return &oauth2.DefaultClient{
+		ID:         "foo",
+		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
+		Scopes:     []string{"foo", consts.ScopeOffline, consts.ScopeOfflineAccess, oauth2.ScopeOnlineAccess},
+	}
+}
+
+func onlineRefreshTokenStores() []struct {
+	name string
+	new  func() deadlineStore
+} {
+	return []struct {
+		name string
+		new  func() deadlineStore
+	}{
+		{"MemoryStore", func() deadlineStore { return storage.NewMemoryStore() }},
+		{"HydratingMemoryStore", func() deadlineStore { return storage.NewHydratingMemoryStore() }},
+	}
+}
+
+func storedRefreshTokenMode(t *testing.T, requester oauth2.Requester) oauth2.RefreshTokenMode {
+	t.Helper()
+
+	session, ok := requester.GetSession().(oauth2.RefreshTokenModeSession)
+	require.True(t, ok)
+
+	return session.GetRefreshTokenMode()
 }

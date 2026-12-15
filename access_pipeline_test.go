@@ -19,85 +19,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-const pipelineTestGrantType = "urn:test:params:grant-type:stored"
-
-type pipelineTestGrant struct {
-	scopes  Arguments
-	refresh bool
-}
-
-// pipelineTestHandler is an authorization code like grant handler: it restores a stored grant named by the 'code'
-// form value and issues tokens from it.
-type pipelineTestHandler struct {
-	grants map[string]pipelineTestGrant
-
-	sawRequest  bool
-	sawInternal bool
-}
-
-func (h *pipelineTestHandler) CanHandleTokenEndpointRequest(_ context.Context, request AccessRequester) bool {
-	return request.GetGrantTypes().ExactOne(pipelineTestGrantType)
-}
-
-func (h *pipelineTestHandler) CanSkipClientAuth(_ context.Context, _ AccessRequester) bool {
-	return true
-}
-
-func (h *pipelineTestHandler) HandleTokenEndpointRequest(ctx context.Context, request AccessRequester) error {
-	r, _ := ctx.Value(RequestContextKey).(*http.Request)
-	h.sawRequest = r != nil
-	h.sawInternal = IsInternalIssuance(ctx)
-
-	grant, ok := h.grants[request.GetRequestForm().Get(consts.FormParameterAuthorizationCode)]
-	if !ok {
-		return ErrInvalidGrant
-	}
-
-	for _, scope := range grant.scopes {
-		request.GrantScope(scope)
-	}
-
-	return nil
-}
-
-func (h *pipelineTestHandler) PopulateTokenEndpointResponse(_ context.Context, request AccessRequester, response AccessResponder) error {
-	if !h.CanHandleTokenEndpointRequest(context.TODO(), request) {
-		return ErrUnknownRequest
-	}
-
-	grant := h.grants[request.GetRequestForm().Get(consts.FormParameterAuthorizationCode)]
-
-	response.SetAccessToken("access-token")
-	response.SetTokenType(BearerAccessToken)
-	response.SetExpiresIn(time.Hour)
-	response.SetScopes(request.GetGrantedScopes())
-
-	if grant.refresh {
-		response.SetExtra(consts.AccessResponseRefreshToken, "refresh-token")
-	}
-
-	return nil
-}
-
-func (h *pipelineTestHandler) GrantTypesSupported(_ context.Context) []string {
-	return []string{pipelineTestGrantType}
-}
-
-func (h *pipelineTestHandler) CodeChallengeMethodsSupported(_ context.Context) []string { return nil }
-
-func (h *pipelineTestHandler) IDTokenSigningAlgValuesSupported(_ context.Context) []string {
-	return nil
-}
-
-func (h *pipelineTestHandler) RFC8693TokenTypesSupported(_ context.Context) []string { return nil }
-
-func newPipelineTestProvider(handler *pipelineTestHandler, config *Config) *Fosite {
-	config.TokenEndpointHandlers = TokenEndpointHandlers{handler}
-	config.DisableRefreshTokenExpirationParameters = true
-
-	return &Fosite{Config: config}
-}
-
 func TestIssueInternalAccessResponseMatchesTokenEndpoint(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -225,7 +146,6 @@ func TestInternalIssuanceSenderConstraintFromSession(t *testing.T) {
 	}
 }
 
-// RFC 10027 Section 6.1.12.
 func TestInternalIssuanceCrossDeviceSenderConstraintFromSession(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -337,6 +257,81 @@ func TestInternalIssuanceCrossDeviceSenderConstraintFromSession(t *testing.T) {
 			assert.Equal(t, "access-token", response.GetAccessToken())
 		})
 	}
+}
+
+type pipelineTestGrant struct {
+	scopes  Arguments
+	refresh bool
+}
+
+type pipelineTestHandler struct {
+	grants map[string]pipelineTestGrant
+
+	sawRequest  bool
+	sawInternal bool
+}
+
+func (h *pipelineTestHandler) CanHandleTokenEndpointRequest(_ context.Context, request AccessRequester) bool {
+	return request.GetGrantTypes().ExactOne(pipelineTestGrantType)
+}
+
+func (h *pipelineTestHandler) CanSkipClientAuth(_ context.Context, _ AccessRequester) bool {
+	return true
+}
+
+func (h *pipelineTestHandler) HandleTokenEndpointRequest(ctx context.Context, request AccessRequester) error {
+	r, _ := ctx.Value(RequestContextKey).(*http.Request)
+	h.sawRequest = r != nil
+	h.sawInternal = IsInternalIssuance(ctx)
+
+	grant, ok := h.grants[request.GetRequestForm().Get(consts.FormParameterAuthorizationCode)]
+	if !ok {
+		return ErrInvalidGrant
+	}
+
+	for _, scope := range grant.scopes {
+		request.GrantScope(scope)
+	}
+
+	return nil
+}
+
+func (h *pipelineTestHandler) PopulateTokenEndpointResponse(_ context.Context, request AccessRequester, response AccessResponder) error {
+	if !h.CanHandleTokenEndpointRequest(context.TODO(), request) {
+		return ErrUnknownRequest
+	}
+
+	grant := h.grants[request.GetRequestForm().Get(consts.FormParameterAuthorizationCode)]
+
+	response.SetAccessToken("access-token")
+	response.SetTokenType(BearerAccessToken)
+	response.SetExpiresIn(time.Hour)
+	response.SetScopes(request.GetGrantedScopes())
+
+	if grant.refresh {
+		response.SetExtra(consts.AccessResponseRefreshToken, "refresh-token")
+	}
+
+	return nil
+}
+
+func (h *pipelineTestHandler) GrantTypesSupported(_ context.Context) []string {
+	return []string{pipelineTestGrantType}
+}
+
+func (h *pipelineTestHandler) CodeChallengeMethodsSupported(_ context.Context) []string { return nil }
+
+func (h *pipelineTestHandler) IDTokenSigningAlgValuesSupported(_ context.Context) []string {
+	return nil
+}
+
+func (h *pipelineTestHandler) RFC8693TokenTypesSupported(_ context.Context) []string { return nil }
+
+func newPipelineTestProvider(handler *pipelineTestHandler, config *Config) *Fosite {
+	config.TokenEndpointHandlers = TokenEndpointHandlers{handler}
+	config.DisableRefreshTokenExpirationParameters = true
+
+	return &Fosite{Config: config}
 }
 
 type grantTypePipelineTestHandler struct {

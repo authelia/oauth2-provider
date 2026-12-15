@@ -367,18 +367,6 @@ func TestValidateFAPI1SecurityProfileJARM(t *testing.T) {
 	}
 }
 
-type fapi1QueryOnlyResponseModeHandler struct {
-	oauth2.DefaultResponseModeHandler
-}
-
-func (h *fapi1QueryOnlyResponseModeHandler) ResponseModes() oauth2.ResponseModeTypes {
-	return oauth2.ResponseModeTypes{oauth2.ResponseModeQuery}
-}
-
-func (h *fapi1QueryOnlyResponseModeHandler) ResponseModesSupported(context.Context) oauth2.ResponseModeTypes {
-	return h.ResponseModes()
-}
-
 func TestValidateFAPI1SecurityProfileWithoutTheProfile(t *testing.T) {
 	config := newFAPI1Config()
 	config.RFC7591ClientRegistrationGlobalSecret = []byte("a-completely-different-secret-at-least-32b")
@@ -550,6 +538,18 @@ func TestValidateFAPI1SecurityProfileClient(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fapi1QueryOnlyResponseModeHandler struct {
+	oauth2.DefaultResponseModeHandler
+}
+
+func (h *fapi1QueryOnlyResponseModeHandler) ResponseModes() oauth2.ResponseModeTypes {
+	return oauth2.ResponseModeTypes{oauth2.ResponseModeQuery}
+}
+
+func (h *fapi1QueryOnlyResponseModeHandler) ResponseModesSupported(context.Context) oauth2.ResponseModeTypes {
+	return h.ResponseModes()
 }
 
 func newFAPI1TestClient(responseTypes []string, responseModes []oauth2.ResponseModeType) *oauth2.DefaultRegisteredClient {

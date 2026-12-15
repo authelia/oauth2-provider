@@ -21,7 +21,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// §6: without a hook, the request parameters never reach the token.
 func TestTxnTokenParametersDoNotReachTheTokenWithoutAHook(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -130,7 +129,6 @@ func TestTxnTokenHookInput(t *testing.T) {
 	}
 }
 
-// §6: 'rctx' and 'tctx' are objects, set only by the hook, and omitted when empty.
 func TestTxnTokenHookContextClaims(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {

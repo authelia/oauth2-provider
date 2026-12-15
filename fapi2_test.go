@@ -342,8 +342,6 @@ func TestFAPI2SecurityProfileClientRequiresPushedAuthorizationRequests(t *testin
 	assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "Pushed Authorization Requests are required")
 }
 
-const testFAPI2RedirectURI = "https://client.example.com/cb"
-
 type fapi2DPoPStrategy struct {
 	DPoPStrategy
 

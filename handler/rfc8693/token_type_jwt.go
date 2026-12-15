@@ -155,8 +155,5 @@ func (c *JWTType) GetType(ctx context.Context) string {
 
 var (
 	_ oauth2.RFC8693TokenTypeIdentifiersProvider = (*JWTType)(nil)
-	_ oauth2.RFC8693TokenTypeIdentifiersProvider = (*TxnTokenType)(nil)
-	_ oauth2.RFC8693TokenTypeIdentifiersProvider = (*SelfSignedTokenType)(nil)
-
-	_ oauth2.AuthorizationGrantIssuerProvider = (*JWTType)(nil)
+	_ oauth2.AuthorizationGrantIssuerProvider    = (*JWTType)(nil)
 )

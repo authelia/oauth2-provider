@@ -246,27 +246,6 @@ type EndpointURLs struct {
 // EndpointName identifies an endpoint which has both an EndpointURLs value and an RFC 8705 mutual TLS alias.
 type EndpointName string
 
-const (
-	// EndpointToken is the token endpoint.
-	EndpointToken EndpointName = "token"
-	// EndpointRevocation is the revocation endpoint.
-	EndpointRevocation EndpointName = "revocation"
-	// EndpointIntrospection is the introspection endpoint.
-	EndpointIntrospection EndpointName = "introspection"
-	// EndpointPushedAuthorizationRequest is the pushed authorization request endpoint.
-	EndpointPushedAuthorizationRequest EndpointName = "pushed_authorization_request"
-	// EndpointDeviceAuthorization is the device authorization endpoint.
-	EndpointDeviceAuthorization EndpointName = "device_authorization"
-	// EndpointUserInfo is the userinfo endpoint.
-	EndpointUserInfo EndpointName = "userinfo"
-	// EndpointRegistration is the client registration endpoint.
-	EndpointRegistration EndpointName = "registration"
-	// EndpointEndSession is the end session endpoint.
-	EndpointEndSession EndpointName = "end_session"
-	// EndpointBackChannelAuthentication is the backchannel authentication endpoint.
-	EndpointBackChannelAuthentication EndpointName = "backchannel_authentication"
-)
-
 // URLs returns the URL of the endpoint followed by its RFC 8705 mutual TLS alias, omitting empty values, or nil for
 // an unknown endpoint.
 //
@@ -1424,33 +1403,6 @@ type DPoPConfigProvider interface {
 
 // ResponseEncryptionTarget identifies a response that may be encrypted as a JWE.
 type ResponseEncryptionTarget string
-
-const (
-	// ResponseEncryptionTargetIDToken is the ID Token.
-	//
-	// See: https://openid.net/specs/openid-connect-core-1_0.html#Encryption
-	ResponseEncryptionTargetIDToken ResponseEncryptionTarget = "id_token"
-
-	// ResponseEncryptionTargetUserInfo is the UserInfo response.
-	//
-	// See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
-	ResponseEncryptionTargetUserInfo ResponseEncryptionTarget = "userinfo"
-
-	// ResponseEncryptionTargetAuthorization is the JWT-secured authorization response.
-	//
-	// See: https://openid.net/specs/oauth-v2-jarm.html#section-2.2
-	ResponseEncryptionTargetAuthorization ResponseEncryptionTarget = "authorization"
-
-	// ResponseEncryptionTargetIntrospection is the JWT introspection response.
-	//
-	// See: https://www.rfc-editor.org/rfc/rfc9701#section-5
-	ResponseEncryptionTargetIntrospection ResponseEncryptionTarget = "introspection"
-
-	// ResponseEncryptionTargetAccessToken is a JWT access token.
-	//
-	// See: https://www.rfc-editor.org/rfc/rfc9068#section-4
-	ResponseEncryptionTargetAccessToken ResponseEncryptionTarget = "access_token"
-)
 
 // ClientAssertionAlgorithmsProvider is the configuration provider for the algorithms accepted on client assertions.
 type ClientAssertionAlgorithmsProvider interface {

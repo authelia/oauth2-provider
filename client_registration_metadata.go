@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
-	"sync"
 
 	"authelia.com/provider/jose"
 )
@@ -236,11 +235,6 @@ func (m *ClientRegistrationMetadata) MarshalJSON() (data []byte, err error) {
 
 	return json.Marshal(merged)
 }
-
-var (
-	clientRegistrationMetadataNames     []string
-	clientRegistrationMetadataNamesOnce sync.Once
-)
 
 // clientRegistrationMetadataFieldNames returns the JSON names of every registered parameter, derived from the struct
 // tags so a newly added field cannot be silently duplicated into Extra.

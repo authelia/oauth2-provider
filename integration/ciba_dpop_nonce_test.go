@@ -22,7 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 9449 Section 8 and OpenID Connect CIBA Core 1.0 Section 10.1.
 func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 	for _, tc := range cibaNonceCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -45,7 +44,6 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 				status, body, fresh, _ := flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: nonce}))
 				answered := time.Now()
 
-				// The hold ends 500 milliseconds before the nonce expires, which is measured from when it was issued.
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, "authorization_pending", body["error"])
 				assert.NotEmpty(t, fresh)
@@ -53,12 +51,10 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 				assert.True(t, answered.After(issued.Add(config.DPoPNonceLifespan-time.Second)), "the poll was not held until shortly before the nonce expired")
 				assert.True(t, answered.Before(issued.Add(config.DPoPNonceLifespan+time.Second)), "the poll was held past the expiry of the nonce")
 
-				// CIBA Core Section 10.1: the client waits out the interval, measured from when the poll was sent.
 				time.Sleep(time.Until(sent.Add(5*time.Second + 100*time.Millisecond)))
 
 				approved := make(chan time.Time, 1)
 
-				// The request is approved once the next poll is held, so the tokens can only come from that held poll.
 				go func(previous string) {
 					for flow.pollID() == previous {
 						time.Sleep(10 * time.Millisecond)
@@ -99,8 +95,6 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 				issued := time.Now()
 				nonce := newCIBANonce(t, config)
 
-				// The hold bounded by the nonce ends no earlier than the nonce lifespan less the 500 millisecond margin
-				// after the nonce was issued.
 				bound := issued.Add(config.DPoPNonceLifespan - 500*time.Millisecond)
 
 				form := url.Values{
@@ -136,8 +130,6 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 					require.FailNow(t, "the held poll did not return")
 				}
 
-				// The held poll was still held when the overlapping poll was sent, and answered before its hold would have
-				// ended, so it was displaced.
 				require.NoError(t, result.err)
 				assert.Equal(t, http.StatusBadRequest, result.status)
 				assert.Equal(t, "authorization_pending", result.body["error"])
@@ -160,7 +152,6 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 
 				approved := make(chan time.Time, 1)
 
-				// The request is approved once the poll is held, so the tokens can only come from the held poll.
 				go func() {
 					for !flow.polled() {
 						time.Sleep(10 * time.Millisecond)
@@ -267,7 +258,6 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 				status, body, fresh, _ := flow.pollNonce(t, id, signDPoPProof(t, key, flow.ts.URL+tokenRelativePath, map[string]any{jwt.ClaimNonce: nonce}))
 				answered := time.Now()
 
-				// The nonce is refused once it expires, which is measured from when it was issued.
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, "authorization_pending", body["error"])
 				assert.NotEmpty(t, fresh)
@@ -276,7 +266,6 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 
 				approved := make(chan time.Time, 1)
 
-				// The request is approved once the next poll is held, so the tokens can only come from that held poll.
 				go func(previous string) {
 					for flow.pollID() == previous {
 						time.Sleep(10 * time.Millisecond)
@@ -386,7 +375,6 @@ func TestPollLongPollingWithDPoPNonce(t *testing.T) {
 	}
 }
 
-// RFC 8628 Section 3.5 and RFC 9449 Section 8.
 func TestDeviceGrantPendingPollWithDPoPNonceRequired(t *testing.T) {
 	provider, _, _, clientID := newOIDCKeyBindingProvider(t, false)
 

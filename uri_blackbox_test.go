@@ -554,7 +554,6 @@ func TestClientRedirectURIMatchingStrategies(t *testing.T) {
 }
 
 func TestMatchRedirectURIWithClientRedirectURIsNativeAppLoopback(t *testing.T) {
-	// RFC 8252 Section 7.3 and RFC 9700 Section 2.1.
 	testCases := []struct {
 		name            string
 		public          bool

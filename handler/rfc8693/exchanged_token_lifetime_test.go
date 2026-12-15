@@ -46,7 +46,6 @@ func TestExchangedTokenLifetime(t *testing.T) {
 				assert.WithinDuration(t, subject.GetExpiresAt(oauth2.AccessToken), request.GetSession().GetExpiresAt(oauth2.AccessToken), time.Second)
 				assert.LessOrEqual(t, response.ToMap()[consts.AccessResponseExpiresIn], int64((10 * time.Minute).Seconds()))
 
-				// RFC 8693 Section 2.2.1: a refresh token is typically not issued for a temporary credential.
 				assert.Empty(t, response.GetExtra(consts.FormParameterRefreshToken))
 			})
 

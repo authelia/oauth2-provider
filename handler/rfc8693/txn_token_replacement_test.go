@@ -28,31 +28,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const txnSecondWorkload = "txn-client-2"
-
-func (f *txnIssueFixture) enableReplacement() {
-	f.client.replacement = true
-	f.txnDomain.Replacement = &TxnTokenReplacement{KeyFunc: func(*jwt.Token) (any, error) { return &key.PublicKey, nil }}
-}
-
-func (f *txnIssueFixture) issueForReplacement(t *testing.T, form url.Values) string {
-	t.Helper()
-
-	response, err := f.exchange(t, f.hookExchange(t, form))
-	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
-
-	return response.GetAccessToken()
-}
-
-func txnReplacementExchange(token string, scopes ...string) txnExchange {
-	if len(scopes) == 0 {
-		scopes = []string{"trade.stocks", "trade.bonds"}
-	}
-
-	return txnExchange{subjectType: consts.TokenTypeRFC8693TxnToken, subjectToken: token, scopes: scopes}
-}
-
-// §13.15: the 'txn', 'sub' and 'aud' are unchanged and the Call Chain of requesting workloads is maintained.
 func TestTxnTokenReplacementClaims(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -159,7 +134,6 @@ func TestTxnTokenReplacementIsOptIn(t *testing.T) {
 	})
 }
 
-// §13.15: asserted values must not expand the scope of permitted actions.
 func TestTxnTokenReplacementScope(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -300,7 +274,6 @@ func TestTxnTokenReplacementDefaultChainLimit(t *testing.T) {
 	require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 }
 
-// A carried value is signed as presented, whatever the hook does to the copy it is given.
 func TestTxnTokenReplacementHookCannotChangeCarriedClaims(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -345,7 +318,6 @@ func TestTxnTokenReplacementHookCannotChangeCarriedClaims(t *testing.T) {
 	}
 }
 
-// With no hook the carried claims still avoid the JOSE encoder, which writes a json.Number as a string.
 func TestTxnTokenReplacementKeepsNumbersWithoutAHook(t *testing.T) {
 	f := newTxnIssueFixture(t, storage.NewExampleStore())
 	f.enableReplacement()
@@ -361,7 +333,6 @@ func TestTxnTokenReplacementKeepsNumbersWithoutAHook(t *testing.T) {
 	assert.Contains(t, txnRawPayload(t, response), `"quantity":9007199254740993`)
 }
 
-// The handler places the presented claims on the session, so it holds the opt-in itself as well as the grant handler.
 func TestTxnTokenReplacementHandlerChecksTheOptIn(t *testing.T) {
 	f := newTxnIssueFixture(t, storage.NewExampleStore())
 	f.enableReplacement()
@@ -387,7 +358,6 @@ func TestTxnTokenReplacementHandlerChecksTheOptIn(t *testing.T) {
 	assert.Nil(t, request.GetSession().(*DefaultSession).GetSubjectToken())
 }
 
-// The token parser refuses a date outside its range, so an overflowing expiry never reaches the cap.
 func TestTxnTokenReplacementRefusesAnOverflowingExpiry(t *testing.T) {
 	f := newTxnIssueFixture(t, storage.NewExampleStore())
 	f.enableReplacement()
@@ -468,7 +438,6 @@ func TestTxnTokenReplacementActor(t *testing.T) {
 	})
 }
 
-// A workload reads the chain from a validated token.
 func TestTxnTokenReplacementChainIsReadable(t *testing.T) {
 	f := newTxnIssueFixture(t, storage.NewExampleStore())
 	f.enableReplacement()
@@ -490,4 +459,26 @@ func TestTxnTokenReplacementChainIsReadable(t *testing.T) {
 	raw, err := json.Marshal(claims.RequestingWorkloadChain)
 	require.NoError(t, err)
 	assert.JSONEq(t, `["`+txnClientID+`"]`, string(raw))
+}
+
+func (f *txnIssueFixture) enableReplacement() {
+	f.client.replacement = true
+	f.txnDomain.Replacement = &TxnTokenReplacement{KeyFunc: func(*jwt.Token) (any, error) { return &key.PublicKey, nil }}
+}
+
+func (f *txnIssueFixture) issueForReplacement(t *testing.T, form url.Values) string {
+	t.Helper()
+
+	response, err := f.exchange(t, f.hookExchange(t, form))
+	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+
+	return response.GetAccessToken()
+}
+
+func txnReplacementExchange(token string, scopes ...string) txnExchange {
+	if len(scopes) == 0 {
+		scopes = []string{"trade.stocks", "trade.bonds"}
+	}
+
+	return txnExchange{subjectType: consts.TokenTypeRFC8693TxnToken, subjectToken: token, scopes: scopes}
 }

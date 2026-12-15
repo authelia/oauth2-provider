@@ -21,7 +21,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// RFC 6749 Section 4.1.3 and OAuth 2.1 Section 10.2.
 func TestTokenRequestRedirectURIWaiverRequiresPKCEAtBothEndpoints(t *testing.T) {
 	isPKCEToken := func(h oauth2.TokenEndpointHandler) bool { _, ok := h.(*pkce.Handler); return ok }
 	isPKCEAuthorize := func(h oauth2.AuthorizeEndpointHandler) bool { _, ok := h.(*pkce.Handler); return ok }

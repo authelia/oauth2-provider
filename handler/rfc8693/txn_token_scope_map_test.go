@@ -21,12 +21,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const txnInternalScope = "orders.write"
-
-func txnMapScopes(result []string, err error) func(context.Context, oauth2.AccessRequester, string, []string) ([]string, error) {
-	return func(context.Context, oauth2.AccessRequester, string, []string) ([]string, error) { return result, err }
-}
-
 func TestTxnTokenMapScopes(t *testing.T) {
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {
@@ -152,7 +146,6 @@ func TestTxnTokenMapScopesCannotChangeTheInput(t *testing.T) {
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 }
 
-// The hook keeps its rule against widening, measured against the mapped scopes.
 func TestTxnTokenHookNarrowsTheMappedScopes(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -196,7 +189,6 @@ func TestTxnTokenHookNarrowsTheMappedScopes(t *testing.T) {
 	}
 }
 
-// A refused mapping issues no token, so the assertion can be presented again.
 func TestTxnTokenMapScopesFailureKeepsTheJTI(t *testing.T) {
 	for name, store := range txnJTIStores() {
 		t.Run(name, func(t *testing.T) {
@@ -220,4 +212,8 @@ func TestTxnTokenMapScopesFailureKeepsTheJTI(t *testing.T) {
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 		})
 	}
+}
+
+func txnMapScopes(result []string, err error) func(context.Context, oauth2.AccessRequester, string, []string) ([]string, error) {
+	return func(context.Context, oauth2.AccessRequester, string, []string) ([]string, error) { return result, err }
 }

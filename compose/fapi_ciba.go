@@ -9,20 +9,12 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/internal/consts"
-)
-
-const (
-	fapiCIBADocument                     = "FAPI-CIBA Profile"
-	fapiCIBASectionAuthorizationServer   = "4.1.1"
-	fapiCIBASectionTLSAndJOSE            = "5.6"
-	fapiCIBAMaximumSignedRequestLifetime = 60 * time.Minute
 )
 
 // ApplyFAPICIBAProfile applies the FAPI-CIBA profile (editor's copy 2026-11-18) on top of ApplyFAPI2SecurityProfile,
@@ -138,14 +130,6 @@ func (v *fapi2Violations) cibaEncryptionAlgorithms(ctx context.Context, config o
 			v.fail(fapiCIBASectionTLSAndJOSE, "the RSA1_5 algorithm must not be used, but the %s response encryption algorithms are '%s'", target, strings.Join(algs, "', '"))
 		}
 	}
-}
-
-var fapiCIBAResponseEncryptionTargets = []oauth2.ResponseEncryptionTarget{
-	oauth2.ResponseEncryptionTargetIDToken,
-	oauth2.ResponseEncryptionTargetUserInfo,
-	oauth2.ResponseEncryptionTargetAuthorization,
-	oauth2.ResponseEncryptionTargetIntrospection,
-	oauth2.ResponseEncryptionTargetAccessToken,
 }
 
 // fapiCIBAWithoutRSA15 removes RSA1_5 from a configured list, returning nil so the defaults apply when nothing remains.

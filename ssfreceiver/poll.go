@@ -6,7 +6,6 @@ package ssfreceiver
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -14,29 +13,6 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/ssfjson"
-)
-
-// DefaultLongPollTimeout bounds a poll request which waits for a SET when Config.LongPollTimeout is not positive.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8936#section-2.2
-const DefaultLongPollTimeout = 5 * time.Minute
-
-// DefaultMaxPollSets is the most SETs of one poll response which are processed when Config.MaxPollSets is not positive.
-const DefaultMaxPollSets = 100
-
-// errPollSetName is fixed, and never holds a value of the SET.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8936#section-2.3
-var errPollSetName = &SetError{Code: SetErrorInvalidRequest, Description: "The 'jti' of the SET is not the name of its member in the 'sets'."}
-
-var errPollSetUnnamed = errors.New("ssfreceiver: the name of the SET in the 'sets' of the poll response is empty")
-
-const (
-	pollMemberSets          = "sets"
-	pollMemberMoreAvailable = "moreAvailable"
-
-	// pollContentLanguage is the language of the description of every SetError.
-	pollContentLanguage = "en"
 )
 
 // PollRequest is the parameters of a poll request, and encodes as its body: a member without a value is omitted.

@@ -105,8 +105,6 @@ func isBearerToken(token string) (ok bool) {
 	return true
 }
 
-var errNoAuthorizer = errors.New("ssfreceiver: the transmitter request could not be authorized: no authorizer is configured")
-
 // transmitterRequest is a stream management or poll request to a Transmitter.
 type transmitterRequest struct {
 	method string

@@ -210,7 +210,6 @@ func TestValidateBearerAuthorizationBinding(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	// RFC 9449 Section 4.3 step 12.
 	t.Run("ShouldRejectAnUnboundCredentialPresentedUsingTheDPoPScheme", func(t *testing.T) {
 		config := &Config{DPoPEnabled: true}
 
@@ -514,18 +513,6 @@ func TestValidateBearerAuthorizationSenderConstrained(t *testing.T) {
 	}
 }
 
-type bearerEnforceWithoutEnableConfig struct {
-	Config
-}
-
-func (c *bearerEnforceWithoutEnableConfig) GetDPoPEnabled(ctx context.Context) bool { return false }
-
-func (c *bearerEnforceWithoutEnableConfig) GetDPoPEnforce(ctx context.Context) bool { return true }
-
-func (c *bearerEnforceWithoutEnableConfig) GetMTLSEnabled(ctx context.Context) bool { return false }
-
-func (c *bearerEnforceWithoutEnableConfig) GetMTLSEnforce(ctx context.Context) bool { return true }
-
 func TestValidateBearerAuthorizationPassesEndpointsToTheDPoPCheck(t *testing.T) {
 	strategy := &bearerResourceStrategy{}
 	config := &Config{DPoPEnabled: true, DPoPStrategy: strategy}
@@ -540,6 +527,18 @@ func TestValidateBearerAuthorizationPassesEndpointsToTheDPoPCheck(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, endpoints, strategy.alternates)
 }
+
+type bearerEnforceWithoutEnableConfig struct {
+	Config
+}
+
+func (c *bearerEnforceWithoutEnableConfig) GetDPoPEnabled(ctx context.Context) bool { return false }
+
+func (c *bearerEnforceWithoutEnableConfig) GetDPoPEnforce(ctx context.Context) bool { return true }
+
+func (c *bearerEnforceWithoutEnableConfig) GetMTLSEnabled(ctx context.Context) bool { return false }
+
+func (c *bearerEnforceWithoutEnableConfig) GetMTLSEnforce(ctx context.Context) bool { return true }
 
 type bearerResourceStrategy struct {
 	DPoPStrategy

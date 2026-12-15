@@ -15,15 +15,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-const (
-	issuer   = "https://as.example.com"
-	tokenURL = "https://as.example.com/token"
-	mtlsURL  = "https://mtls.as.example.com/token"
-	parURL   = "https://as.example.com/par"
-	listed   = "https://legacy.example.com"
-	other    = "https://other.example.com"
-)
-
 func TestAuthorizeJWTGrantAssertionAudience(t *testing.T) {
 	urls := oauth2.EndpointURLs{
 		Token:                      tokenURL,

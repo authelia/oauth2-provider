@@ -20,7 +20,6 @@ import (
 	"authelia.com/provider/oauth2/token/hmac"
 )
 
-// §2.2.2: a subject refresh token past the expiry deadline of its grant is rejected as an expired one is.
 func TestRefreshTokenSubjectPastTheExpiryDeadline(t *testing.T) {
 	testCases := []struct {
 		name     string

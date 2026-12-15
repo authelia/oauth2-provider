@@ -1139,7 +1139,6 @@ func TestWriteIntrospectionResponseTokenType(t *testing.T) {
 			expected:  BearerAccessToken,
 		},
 		{
-			// RFC 9449 Section 6.2: the token_type of a DPoP-bound access token MUST be DPoP.
 			name:      "ShouldEmitDPoPWhenEnabled",
 			config:    &Config{IntrospectionTokenTypeEnabled: true},
 			use:       AccessToken,
@@ -1300,8 +1299,6 @@ func TestWriteIntrospectionResponseSignedResponseAlgValues(t *testing.T) {
 		})
 	}
 }
-
-const testSignedResponseKeyIDEC = "signed-response-ec"
 
 func TestWriteIntrospectionResponseTokenTypeInJWT(t *testing.T) {
 	strategy := &stubIntrospectionStrategy{token: "a.b.c"}

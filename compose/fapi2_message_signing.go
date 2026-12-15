@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/par"
@@ -18,30 +17,6 @@ import (
 //
 // See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.1
 type FAPI2MessageSigningParts uint8
-
-const (
-	// FAPI2MessageSigningRequests is signed authorization requests.
-	//
-	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.3
-	FAPI2MessageSigningRequests FAPI2MessageSigningParts = 1 << iota
-
-	// FAPI2MessageSigningResponses is signed authorization responses.
-	//
-	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.4
-	FAPI2MessageSigningResponses
-
-	// FAPI2MessageSigningIntrospection is signed introspection responses, and the restriction of the introspection
-	// endpoint to resource servers which comes with them.
-	//
-	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.5
-	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-6.2
-	FAPI2MessageSigningIntrospection
-
-	// FAPI2MessageSigningAll is every part of FAPI 2.0 Message Signing.
-	FAPI2MessageSigningAll = FAPI2MessageSigningRequests | FAPI2MessageSigningResponses | FAPI2MessageSigningIntrospection
-)
-
-const fapi2MaximumRequestObjectLifetime = 60 * time.Minute
 
 // ApplyFAPI2MessageSigning sets the options of config which the selected parts of FAPI 2.0 Message Signing require of
 // an authorization server. For signed requests: request objects signed with a permitted algorithm are required, also at

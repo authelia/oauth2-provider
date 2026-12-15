@@ -18,11 +18,6 @@ import (
 	"authelia.com/provider/oauth2/internal/gen"
 )
 
-const (
-	cibaTestSubject = "alice"
-	cibaTestNonce   = "nonce"
-)
-
 func TestPushRequiresKeyMaterialWhenEnforced(t *testing.T) {
 	const (
 		jkt = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
@@ -124,7 +119,6 @@ func TestNewBackChannelAuthenticationResponseExposesTheHTTPRequest(t *testing.T)
 
 	request.GetSession().(*oauth2.DefaultSession).Subject = cibaTestSubject
 
-	// No endpoint handler is registered, so the response is not persisted; only the binding phase is observed.
 	_, err = provider.NewBackChannelAuthenticationResponse(t.Context(), request)
 	require.NoError(t, err)
 
@@ -153,22 +147,6 @@ func TestWriteBackChannelAuthenticationErrorDPoPNonce(t *testing.T) {
 
 		assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
 	})
-}
-
-type cibaTestBindingHandler struct {
-	fn func(ctx context.Context, request oauth2.BackChannelAuthenticationRequester) error
-}
-
-func (h *cibaTestBindingHandler) BindBackChannelAuthenticationRequest(ctx context.Context, request oauth2.BackChannelAuthenticationRequester) error {
-	return h.fn(ctx, request)
-}
-
-type cibaTestNonceStrategy struct {
-	oauth2.DPoPStrategy
-}
-
-func (s *cibaTestNonceStrategy) NewDPoPNonce(context.Context) (string, error) {
-	return cibaTestNonce, nil
 }
 
 func TestNewBackChannelAuthenticationResponseDoesNotPersistTheHTTPRequest(t *testing.T) {
@@ -204,4 +182,20 @@ func TestNewBackChannelAuthenticationResponseDoesNotPersistTheHTTPRequest(t *tes
 			assert.Nil(t, stored.(*oauth2.BackChannelAuthenticationRequest).HTTPRequestForTest())
 		})
 	}
+}
+
+type cibaTestBindingHandler struct {
+	fn func(ctx context.Context, request oauth2.BackChannelAuthenticationRequester) error
+}
+
+func (h *cibaTestBindingHandler) BindBackChannelAuthenticationRequest(ctx context.Context, request oauth2.BackChannelAuthenticationRequester) error {
+	return h.fn(ctx, request)
+}
+
+type cibaTestNonceStrategy struct {
+	oauth2.DPoPStrategy
+}
+
+func (s *cibaTestNonceStrategy) NewDPoPNonce(context.Context) (string, error) {
+	return cibaTestNonce, nil
 }

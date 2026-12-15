@@ -64,4 +64,6 @@ func isLoopbackRedirectURI(uri *url.URL) (loopback bool) {
 	return ip != nil && (ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.Equal(net.IPv6loopback))
 }
 
-var _ oauth2.ClientRegistrationValidator = RedirectURISameOriginValidator{}
+var (
+	_ oauth2.ClientRegistrationValidator = RedirectURISameOriginValidator{}
+)

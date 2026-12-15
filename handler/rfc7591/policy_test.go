@@ -20,42 +20,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-const (
-	policyErrorPrefix = "The value of one of the client metadata fields is invalid and the server has rejected this request. "
-	redirectPrefix    = "The value of one or more redirection URIs is invalid. "
-
-	policyTestClientName = "client_name"
-	invalidTokenPrefix   = "The access token provided is expired, revoked, malformed, or invalid for other reasons. "
-
-	policyTestCustom    = "my_attr"
-	policyTestProfile   = "profile"
-	policyTestEmail     = "email"
-	policyTestOther     = "other_attr"
-	policyTestTimetable = "timetable.read"
-
-	policyMemberRedirectURIs = "redirect_uris"
-	policyMemberAuthMethod   = "token_endpoint_auth_method"
-	policyMemberAuthTime     = "require_auth_time"
-	policyMemberContacts     = "contacts"
-
-	policyMemberDefaultMaxAge             = "default_max_age"
-	policyMemberAuthorizationDetailsTypes = "authorization_details_types"
-	policyMemberEncryptedResponseKID      = "id_token_encrypted_response_kid"
-	policyMemberIntrospectionSignedAlg    = "introspection_signed_response_alg"
-	policyMemberUserinfoSignedKeyID       = "userinfo_signed_response_kid"
-
-	policyTestAlgPS256       = "PS256"
-	policyTestAlgRSAOAEP256  = "RSA-OAEP-256"
-	policyTestKeyID          = "k1"
-	policyHintInvalidPattern = "The registration policy member 'scope' rule 'pattern' is not a valid regular expression."
-
-	policyHintUnevaluable = "The 'my_attr' value is not a type the registration policy can evaluate."
-
-	policyHintNotObject       = "The registration policy must be a JSON object."
-	policyHintScopeExactlyOne = "The registration policy member 'scope' must hold exactly one of 'pattern', 'one_of' or 'subset_of'."
-	policyHintMaxPositive     = "The registration policy member 'max_registrations' must be a positive integer."
-)
-
 func TestParseRegistrationPolicy(t *testing.T) {
 	testCases := []struct {
 		name     string

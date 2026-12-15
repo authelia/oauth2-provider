@@ -30,7 +30,6 @@ import (
 	"math/big"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -317,8 +316,6 @@ func TestEncryptionAlgorithmsMatrix(t *testing.T) {
 					assertValidationError(t, err, ValidationErrorMalformed)
 				})
 
-				// PBKDF2 makes each attempt expensive, so the password based algorithms are only tampered with once per
-				// key algorithm as the content encryption code is shared with every other key algorithm.
 				if IsEncryptedJWTPasswordBasedAlg(tc.alg) && enc != jose.A128GCM {
 					return
 				}
@@ -473,8 +470,6 @@ type algorithmFixtures struct {
 	clientKeys, otherClientKeys *jose.JSONWebKeySet
 }
 
-var getAlgorithmFixturesOnce = sync.OnceValues(newAlgorithmFixtures)
-
 func getAlgorithmFixtures(t *testing.T) *algorithmFixtures {
 	t.Helper()
 
@@ -599,8 +594,6 @@ func encKID(alg jose.KeyAlgorithm, curve string) string {
 	return "enc-" + string(alg) + "-" + curve
 }
 
-// client returns a client which holds the secret and the public keys of the fixture, so the same value is able to both
-// produce and consume a token.
 func (f *algorithmFixtures) client(alg jose.SignatureAlgorithm, encAlg jose.KeyAlgorithm, kid string, enc jose.ContentEncryption) *testClient {
 	return &testClient{
 		id:      "client",
@@ -668,8 +661,6 @@ func digest(alg jose.SignatureAlgorithm, input string) []byte {
 	return h.Sum(nil)
 }
 
-// verifySignatureIndependently verifies a JWS using only the standard library per RFC 7518 Section 3 and RFC 8037
-// Section 3.1, including the signature length each algorithm requires.
 func verifySignatureIndependently(t *testing.T, f *algorithmFixtures, alg jose.SignatureAlgorithm, tokenString string) {
 	t.Helper()
 
@@ -753,7 +744,6 @@ func signIndependently(t *testing.T, f *algorithmFixtures, alg jose.SignatureAlg
 	return input + "." + base64.RawURLEncoding.EncodeToString(signature)
 }
 
-// contentEncryptionSizes returns the CEK and authentication tag octets per RFC 7518 Sections 5.2 and 5.3.
 func contentEncryptionSizes(t *testing.T, enc jose.ContentEncryption) (cek, iv, tag int) {
 	t.Helper()
 
@@ -788,8 +778,6 @@ func keyWrapSize(alg jose.KeyAlgorithm) int {
 	}
 }
 
-// assertJWEStructure checks the JOSE Header and segment lengths of a Nested JWT per RFC 7516 Section 7.1, RFC 7518
-// Section 4 and RFC 7519 Section 5.2.
 func assertJWEStructure(t *testing.T, tokenString string, alg jose.KeyAlgorithm, kid string, enc jose.ContentEncryption) {
 	t.Helper()
 
@@ -846,7 +834,6 @@ func assertJWEStructure(t *testing.T, tokenString string, alg jose.KeyAlgorithm,
 	}
 }
 
-// decryptIndependently decrypts a compact JWE using only the standard library per RFC 7518 Sections 4 and 5.
 func decryptIndependently(t *testing.T, tokenString string, private any, secret []byte) []byte {
 	t.Helper()
 
@@ -936,8 +923,6 @@ func unwrapCEKIndependently(t *testing.T, header map[string]any, alg jose.KeyAlg
 	return cek
 }
 
-// deriveClientSecretKey derives the key per OpenID Connect Core 1.0 Section 10.2. The password based algorithms are not
-// described by that section, so the hash follows the PRF of the algorithm.
 func deriveClientSecretKey(t *testing.T, alg jose.KeyAlgorithm, enc jose.ContentEncryption, secret []byte) []byte {
 	t.Helper()
 
@@ -988,7 +973,6 @@ func openGCM(t *testing.T, key, iv, sealed, aad []byte) []byte {
 	return plaintext
 }
 
-// aesKeyUnwrap implements RFC 3394 Section 2.2.2.
 func aesKeyUnwrap(t *testing.T, kek, wrapped []byte) []byte {
 	t.Helper()
 
@@ -1023,7 +1007,6 @@ func aesKeyUnwrap(t *testing.T, kek, wrapped []byte) []byte {
 	return r
 }
 
-// concatKDF implements RFC 7518 Section 4.6.2 with the hash fixed to SHA-256.
 func concatKDF(t *testing.T, header map[string]any, private *ecdsa.PrivateKey, algorithmID string, size int) []byte {
 	t.Helper()
 

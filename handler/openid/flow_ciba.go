@@ -282,14 +282,6 @@ func (c *OpenIDConnectCIBAHandler) RFC8693TokenTypesSupported(_ context.Context)
 	return nil
 }
 
-var cibaIDTokenParameters = []string{
-	consts.FormParameterGrantType,
-	consts.FormParameterMaximumAge,
-	consts.FormParameterPrompt,
-	consts.FormParameterAuthenticationContextClassReferenceValues,
-	consts.FormParameterNonce,
-}
-
 var (
 	_ oauth2.BackChannelAuthenticationEndpointHandler   = (*OpenIDConnectCIBAHandler)(nil)
 	_ oauth2.BackChannelAuthenticationDecisionHandler   = (*OpenIDConnectCIBAHandler)(nil)

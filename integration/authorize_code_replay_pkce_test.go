@@ -23,9 +23,6 @@ import (
 )
 
 func TestAuthorizeCodeReplayByAPublicClientRequiresTheCodeVerifier(t *testing.T) {
-	// The store refuses a PKCE code challenge a client used before, so each run uses a new one.
-	//
-	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 	verifier := newTestNonce() + newTestNonce()
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])

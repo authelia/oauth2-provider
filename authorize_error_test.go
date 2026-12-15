@@ -18,8 +18,6 @@ import (
 	"authelia.com/provider/oauth2/testing/mock"
 )
 
-// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2.1
-// See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.1.2
 func TestWriteAuthorizeError(t *testing.T) {
 	var (
 		urls = []string{

@@ -137,7 +137,6 @@ func TestNewIntrospectionRequest(t *testing.T) {
 			err: errMissingToken,
 		},
 		{
-			// RFC 6749 Section 3.2: a parameter sent without a value is treated as omitted.
 			name: "ShouldFailEmptyTokenWithBasicAuth",
 			setup: func(config *Config, validator *mock.MockTokenIntrospector, ctx gomock.Matcher) *http.Request {
 				config.TokenIntrospectionHandlers = TokenIntrospectionHandlers{validator}
@@ -150,7 +149,6 @@ func TestNewIntrospectionRequest(t *testing.T) {
 			err: errMissingToken,
 		},
 		{
-			// RFC 7662 Section 2.3: invalid caller credentials are answered with HTTP 401.
 			name: "ShouldFailMissingTokenWithInvalidClientAuthAsUnauthorized",
 			setup: func(config *Config, validator *mock.MockTokenIntrospector, ctx gomock.Matcher) *http.Request {
 				config.TokenIntrospectionHandlers = TokenIntrospectionHandlers{validator}
@@ -383,7 +381,6 @@ func TestNewIntrospectionRequestInvalidClientCredentials(t *testing.T) {
 
 	f.WriteIntrospectionError(t.Context(), rw, nil, err)
 
-	// RFC 7662 Section 2.3, RFC 6749 Section 5.2.
 	assert.Equal(t, http.StatusUnauthorized, rw.Code)
 	assert.Equal(t, `Basic realm="oauth2"`, rw.Header().Get(consts.HeaderWWWAuthenticate))
 	assert.JSONEq(t, `{"error":"invalid_client","error_description":"Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method)."}`, rw.Body.String())
@@ -827,13 +824,6 @@ func TestIntrospectionResponseTokenTypeReflectsTheSubjectBinding(t *testing.T) {
 	}
 }
 
-func grantCredential(_ context.Context, _ string, _ TokenUse, requester AccessRequester, _ []string) (TokenUse, error) {
-	requester.GrantScope(consts.ScopeIntrospection)
-	requester.GrantAudience(introspectionCredentialURL)
-
-	return TokenUse(""), nil
-}
-
 func TestIntrospectionUsesTheFormCredentialWhenTheDPoPSchemeIsDisabled(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -853,4 +843,11 @@ func TestIntrospectionUsesTheFormCredentialWhenTheDPoPSchemeIsDisabled(t *testin
 	_, err := f.NewIntrospectionRequest(t.Context(), r, &DefaultSession{})
 
 	require.NoError(t, err)
+}
+
+func grantCredential(_ context.Context, _ string, _ TokenUse, requester AccessRequester, _ []string) (TokenUse, error) {
+	requester.GrantScope(consts.ScopeIntrospection)
+	requester.GrantAudience(introspectionCredentialURL)
+
+	return TokenUse(""), nil
 }

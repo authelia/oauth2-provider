@@ -4,7 +4,6 @@
 
 package oauth2
 
-// CarrySessionBindingForTest exposes carrySessionBinding to the external test package.
 func CarrySessionBindingForTest(restored, session Session) {
 	carrySessionBinding(restored, session)
 }

@@ -618,8 +618,10 @@ func (c *RefreshTokenTypeHandler) issues(identifier string) bool {
 	return identifier == consts.TokenTypeRFC8693RefreshToken
 }
 
-var _ oauth2.TokenEndpointHandler = (*RefreshTokenTypeHandler)(nil)
-
 func (c *RefreshTokenTypeHandler) refreshTokenScopeNames() (names []string) {
 	return append(append(make([]string, 0, len(c.RefreshTokenScopes)+len(c.RefreshTokenOnlineScopes)), c.RefreshTokenScopes...), c.RefreshTokenOnlineScopes...)
 }
+
+var (
+	_ oauth2.TokenEndpointHandler = (*RefreshTokenTypeHandler)(nil)
+)

@@ -18,56 +18,6 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc9449"
 )
 
-const internalBindingTestGrantType = "urn:test:params:grant-type:internal"
-
-// internalBindingTestHandler accepts its grant type and issues a bearer access token, failing if it observes an HTTP
-// request.
-type internalBindingTestHandler struct{}
-
-func (h *internalBindingTestHandler) CanHandleTokenEndpointRequest(_ context.Context, request AccessRequester) bool {
-	return request.GetGrantTypes().ExactOne(internalBindingTestGrantType)
-}
-
-func (h *internalBindingTestHandler) CanSkipClientAuth(_ context.Context, _ AccessRequester) bool {
-	return false
-}
-
-func (h *internalBindingTestHandler) HandleTokenEndpointRequest(ctx context.Context, _ AccessRequester) error {
-	if r, _ := ctx.Value(RequestContextKey).(*http.Request); r != nil {
-		return ErrServerError.WithDebug("An HTTP request was visible to an internally issued request.")
-	}
-
-	return nil
-}
-
-func (h *internalBindingTestHandler) PopulateTokenEndpointResponse(_ context.Context, request AccessRequester, response AccessResponder) error {
-	if !request.GetGrantTypes().ExactOne(internalBindingTestGrantType) {
-		return ErrUnknownRequest
-	}
-
-	response.SetAccessToken("access-token")
-	response.SetTokenType(BearerAccessToken)
-	response.SetExpiresIn(time.Hour)
-
-	return nil
-}
-
-func (h *internalBindingTestHandler) GrantTypesSupported(_ context.Context) []string {
-	return []string{internalBindingTestGrantType}
-}
-
-func (h *internalBindingTestHandler) CodeChallengeMethodsSupported(_ context.Context) []string {
-	return nil
-}
-
-func (h *internalBindingTestHandler) IDTokenSigningAlgValuesSupported(_ context.Context) []string {
-	return nil
-}
-
-func (h *internalBindingTestHandler) RFC8693TokenTypesSupported(_ context.Context) []string {
-	return nil
-}
-
 func TestInternalIssuanceBindingHandlers(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -165,7 +115,6 @@ func TestInternalIssuanceBindingHandlers(t *testing.T) {
 			requester.GrantTypes = Arguments{internalBindingTestGrantType}
 			requester.Client = &DefaultClient{ID: "client"}
 
-			// The context of the call that triggers issuance must not leak its HTTP request into the pipeline.
 			ctx := context.WithValue(context.Background(), RequestContextKey, &http.Request{Header: http.Header{}})
 
 			response, err := provider.IssueInternalAccessResponseForTest(ctx, requester)
@@ -181,4 +130,50 @@ func TestInternalIssuanceBindingHandlers(t *testing.T) {
 			assert.Equal(t, tc.tokenType, response.GetTokenType())
 		})
 	}
+}
+
+type internalBindingTestHandler struct{}
+
+func (h *internalBindingTestHandler) CanHandleTokenEndpointRequest(_ context.Context, request AccessRequester) bool {
+	return request.GetGrantTypes().ExactOne(internalBindingTestGrantType)
+}
+
+func (h *internalBindingTestHandler) CanSkipClientAuth(_ context.Context, _ AccessRequester) bool {
+	return false
+}
+
+func (h *internalBindingTestHandler) HandleTokenEndpointRequest(ctx context.Context, _ AccessRequester) error {
+	if r, _ := ctx.Value(RequestContextKey).(*http.Request); r != nil {
+		return ErrServerError.WithDebug("An HTTP request was visible to an internally issued request.")
+	}
+
+	return nil
+}
+
+func (h *internalBindingTestHandler) PopulateTokenEndpointResponse(_ context.Context, request AccessRequester, response AccessResponder) error {
+	if !request.GetGrantTypes().ExactOne(internalBindingTestGrantType) {
+		return ErrUnknownRequest
+	}
+
+	response.SetAccessToken("access-token")
+	response.SetTokenType(BearerAccessToken)
+	response.SetExpiresIn(time.Hour)
+
+	return nil
+}
+
+func (h *internalBindingTestHandler) GrantTypesSupported(_ context.Context) []string {
+	return []string{internalBindingTestGrantType}
+}
+
+func (h *internalBindingTestHandler) CodeChallengeMethodsSupported(_ context.Context) []string {
+	return nil
+}
+
+func (h *internalBindingTestHandler) IDTokenSigningAlgValuesSupported(_ context.Context) []string {
+	return nil
+}
+
+func (h *internalBindingTestHandler) RFC8693TokenTypesSupported(_ context.Context) []string {
+	return nil
 }

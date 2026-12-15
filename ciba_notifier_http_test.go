@@ -21,14 +21,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-func newCIBANotifierTestRequest(id, token string) *oauth2.BackChannelAuthenticationRequest {
-	request := oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID(id)
-	request.ClientNotificationToken = token
-
-	return request
-}
-
 func TestHTTPNotifierPostsPing(t *testing.T) {
 	var (
 		method, auth, contentType, body string
@@ -244,4 +236,12 @@ func TestPushErrorNotificationRejectsUnpermittedErrors(t *testing.T) {
 		_, err := oauth2.NewBackChannelPushErrorNotification(client, newCIBANotifierTestRequest("r", "tok"), "x", rejected)
 		assert.Error(t, err, rejected.ErrorField)
 	}
+}
+
+func newCIBANotifierTestRequest(id, token string) *oauth2.BackChannelAuthenticationRequest {
+	request := oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID(id)
+	request.ClientNotificationToken = token
+
+	return request
 }

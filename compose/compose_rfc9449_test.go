@@ -54,7 +54,6 @@ func TestDPoPAuthorizeFactory(t *testing.T) {
 	var _ oauth2.AuthorizeEndpointBindingHandler = h.(*rfc9449.AuthorizeHandler)
 }
 
-// RFC 10027 Section 6.1.12.
 func TestComposeAllEnabledBindsTheDeviceCodeToTheDPoPJKT(t *testing.T) {
 	const jkt = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
 

@@ -26,58 +26,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-type discoveryServer struct {
-	*httptest.Server
-
-	fetches atomic.Int64
-	issuer  string
-	jwksURI func(server *httptest.Server) string
-	status  int
-}
-
-func newDiscoveryServer(t *testing.T, jwks *jose.JSONWebKeySet, configure func(d *discoveryServer)) (d *discoveryServer) {
-	t.Helper()
-
-	d = &discoveryServer{
-		jwksURI: func(server *httptest.Server) string { return server.URL + "/jwks" },
-		status:  http.StatusOK,
-	}
-
-	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
-
-		switch r.URL.Path {
-		case consts.WellKnownOpenIDConfiguration:
-			d.fetches.Add(1)
-
-			if d.status != http.StatusOK {
-				w.WriteHeader(d.status)
-
-				return
-			}
-
-			issuer := d.issuer
-			if issuer == "" {
-				issuer = d.URL
-			}
-
-			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "jwks_uri": d.jwksURI(d.Server)})
-		case "/jwks":
-			_ = json.NewEncoder(w).Encode(jwks)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-
-	t.Cleanup(d.Close)
-
-	if configure != nil {
-		configure(d)
-	}
-
-	return d
-}
-
 func TestAuthenticateClientRegistrationJWTDiscovery(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -146,7 +94,6 @@ func TestAuthenticateClientRegistrationJWTDiscovery(t *testing.T) {
 				assert.Equal(t, tc.patterns, pr.GetRegistrationPolicyPatternsPermitted())
 			}
 
-			// A successful discovery is reused, and so is a failed one until it expires.
 			assert.Equal(t, int64(1), server.fetches.Load())
 		})
 	}
@@ -353,4 +300,56 @@ func TestJWKSRefreshLimiter(t *testing.T) {
 	assert.False(t, limiter.allow("https://a.example.com/jwks", now.Add(jwksRefreshInterval-time.Second)))
 	assert.True(t, limiter.allow("https://b.example.com/jwks", now))
 	assert.True(t, limiter.allow("https://a.example.com/jwks", now.Add(jwksRefreshInterval)))
+}
+
+type discoveryServer struct {
+	*httptest.Server
+
+	fetches atomic.Int64
+	issuer  string
+	jwksURI func(server *httptest.Server) string
+	status  int
+}
+
+func newDiscoveryServer(t *testing.T, jwks *jose.JSONWebKeySet, configure func(d *discoveryServer)) (d *discoveryServer) {
+	t.Helper()
+
+	d = &discoveryServer{
+		jwksURI: func(server *httptest.Server) string { return server.URL + "/jwks" },
+		status:  http.StatusOK,
+	}
+
+	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
+
+		switch r.URL.Path {
+		case consts.WellKnownOpenIDConfiguration:
+			d.fetches.Add(1)
+
+			if d.status != http.StatusOK {
+				w.WriteHeader(d.status)
+
+				return
+			}
+
+			issuer := d.issuer
+			if issuer == "" {
+				issuer = d.URL
+			}
+
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "jwks_uri": d.jwksURI(d.Server)})
+		case "/jwks":
+			_ = json.NewEncoder(w).Encode(jwks)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+
+	t.Cleanup(d.Close)
+
+	if configure != nil {
+		configure(d)
+	}
+
+	return d
 }

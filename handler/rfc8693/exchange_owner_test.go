@@ -89,4 +89,6 @@ func (c *basicClient) GetTokenExchangePermitted(_ oauth2.Client, _ oauth2.RFC869
 
 func (c *basicClient) GetAllowActorTokenWithoutMayAct() bool { return false }
 
-var _ Client = (*basicClient)(nil)
+var (
+	_ Client = (*basicClient)(nil)
+)

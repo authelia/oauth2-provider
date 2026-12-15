@@ -402,7 +402,6 @@ func TestValidateRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := &Handler{Config: config, Storage: newGrantStore(t)}
 
-			// A nil response types value is the CIBA request, which has no response type to check.
 			action, grant, err := handler.validateRequest(t.Context(), client, tc.form, nil)
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 

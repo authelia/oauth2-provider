@@ -22,7 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 8693 §2.1: 'subject_token' and 'subject_token_type' must both be present.
 func TestIsIssuable(t *testing.T) {
 	assert.False(t, IsIssuable(nil))
 	assert.False(t, IsIssuable(&SelfSignedTokenType{}))
@@ -67,7 +66,6 @@ func TestHandleTokenEndpointRequest_RequiredParameters(t *testing.T) {
 	})
 }
 
-// RFC 8693 §3: 'subject_token_type' and 'requested_token_type' must be among the server's supported types.
 func TestHandleTokenEndpointRequest_TokenTypeRegistration(t *testing.T) {
 	handler := newTokenExchangeHandler()
 	client := newConfidentialClient()
@@ -100,7 +98,6 @@ func TestHandleTokenEndpointRequest_TokenTypeRegistration(t *testing.T) {
 	})
 }
 
-// RFC 8693 §2.1: 'actor_token' and 'actor_token_type' are each REQUIRED when the other is present.
 func TestHandleTokenEndpointRequest_ActorTokenPair(t *testing.T) {
 	handler := newTokenExchangeHandler()
 	client := newConfidentialClient()
@@ -192,8 +189,6 @@ func TestHandleTokenEndpointRequest_ClientTokenTypeRestrictions(t *testing.T) {
 	})
 }
 
-// RFC 8693 §2.1 leaves client authentication to the authorization server, which requires it and the registered grant
-// type.
 func TestHandleTokenEndpointRequest_ClientEligibility(t *testing.T) {
 	handler := newTokenExchangeHandler()
 
@@ -218,7 +213,6 @@ func TestHandleTokenEndpointRequest_ClientEligibility(t *testing.T) {
 	})
 }
 
-// RFC 8693 §2.1: the scope constraint, and the 'audience' and RFC 8707 'resource' parameters.
 func TestHandleTokenEndpointRequest_ScopeAudienceResource(t *testing.T) {
 	handler := newTokenExchangeHandler()
 

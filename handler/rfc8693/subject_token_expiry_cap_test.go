@@ -22,7 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 8693 Section 2.1: the expiration of the output token may be influenced by that of the input token.
 func TestSubjectTokenExpiryCapPolicy(t *testing.T) {
 	testCases := []struct {
 		name     string

@@ -206,4 +206,6 @@ func isUnusedAuthorizedActorClaim(claim string) bool {
 	}
 }
 
-var _ oauth2.TokenEndpointHandler = (*ActorTokenValidationHandler)(nil)
+var (
+	_ oauth2.TokenEndpointHandler = (*ActorTokenValidationHandler)(nil)
+)

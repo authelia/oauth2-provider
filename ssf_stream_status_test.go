@@ -22,45 +22,10 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const ssfStatusURL = "https://ssf.example.com/ssf/status"
-
-func (h *ssfHandlerHarness) doStatus(t *testing.T, client, method, target, contentType, body string) *httptest.ResponseRecorder {
-	t.Helper()
-
-	r := httptest.NewRequest(method, target, strings.NewReader(body))
-	r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
-
-	if contentType != "" {
-		r.Header.Set(consts.HeaderContentType, contentType)
-	}
-
-	ctx := context.Background()
-	rw := httptest.NewRecorder()
-
-	requester, err := h.provider.NewSSFStreamStatusRequest(ctx, r, &DefaultSession{})
-	if err != nil {
-		h.provider.WriteSSFError(ctx, rw, r, err)
-
-		return rw
-	}
-
-	responder, err := h.provider.NewSSFStreamStatusResponse(ctx, requester)
-	if err != nil {
-		h.provider.WriteSSFError(ctx, rw, r, err)
-
-		return rw
-	}
-
-	h.provider.WriteSSFStreamStatusResponse(ctx, rw, requester, responder)
-
-	return rw
-}
-
 func TestSSFStreamStatus(t *testing.T) {
 	h := newSSFHandlerHarness(t, nil)
 	id := h.createStream(t, "a", `{"events_requested":["`+ssfEventSessionRev+`"]}`)
 
-	// A read-only token resolves to the client 'r-ro', so its stream is stored directly.
 	roID := "ro-stream"
 	require.NoError(t, h.store.CreateSSFStream(context.Background(), &SSFStream{StreamID: roID, ClientID: "r-ro", Status: SSFStreamStatusPaused, StatusReason: "held"}))
 
@@ -299,16 +264,6 @@ func TestSSFStreamPolicyErrors(t *testing.T) {
 	}
 }
 
-func (h *ssfHandlerHarness) onlyStream(t *testing.T, client string) (id string) {
-	t.Helper()
-
-	streams, err := h.store.ListSSFStreams(context.Background(), client)
-	require.NoError(t, err)
-	require.Len(t, streams, 1)
-
-	return streams[0].StreamID
-}
-
 func TestSSFStreamStatusStoredEndpoint(t *testing.T) {
 	h := newSSFHandlerHarness(t, nil)
 	id := h.createStream(t, "a", `{"delivery":{"method":"`+SSFDeliveryMethodPush+`","endpoint_url":"https://rx.example.com/events"}}`)
@@ -437,4 +392,46 @@ func TestNewSSFStreamUpdatedEvent(t *testing.T) {
 	data, err := json.Marshal(NewSSFStreamUpdatedEvent("disabled", ""))
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"status":"disabled"}`, string(data))
+}
+
+func (h *ssfHandlerHarness) doStatus(t *testing.T, client, method, target, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	r := httptest.NewRequest(method, target, strings.NewReader(body))
+	r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
+
+	if contentType != "" {
+		r.Header.Set(consts.HeaderContentType, contentType)
+	}
+
+	ctx := context.Background()
+	rw := httptest.NewRecorder()
+
+	requester, err := h.provider.NewSSFStreamStatusRequest(ctx, r, &DefaultSession{})
+	if err != nil {
+		h.provider.WriteSSFError(ctx, rw, r, err)
+
+		return rw
+	}
+
+	responder, err := h.provider.NewSSFStreamStatusResponse(ctx, requester)
+	if err != nil {
+		h.provider.WriteSSFError(ctx, rw, r, err)
+
+		return rw
+	}
+
+	h.provider.WriteSSFStreamStatusResponse(ctx, rw, requester, responder)
+
+	return rw
+}
+
+func (h *ssfHandlerHarness) onlyStream(t *testing.T, client string) (id string) {
+	t.Helper()
+
+	streams, err := h.store.ListSSFStreams(context.Background(), client)
+	require.NoError(t, err)
+	require.Len(t, streams, 1)
+
+	return streams[0].StreamID
 }

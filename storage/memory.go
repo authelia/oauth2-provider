@@ -271,8 +271,6 @@ func (s *MemoryStore) now() time.Time {
 	return time.Now()
 }
 
-const memoryStorePruneInterval = time.Minute
-
 // NewMemoryStore returns a new *MemoryStore with every map initialized.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
@@ -1890,10 +1888,6 @@ func (s *MemoryStore) ReleaseClientRegistration(_ context.Context, key string) (
 	return nil
 }
 
-var (
-	_ oauth2.ClientRegistrationCounterStorage = (*MemoryStore)(nil)
-)
-
 // CreateSSFStream implements oauth2.SSFStreamStorage.
 func (s *MemoryStore) CreateSSFStream(ctx context.Context, stream *oauth2.SSFStream) (err error) {
 	if stream == nil || stream.StreamID == "" || stream.ClientID == "" {
@@ -2017,8 +2011,6 @@ func (s *MemoryStore) DeleteSSFStream(ctx context.Context, clientID, streamID st
 	return nil
 }
 
-var _ oauth2.SSFStreamStorage = (*MemoryStore)(nil)
-
 // CreateGrant implements oauth2.GrantManagementStorage.
 func (s *MemoryStore) CreateGrant(_ context.Context, grant *oauth2.Grant) (err error) {
 	if grant == nil || grant.ID == "" {
@@ -2093,8 +2085,6 @@ func (s *MemoryStore) DeleteGrant(_ context.Context, id string) (err error) {
 
 	return nil
 }
-
-var _ oauth2.GrantManagementStorage = (*MemoryStore)(nil)
 
 func validateSSFReceiverStream(record *ssfreceiver.StreamRecord) (err error) {
 	switch {
@@ -2430,7 +2420,10 @@ func (s *MemoryStore) MarkSSFRelayedEvent(_ context.Context, txn string, eventTy
 }
 
 var (
-	_ ssfreceiver.StreamStorage = (*MemoryStore)(nil)
-	_ ssfreceiver.TokenStorage  = (*MemoryStore)(nil)
-	_ ssfreceiver.RelayStorage  = (*MemoryStore)(nil)
+	_ oauth2.ClientRegistrationCounterStorage = (*MemoryStore)(nil)
+	_ oauth2.SSFStreamStorage                 = (*MemoryStore)(nil)
+	_ oauth2.GrantManagementStorage           = (*MemoryStore)(nil)
+	_ ssfreceiver.StreamStorage               = (*MemoryStore)(nil)
+	_ ssfreceiver.TokenStorage                = (*MemoryStore)(nil)
+	_ ssfreceiver.RelayStorage                = (*MemoryStore)(nil)
 )

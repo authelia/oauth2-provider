@@ -20,11 +20,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	slowDownIncrement   = 5 * time.Second
-	longPollingInterval = 500 * time.Millisecond
-)
-
 // TokenHandler redeems the 'auth_req_id' of an OpenID Connect CIBA authentication request at the token endpoint for
 // poll and ping clients.
 //

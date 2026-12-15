@@ -31,7 +31,6 @@ func TestIsSenderConstrainedAccessTokenEnforced(t *testing.T) {
 	}
 }
 
-// RFC 10027 Section 6.1.12.
 func TestIsCrossDeviceSenderConstrainedAccessTokenEnforced(t *testing.T) {
 	plain := &DefaultRegisteredClient{DefaultClient: &DefaultClient{}}
 	device := &DefaultRegisteredClient{DefaultClient: &DefaultClient{}, RFC8628EnforceSenderConstrainedAccessTokens: true}

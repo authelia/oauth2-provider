@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sync"
 	"testing"
 	"time"
 
@@ -25,144 +24,6 @@ import (
 	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-const (
-	testAudience      = "https://rp.example.com"
-	testSignatureKID  = "sig-1"
-	testEncryptionKID = "enc-1"
-	testAgreementKID  = "enc-2"
-	testJTI           = "jti-756E69717565"
-	testTypeSET       = "secevent+jwt"
-)
-
-var (
-	testEncryptionKey = sync.OnceValue(gen.MustRSAKey)
-	testAgreementKey  = sync.OnceValue(gen.MustES256Key)
-)
-
-// testTransmitter is a Transmitter with one ES256 signing key, and a Receiver holding one RSA decryption key.
-type testTransmitter struct {
-	server   *testKeyServer
-	receiver *Receiver
-	record   *StreamRecord
-	key      *ecdsa.PrivateKey
-	now      time.Time
-}
-
-func newTestTransmitter(t *testing.T) *testTransmitter {
-	x := &testTransmitter{key: gen.MustES256Key(), now: time.Unix(1700000000, 0).UTC()}
-
-	x.server = newTestKeyServer(t, jose.JSONWebKey{Key: &x.key.PublicKey, KeyID: testSignatureKID, Use: "sig", Algorithm: string(jose.ES256)})
-	x.receiver, _ = x.server.receiver()
-
-	x.receiver.metadata.now = func() time.Time { return x.now }
-	x.receiver.Config.Strategy = &jwt.DefaultStrategy{
-		Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
-			{Key: testEncryptionKey(), KeyID: testEncryptionKID, Use: "enc", Algorithm: string(jose.RSA_OAEP_256)},
-			{Key: testAgreementKey(), KeyID: testAgreementKID, Use: "enc", Algorithm: string(jose.ECDH_ES)},
-		}}),
-	}
-
-	x.record = &StreamRecord{
-		Issuer:          x.server.URL,
-		StreamID:        "s1",
-		Audience:        []string{testAudience},
-		EventsDelivered: []string{jwt.SecurityEventTypeCAEPSessionRevoked},
-		State:           StreamRecordActive,
-	}
-
-	return x
-}
-
-func (x *testTransmitter) claims() map[string]any {
-	return map[string]any{
-		"iss":    x.server.URL,
-		"aud":    testAudience,
-		"iat":    x.now.Unix(),
-		"jti":    testJTI,
-		"sub_id": map[string]any{"format": "email", "email": "user@example.com"},
-		"events": map[string]any{
-			jwt.SecurityEventTypeCAEPSessionRevoked: map[string]any{"event_timestamp": x.now.Unix(), "vendor_member": "kept"},
-		},
-	}
-}
-
-type testSET struct {
-	typ string
-	kid string
-	alg jose.SignatureAlgorithm
-	key any
-}
-
-func (x *testTransmitter) set() testSET {
-	return testSET{typ: testTypeSET, kid: testSignatureKID, alg: jose.ES256, key: x.key}
-}
-
-func (s testSET) sign(t *testing.T, claims map[string]any) string {
-	options := &jose.SignerOptions{}
-
-	if s.typ != "" {
-		options.WithType(jose.ContentType(s.typ))
-	}
-
-	if s.kid != "" {
-		options.WithHeader("kid", s.kid)
-	}
-
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: s.alg, Key: s.key}, options)
-	require.NoError(t, err)
-
-	payload, err := json.Marshal(claims)
-	require.NoError(t, err)
-
-	signature, err := signer.Sign(payload)
-	require.NoError(t, err)
-
-	token, err := signature.CompactSerialize()
-	require.NoError(t, err)
-
-	return token
-}
-
-func testEncrypt(t *testing.T, signed string, recipient jose.Recipient, headers map[jose.HeaderKey]any) string {
-	encrypter, err := jose.NewEncrypter(jose.A256GCM, recipient, &jose.EncrypterOptions{ExtraHeaders: headers})
-	require.NoError(t, err)
-
-	encrypted, err := encrypter.Encrypt([]byte(signed))
-	require.NoError(t, err)
-
-	token, err := encrypted.CompactSerialize()
-	require.NoError(t, err)
-
-	return token
-}
-
-func testRecipient(kid string) jose.Recipient {
-	return jose.Recipient{Algorithm: jose.RSA_OAEP_256, Key: &testEncryptionKey().PublicKey, KeyID: kid}
-}
-
-func testNestedHeaders() map[jose.HeaderKey]any {
-	return map[jose.HeaderKey]any{"typ": "JWT", "cty": "JWT"}
-}
-
-func testUnsigned(t *testing.T, claims map[string]any) string {
-	header, err := json.Marshal(map[string]any{"alg": "none", "typ": testTypeSET, "kid": testSignatureKID})
-	require.NoError(t, err)
-
-	payload, err := json.Marshal(claims)
-	require.NoError(t, err)
-
-	return base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload) + "."
-}
-
-// testUnverifiedStrategy decodes without verifying the signature, as the strategy does for an 'alg' of 'none'.
-type testUnverifiedStrategy struct {
-	jwt.Strategy
-}
-
-func (s testUnverifiedStrategy) Decode(ctx context.Context, tokenString string, opts ...jwt.StrategyOpt) (*jwt.Token, error) {
-	return s.Strategy.Decode(ctx, tokenString, append(opts, jwt.WithAllowUnverified())...)
-}
 
 func TestDecryptFaultReportsAnIssuerKeySourceFailure(t *testing.T) {
 	lookup := &jwt.JWKLookupError{Description: "no such key"}
@@ -220,7 +81,6 @@ func TestReceiverValidate(t *testing.T) {
 		assert.False(t, event.Encrypted)
 		assert.Nil(t, event.Principal)
 
-		// The record of the event is a clone.
 		require.NotSame(t, x.record, event.Stream)
 		assert.Equal(t, x.record, event.Stream)
 
@@ -255,7 +115,6 @@ func TestReceiverValidate(t *testing.T) {
 		assert.Equal(t, []jose.SignatureAlgorithm{jose.ES256}, receiver.signingAlgs())
 	})
 
-	// One case per SET error of the failure table, by its 'err' value.
 	rejections := []struct {
 		name     string
 		expected *SetError
@@ -567,11 +426,9 @@ func TestReceiverValidate(t *testing.T) {
 			require.NotNil(t, serr)
 
 			assert.Nil(t, event)
-			// Each case is refused by one step, which the fixed error identifies.
 			assert.Equal(t, tc.expected, serr)
 			assert.NotSame(t, tc.expected, serr)
 
-			// The description is a fixed string and never echoes token content.
 			assert.NotEmpty(t, serr.Description)
 			assert.NotContains(t, serr.Description, x.server.URL)
 			assert.NotContains(t, serr.Description, testJTI)
@@ -639,7 +496,6 @@ func TestReceiverValidate(t *testing.T) {
 		assert.Nil(t, event)
 	})
 
-	// RFC 7516 Section 4.1.11: 'typ' is optional. RFC 8725 Section 3.11: the explicit type may repeat on the outer token.
 	for name, headers := range map[string]map[jose.HeaderKey]any{
 		"ShouldAcceptEncryptedSETWithoutTyp":       {"cty": "JWT"},
 		"ShouldAcceptEncryptedSETWithExplicitType": {"typ": "application/secevent+jwt", "cty": "JWT"},
@@ -790,12 +646,10 @@ func TestReceiverValidate(t *testing.T) {
 		set := x.set()
 		set.kid = "sig-0"
 
-		// OpenID Connect Core Section 10.1.1: the first SET with an unfamiliar 'kid' fetches the keys again.
 		_, serr, err := x.receiver.validate(t.Context(), x.record, set.sign(t, x.claims()))
 		require.NoError(t, err)
 		assert.Equal(t, errSetSigningKey, serr)
 
-		// The keys can not be fetched again yet, so the SET is delivered again rather than refused.
 		set.kid = "sig-9"
 
 		event, serr, err := x.receiver.validate(t.Context(), x.record, set.sign(t, x.claims()))
@@ -828,63 +682,6 @@ func TestReceiverValidate(t *testing.T) {
 	})
 }
 
-type testTokenMark struct {
-	issuer, streamID, jti string
-}
-
-// testTokenStore is the TokenStorage of a Receiver under test.
-type testTokenStore struct {
-	StreamStorage
-
-	now   func() time.Time
-	marks map[testTokenMark]time.Time
-
-	knownErr, markErr error
-}
-
-func (s *testTokenStore) IsSSFReceiverTokenKnown(_ context.Context, issuer, streamID, jti string) (known bool, err error) {
-	if s.knownErr != nil {
-		return false, s.knownErr
-	}
-
-	expires, ok := s.marks[testTokenMark{issuer, streamID, jti}]
-
-	return ok && !expires.Before(s.now()), nil
-}
-
-func (s *testTokenStore) MarkSSFReceiverTokenReceived(_ context.Context, issuer, streamID, jti string, expiresAt time.Time) (err error) {
-	if s.markErr != nil {
-		return s.markErr
-	}
-
-	key := testTokenMark{issuer, streamID, jti}
-
-	if expires, ok := s.marks[key]; ok && !expires.Before(s.now()) {
-		return oauth2.ErrJTIKnown
-	}
-
-	s.marks[key] = expiresAt
-
-	return nil
-}
-
-func (x *testTransmitter) store() *testTokenStore {
-	store := &testTokenStore{now: func() time.Time { return x.now }, marks: map[testTokenMark]time.Time{}}
-
-	x.receiver.Store = store
-
-	return store
-}
-
-func (x *testTransmitter) event(t *testing.T, record *StreamRecord, claims map[string]any) *ReceivedEvent {
-	event, serr, err := x.receiver.validate(t.Context(), record, x.set().sign(t, claims))
-	require.NoError(t, err)
-	require.Nil(t, serr)
-	require.NotNil(t, event)
-
-	return event
-}
-
 func TestReceiverDeduplicate(t *testing.T) {
 	const day = 24 * time.Hour
 
@@ -907,7 +704,6 @@ func TestReceiverDeduplicate(t *testing.T) {
 		assert.Equal(t, 1, dispatched)
 		assert.Len(t, store.marks, 1)
 
-		// RFC 8935 Section 2: a SET received again is answered as if it had not been received before.
 		known, err = x.receiver.deduplicate(t.Context(), x.event(t, x.record, x.claims()), dispatch)
 		require.NoError(t, err)
 
@@ -1141,4 +937,182 @@ func TestReceiverDeduplicate(t *testing.T) {
 		assert.Equal(t, DefaultTokenRetention, (&Receiver{Config: Config{TokenRetention: -1}}).tokenRetention())
 		assert.Equal(t, time.Hour, (&Receiver{Config: Config{TokenRetention: time.Hour}}).tokenRetention())
 	})
+}
+
+type testTransmitter struct {
+	server   *testKeyServer
+	receiver *Receiver
+	record   *StreamRecord
+	key      *ecdsa.PrivateKey
+	now      time.Time
+}
+
+func newTestTransmitter(t *testing.T) *testTransmitter {
+	x := &testTransmitter{key: gen.MustES256Key(), now: time.Unix(1700000000, 0).UTC()}
+
+	x.server = newTestKeyServer(t, jose.JSONWebKey{Key: &x.key.PublicKey, KeyID: testSignatureKID, Use: "sig", Algorithm: string(jose.ES256)})
+	x.receiver, _ = x.server.receiver()
+
+	x.receiver.metadata.now = func() time.Time { return x.now }
+	x.receiver.Config.Strategy = &jwt.DefaultStrategy{
+		Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+			{Key: testEncryptionKey(), KeyID: testEncryptionKID, Use: "enc", Algorithm: string(jose.RSA_OAEP_256)},
+			{Key: testAgreementKey(), KeyID: testAgreementKID, Use: "enc", Algorithm: string(jose.ECDH_ES)},
+		}}),
+	}
+
+	x.record = &StreamRecord{
+		Issuer:          x.server.URL,
+		StreamID:        "s1",
+		Audience:        []string{testAudience},
+		EventsDelivered: []string{jwt.SecurityEventTypeCAEPSessionRevoked},
+		State:           StreamRecordActive,
+	}
+
+	return x
+}
+
+func (x *testTransmitter) claims() map[string]any {
+	return map[string]any{
+		"iss":    x.server.URL,
+		"aud":    testAudience,
+		"iat":    x.now.Unix(),
+		"jti":    testJTI,
+		"sub_id": map[string]any{"format": "email", "email": "user@example.com"},
+		"events": map[string]any{
+			jwt.SecurityEventTypeCAEPSessionRevoked: map[string]any{"event_timestamp": x.now.Unix(), "vendor_member": "kept"},
+		},
+	}
+}
+
+type testSET struct {
+	typ string
+	kid string
+	alg jose.SignatureAlgorithm
+	key any
+}
+
+func (x *testTransmitter) set() testSET {
+	return testSET{typ: testTypeSET, kid: testSignatureKID, alg: jose.ES256, key: x.key}
+}
+
+func (s testSET) sign(t *testing.T, claims map[string]any) string {
+	options := &jose.SignerOptions{}
+
+	if s.typ != "" {
+		options.WithType(jose.ContentType(s.typ))
+	}
+
+	if s.kid != "" {
+		options.WithHeader("kid", s.kid)
+	}
+
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: s.alg, Key: s.key}, options)
+	require.NoError(t, err)
+
+	payload, err := json.Marshal(claims)
+	require.NoError(t, err)
+
+	signature, err := signer.Sign(payload)
+	require.NoError(t, err)
+
+	token, err := signature.CompactSerialize()
+	require.NoError(t, err)
+
+	return token
+}
+
+func testEncrypt(t *testing.T, signed string, recipient jose.Recipient, headers map[jose.HeaderKey]any) string {
+	encrypter, err := jose.NewEncrypter(jose.A256GCM, recipient, &jose.EncrypterOptions{ExtraHeaders: headers})
+	require.NoError(t, err)
+
+	encrypted, err := encrypter.Encrypt([]byte(signed))
+	require.NoError(t, err)
+
+	token, err := encrypted.CompactSerialize()
+	require.NoError(t, err)
+
+	return token
+}
+
+func testRecipient(kid string) jose.Recipient {
+	return jose.Recipient{Algorithm: jose.RSA_OAEP_256, Key: &testEncryptionKey().PublicKey, KeyID: kid}
+}
+
+func testNestedHeaders() map[jose.HeaderKey]any {
+	return map[jose.HeaderKey]any{"typ": "JWT", "cty": "JWT"}
+}
+
+func testUnsigned(t *testing.T, claims map[string]any) string {
+	header, err := json.Marshal(map[string]any{"alg": "none", "typ": testTypeSET, "kid": testSignatureKID})
+	require.NoError(t, err)
+
+	payload, err := json.Marshal(claims)
+	require.NoError(t, err)
+
+	return base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload) + "."
+}
+
+type testUnverifiedStrategy struct {
+	jwt.Strategy
+}
+
+func (s testUnverifiedStrategy) Decode(ctx context.Context, tokenString string, opts ...jwt.StrategyOpt) (*jwt.Token, error) {
+	return s.Strategy.Decode(ctx, tokenString, append(opts, jwt.WithAllowUnverified())...)
+}
+
+type testTokenMark struct {
+	issuer, streamID, jti string
+}
+
+type testTokenStore struct {
+	StreamStorage
+
+	now   func() time.Time
+	marks map[testTokenMark]time.Time
+
+	knownErr, markErr error
+}
+
+func (s *testTokenStore) IsSSFReceiverTokenKnown(_ context.Context, issuer, streamID, jti string) (known bool, err error) {
+	if s.knownErr != nil {
+		return false, s.knownErr
+	}
+
+	expires, ok := s.marks[testTokenMark{issuer, streamID, jti}]
+
+	return ok && !expires.Before(s.now()), nil
+}
+
+func (s *testTokenStore) MarkSSFReceiverTokenReceived(_ context.Context, issuer, streamID, jti string, expiresAt time.Time) (err error) {
+	if s.markErr != nil {
+		return s.markErr
+	}
+
+	key := testTokenMark{issuer, streamID, jti}
+
+	if expires, ok := s.marks[key]; ok && !expires.Before(s.now()) {
+		return oauth2.ErrJTIKnown
+	}
+
+	s.marks[key] = expiresAt
+
+	return nil
+}
+
+func (x *testTransmitter) store() *testTokenStore {
+	store := &testTokenStore{now: func() time.Time { return x.now }, marks: map[testTokenMark]time.Time{}}
+
+	x.receiver.Store = store
+
+	return store
+}
+
+func (x *testTransmitter) event(t *testing.T, record *StreamRecord, claims map[string]any) *ReceivedEvent {
+	event, serr, err := x.receiver.validate(t.Context(), record, x.set().sign(t, claims))
+	require.NoError(t, err)
+	require.Nil(t, serr)
+	require.NotNil(t, event)
+
+	return event
 }

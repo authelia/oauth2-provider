@@ -185,32 +185,6 @@ func TestTokenExchangeRequiresAnEnabledVerifierForARefreshTokenActor(t *testing.
 	}
 }
 
-func createBoundRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, bind func(session *oauth2.DefaultSession)) string {
-	session := &oauth2.DefaultSession{
-		Username:  "peter",
-		Subject:   "peter",
-		ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.RefreshToken: time.Now().UTC().Add(time.Hour)},
-	}
-
-	bind(session)
-
-	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request:    oauth2.Request{ID: uuid.New().String(), Session: session, Client: client},
-	}
-
-	token, signature, err := strategy.GenerateRefreshToken(ctx, request)
-	if err != nil {
-		panic(err.Error())
-	}
-
-	if err = store.(hoauth2.TokenRevocationStorage).CreateRefreshTokenSession(ctx, signature, "", request.Sanitize([]string{})); err != nil {
-		panic(err.Error())
-	}
-
-	return token
-}
-
 func TestTokenExchangeRequiresASessionAbleToRecordABinding(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -247,6 +221,32 @@ func TestTokenExchangeRequiresASessionAbleToRecordABinding(t *testing.T) {
 			assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), tc.expected)
 		})
 	}
+}
+
+func createBoundRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, bind func(session *oauth2.DefaultSession)) string {
+	session := &oauth2.DefaultSession{
+		Username:  "peter",
+		Subject:   "peter",
+		ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.RefreshToken: time.Now().UTC().Add(time.Hour)},
+	}
+
+	bind(session)
+
+	request := &oauth2.AccessRequest{
+		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+		Request:    oauth2.Request{ID: uuid.New().String(), Session: session, Client: client},
+	}
+
+	token, signature, err := strategy.GenerateRefreshToken(ctx, request)
+	if err != nil {
+		panic(err.Error())
+	}
+
+	if err = store.(hoauth2.TokenRevocationStorage).CreateRefreshTokenSession(ctx, signature, "", request.Sanitize([]string{})); err != nil {
+		panic(err.Error())
+	}
+
+	return token
 }
 
 type baseSession = oauth2.Session

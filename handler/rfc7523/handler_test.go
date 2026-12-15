@@ -920,7 +920,6 @@ func TestAuthorizeJWTGrantAudience(t *testing.T) {
 	}
 }
 
-// See: https://datatracker.ietf.org/doc/html/draft-parecki-oauth-jwt-dpop-grant-02#section-5.2
 func TestAuthorizeJWTGrantConfirmation(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -953,14 +952,6 @@ func TestAuthorizeJWTGrantConfirmation(t *testing.T) {
 type fixtureStore interface {
 	Storage
 	hoauth2.AccessTokenStorage
-}
-
-var jwtBearerStores = []struct {
-	name string
-	new  func() fixtureStore
-}{
-	{name: "MemoryStore", new: func() fixtureStore { return storage.NewMemoryStore() }},
-	{name: "HydratingMemoryStore", new: func() fixtureStore { return storage.NewHydratingMemoryStore() }},
 }
 
 func newJWTBearerFixture(t *testing.T, store fixtureStore) *jwtBearerFixture {
@@ -1142,12 +1133,3 @@ func (f *jwtBearerFixture) createJWK(key any, keyID string) jose.JSONWebKey {
 func (f *jwtBearerFixture) createJWS(keys ...jose.JSONWebKey) *jose.JSONWebKeySet {
 	return &jose.JSONWebKeySet{Keys: keys}
 }
-
-var jwtBearerKey = func() *rsa.PrivateKey {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		panic(err)
-	}
-
-	return key
-}()

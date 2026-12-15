@@ -62,7 +62,6 @@ func TestRefreshTokenFlow(t *testing.T) {
 	store.Clients["refresh-client"] = refreshCheckClient
 	store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
 
-	// elapsed is the time from the start of the code exchange to the end of the refresh of the current test case.
 	var elapsed time.Duration
 
 	testCases := []struct {
@@ -226,9 +225,6 @@ func TestRefreshTokenFlow(t *testing.T) {
 				assert.Equal(t, original.RefreshToken, refreshed.RefreshToken)
 				assert.NotEqual(t, original.AccessToken, refreshed.AccessToken)
 
-				// Draft refresh token expiration Section 6.1 on the exchange and the refresh response. The kept refresh
-				// token's timeout counts down from the one given on the exchange, by at least the two seconds the test
-				// waits and by no more than the time which passed.
 				assert.InDelta(t, 60, original.Extra(consts.AccessResponseRefreshTokenTimeout), 5)
 
 				timeout, ok := original.Extra(consts.AccessResponseRefreshTokenTimeout).(float64)

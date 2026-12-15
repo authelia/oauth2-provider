@@ -113,7 +113,6 @@ func TestAuthorizeCodeRefreshTokenKeepsTheFullGrant(t *testing.T) {
 
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.PopulateTokenEndpointResponse(t.Context(), request, response)))
 
-				// RFC 8707 Section 2.2: the access token is limited to the subset.
 				assert.Equal(t, oauth2.Arguments{cal}, request.GetGrantedAudience())
 				assert.Equal(t, oauth2.Arguments{calendar}, request.GetGrantedResource())
 
@@ -210,7 +209,6 @@ func TestTokenRequestRestrictsTheAudienceToTheNamedTargets(t *testing.T) {
 		"HydratingMemoryStore": func() grantStore { return storage.NewHydratingMemoryStore() },
 	}
 
-	// RFC 8707 Section 2.
 	testCases := []struct {
 		name     string
 		audience oauth2.Arguments
@@ -373,7 +371,6 @@ func assertIssuedTokenAudience(t *testing.T, strategy *JWTProfileCoreStrategy, s
 	grant, err := store.GetRefreshTokenSession(t.Context(), strategy.RefreshTokenSignature(t.Context(), refresh), &JWTSession{})
 	require.NoError(t, err)
 
-	// RFC 8707 Section 2.2: the refresh token keeps the full original grant.
 	assert.ElementsMatch(t, []string{"https://a.example.com"}, grant.GetGrantedAudience())
 	assert.ElementsMatch(t, []string{"https://r1.example.com/", "https://r2.example.com/"}, grant.GetGrantedResource())
 

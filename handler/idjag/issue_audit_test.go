@@ -26,7 +26,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-9.2
 func TestIssueHandlerRequestCarriesTheAuditedValues(t *testing.T) {
 	signing := gen.MustRSAKey()
 

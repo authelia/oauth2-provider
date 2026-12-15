@@ -210,14 +210,9 @@ func TestClaimsRequestClone(t *testing.T) {
 	assert.NotContains(t, original.IDToken, "email")
 }
 
-type claimsMaxLengthProvider int
-
-func (p claimsMaxLengthProvider) GetClaimsParameterMaxLength(_ context.Context) int { return int(p) }
-
 func TestParseRequestedClaims(t *testing.T) {
 	const hint = "The 'claims' parameter must not be longer than %d bytes."
 
-	// padded returns a valid claims parameter of exactly n bytes.
 	padded := func(n int) string {
 		base := `{"id_token":{"` + `":null}}`
 		return `{"id_token":{"` + strings.Repeat("a", n-len(base)) + `":null}}`
@@ -266,3 +261,7 @@ func TestParseRequestedClaims(t *testing.T) {
 		})
 	}
 }
+
+type claimsMaxLengthProvider int
+
+func (p claimsMaxLengthProvider) GetClaimsParameterMaxLength(_ context.Context) int { return int(p) }

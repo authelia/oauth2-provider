@@ -409,11 +409,6 @@ func TestRefreshFlow_ShouldRefuseARequestWhichCannotRecordTheDecisions(t *testin
 	})
 }
 
-var (
-	_ RefreshTokenGracePeriodStorage = (*storage.MemoryStore)(nil)
-	_ RefreshTokenGracePeriodStorage = (*storage.HydratingMemoryStore)(nil)
-)
-
 type gracePeriodFixture struct {
 	t       *testing.T
 	store   TokenRevocationStorage
@@ -558,3 +553,8 @@ func (s *gracePeriodRecordingStore) RotateRefreshTokenWithGracePeriod(ctx contex
 
 	return s.TokenRevocationStorage.(RefreshTokenGracePeriodStorage).RotateRefreshTokenWithGracePeriod(ctx, requestID, signature, deadline)
 }
+
+var (
+	_ RefreshTokenGracePeriodStorage = (*storage.MemoryStore)(nil)
+	_ RefreshTokenGracePeriodStorage = (*storage.HydratingMemoryStore)(nil)
+)

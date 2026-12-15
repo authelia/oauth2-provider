@@ -27,22 +27,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// maxUnsignedExpiry is the last second of the year 9999, well inside the range of a [time.Time].
-const maxUnsignedExpiry = 253402300799
-
-var txnTokenProtectedClaims = []string{
-	consts.ClaimTransaction,
-	consts.ClaimAudience,
-	consts.ClaimIssuedAt,
-	consts.ClaimExpirationTime,
-	consts.ClaimRequestingWorkload,
-	consts.ClaimRequestingWorkloadChain,
-	consts.ClaimIssuer,
-	consts.ClaimActor,
-	consts.ClaimConfirmation,
-	consts.ClaimAuthorizedActor,
-}
-
 // TxnTokenTypeHandler validates the self-signed and unsigned JSON subject tokens of a request for a Transaction Token,
 // which name a subject on the requesting workload's own assertion, limits the requested scopes to what the subject token
 // supports, and issues the token. It is registered after all other token type handlers and before
@@ -1027,4 +1011,6 @@ func errInvalidSelfSigned(hint string, err error) error {
 	return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint(hint).WithWrap(err).WithDebugError(err))
 }
 
-var _ oauth2.TokenEndpointHandler = (*TxnTokenTypeHandler)(nil)
+var (
+	_ oauth2.TokenEndpointHandler = (*TxnTokenTypeHandler)(nil)
+)

@@ -60,11 +60,9 @@ func TestNewUserinfoRequest(t *testing.T) {
 		{name: "ShouldAcceptFormBodyToken", method: http.MethodPost, header: "-", body: url.Values{consts.FormParameterAccessToken: {userinfoToken}}, granted: []string{consts.ScopeOpenID}},
 		{name: "ShouldAcceptResourceUserinfoEndpoint", method: http.MethodGet, granted: []string{consts.ScopeOpenID}, resource: []string{userinfoURL}},
 		{name: "ShouldAcceptResourceIssuer", method: http.MethodGet, granted: []string{consts.ScopeOpenID}, resource: []string{userinfoIssuer}},
-		// RFC 9110 Section 15.5.6.
 		{name: "ShouldRejectPUT", method: http.MethodPut, noToken: true, code: http.StatusMethodNotAllowed, errCode: "invalid_request"},
 		{name: "ShouldRejectDELETE", method: http.MethodDelete, noToken: true, code: http.StatusMethodNotAllowed, errCode: "invalid_request"},
 		{name: "ShouldRejectPATCH", method: http.MethodPatch, noToken: true, code: http.StatusMethodNotAllowed, errCode: "invalid_request"},
-		// RFC 6750 Section 3.1.
 		{name: "ShouldRejectMissingToken", method: http.MethodGet, header: "-", noToken: true, code: http.StatusUnauthorized, challenge: `Bearer`},
 		{name: "ShouldRejectDPoPSchemeWhenDisabled", method: http.MethodGet, header: "DPoP " + userinfoToken, noToken: true, code: http.StatusUnauthorized, challenge: `Bearer`},
 		{name: "ShouldRejectBasicScheme", method: http.MethodGet, header: "Basic cnM6c2VjcmV0", noToken: true, code: http.StatusUnauthorized, challenge: `Bearer`},
@@ -276,18 +274,6 @@ func TestNewUserinfoRequestDPoPProofUsesTheRegistration(t *testing.T) {
 	assert.Equal(t, Client(registered), strategy.client)
 }
 
-type userinfoDPoPStrategy struct {
-	DPoPStrategy
-
-	client Client
-}
-
-func (s *userinfoDPoPStrategy) ValidateResourceAccess(ctx context.Context, _ *http.Request, _, _ string, _ bool, _ ...string) (*DPoPProof, error) {
-	s.client = DPoPProofClientFromContext(ctx)
-
-	return nil, ErrInvalidDPoPProof
-}
-
 func TestWriteUserinfoResponse(t *testing.T) {
 	signingKey := gen.MustRSAKey()
 	encryptionKey := gen.MustRSAKey()
@@ -387,7 +373,6 @@ func TestWriteUserinfoResponse(t *testing.T) {
 			},
 		},
 		{
-			// FAPI 2.0 Security Profile Section 5.4.1.
 			name: "ShouldNotWriteSignedJWTWithRS256ForAFAPI2Client",
 			client: func(c *DefaultRegisteredClient) {
 				c.FAPI2SecurityProfile = true
@@ -673,114 +658,6 @@ func TestUserinfoClaims(t *testing.T) {
 	})
 }
 
-const (
-	userinfoIssuer   = "https://auth.example.com"
-	userinfoURL      = "https://auth.example.com/userinfo"
-	userinfoToken    = "userinfo-token"
-	userinfoClientID = "userinfo-client"
-
-	userinfoClientSecret = "foobarfoobarfoobarfoobarfoobar12"
-)
-
-type userinfoFailingClientStore struct {
-	*storage.MemoryStore
-
-	err error
-}
-
-func (s *userinfoFailingClientStore) GetClient(_ context.Context, _ string) (Client, error) {
-	return nil, s.err
-}
-
-type userinfoDocumentClient struct {
-	*DefaultRegisteredClient
-}
-
-func (c *userinfoDocumentClient) IsClientIDMetadataDocumentClient() bool { return true }
-
-type userinfoJWKSFetcher struct {
-	jwks      *jose.JSONWebKeySet
-	locations []string
-}
-
-func (f *userinfoJWKSFetcher) Resolve(_ context.Context, location string, _ bool) (*jose.JSONWebKeySet, error) {
-	f.locations = append(f.locations, location)
-
-	return f.jwks, nil
-}
-
-func newUserinfoProvider(introspector TokenIntrospector, key *rsa.PrivateKey) (provider *Fosite, registered *DefaultRegisteredClient) {
-	store := storage.NewMemoryStore()
-
-	registered = &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: userinfoClientID}}
-	store.Clients[userinfoClientID] = registered
-
-	config := &Config{
-		Issuer:       userinfoIssuer,
-		EndpointURLs: EndpointURLs{UserInfo: userinfoURL},
-	}
-
-	if introspector != nil {
-		config.TokenIntrospectionHandlers = TokenIntrospectionHandlers{introspector}
-	}
-
-	if key != nil {
-		config.JWTStrategy = &jwt.DefaultStrategy{
-			Config: config,
-			Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
-				{Key: key, KeyID: "rs256", Algorithm: string(jose.RS256), Use: consts.JSONWebTokenUseSignature},
-			}}),
-		}
-	}
-
-	return &Fosite{Store: store, Config: config}, registered
-}
-
-func userinfoEncryptionJWKS(key *rsa.PrivateKey) *jose.JSONWebKeySet {
-	return &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
-		{Key: &key.PublicKey, KeyID: "enc", Algorithm: string(jose.RSA_OAEP_256), Use: consts.JSONWebTokenUseEncryption},
-	}}
-}
-
-func verifyUserinfoJWS(t *testing.T, token string, key *rsa.PrivateKey) (values map[string]any) {
-	t.Helper()
-
-	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.RS256})
-	require.NoError(t, err)
-
-	payload, err := jws.Verify(&key.PublicKey)
-	require.NoError(t, err)
-
-	require.NoError(t, json.Unmarshal(payload, &values))
-
-	return values
-}
-
-func decryptUserinfoJWE(t *testing.T, token string, key *rsa.PrivateKey) (plaintext []byte) {
-	t.Helper()
-
-	jwe, err := jose.ParseEncryptedCompact(token, []jose.KeyAlgorithm{jose.RSA_OAEP_256}, []jose.ContentEncryption{jose.A128CBC_HS256})
-	require.NoError(t, err)
-
-	assert.Equal(t, "enc", jwe.Header.KeyID)
-
-	plaintext, err = jwe.Decrypt(key)
-	require.NoError(t, err)
-
-	return plaintext
-}
-
-func assertUserinfoJWTClaims(t *testing.T, values map[string]any) {
-	t.Helper()
-
-	assert.Equal(t, "pairwise-sub", values["sub"])
-	assert.Equal(t, userinfoIssuer, values["iss"])
-	assert.Equal(t, []any{userinfoClientID}, values["aud"])
-	assert.Equal(t, "john@example.com", values["email"])
-	assert.NotEmpty(t, values["jti"])
-	assert.NotEmpty(t, values["iat"])
-}
-
 //nolint:gocyclo
 func TestNewUserinfoRequestDPoP(t *testing.T) {
 	type proofs func(t *testing.T, f *userinfoDPoPFixture) []string
@@ -1004,7 +881,6 @@ func TestNewUserinfoRequestDPoP(t *testing.T) {
 				assert.Empty(t, rw.Header().Get(consts.HeaderDPoPNonce))
 			}
 
-			// RFC 9449 Section 7.2: only the challenge for the scheme the request used carries the error.
 			switch {
 			case tc.formBody:
 			case strings.EqualFold(tc.scheme, "DPoP"):
@@ -1014,6 +890,117 @@ func TestNewUserinfoRequestDPoP(t *testing.T) {
 			}
 		})
 	}
+}
+
+type userinfoDPoPStrategy struct {
+	DPoPStrategy
+
+	client Client
+}
+
+func (s *userinfoDPoPStrategy) ValidateResourceAccess(ctx context.Context, _ *http.Request, _, _ string, _ bool, _ ...string) (*DPoPProof, error) {
+	s.client = DPoPProofClientFromContext(ctx)
+
+	return nil, ErrInvalidDPoPProof
+}
+
+type userinfoFailingClientStore struct {
+	*storage.MemoryStore
+
+	err error
+}
+
+func (s *userinfoFailingClientStore) GetClient(_ context.Context, _ string) (Client, error) {
+	return nil, s.err
+}
+
+type userinfoDocumentClient struct {
+	*DefaultRegisteredClient
+}
+
+func (c *userinfoDocumentClient) IsClientIDMetadataDocumentClient() bool { return true }
+
+type userinfoJWKSFetcher struct {
+	jwks      *jose.JSONWebKeySet
+	locations []string
+}
+
+func (f *userinfoJWKSFetcher) Resolve(_ context.Context, location string, _ bool) (*jose.JSONWebKeySet, error) {
+	f.locations = append(f.locations, location)
+
+	return f.jwks, nil
+}
+
+func newUserinfoProvider(introspector TokenIntrospector, key *rsa.PrivateKey) (provider *Fosite, registered *DefaultRegisteredClient) {
+	store := storage.NewMemoryStore()
+
+	registered = &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: userinfoClientID}}
+	store.Clients[userinfoClientID] = registered
+
+	config := &Config{
+		Issuer:       userinfoIssuer,
+		EndpointURLs: EndpointURLs{UserInfo: userinfoURL},
+	}
+
+	if introspector != nil {
+		config.TokenIntrospectionHandlers = TokenIntrospectionHandlers{introspector}
+	}
+
+	if key != nil {
+		config.JWTStrategy = &jwt.DefaultStrategy{
+			Config: config,
+			Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+				{Key: key, KeyID: "rs256", Algorithm: string(jose.RS256), Use: consts.JSONWebTokenUseSignature},
+			}}),
+		}
+	}
+
+	return &Fosite{Store: store, Config: config}, registered
+}
+
+func userinfoEncryptionJWKS(key *rsa.PrivateKey) *jose.JSONWebKeySet {
+	return &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+		{Key: &key.PublicKey, KeyID: "enc", Algorithm: string(jose.RSA_OAEP_256), Use: consts.JSONWebTokenUseEncryption},
+	}}
+}
+
+func verifyUserinfoJWS(t *testing.T, token string, key *rsa.PrivateKey) (values map[string]any) {
+	t.Helper()
+
+	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.RS256})
+	require.NoError(t, err)
+
+	payload, err := jws.Verify(&key.PublicKey)
+	require.NoError(t, err)
+
+	require.NoError(t, json.Unmarshal(payload, &values))
+
+	return values
+}
+
+func decryptUserinfoJWE(t *testing.T, token string, key *rsa.PrivateKey) (plaintext []byte) {
+	t.Helper()
+
+	jwe, err := jose.ParseEncryptedCompact(token, []jose.KeyAlgorithm{jose.RSA_OAEP_256}, []jose.ContentEncryption{jose.A128CBC_HS256})
+	require.NoError(t, err)
+
+	assert.Equal(t, "enc", jwe.Header.KeyID)
+
+	plaintext, err = jwe.Decrypt(key)
+	require.NoError(t, err)
+
+	return plaintext
+}
+
+func assertUserinfoJWTClaims(t *testing.T, values map[string]any) {
+	t.Helper()
+
+	assert.Equal(t, "pairwise-sub", values["sub"])
+	assert.Equal(t, userinfoIssuer, values["iss"])
+	assert.Equal(t, []any{userinfoClientID}, values["aud"])
+	assert.Equal(t, "john@example.com", values["email"])
+	assert.NotEmpty(t, values["jti"])
+	assert.NotEmpty(t, values["iat"])
 }
 
 type userinfoDPoPFixture struct {
@@ -1049,7 +1036,6 @@ func newUserinfoDPoPFixture(t *testing.T, config *Config) *userinfoDPoPFixture {
 	return f
 }
 
-// nonce returns a nonce issued by the server, as a client would receive in a DPoP-Nonce header.
 func (f *userinfoDPoPFixture) nonce(t *testing.T) string {
 	t.Helper()
 
@@ -1061,7 +1047,6 @@ func (f *userinfoDPoPFixture) nonce(t *testing.T) string {
 	return f.issued
 }
 
-// proof returns a proof for a GET to the UserInfo endpoint signed by the bound key. A nil override removes the claim.
 func (f *userinfoDPoPFixture) proof(t *testing.T, overrides map[string]any) string {
 	return f.sign(t, f.key, jose.ES256, overrides)
 }

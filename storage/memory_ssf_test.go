@@ -16,18 +16,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-func newSSFTestStream(id, client string) *oauth2.SSFStream {
-	return &oauth2.SSFStream{
-		StreamID:        id,
-		ClientID:        client,
-		Issuer:          "https://tx.example.com",
-		Audience:        []string{"rx"},
-		EventsDelivered: []string{"a"},
-		Status:          oauth2.SSFStreamStatusEnabled,
-		Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: "https://rx.example.com", AuthorizationHeader: "Bearer s"},
-	}
-}
-
 func TestMemoryStoreSSFStream(t *testing.T) {
 	ctx := t.Context()
 
@@ -91,7 +79,6 @@ func TestMemoryStoreSSFStream(t *testing.T) {
 
 		require.NoError(t, s.CreateSSFStream(ctx, seeded))
 
-		// Configuration updates keep the status, reason and verification time.
 		updated := newSSFTestStream("s1", "c1")
 		updated.Description = "new"
 		updated.Status, updated.StatusReason, updated.LastVerificationAt = oauth2.SSFStreamStatusEnabled, "other", at.Add(time.Hour)
@@ -105,7 +92,6 @@ func TestMemoryStoreSSFStream(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
 
-		// The status write changes only the status and reason.
 		require.NoError(t, s.UpdateSSFStreamStatus(ctx, "c1", "s1", oauth2.SSFStreamStatusDisabled, "stopped"))
 
 		want.Status, want.StatusReason = oauth2.SSFStreamStatusDisabled, "stopped"
@@ -114,7 +100,6 @@ func TestMemoryStoreSSFStream(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
 
-		// The verification write changes only the verification time.
 		require.NoError(t, s.UpdateSSFStreamLastVerification(ctx, "c1", "s1", at.Add(2*time.Hour)))
 
 		want.LastVerificationAt = at.Add(2 * time.Hour)
@@ -253,4 +238,16 @@ func TestMemoryStoreSSFStream(t *testing.T) {
 		assert.Equal(t, int32(1), successes.Load())
 		assert.Equal(t, int32(workers-1), conflicts.Load())
 	})
+}
+
+func newSSFTestStream(id, client string) *oauth2.SSFStream {
+	return &oauth2.SSFStream{
+		StreamID:        id,
+		ClientID:        client,
+		Issuer:          "https://tx.example.com",
+		Audience:        []string{"rx"},
+		EventsDelivered: []string{"a"},
+		Status:          oauth2.SSFStreamStatusEnabled,
+		Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: "https://rx.example.com", AuthorizationHeader: "Bearer s"},
+	}
 }

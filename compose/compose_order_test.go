@@ -603,58 +603,6 @@ func TestComposePanicsWhenTheRFC8693GrantFactoryFollowsATypeFactory(t *testing.T
 	})
 }
 
-const (
-	deviceOrderTestClientID = "device"
-	deviceOrderTestSubject  = "peter"
-	deviceOrderTestNonce    = "1234567890abcdef1234567890abcdef"
-)
-
-var deviceOrderTestStores = []struct {
-	name    string
-	new     func() (store any, memory *storage.MemoryStore)
-	failing func(store any) any
-}{
-	{
-		name: "MemoryStore",
-		new: func() (any, *storage.MemoryStore) {
-			store := storage.NewMemoryStore()
-
-			store.Clients[deviceOrderTestClientID] = newDeviceOrderTestClient()
-
-			return store, store
-		},
-		failing: func(store any) any {
-			return &deviceOrderTestFailingMemoryStore{MemoryStore: store.(*storage.MemoryStore)}
-		},
-	},
-	{
-		name: "HydratingMemoryStore",
-		new: func() (any, *storage.MemoryStore) {
-			store := storage.NewHydratingMemoryStore()
-
-			store.Clients[deviceOrderTestClientID] = newDeviceOrderTestClient()
-
-			return store, store.MemoryStore
-		},
-		failing: func(store any) any {
-			return &deviceOrderTestFailingHydratingMemoryStore{HydratingMemoryStore: store.(*storage.HydratingMemoryStore)}
-		},
-	},
-	{
-		name: "SerializingStore",
-		new: func() (any, *storage.MemoryStore) {
-			store := &deviceOrderTestSerializingStore{HydratingMemoryStore: storage.NewHydratingMemoryStore(), sessions: map[string][]byte{}}
-
-			store.Clients[deviceOrderTestClientID] = newDeviceOrderTestClient()
-
-			return store, store.MemoryStore
-		},
-		failing: func(store any) any {
-			return &deviceOrderTestFailingSerializingStore{deviceOrderTestSerializingStore: store.(*deviceOrderTestSerializingStore)}
-		},
-	},
-}
-
 type deviceOrderTestSerializingStore struct {
 	*storage.HydratingMemoryStore
 

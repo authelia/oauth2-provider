@@ -21,11 +21,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	testBackChannelURL      = "https://as.example.com/bc-authorize"
-	testBackChannelAliasURL = "https://mtls.as.example.com/bc-authorize"
-)
-
 func TestBackChannelDPoPProof(t *testing.T) {
 	const otherJKT = "dnfb1T9jil_gOhti60baHs_WD_a4D8JN9VDJXbmBmGw"
 

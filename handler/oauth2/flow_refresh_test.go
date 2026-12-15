@@ -974,7 +974,6 @@ func TestRefreshFlow_RotatesUnboundPublicClientTokens(t *testing.T) {
 
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.PopulateTokenEndpointResponse(t.Context(), requester, response)))
 
-			// RFC 9700 Section 4.14.2: the refresh token of a public client is rotated unless it is sender-constrained.
 			assert.Contains(t, response.ToMap(), consts.AccessResponseRefreshToken)
 
 			_, err = store.GetRefreshTokenSession(t.Context(), refreshSignature, &oauth2.DefaultSession{})
@@ -2224,7 +2223,6 @@ func TestRefreshFlow_AuthorizationDetails(t *testing.T) {
 					"the rotated refresh token session must keep the original grant, not the narrowed access token grant")
 
 				if tc.requestedDetails != nil {
-					// See: https://www.rfc-editor.org/rfc/rfc9396#section-6.1
 					second := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
 					second.GrantTypes = oauth2.Arguments{consts.GrantTypeRefreshToken}
 					second.Client = client

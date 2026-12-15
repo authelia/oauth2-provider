@@ -113,7 +113,6 @@ func TestAuthorizeCodeFlowWithAuthorizationDetails(t *testing.T) {
 			var selected string
 			require.NoError(t, json.Unmarshal(restored["refresh_token"], &selected))
 
-			// RFC 9396 Section 6.1: a token request may select the granted details without restating them.
 			whole := refreshWithAuthorizationDetails(t, ts, selected, `[{"type":"payment_initiation"}]`)
 			assert.JSONEq(t, requested, string(whole["authorization_details"]))
 

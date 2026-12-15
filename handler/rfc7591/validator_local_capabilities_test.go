@@ -638,8 +638,6 @@ func TestLocalValidatorCapabilities(t *testing.T) {
 	}
 }
 
-const capabilitiesRedirectURI = "https://example.com/capabilities"
-
 func capabilitiesMetadata(mutate func(metadata *oauth2.ClientRegistrationMetadata)) *oauth2.ClientRegistrationMetadata {
 	metadata := &oauth2.ClientRegistrationMetadata{
 		RedirectURIs:  []string{capabilitiesRedirectURI},

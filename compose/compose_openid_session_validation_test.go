@@ -21,7 +21,6 @@ import (
 	"authelia.com/provider/oauth2/handler/openid"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
-	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -244,7 +243,6 @@ func TestOpenIDConnectDeviceAuthorizeUserAgentParameters(t *testing.T) {
 				return provider, newSessionValidationTestDeviceGrant(t, provider, parameters)
 			}
 
-			// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 			t.Run("ShouldNotOverrideDefaultMaxAge", func(t *testing.T) {
 				provider, grant := setup(t, sessionValidationTestClient{maxAge: 60, hasMaxAge: true}, nil)
 
@@ -478,33 +476,6 @@ func TestOpenIDConnectCIBASessionValidation(t *testing.T) {
 			}
 		})
 	}
-}
-
-const (
-	sessionValidationTestCIBAClientID = "ciba"
-	sessionValidationTestCIBASecret   = "foobar"
-)
-
-var sessionValidationTestStores = []struct {
-	name string
-	new  func() (store any, memory *storage.MemoryStore)
-}{
-	{
-		name: "MemoryStore",
-		new: func() (any, *storage.MemoryStore) {
-			store := storage.NewMemoryStore()
-
-			return store, store
-		},
-	},
-	{
-		name: "HydratingMemoryStore",
-		new: func() (any, *storage.MemoryStore) {
-			store := storage.NewHydratingMemoryStore()
-
-			return store, store.MemoryStore
-		},
-	},
 }
 
 type sessionValidationTestClient struct {

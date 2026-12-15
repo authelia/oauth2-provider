@@ -168,7 +168,6 @@ func TestRedeemHandlerValidation(t *testing.T) {
 		{name: "ShouldResolveSubject", setup: func(store *storage.MemoryStore) {
 			store.IDJAGSubjects[storage.IDJAGSubjectKey{Issuer: redeemIssuer, Subject: redeemSubject}] = redeemAlice
 		}, subject: redeemAlice, scopes: []string{redeemRead, redeemHistory}},
-		// Section 10: the hint discloses no more about the End-User than the code.
 		{name: "ShouldRejectUnresolvedSubject", setup: func(store *storage.MemoryStore) {
 			clear(store.IDJAGSubjects)
 		}, err: oauth2.ErrInvalidGrant, debug: "The subject of the Identity Assertion JWT Authorization Grant could not be resolved."},
@@ -176,7 +175,6 @@ func TestRedeemHandlerValidation(t *testing.T) {
 		{name: "ShouldAcceptSingleElementAudienceArray", mutate: func(c map[string]any) { c["aud"] = []string{redeemAudience} }, subject: redeemSubject, scopes: []string{redeemRead, redeemHistory}},
 		{name: "ShouldRejectRequestedScopeOutsideGrant", scope: oauth2.Arguments{redeemAdmin}, err: oauth2.ErrInvalidScope},
 		{name: "ShouldRejectUntrustedIssuer", mutate: func(c map[string]any) { c["iss"] = redeemEvil }, err: oauth2.ErrInvalidGrant},
-		// Section 4.4.3: access_denied is for a valid grant, so validation comes first.
 		{name: "ShouldDenyClientNotPermittedForIssuer", setup: excludeRedeemClient, err: oauth2.ErrAccessDenied},
 		{name: "ShouldRejectExpiredGrantOfClientNotPermittedForIssuer", setup: excludeRedeemClient, mutate: func(c map[string]any) { c["exp"] = time.Now().Add(-time.Minute).Unix() }, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectForgedGrantOfClientNotPermittedForIssuer", setup: excludeRedeemClient, forge: func(t *testing.T, f *redeemFixture, _ string, claims map[string]any) string {
@@ -185,13 +183,11 @@ func TestRedeemHandlerValidation(t *testing.T) {
 
 			return (&redeemFixture{private: other}).sign(t, claims, "", "", "")
 		}, err: oauth2.ErrInvalidGrant},
-		// Section 9.4: the server MUST NOT redeem an ID-JAG it issued itself.
 		{name: "ShouldRejectSelfIssued", setup: func(store *storage.MemoryStore) {
 			trusted := store.IDJAGTrustedIssuers[redeemIssuer]
 			trusted.Issuer = redeemAudience
 			store.IDJAGTrustedIssuers[redeemAudience] = trusted
 		}, mutate: func(c map[string]any) { c["iss"] = redeemAudience }, err: oauth2.ErrInvalidGrant},
-		// Section 4.4.1: an array 'aud' MUST contain exactly one element.
 		{name: "ShouldRejectMultiValuedAudience", mutate: func(c map[string]any) { c["aud"] = []string{redeemAudience, redeemOther} }, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectWrongAudience", mutate: func(c map[string]any) { c["aud"] = redeemOther }, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectClientIDMismatch", mutate: func(c map[string]any) { c["client_id"] = "other" }, err: oauth2.ErrInvalidGrant},
@@ -244,9 +240,7 @@ func TestRedeemHandlerValidation(t *testing.T) {
 		}, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectUnknownKeyID", kid: "rotated-away", err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectClientWithoutGrantType", client: redeemNoGrant, err: oauth2.ErrUnauthorizedClient},
-		// Section 4.4: the Resource Authorization Server SHOULD require client authentication.
 		{name: "ShouldRejectPublicClient", client: redeemPublic, mutate: func(c map[string]any) { c["client_id"] = redeemPublic }, err: oauth2.ErrInvalidClient},
-		// Section 9.11.1.2: the binding is enforced in the binding phase, not recorded by the grant.
 		{name: "ShouldAcceptConfirmation", grant: consts.GrantTypeOAuthJWTDPoP, client: redeemDPoP, dpop: true, mutate: func(c map[string]any) {
 			c["client_id"] = redeemDPoP
 			c["cnf"] = map[string]any{consts.ClaimConfirmationJWKThumbprint: redeemJKT}
@@ -257,7 +251,6 @@ func TestRedeemHandlerValidation(t *testing.T) {
 		}, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectUnsupportedConfirmation", dpop: true, mutate: func(c map[string]any) { c["cnf"] = map[string]any{"x5t#S256": "abc"} }, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectMalformedThumbprint", dpop: true, mutate: func(c map[string]any) { c["cnf"] = map[string]any{consts.ClaimConfirmationJWKThumbprint: "short"} }, err: oauth2.ErrInvalidGrant},
-		// Section 9.11.1.2.1: a DPoP-bound grant presented with the 'jwt-dpop' grant type.
 		{name: "ShouldRedeemBoundGrantWithJWTDPoP", grant: consts.GrantTypeOAuthJWTDPoP, client: redeemDPoP, dpop: true, mutate: func(c map[string]any) {
 			c["client_id"] = redeemDPoP
 			c["cnf"] = map[string]any{consts.ClaimConfirmationJWKThumbprint: redeemJKT}
@@ -336,9 +329,7 @@ func TestRedeemHandlerReplay(t *testing.T) {
 		singleUse bool
 		steps     []step
 	}{
-		// Section 4.4.4: the client MAY present the same grant again until it expires.
 		{name: "ShouldPermitReuseByDefault", steps: []step{{request: 0, populate: true}, {request: 1, populate: true}}},
-		// RFC 7521 Section 4.1.1: a replayed assertion is an invalid grant.
 		{name: "ShouldRejectReuseWhenSingleUse", singleUse: true, steps: []step{{request: 0, populate: true}, {request: 1, err: oauth2.ErrInvalidGrant}}},
 		{name: "ShouldNotConsumeAnUnissuedGrant", singleUse: true, steps: []step{{request: 0}, {request: 1, populate: true}}},
 		{name: "ShouldRejectAConcurrentSecondUse", singleUse: true, steps: []step{{request: 0}, {request: 1}, {request: 0, populate: true}, {request: 1, populate: true, err: oauth2.ErrInvalidGrant}}},
@@ -392,7 +383,6 @@ func TestRedeemHandlerDispatch(t *testing.T) {
 		{name: "ShouldLeaveAnotherJWTBearerAssertion", grants: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer}, typ: consts.JSONWebTokenTypeJWT, err: oauth2.ErrUnknownRequest},
 		{name: "ShouldLeaveAnotherJWTDPoPAssertion", grants: oauth2.Arguments{consts.GrantTypeOAuthJWTDPoP}, typ: consts.JSONWebTokenTypeJWT, err: oauth2.ErrUnknownRequest},
 		{name: "ShouldHandleJWTBearer", grants: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer}, can: true},
-		// Section 9.11.1.2.1: the 'jwt-dpop' grant type.
 		{name: "ShouldHandleJWTDPoP", grants: oauth2.Arguments{consts.GrantTypeOAuthJWTDPoP}, can: true},
 		{name: "ShouldNotHandleOtherGrantTypes", grants: oauth2.Arguments{consts.GrantTypeClientCredentials}, err: oauth2.ErrUnknownRequest},
 		{name: "ShouldNotHandleSeveralGrantTypes", grants: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer, consts.GrantTypeOAuthJWTDPoP}, err: oauth2.ErrUnknownRequest},
@@ -445,7 +435,6 @@ func TestRedeemHandlerPopulate(t *testing.T) {
 
 	assert.NotEmpty(t, response.GetAccessToken())
 	assert.Equal(t, oauth2.BearerAccessToken, response.GetTokenType())
-	// Section 4.4.4: no refresh token, even when 'offline_access' is granted.
 	assert.Empty(t, response.GetExtra(consts.AccessResponseRefreshToken))
 	assert.Equal(t, []string{redeemOffline, redeemRead}, []string(request.GetGrantedScopes()))
 	assert.Equal(t, redeemSubject, request.GetSession().(*redeemSession).claims[consts.ClaimSubject])
@@ -464,17 +453,13 @@ func TestRedeemHandlerResource(t *testing.T) {
 		{name: "ShouldGrantASingleResource", claim: redeemResource, granted: []string{redeemResource}},
 		{name: "ShouldGrantSeveralResources", claim: []string{redeemResource, redeemOther}, permitted: []string{redeemResource, redeemOther}, granted: []string{redeemResource, redeemOther}},
 		{name: "ShouldGrantOnlyThePermittedResource", claim: []string{redeemResource, redeemOther}, granted: []string{redeemResource}},
-		// Section 4.4.1: none of the resources are acceptable.
 		{name: "ShouldRejectAGrantWhoseResourcesAreNotPermitted", claim: redeemOther, err: oauth2.ErrAccessDenied},
 		{name: "ShouldRejectARequestedResourceTheClientIsNotPermitted", claim: []string{redeemResource, redeemOther}, requested: []string{redeemOther}, err: oauth2.ErrAccessDenied},
-		// Section 4.4.1: a resource this server does not govern, which stops a relayed grant (Section 9.5).
 		{name: "ShouldRejectAResourceThatIsNotGoverned", claim: redeemEvil, permitted: []string{redeemEvil}, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectAGrantWithAnyResourceThatIsNotGoverned", claim: []string{redeemResource, redeemEvil}, permitted: []string{redeemResource, redeemEvil}, err: oauth2.ErrInvalidGrant},
-		// Section 3.1: a string or a non-empty array of unique strings.
 		{name: "ShouldRejectAnEmptyResourceArray", claim: []string{}, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectDuplicateResources", claim: []string{redeemResource, redeemResource}, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectAnEmptyResource", claim: "", err: oauth2.ErrInvalidGrant},
-		// RFC 8707 Section 2.2: a requested resource narrows the grant.
 		{name: "ShouldNarrowToTheRequestedResource", claim: []string{redeemResource, redeemOther}, permitted: []string{redeemResource, redeemOther}, requested: []string{redeemOther}, granted: []string{redeemOther}},
 		{name: "ShouldNarrowToTheRequestedResourceTheClientIsPermitted", claim: []string{redeemResource, redeemOther}, requested: []string{redeemResource, redeemOther}, granted: []string{redeemResource}},
 		{name: "ShouldRejectARequestedResourceOutsideTheGrant", claim: redeemResource, requested: []string{redeemEvil}, err: oauth2.ErrInvalidTarget},
@@ -514,7 +499,6 @@ func TestRedeemHandlerResource(t *testing.T) {
 			require.NoError(t, fixture.handler.PopulateTokenEndpointResponse(t.Context(), request, response))
 
 			assert.ElementsMatch(t, tc.granted, request.GetGrantedResource())
-			// Section 4.4.1: the response carries no 'resource' parameter.
 			assert.Nil(t, response.GetExtra(consts.FormParameterResource))
 		})
 	}
@@ -528,7 +512,6 @@ func TestRedeemHandlerLifespan(t *testing.T) {
 		allowance time.Duration
 		expected  time.Duration
 	}{
-		// RFC 7521 Section 4.1: the access token does not outlive the assertion by a significant period.
 		{name: "ShouldCapTheLifespanAtTheGrantExpiry", lifespan: time.Hour, expiry: 2 * time.Minute, expected: 2 * time.Minute},
 		{name: "ShouldKeepAShorterLifespan", lifespan: time.Minute, expiry: 5 * time.Minute, expected: time.Minute},
 		{name: "ShouldCapTheLifespanAtTheAllowancePastTheGrantExpiry", lifespan: time.Hour, expiry: 2 * time.Minute, allowance: 10 * time.Minute, expected: 12 * time.Minute},
@@ -693,12 +676,9 @@ func TestRedeemHandlerBindAccessRequest(t *testing.T) {
 	}{
 		{name: "ShouldIgnoreOtherGrantTypes", grantType: consts.GrantTypeClientCredentials, mutate: cnf},
 		{name: "ShouldIgnoreOtherAssertionTypes", typ: "JWT", mutate: cnf},
-		// Section 9.11.1.2.3 and Section 9.11.1.2.4: a grant without 'cnf' is left to RFC 9449.
 		{name: "ShouldAcceptUnboundGrantWithoutProof"},
 		{name: "ShouldAcceptUnboundGrantWithProof", proof: &oauth2.DPoPProof{Thumbprint: redeemJKT}},
-		// Section 9.11.1.2.2.
 		{name: "ShouldRejectMissingProof", mutate: cnf, err: oauth2.ErrInvalidGrant},
-		// Section 9.11.1.2.1 step 4.
 		{name: "ShouldRejectMismatchedProof", mutate: cnf, proof: &oauth2.DPoPProof{Thumbprint: redeemOtherJKT}, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldAcceptMatchingProof", mutate: cnf, proof: &oauth2.DPoPProof{Thumbprint: redeemJKT}},
 		{name: "ShouldRejectMissingProofWithJWTDPoP", grantType: consts.GrantTypeOAuthJWTDPoP, mutate: cnf, err: oauth2.ErrInvalidGrant},
@@ -748,7 +728,6 @@ func TestRedeemHandlerProofRequired(t *testing.T) {
 		grant   string
 		err     error
 	}{
-		// Section 9.11.1.2.2.
 		{name: "ShouldRejectBoundGrantWithoutProof", dpop: true, bound: true, grant: consts.GrantTypeOAuthJWTDPoP, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectBoundGrantWithoutProofWhenEnforced", dpop: true, enforce: true, bound: true, grant: consts.GrantTypeOAuthJWTDPoP, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldLeaveTheProofToTheBindingPhase", dpop: true, enforce: true, bound: true, header: true, grant: consts.GrantTypeOAuthJWTDPoP},
@@ -756,13 +735,10 @@ func TestRedeemHandlerProofRequired(t *testing.T) {
 		{name: "ShouldRejectJWTDPoPWithoutProof", dpop: true, bound: true, grant: consts.GrantTypeOAuthJWTDPoP, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldLeaveTheJWTDPoPProofToTheBindingPhase", dpop: true, bound: true, header: true, grant: consts.GrantTypeOAuthJWTDPoP},
 		{name: "ShouldLeaveTheBindingPhaseToEnforceWithoutTheHTTPRequest", dpop: true, bound: true, noHTTP: true, grant: consts.GrantTypeOAuthJWTDPoP},
-		// draft-parecki-oauth-jwt-dpop-grant-02 Section 5.2: whether or not the request has a proof.
 		{name: "ShouldRejectBoundGrantPresentedAsJWTBearer", dpop: true, bound: true, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectBoundGrantPresentedAsJWTBearerWithAProof", dpop: true, bound: true, header: true, err: oauth2.ErrInvalidGrant},
-		// Section 9.11.1.2.4 item 2.
 		{name: "ShouldRejectUnboundGrantWithoutProofWhenEnforced", dpop: true, enforce: true, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectUnboundGrantWithoutProofWhenTheClientRequiresDPoP", dpop: true, client: true, err: oauth2.ErrInvalidGrant},
-		// Section 9.11.1.2.4 item 1.
 		{name: "ShouldAcceptUnboundGrantWithoutProofByDefault", dpop: true},
 		{name: "ShouldAcceptUnboundGrantWhenDPoPIsDisabled", client: true},
 	}
@@ -834,7 +810,6 @@ func TestRedeemHandlerCertificateBinding(t *testing.T) {
 		garbled bool
 		err     error
 	}{
-		// Section 9.11.2.2.
 		{name: "ShouldAcceptAMatchingCertificate", mtls: true, bound: true, cert: certificate},
 		{name: "ShouldRejectAMismatchedCertificate", mtls: true, bound: true, cert: other, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectAMissingCertificate", mtls: true, bound: true, err: oauth2.ErrInvalidGrant},
@@ -844,7 +819,6 @@ func TestRedeemHandlerCertificateBinding(t *testing.T) {
 		{name: "ShouldRejectAnUnboundGrantWithoutACertificateWhenEnforced", mtls: true, enforce: true, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldBindAnUnboundGrantToTheCertificateWhenEnforced", mtls: true, enforce: true, cert: certificate},
 		{name: "ShouldAcceptAMatchingCertificateWhenEnforced", mtls: true, enforce: true, bound: true, cert: certificate},
-		// Section 9.11: an unsupported confirmation method.
 		{name: "ShouldRejectACertificateBoundGrantWhenMTLSIsDisabled", bound: true, cert: certificate, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldFailClosedWithoutTheHTTPRequest", mtls: true, bound: true, noHTTP: true, err: oauth2.ErrServerError},
 		{name: "ShouldFailClosedWithoutTheHTTPRequestWhenEnforced", mtls: true, enforce: true, noHTTP: true, err: oauth2.ErrServerError},
@@ -922,7 +896,6 @@ func TestRedeemHandlerTenant(t *testing.T) {
 		err    error
 	}{
 		{name: "ShouldIgnoreTheTenantOfASingleTenantIssuer"},
-		// Section 4.4.1.
 		{name: "ShouldRejectAMissingTenant", multi: true, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectATenantThatIsNotAString", multi: true, mutate: func(c map[string]any) { c[consts.ClaimTenant] = 1 }, err: oauth2.ErrInvalidGrant},
 		{name: "ShouldRejectAnUntrustedTenant", multi: true, mutate: func(c map[string]any) { c[consts.ClaimTenant] = tenantOther }, err: oauth2.ErrInvalidGrant},
@@ -967,7 +940,6 @@ func TestRedeemHandlerTenant(t *testing.T) {
 	}
 }
 
-// Section 3.2.2: a transient NameID Format cannot serve as a cross-trust-domain identifier.
 func TestRedeemHandlerRejectsATransientSubjectIdentifier(t *testing.T) {
 	fixture := newRedeemFixture(t, false)
 
@@ -979,7 +951,6 @@ func TestRedeemHandlerRejectsATransientSubjectIdentifier(t *testing.T) {
 	require.ErrorIs(t, fixture.handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrInvalidGrant)
 }
 
-// Section 4.4.3: storage may answer access_denied for a valid grant.
 func TestRedeemHandlerSurfacesAccessDeniedFromStorage(t *testing.T) {
 	fixture := newRedeemFixture(t, false)
 	fixture.handler.Storage = deniedSubjectStorage{RedeemStorage: fixture.store}
@@ -1031,7 +1002,6 @@ func TestRedeemHandlerAuthorizationDetails(t *testing.T) {
 		err      error
 	}{
 		{name: "ShouldGrantValidDetails", enabled: true, claim: []any{payment}, expected: granted},
-		// Section 4.4.1: the Resource AS MAY filter authorization details based on policy.
 		{name: "ShouldDropInvalidDetails", enabled: true, claim: []any{payment, invalid}, expected: granted},
 		{name: "ShouldDropUnsupportedTypes", enabled: true, claim: []any{payment, unsupported}, expected: granted},
 		{name: "ShouldDropTypesTheClientMayNotRequest", enabled: true, claim: []any{payment}, client: &internal.AuthorizationDetailsClient{DefaultClient: &oauth2.DefaultClient{ID: redeemClient, GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer}, Scopes: oauth2.Arguments{redeemRead, redeemHistory, redeemOffline}, Resource: oauth2.Arguments{redeemResource}}, AuthorizationDetailsTypes: []string{"other"}}},
@@ -1094,6 +1064,15 @@ func TestRedeemHandlerAuthorizationDetails(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRedeemHandlerRejectsANilTrustedIssuer(t *testing.T) {
+	fixture := newRedeemFixture(t, false)
+	fixture.handler.Storage = nilTrustedIssuerStorage{RedeemStorage: fixture.store}
+
+	request := newRedeemRequest(fixture.store.Clients[redeemClient], fixture.sign(t, fixture.claims(), "", "", ""), nil)
+
+	require.ErrorIs(t, fixture.handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrServerError)
 }
 
 type redeemSession struct {
@@ -1307,15 +1286,6 @@ func excludeRedeemClient(store *storage.MemoryStore) {
 	trusted := store.IDJAGTrustedIssuers[redeemIssuer]
 	trusted.Clients = []string{"someone-else"}
 	store.IDJAGTrustedIssuers[redeemIssuer] = trusted
-}
-
-func TestRedeemHandlerRejectsANilTrustedIssuer(t *testing.T) {
-	fixture := newRedeemFixture(t, false)
-	fixture.handler.Storage = nilTrustedIssuerStorage{RedeemStorage: fixture.store}
-
-	request := newRedeemRequest(fixture.store.Clients[redeemClient], fixture.sign(t, fixture.claims(), "", "", ""), nil)
-
-	require.ErrorIs(t, fixture.handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrServerError)
 }
 
 type nilTrustedIssuerStorage struct {

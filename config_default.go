@@ -24,28 +24,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	defaultPARPrefix                      = consts.PrefixRequestURI
-	defaultPARContextLifetime             = 5 * time.Minute
-	defaultBackChannelLogoutLifespan      = 2 * time.Minute
-	defaultBackChannelLogoutConcurrency   = 10
-	defaultDPoPClockSkew                  = 10 * time.Second
-	defaultDPoPProofLifespan              = 10 * time.Second
-	defaultJWTClockSkew                   = 10 * time.Second
-	maxJWTClockSkew                       = 60 * time.Second
-	defaultRequestObjectMaximumLifetime   = 60 * time.Minute
-	defaultAuthorizationDetailsMaxObjects = 32
-	defaultRFC8693MaxActorChainDepth      = 8
-	defaultClaimsParameterMaxLength       = 8192
-	defaultCIBAAuthRequestLifespan        = 5 * time.Minute
-	defaultCIBARequestedExpiryMinimum     = 30 * time.Second
-	defaultCIBARequestedExpiryMaximum     = 30 * time.Minute
-	defaultCIBAPollingInterval            = 5 * time.Second
-	maxCIBALongPollingTimeout             = 30 * time.Second
-	defaultCIBAIDTokenHintMaximumAge      = 24 * time.Hour
-	defaultCIBAMaximumBindingMessageLen   = 64
-)
-
 // Config is the default configuration, implementing the configuration provider interfaces.
 type Config struct {
 	// AccessTokenLifespan sets how long an access token is going to be valid. Defaults to one hour.
@@ -2489,14 +2467,6 @@ func algorithmStrings[T ~string](values []T) []string {
 	return out
 }
 
-var (
-	defaultRFC7523AssertionSigningAlgValues = []string{"HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
-
-	defaultIDJAGRedeemSigningAlgValues = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
-
-	defaultRFC7591TrustedIssuerSigningAlgValues = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
-)
-
 // GetDPoPClockSkew returns the tolerance allowed when judging the 'iat' claim of a DPoP proof. Defaults to 10 seconds.
 func (c *Config) GetDPoPClockSkew(ctx context.Context) (skew time.Duration) {
 	if c.DPoPClockSkew <= 0 {
@@ -2763,6 +2733,106 @@ func (c *Config) GetRFC7591ClientRegistrationScopes(ctx context.Context) (scopes
 	return c.RFC7591ClientRegistrationScopes
 }
 
+// GetTokenEndpointAuthMethods returns the client authentication methods accepted at the token endpoint, or nil when
+// not configured.
+func (c *Config) GetTokenEndpointAuthMethods(ctx context.Context) (methods []string) {
+	return c.TokenEndpointAuthMethods
+}
+
+// GetRevocationEndpointAuthMethods returns the client authentication methods accepted at the revocation endpoint, or
+// nil when not configured.
+func (c *Config) GetRevocationEndpointAuthMethods(ctx context.Context) (methods []string) {
+	return c.RevocationEndpointAuthMethods
+}
+
+// GetIntrospectionEndpointAuthMethods returns the client authentication methods accepted at the introspection
+// endpoint, or nil when not configured.
+func (c *Config) GetIntrospectionEndpointAuthMethods(ctx context.Context) (methods []string) {
+	return c.IntrospectionEndpointAuthMethods
+}
+
+// GetRevocationEndpointAuthSigningAlgValues returns the JWS algorithms accepted for a client assertion at the
+// revocation endpoint, or nil when not configured.
+func (c *Config) GetRevocationEndpointAuthSigningAlgValues(ctx context.Context) (algs []string) {
+	return c.RevocationEndpointAuthSigningAlgValues
+}
+
+// GetIntrospectionEndpointAuthSigningAlgValues returns the JWS algorithms accepted for a client assertion at the
+// introspection endpoint, or nil when not configured.
+func (c *Config) GetIntrospectionEndpointAuthSigningAlgValues(ctx context.Context) (algs []string) {
+	return c.IntrospectionEndpointAuthSigningAlgValues
+}
+
+// GetScopesSupported returns the configured 'scopes_supported' values.
+func (c *Config) GetScopesSupported(_ context.Context) (scopes []string) {
+	return c.ScopesSupported
+}
+
+// GetClaimsSupported returns the configured 'claims_supported' values.
+func (c *Config) GetClaimsSupported(_ context.Context) (claims []string) {
+	return c.ClaimsSupported
+}
+
+// GetACRValuesSupported returns the configured 'acr_values_supported' values.
+func (c *Config) GetACRValuesSupported(_ context.Context) (values []string) {
+	return c.ACRValuesSupported
+}
+
+// GetDisplayValuesSupported returns the configured 'display_values_supported' values.
+func (c *Config) GetDisplayValuesSupported(_ context.Context) (values []string) {
+	return c.DisplayValuesSupported
+}
+
+// GetClaimTypesSupported returns the configured 'claim_types_supported' values.
+func (c *Config) GetClaimTypesSupported(_ context.Context) (types []string) {
+	return c.ClaimTypesSupported
+}
+
+// GetSubjectTypesSupported returns the configured 'subject_types_supported' values, defaulting to 'public'.
+func (c *Config) GetSubjectTypesSupported(_ context.Context) (types []string) {
+	if len(c.SubjectTypesSupported) == 0 {
+		return []string{consts.SubjectTypePublic}
+	}
+
+	return c.SubjectTypesSupported
+}
+
+// GetUILocalesSupported returns the configured 'ui_locales_supported' values.
+func (c *Config) GetUILocalesSupported(_ context.Context) (locales []string) {
+	return c.UILocalesSupported
+}
+
+// GetClaimsLocalesSupported returns the configured 'claims_locales_supported' values.
+func (c *Config) GetClaimsLocalesSupported(_ context.Context) (locales []string) {
+	return c.ClaimsLocalesSupported
+}
+
+// GetDiscoveryMetadataHooks returns the configured discovery metadata hooks.
+func (c *Config) GetDiscoveryMetadataHooks(_ context.Context) (hooks []DiscoveryMetadataHook) {
+	return c.DiscoveryMetadataHooks
+}
+
+// GetDiscoveryMetadataSigningStrategy returns the configured strategy which signs the discovery metadata, nil by
+// default.
+func (c *Config) GetDiscoveryMetadataSigningStrategy(_ context.Context) (strategy jwt.Strategy) {
+	return c.DiscoveryMetadataSigningStrategy
+}
+
+// GetServiceDocumentation returns the configured 'service_documentation' URL.
+func (c *Config) GetServiceDocumentation(_ context.Context) (value string) {
+	return c.ServiceDocumentation
+}
+
+// GetOPPolicyURI returns the configured 'op_policy_uri' URL.
+func (c *Config) GetOPPolicyURI(_ context.Context) (value string) {
+	return c.OPPolicyURI
+}
+
+// GetOPTOSURI returns the configured 'op_tos_uri' URL.
+func (c *Config) GetOPTOSURI(_ context.Context) (value string) {
+	return c.OPTOSURI
+}
+
 var (
 	_ jwt.ClientJWKSFetcherStrategyProvider                    = (*Config)(nil)
 	_ jwt.EnableRSA15KeyManagementProvider                     = (*Config)(nil)
@@ -2892,103 +2962,3 @@ var (
 	_ RFC7592ClientConfigurationEndpointHandlersProvider       = (*Config)(nil)
 	_ TokenRequestRedirectURIOptionalProvider                  = (*Config)(nil)
 )
-
-// GetTokenEndpointAuthMethods returns the client authentication methods accepted at the token endpoint, or nil when
-// not configured.
-func (c *Config) GetTokenEndpointAuthMethods(ctx context.Context) (methods []string) {
-	return c.TokenEndpointAuthMethods
-}
-
-// GetRevocationEndpointAuthMethods returns the client authentication methods accepted at the revocation endpoint, or
-// nil when not configured.
-func (c *Config) GetRevocationEndpointAuthMethods(ctx context.Context) (methods []string) {
-	return c.RevocationEndpointAuthMethods
-}
-
-// GetIntrospectionEndpointAuthMethods returns the client authentication methods accepted at the introspection
-// endpoint, or nil when not configured.
-func (c *Config) GetIntrospectionEndpointAuthMethods(ctx context.Context) (methods []string) {
-	return c.IntrospectionEndpointAuthMethods
-}
-
-// GetRevocationEndpointAuthSigningAlgValues returns the JWS algorithms accepted for a client assertion at the
-// revocation endpoint, or nil when not configured.
-func (c *Config) GetRevocationEndpointAuthSigningAlgValues(ctx context.Context) (algs []string) {
-	return c.RevocationEndpointAuthSigningAlgValues
-}
-
-// GetIntrospectionEndpointAuthSigningAlgValues returns the JWS algorithms accepted for a client assertion at the
-// introspection endpoint, or nil when not configured.
-func (c *Config) GetIntrospectionEndpointAuthSigningAlgValues(ctx context.Context) (algs []string) {
-	return c.IntrospectionEndpointAuthSigningAlgValues
-}
-
-// GetScopesSupported returns the configured 'scopes_supported' values.
-func (c *Config) GetScopesSupported(_ context.Context) (scopes []string) {
-	return c.ScopesSupported
-}
-
-// GetClaimsSupported returns the configured 'claims_supported' values.
-func (c *Config) GetClaimsSupported(_ context.Context) (claims []string) {
-	return c.ClaimsSupported
-}
-
-// GetACRValuesSupported returns the configured 'acr_values_supported' values.
-func (c *Config) GetACRValuesSupported(_ context.Context) (values []string) {
-	return c.ACRValuesSupported
-}
-
-// GetDisplayValuesSupported returns the configured 'display_values_supported' values.
-func (c *Config) GetDisplayValuesSupported(_ context.Context) (values []string) {
-	return c.DisplayValuesSupported
-}
-
-// GetClaimTypesSupported returns the configured 'claim_types_supported' values.
-func (c *Config) GetClaimTypesSupported(_ context.Context) (types []string) {
-	return c.ClaimTypesSupported
-}
-
-// GetSubjectTypesSupported returns the configured 'subject_types_supported' values, defaulting to 'public'.
-func (c *Config) GetSubjectTypesSupported(_ context.Context) (types []string) {
-	if len(c.SubjectTypesSupported) == 0 {
-		return []string{consts.SubjectTypePublic}
-	}
-
-	return c.SubjectTypesSupported
-}
-
-// GetUILocalesSupported returns the configured 'ui_locales_supported' values.
-func (c *Config) GetUILocalesSupported(_ context.Context) (locales []string) {
-	return c.UILocalesSupported
-}
-
-// GetClaimsLocalesSupported returns the configured 'claims_locales_supported' values.
-func (c *Config) GetClaimsLocalesSupported(_ context.Context) (locales []string) {
-	return c.ClaimsLocalesSupported
-}
-
-// GetDiscoveryMetadataHooks returns the configured discovery metadata hooks.
-func (c *Config) GetDiscoveryMetadataHooks(_ context.Context) (hooks []DiscoveryMetadataHook) {
-	return c.DiscoveryMetadataHooks
-}
-
-// GetDiscoveryMetadataSigningStrategy returns the configured strategy which signs the discovery metadata, nil by
-// default.
-func (c *Config) GetDiscoveryMetadataSigningStrategy(_ context.Context) (strategy jwt.Strategy) {
-	return c.DiscoveryMetadataSigningStrategy
-}
-
-// GetServiceDocumentation returns the configured 'service_documentation' URL.
-func (c *Config) GetServiceDocumentation(_ context.Context) (value string) {
-	return c.ServiceDocumentation
-}
-
-// GetOPPolicyURI returns the configured 'op_policy_uri' URL.
-func (c *Config) GetOPPolicyURI(_ context.Context) (value string) {
-	return c.OPPolicyURI
-}
-
-// GetOPTOSURI returns the configured 'op_tos_uri' URL.
-func (c *Config) GetOPTOSURI(_ context.Context) (value string) {
-	return c.OPTOSURI
-}

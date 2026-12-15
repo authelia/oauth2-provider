@@ -730,5 +730,3 @@ type otherTypeHandler struct {
 func (otherTypeHandler) Type() string {
 	return testAuthorizationDetailsTypeOther
 }
-
-const testSectorIdentifierURI = "https://example.com/sector.json"

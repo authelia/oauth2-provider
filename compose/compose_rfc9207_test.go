@@ -23,7 +23,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// RFC 9207 Section 2.
 func TestComposeReturnsTheIssuerAuthorizationResponseParameter(t *testing.T) {
 	const (
 		issuer      = "https://as.example.com"

@@ -5,7 +5,12 @@
 package oauth2_test
 
 import (
+	"errors"
+	"flag"
+
+	. "authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/gen"
+	"authelia.com/provider/oauth2/storage"
 )
 
 const (
@@ -68,3 +73,220 @@ var (
 )
 
 var logoutTestKey = gen.MustRSAKey()
+
+const internalBindingTestGrantType = "urn:test:params:grant-type:internal"
+
+const cibaDecisionTestRequestID = "request-id"
+
+const (
+	cibaPushTestClientID  = "push-client"
+	cibaPushTestRequestID = "push-request-id"
+	cibaPushTestToken     = "push-notification-token"
+	cibaPushTestEndpoint  = "https://client.example.com/cb"
+)
+
+const (
+	cibaFAPITestAuthorizationDetails = `[{"type":"payment_initiation","actions":["initiate"]}]`
+	cibaFAPITestHintBindingMessage   = "The 'binding_message' parameter is required."
+	cibaFAPITestBindingMessage       = "W4SCT"
+	cibaFAPITestStoreMemory          = "MemoryStore"
+	cibaFAPITestStoreHydrating       = "HydratingMemoryStore"
+)
+
+const (
+	cibaTestIssuer = "https://as.example.com"
+	cibaTestURL    = "https://as.example.com/ciba"
+	cibaTestSecret = "0123456789abcdef0123456789abcdef"
+	cibaTestKID    = "ciba-kid"
+
+	cibaTestClientPoll           = "poll"
+	cibaTestClientPing           = "ping"
+	cibaTestClientPush           = "push"
+	cibaTestClientNoMode         = "no-mode"
+	cibaTestClientUserCode       = "user-code"
+	cibaTestClientSigned         = "signed"
+	cibaTestClientPairwiseBasic  = "pairwise-basic"
+	cibaTestClientPairwisePKJWT  = "pairwise-pkjwt"
+	cibaTestClientOther          = "other"
+	cibaTestNotificationEndpoint = "https://client.example.com/cb"
+
+	cibaTestClientPollNoGrant    = "poll-no-grant"
+	cibaTestClientPingNoGrant    = "ping-no-grant"
+	cibaTestClientPushNoGrant    = "push-no-grant"
+	cibaTestClientPingHTTP       = "ping-http"
+	cibaTestClientPushNoEndpoint = "push-no-endpoint"
+	cibaTestClientIDTEncRSA15    = "id-token-rsa1_5"
+	cibaTestClientATRSA15        = "access-token-rsa1_5"
+
+	cibaTestClientBindingMessageWaived   = "binding-message-waived"
+	cibaTestClientBindingMessageRequired = "binding-message-required"
+)
+
+const (
+	cibaSignedTestClientES256        = "signed-es256"
+	cibaSignedTestClientHS256        = "signed-hs256"
+	cibaSignedTestClientUnregistered = "signed-unregistered"
+)
+
+const (
+	cibaTestSubject = "alice"
+	cibaTestNonce   = "nonce"
+)
+
+const (
+	audienceTestIssuer   = "https://as.example.com"
+	audienceTestTokenURL = "https://as.example.com/token"
+	audienceTestMTLSURL  = "https://mtls.as.example.com/token"
+	audienceTestPARURL   = "https://as.example.com/par"
+	audienceTestRevURL   = "https://as.example.com/revoke"
+	audienceTestIntURL   = "https://as.example.com/introspect"
+	audienceTestDevURL   = "https://as.example.com/device"
+	audienceTestCIBAURL  = "https://as.example.com/ciba"
+	audienceTestCIBAMTLS = "https://mtls.as.example.com/ciba"
+	audienceTestListed   = "https://legacy.example.com"
+	audienceTestOther    = "https://other.example.com"
+	audienceTestSecret   = "0123456789abcdef0123456789abcdef"
+
+	audienceTestRSA = "rsa"
+	audienceTestHS  = "hs"
+	audienceTestES  = "es"
+
+	audienceTestPAR           = "par"
+	audienceTestDevice        = "device"
+	audienceTestBackChannel   = string(ClientAuthEndpointBackChannelAuthentication)
+	audienceTestRevocation    = string(ClientAuthEndpointRevocation)
+	audienceTestIntrospection = string(ClientAuthEndpointIntrospection)
+
+	audienceTestErrInvalid  = "invalid audience"
+	audienceTestErrSole     = "sole audience value"
+	audienceTestErrSingle   = "must carry exactly one of"
+	audienceTestErrNoIssuer = "no issuer identifier configured"
+	audienceTestErrString   = "must be carried as a string"
+)
+
+const (
+	clientAuthenticationEndpointErrorClientID = "client"
+	clientAuthenticationEndpointErrorSecret   = "foobarfoobarfoobarfoobar"
+)
+
+const authMethodsTestSecret = "0123456789abcdef0123456789abcdef"
+
+const testDiscoveryACRValue = "urn:example:acr:mfa"
+
+const (
+	capabilityResponseTypes capabilityMethod = iota
+	capabilityGrantTypes
+	capabilityCodeChallengeMethods
+	capabilityIDTokenSigningAlgValues
+	capabilityRFC8693TokenTypes
+)
+
+const (
+	grantManagementAPIIssuer       = "https://as.example.com"
+	grantManagementAPIClientA      = "grant-client-a"
+	grantManagementAPIClientB      = "grant-client-b"
+	grantManagementAPIClientSecret = "grant-client-secret"
+	grantManagementAPIRedirectURI  = "https://client.example.com/cb"
+)
+
+const testSignedResponseKeyIDEC = "signed-response-ec"
+
+const introspectorErrorTestToken = "introspector-error-test-token"
+
+const outboundLocation = "https://registrant.example.com/location"
+
+const scriptClientID = "script-client"
+
+const (
+	serverFailureKeySetPath = "/secret/internal/path"
+	serverFailureKeySetHint = "The JSON Web Key Set of the client could not be retrieved."
+)
+
+const testSessionStateVector = "55e7772805a89ed2978b550be77a17cd8d24087231f6fb1fa4ce01fb192c60fe.SALT1234"
+
+const ssfPollURL = "https://ssf.example.com/ssf/poll"
+
+const (
+	ssfPushSecret = "Bearer super-secret-value"
+	ssfPushToken  = "the.set.token"
+)
+
+const (
+	ssfHandlerIssuer   = "https://ssf.example.com"
+	ssfHandlerAudience = "https://ssf.example.com/ssf"
+	ssfHandlerURL      = "https://ssf.example.com/ssf/stream"
+	ssfHandlerSecret   = "Bearer rx-secret-value"
+	ssfEventSessionRev = "https://schemas.openid.net/secevent/caep/event-type/session-revoked"
+	ssfEventCredChange = "https://schemas.openid.net/secevent/caep/event-type/credential-change"
+	ssfEventOther      = "https://schemas.openid.net/secevent/caep/event-type/other"
+)
+
+const (
+	ssfHeaderEmpty = "<empty>"
+	ssfHeaderNull  = "<null>"
+)
+
+const ssfStatusURL = "https://ssf.example.com/ssf/status"
+
+const ssfVerifyURL = "https://ssf.example.com/ssf/verify"
+
+const (
+	userinfoIssuer   = "https://auth.example.com"
+	userinfoURL      = "https://auth.example.com/userinfo"
+	userinfoToken    = "userinfo-token"
+	userinfoClientID = "userinfo-client"
+
+	userinfoClientSecret = "foobarfoobarfoobarfoobarfoobar12"
+)
+
+var cibaDecisionTestStores = []struct {
+	name string
+	new  func() cibaDecisionTestStore
+}{
+	{"MemoryStore", func() cibaDecisionTestStore { return storage.NewMemoryStore() }},
+	{"HydratingMemoryStore", func() cibaDecisionTestStore { return storage.NewHydratingMemoryStore() }},
+}
+
+var cibaPushTestStores = []struct {
+	name string
+	new  func() (any, *storage.MemoryStore)
+}{
+	{"MemoryStore", func() (any, *storage.MemoryStore) {
+		s := storage.NewMemoryStore()
+
+		return s, s
+	}},
+	{"HydratingMemoryStore", func() (any, *storage.MemoryStore) {
+		s := storage.NewHydratingMemoryStore()
+
+		return s, s.MemoryStore
+	}},
+}
+
+var errCIBAPushTestRefresh = errors.New("refresh token storage unavailable")
+
+var errCIBADecisionTestHandler = errors.New("openid connect session storage unavailable")
+
+var update = flag.Bool("update", false, "update the golden files")
+
+var grantManagementAPIStores = []struct {
+	name string
+	new  func() (any, *storage.MemoryStore)
+}{
+	{"MemoryStore", func() (any, *storage.MemoryStore) {
+		store := storage.NewMemoryStore()
+
+		return store, store
+	}},
+	{"HydratingMemoryStore", func() (any, *storage.MemoryStore) {
+		store := storage.NewHydratingMemoryStore()
+
+		return store, store.MemoryStore
+	}},
+}
+
+var ssfPushClient = &DefaultClient{ID: "a"}
+
+var errSSFDriver = errors.New("driver failure with secret dsn")
+
+var errSSFSign = errors.New("sign failed")

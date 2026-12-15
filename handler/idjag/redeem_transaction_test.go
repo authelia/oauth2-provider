@@ -171,8 +171,6 @@ type transactionalRedeemTx struct {
 	created []string
 }
 
-var errNoTransaction = errors.New("no transaction")
-
 type transactionalRedeemTxKey struct{}
 
 type transactionalRedeemStorage struct {

@@ -20,11 +20,6 @@ import (
 	"time"
 )
 
-// MaxRetryAfter is the bound of the delay RetryAfter returns.
-const MaxRetryAfter = 5 * time.Minute
-
-const jsonNull = "null"
-
 // ParseObject returns the members of a single JSON object by their exact names. A repeated name is an error.
 func ParseObject(data []byte) (members map[string]json.RawMessage, err error) {
 	_, members, err = ParseOrderedObject(data)

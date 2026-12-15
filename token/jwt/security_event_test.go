@@ -6,7 +6,6 @@ package jwt_test
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -335,8 +334,6 @@ func TestRawSecurityEvent(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{}`, string(data))
 }
-
-var errEmailOnly = errors.New("the subject must be an email")
 
 type emailOnlyEvent struct{}
 

@@ -66,7 +66,6 @@ func TestIDJAG(t *testing.T) {
 			t.Run("ShouldExchangeAnIDToken", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new)
 
-				// Section 4.3: token exchange at the IdP.
 				status, token, errBody := postIDJAGToken(t, env.idp, idjagIdPClientID, env.exchangeForm(env.idToken(t), consts.TokenTypeRFC8693IDToken, env.rs.URL), "")
 
 				require.Equal(t, http.StatusOK, status, "exchange error: %+v", errBody)
@@ -86,12 +85,10 @@ func TestIDJAG(t *testing.T) {
 				assert.Equal(t, env.rs.URL+idjagResourcePath, claims[consts.ClaimResource])
 				assert.NotContains(t, claims, consts.ClaimConfirmation)
 
-				// Section 3.1: the authentication context of the subject ID token is carried forward.
 				assert.Equal(t, idjagACR, claims[consts.ClaimAuthenticationContextClassReference])
 				assert.Equal(t, []any{idjagAMR}, claims[consts.ClaimAuthenticationMethodsReference])
 				assert.InDelta(t, float64(time.Now().Add(-idjagAuthAge).Unix()), claims[consts.ClaimAuthenticationTime], 5)
 
-				// Section 4.4: redemption at the Resource AS, and again per Section 4.4.4.
 				for range 2 {
 					status, redeemed, errBody := postIDJAGToken(t, env.rs, idjagRSClientID, idjagRedeemForm(token.AccessToken), "")
 
@@ -159,7 +156,6 @@ func TestIDJAG(t *testing.T) {
 
 				_, claims := env.decodeIDJAG(t, token.AccessToken)
 
-				// Section 4.3.3: the authentication context of the login the refresh token was issued for is carried forward.
 				assert.Equal(t, idjagACR, claims[consts.ClaimAuthenticationContextClassReference])
 				assert.Equal(t, []any{idjagAMR}, claims[consts.ClaimAuthenticationMethodsReference])
 				assert.Equal(t, float64(authTime.Unix()), claims[consts.ClaimAuthenticationTime])
@@ -176,9 +172,7 @@ func TestIDJAG(t *testing.T) {
 					expected        string
 					err             string
 				}{
-					// Section 4.3.3: the scopes have the meaning of the Resource Authorization Server.
 					{name: "ShouldAcceptAScopeNotGranted", grantedScopes: []string{idjagOtherScope}, grantedAudience: idjagEnvironmentTarget, grantedResource: idjagEnvironmentTarget, requestedScope: idjagScope, expected: idjagScope},
-					// Section 4.3.3: the audience and resources of another server are governed by the relationship.
 					{name: "ShouldAcceptAnAudienceNotGranted", grantedScopes: []string{idjagScope}, grantedAudience: idjagOtherTarget, grantedResource: idjagEnvironmentTarget, requestedScope: idjagScope, expected: idjagScope},
 					{name: "ShouldAcceptAnAudienceWhenNoneWasGranted", grantedScopes: []string{idjagScope}, grantedResource: idjagEnvironmentTarget, requestedScope: idjagScope, expected: idjagScope},
 					{name: "ShouldAcceptAResourceNotGranted", grantedScopes: []string{idjagScope}, grantedAudience: idjagEnvironmentTarget, grantedResource: idjagOtherTarget, requestedScope: idjagScope, expected: idjagScope},
@@ -188,7 +182,6 @@ func TestIDJAG(t *testing.T) {
 						client.Audience = []string{env.rs.URL + idjagResourcePath}
 					}, expected: idjagScope},
 					{name: "ShouldAcceptAResourceRemovedFromTheClient", grantedScopes: []string{idjagScope}, grantedAudience: idjagEnvironmentTarget, grantedResource: idjagEnvironmentTarget, requestedScope: idjagScope, narrow: func(env *idjagEnvironment, client *oauth2.DefaultClient) { client.Resource = nil }, expected: idjagScope},
-					// Section 4.3.3: the relationship policy still narrows the granted scopes.
 					{name: "ShouldNarrowByTheRelationship", grantedScopes: []string{idjagScope, idjagOtherScope}, grantedAudience: idjagEnvironmentTarget, grantedResource: idjagEnvironmentTarget, requestedScope: idjagScope + " " + idjagOtherScope, expected: idjagScope},
 				}
 
@@ -282,7 +275,6 @@ func TestIDJAG(t *testing.T) {
 
 				status, _, errBody := postIDJAGToken(t, env.rs, idjagRSClientID, idjagDPoPRedeemForm(grant), "")
 
-				// Section 9.11.1.2.2.
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, "invalid_grant", errBody.Error)
 			})
@@ -296,12 +288,10 @@ func TestIDJAG(t *testing.T) {
 
 				status, _, errBody := postIDJAGToken(t, env.rs, idjagRSClientID, idjagDPoPRedeemForm(grant), proof)
 
-				// Section 9.11.1.2.1.
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, "invalid_grant", errBody.Error)
 			})
 
-			// Section 9.11.1.2.1 and draft-parecki-oauth-jwt-dpop-grant-02 Section 4.
 			t.Run("ShouldRedeemWithJWTDPoP", func(t *testing.T) {
 				testCases := []struct {
 					name      string
@@ -357,7 +347,6 @@ func TestIDJAG(t *testing.T) {
 				}
 			})
 
-			// Section 9.11.1.2.2: the Resource Server requires DPoP.
 			t.Run("ShouldRejectMissingProofWhenEnforced", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new, idjagOptions{enforce: true})
 
@@ -368,7 +357,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Equal(t, oauth2.ErrInvalidGrant.ErrorField, errBody.Error, "%+v", errBody)
 			})
 
-			// Section 9.11.1.2.4 item 2.
 			t.Run("ShouldRejectUnboundGrantWithoutProofWhenEnforced", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new, idjagOptions{enforce: true})
 
@@ -377,7 +365,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Equal(t, oauth2.ErrInvalidGrant.ErrorField, errBody.Error, "%+v", errBody)
 			})
 
-			// RFC 9449 Section 4.3: a malformed proof is still an invalid DPoP proof.
 			t.Run("ShouldRejectMalformedProofWhenEnforced", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new, idjagOptions{enforce: true})
 
@@ -401,7 +388,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Equal(t, oauth2.DPoPAccessToken, redeemed.TokenType)
 			})
 
-			// Section 9.11.1.2.3: an unbound grant presented with a proof yields a DPoP-bound access token.
 			t.Run("ShouldBindUnboundGrantPresentedWithProof", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new)
 
@@ -416,7 +402,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Equal(t, oauth2.DPoPAccessToken, redeemed.TokenType)
 			})
 
-			// RFC 7521 Section 4.1.1: a replayed single-use grant is an invalid grant.
 			t.Run("ShouldRejectReplayWhenSingleUse", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new, idjagOptions{singleUse: true})
 
@@ -479,7 +464,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Empty(t, token.AccessToken)
 			})
 
-			// RFC 8707 Section 2.2: a requested resource must be within the grant.
 			t.Run("ShouldRejectARequestedResourceOutsideTheGrant", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new)
 
@@ -491,7 +475,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Equal(t, oauth2.ErrInvalidTarget.ErrorField, errBody.Error)
 			})
 
-			// Section 4.4: the client authenticates, even when RFC 7523 grants may skip client authentication.
 			t.Run("ShouldRejectAnUnauthenticatedGrantWhenSkipClientAuthIsEnabled", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new, idjagOptions{skipClientAuth: true})
 
@@ -516,18 +499,15 @@ func TestIDJAG(t *testing.T) {
 				_, claims := env.decodeIDJAG(t, token.AccessToken)
 				assert.Equal(t, []any{map[string]any{"type": internal.AuthorizationDetailsTypePaymentInitiation, "actions": []any{idjagInitiate}}}, claims[consts.ClaimAuthorizationDetails])
 
-				// Section 4.4.1: the granted details are included in the access token response.
 				status, redeemed, errBody := postIDJAGToken(t, env.rs, idjagRSClientID, idjagRedeemForm(token.AccessToken), "")
 				require.Equal(t, http.StatusOK, status, "redeem error: %+v", errBody)
 				assert.JSONEq(t, requested, string(redeemed.AuthorizationDetails))
 
-				// Section 4.4.1: the granted details are bound to the issued access token.
 				_, ar, err := env.rsProvider.IntrospectToken(t.Context(), redeemed.AccessToken, oauth2.AccessToken, &oauth2.DefaultSession{})
 				require.NoError(t, err)
 				assert.Equal(t, oauth2.AuthorizationDetails{{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{idjagInitiate}}}, ar.GetGrantedAuthorizationDetails())
 			})
 
-			// Section 4.3.3: the details have the meaning of the Resource Authorization Server, so policy evaluates them.
 			t.Run("ShouldEvaluateRefreshTokenSubjectAuthorizationDetailsByPolicy", func(t *testing.T) {
 				initiate := oauth2.AuthorizationDetail{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{idjagInitiate}}
 
@@ -565,7 +545,6 @@ func TestIDJAG(t *testing.T) {
 				}
 			})
 
-			// Section 9.11.2: a certificate-bound grant, issued and redeemed through the composed providers.
 			t.Run("ShouldBindWithACertificate", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new, idjagOptions{mtls: true})
 
@@ -598,7 +577,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Equal(t, thumbprint, session.GetClientCertificateSHA256Thumbprint())
 			})
 
-			// Section 4.3.3: a type only the Resource Authorization Server knows is evaluated by policy at the IdP.
 			t.Run("ShouldCarryAuthorizationDetailsOfATypeTheIdPDoesNotKnow", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new, idjagOptions{rar: true})
 
@@ -641,7 +619,6 @@ func TestIDJAG(t *testing.T) {
 				assert.NotContains(t, claims, consts.ClaimAuthorizationDetails)
 			})
 
-			// Section 4.3.4.3 and RFC 6749 Section 5.2: access_denied is a token error response with HTTP 400.
 			t.Run("ShouldDenyASubjectWithoutAnIdentifierForTheAudience", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new)
 
@@ -668,7 +645,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Empty(t, redeemed.AccessToken)
 			})
 
-			// Section 4.4: the Resource Authorization Server SHOULD require client authentication.
 			t.Run("ShouldRejectPublicClient", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new)
 
@@ -693,7 +669,6 @@ func TestIDJAG(t *testing.T) {
 				assert.Empty(t, redeemed.AccessToken)
 			})
 
-			// Section 4.3.4.3: a recognized target the client may not use is told apart from an unknown one.
 			t.Run("ShouldDenyAnAudienceTrustedForAnotherClient", func(t *testing.T) {
 				env := newIDJAGEnvironment(t, s.new)
 
@@ -1059,8 +1034,6 @@ func idjagTokenHandler(provider oauth2.Provider, newSession func() oauth2.Sessio
 	}
 }
 
-const idjagCertificateHeader = "X-Client-Certificate"
-
 func postIDJAGTokenWithCertificate(t *testing.T, ts *httptest.Server, clientID string, form url.Values, certificate *x509.Certificate) (status int, token idjagTokenResponse, errBody oidckbErrorResponse) {
 	t.Helper()
 
@@ -1091,7 +1064,6 @@ func postIDJAGTokenWithCertificate(t *testing.T, ts *httptest.Server, clientID s
 	return resp.StatusCode, token, errBody
 }
 
-// postIDJAGToken decodes the token fields of an error response too, so a test can assert that it carries no token.
 func postIDJAGToken(t *testing.T, ts *httptest.Server, clientID string, form url.Values, dpopProof string) (status int, token idjagTokenResponse, errBody oidckbErrorResponse) {
 	t.Helper()
 

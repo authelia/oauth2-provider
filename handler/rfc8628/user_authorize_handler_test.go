@@ -352,7 +352,6 @@ func TestUserAuthorizeHandlerConcurrentDecisionsKeepTheFirst(t *testing.T) {
 	}
 }
 
-// RFC 8628 Section 3.3: the user agent contributes only the user code.
 func TestUserAuthorizeHandlerKeepsOnlyTheUserCodeOfTheUserAgent(t *testing.T) {
 	testCases := []struct {
 		name     string

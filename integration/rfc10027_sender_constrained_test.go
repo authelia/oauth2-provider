@@ -26,7 +26,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// RFC 10027 Section 6.1.12.
 func TestDeviceFlowSenderConstrainedAccessTokens(t *testing.T) {
 	stores := []struct {
 		name string

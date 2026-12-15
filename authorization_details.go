@@ -19,15 +19,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	authorizationDetailMemberType       = "type"
-	authorizationDetailMemberLocations  = "locations"
-	authorizationDetailMemberActions    = "actions"
-	authorizationDetailMemberDataTypes  = "datatypes"
-	authorizationDetailMemberIdentifier = "identifier"
-	authorizationDetailMemberPrivileges = "privileges"
-)
-
 // AuthorizationDetail is a single RFC 9396 authorization details object. The common data fields are typed; every
 // other member is kept in Extra so type-specific and enriched members round-trip unchanged. Numbers in Extra decode
 // as [json.Number]. A nil slice or Identifier is an absent member and a non-nil empty one is present, so an empty

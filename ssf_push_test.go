@@ -24,13 +24,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	ssfPushSecret = "Bearer super-secret-value"
-	ssfPushToken  = "the.set.token"
-)
-
-var ssfPushClient = &oauth2.DefaultClient{ID: "a"}
-
 func TestPushSecurityEventToken(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -293,7 +286,6 @@ func TestPushSecurityEventToken(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		// Every row runs with the secret unless it is the row without authorization.
 		if tc.name != "ShouldDeliverOn202WithoutAuthorization" {
 			tc.auth = ssfPushSecret
 		}

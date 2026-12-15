@@ -322,7 +322,6 @@ func TestDefaultIDTokenValidationStrategy_RequiresTimeClaims(t *testing.T) {
 	}
 }
 
-// FAPI 2.0 Security Profile Sections 5.3.2.1 and 5.4.1.
 func TestDefaultIDTokenValidationStrategyClientOpts(t *testing.T) {
 	cfg := &oauth2.Config{Issuer: "https://issuer.example/"}
 	jwtStrategy := &jwt.DefaultStrategy{Config: cfg, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}

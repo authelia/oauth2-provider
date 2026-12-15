@@ -477,7 +477,6 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. The authorization code has already been used.",
 		},
 		{
-			// RFC 8707 §2.2: token-endpoint resources must be a subset of those granted at the authorize endpoint.
 			"ShouldFailWhenAccessRequestResourcesExceedAuthorizationRequest",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
@@ -627,7 +626,6 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 	}
 }
 
-// RFC 8707 §2.2: token-endpoint resources must be a subset of those granted at the authorize endpoint.
 func TestAuthorizeCodeFlow_ResourceIndicatorSubset(t *testing.T) {
 	const (
 		resourceUsers   = "https://api.example.com/users"
@@ -744,7 +742,6 @@ func TestAuthorizeCodeFlow_ResourceIndicatorSubset(t *testing.T) {
 	})
 }
 
-// RFC 8707 §2.2: token-endpoint resources must be a subset of those granted at the authorize endpoint.
 func TestAuthorizeCodeFlow_ResourceParameterSubset(t *testing.T) {
 	const (
 		resourceUsers   = "https://api.example.com/users"
@@ -1114,7 +1111,6 @@ func TestAuthorizeCodeTransactional_HandleTokenEndpointRequest(t *testing.T) {
 	}
 }
 
-// RFC 6749 Section 4.1.2: a replayed authorization code is refused and the tokens issued from it are revoked.
 func TestAuthorizeCodeFlow_ConcurrentReplay(t *testing.T) {
 	store := storage.NewMemoryStore()
 	strategy := &hmacshaStrategy
@@ -1438,7 +1434,6 @@ func TestAuthorizeCode_AuthorizationDetails(t *testing.T) {
 		assert.Equal(t, narrowed, accessRequest.GetGrantedAuthorizationDetails())
 		assert.Equal(t, narrowed, response.GetExtra(consts.AccessResponseAuthorizationDetails))
 
-		// See: https://www.rfc-editor.org/rfc/rfc9396#section-6.1
 		refreshToken, ok := response.ToMap()[consts.AccessResponseRefreshToken].(string)
 		require.True(t, ok, "a refresh token must be issued")
 
@@ -1876,7 +1871,6 @@ func TestAuthorizeCode_SanitationWhiteListRetainsRedirectURI(t *testing.T) {
 					access.Form[consts.FormParameterRedirectURI] = tc.redirect
 				}
 
-				// RFC 6749 Section 4.1.3.
 				err = handler.HandleTokenEndpointRequest(t.Context(), access)
 
 				if tc.err == "" {
@@ -1888,47 +1882,6 @@ func TestAuthorizeCode_SanitationWhiteListRetainsRedirectURI(t *testing.T) {
 			})
 		}
 	}
-}
-
-type hydratingAuthorizeCodeStore struct {
-	*storage.MemoryStore
-
-	sessions map[string][]byte
-}
-
-func (s *hydratingAuthorizeCodeStore) CreateAuthorizeCodeSession(ctx context.Context, signature string, request oauth2.Requester) (err error) {
-	var data []byte
-
-	if data, err = json.Marshal(request.GetSession()); err != nil {
-		return err
-	}
-
-	s.sessions[signature] = data
-
-	return s.MemoryStore.CreateAuthorizeCodeSession(ctx, signature, request)
-}
-
-func (s *hydratingAuthorizeCodeStore) GetAuthorizeCodeSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error) {
-	if request, err = s.MemoryStore.GetAuthorizeCodeSession(ctx, signature, session); err != nil || session == nil {
-		return request, err
-	}
-
-	if err = json.Unmarshal(s.sessions[signature], session); err != nil {
-		return nil, err
-	}
-
-	clone := *request.(*oauth2.AuthorizeRequest)
-	clone.Session = session
-
-	return &clone, nil
-}
-
-type invalidatedCodeStore struct {
-	*storage.MemoryStore
-}
-
-func (s *invalidatedCodeStore) InvalidateAuthorizeCodeSession(_ context.Context, _ string) error {
-	return oauth2.ErrInvalidatedAuthorizeCode
 }
 
 func TestAuthorizeCode_CarriesClaimsRequest(t *testing.T) {
@@ -2027,4 +1980,45 @@ func TestAuthorizeCode_CarriesClaimsRequest(t *testing.T) {
 			})
 		}
 	}
+}
+
+type hydratingAuthorizeCodeStore struct {
+	*storage.MemoryStore
+
+	sessions map[string][]byte
+}
+
+func (s *hydratingAuthorizeCodeStore) CreateAuthorizeCodeSession(ctx context.Context, signature string, request oauth2.Requester) (err error) {
+	var data []byte
+
+	if data, err = json.Marshal(request.GetSession()); err != nil {
+		return err
+	}
+
+	s.sessions[signature] = data
+
+	return s.MemoryStore.CreateAuthorizeCodeSession(ctx, signature, request)
+}
+
+func (s *hydratingAuthorizeCodeStore) GetAuthorizeCodeSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error) {
+	if request, err = s.MemoryStore.GetAuthorizeCodeSession(ctx, signature, session); err != nil || session == nil {
+		return request, err
+	}
+
+	if err = json.Unmarshal(s.sessions[signature], session); err != nil {
+		return nil, err
+	}
+
+	clone := *request.(*oauth2.AuthorizeRequest)
+	clone.Session = session
+
+	return &clone, nil
+}
+
+type invalidatedCodeStore struct {
+	*storage.MemoryStore
+}
+
+func (s *invalidatedCodeStore) InvalidateAuthorizeCodeSession(_ context.Context, _ string) error {
+	return oauth2.ErrInvalidatedAuthorizeCode
 }

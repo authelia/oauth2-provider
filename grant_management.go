@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -25,46 +24,6 @@ import (
 //
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
 type GrantManagementAction string
-
-const (
-	// GrantManagementActionCreate requests a new grant.
-	//
-	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
-	GrantManagementActionCreate GrantManagementAction = consts.GrantManagementActionCreate
-
-	// GrantManagementActionMerge requests the consented permissions be added to an existing grant.
-	//
-	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
-	GrantManagementActionMerge GrantManagementAction = consts.GrantManagementActionMerge
-
-	// GrantManagementActionReplace requests the consented permissions replace those of an existing grant.
-	//
-	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
-	GrantManagementActionReplace GrantManagementAction = consts.GrantManagementActionReplace
-
-	// GrantManagementActionQuery is the Grant Management API action which queries the status of a grant.
-	//
-	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-6.4
-	GrantManagementActionQuery GrantManagementAction = consts.GrantManagementActionQuery
-
-	// GrantManagementActionRevoke is the Grant Management API action which revokes a grant.
-	//
-	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-6.5
-	GrantManagementActionRevoke GrantManagementAction = consts.GrantManagementActionRevoke
-)
-
-const (
-	// GrantUpdatedByClient is the Grant UpdatedBy value of a grant last updated by a request of the client.
-	//
-	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.6
-	GrantUpdatedByClient = consts.GrantUpdatedByClient
-
-	// GrantUpdatedByAuthorizationServer is the Grant UpdatedBy value of a grant last updated by the authorization
-	// server.
-	//
-	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.6
-	GrantUpdatedByAuthorizationServer = consts.GrantUpdatedByAuthorizationServer
-)
 
 // GrantManagementConfig is the grant management configuration of the authorization server.
 //
@@ -441,11 +400,6 @@ type GrantManagementHandler interface {
 	HandlesGrantManagement(ctx context.Context) (enabled bool)
 }
 
-const (
-	grantUpdateAttempts = 16
-	grantUpdateMaxDelay = 50 * time.Millisecond
-)
-
 // ModifyGrant reads the grant with the given ID, applies modify to it, and stores the result, again from the start
 // after a short delay when the grant was changed meanwhile. It also removes the requests which have expired. The modify
 // function returns false to leave the grant as it is, must not have side effects, and must use RemovePermissions to
@@ -548,8 +502,6 @@ func RestrictScopesToTargets(ctx context.Context, config AudienceResourceStrateg
 
 	return nil, errorsx.WithStack(ErrInvalidTarget.WithHint("None of the scopes were approved for every target of the access token. Name the targets it is for with the 'resource' or 'audience' parameter, and only scopes approved for them."))
 }
-
-var scopesWithoutTarget = Arguments{consts.ScopeOpenID, consts.ScopeBoundKey, consts.ScopeOfflineAccess, consts.ScopeOffline}
 
 // grantTargets returns, for each target named by at least one of the entries, whether each entry covers it.
 func grantTargets(ctx context.Context, config AudienceResourceStrategyProvider, client Client, entries []GrantScope, audience, resource Arguments) (targets [][]bool) {

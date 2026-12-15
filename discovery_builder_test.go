@@ -7,7 +7,6 @@ package oauth2_test
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -33,8 +32,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-var update = flag.Bool("update", false, "update the golden files")
 
 func TestOAuth2MetadataComposeAllEnabled(t *testing.T) {
 	config := newDiscoveryAllEnabledConfig()
@@ -753,8 +750,6 @@ func TestOAuth2MetadataRequestObjectSigningAlgNone(t *testing.T) {
 	assert.Equal(t, []string{"RS256", consts.JSONWebTokenAlgNone}, metadata.RequestObjectSigningAlgValuesSupported)
 }
 
-const testDiscoveryACRValue = "urn:example:acr:mfa"
-
 func TestOAuth2MetadataACRValuesSupported(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -778,7 +773,6 @@ func TestOAuth2MetadataACRValuesSupported(t *testing.T) {
 			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
 			require.NoError(t, err)
 
-			// RFC 9470 Section 7.
 			members := marshalMembers(t, metadata)
 
 			if tc.expected == nil {
@@ -933,7 +927,6 @@ func TestOpenIDMetadataRequiresRS256(t *testing.T) {
 	assert.EqualError(t, err, "the openid provider metadata requires 'id_token_signing_alg_values_supported' to include 'RS256' but the id token issuer has no 'RS256' signing key")
 }
 
-// FAPI 2.0 Security Profile Section 5.4.1.
 func TestOpenIDMetadataFAPI2SecurityProfile(t *testing.T) {
 	config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
 	config.FAPI2SecurityProfile = true
@@ -1153,6 +1146,448 @@ func TestDiscoveryMetadataDoesNotShareConfigurationValues(t *testing.T) {
 			for name, values := range config.retained {
 				assert.Equal(t, config.expected[name], values, name)
 			}
+		})
+	}
+}
+
+func TestDiscoveryCIBA(t *testing.T) {
+	const (
+		endpoint = "https://auth.example.com/bc-authorize"
+		alias    = "https://mtls.auth.example.com/bc-authorize"
+	)
+
+	members := []string{
+		consts.DiscoveryBackChannelAuthenticationEndpoint,
+		consts.DiscoveryBackChannelTokenDeliveryModesSupported,
+		consts.DiscoveryBackChannelAuthenticationRequestSigningAlgValuesSupported,
+		consts.DiscoveryBackChannelUserCodeParameterSupported,
+		consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported,
+	}
+
+	testCases := []struct {
+		name     string
+		setup    func(config *oauth2.Config)
+		composed bool
+		expected func(t *testing.T, config *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata)
+	}{
+		{
+			name:     "ShouldAdvertiseTheComposedHandlers",
+			composed: true,
+			expected: func(t *testing.T, config *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
+				members := marshalMembers(t, metadata)
+
+				assert.Equal(t, endpoint, members[consts.DiscoveryBackChannelAuthenticationEndpoint])
+				assert.Equal(t, []any{consts.CIBAModePoll, consts.CIBAModePing, consts.CIBAModePush}, members[consts.DiscoveryBackChannelTokenDeliveryModesSupported])
+				assert.NotEmpty(t, config.GetCIBARequestSigningAlgValues(context.Background()))
+				assert.Equal(t, config.GetCIBARequestSigningAlgValues(context.Background()), metadata.BackChannelAuthenticationRequestSigningAlgValuesSupported)
+				assert.NotContains(t, members, consts.DiscoveryBackChannelUserCodeParameterSupported)
+				assert.NotContains(t, members, consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported)
+				assert.Contains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
+				assert.Equal(t, alias, metadata.MutualTLSEndpointAliases.BackChannelAuthentication)
+			},
+		},
+		{
+			name:     "ShouldAdvertiseTheUserCodeParameter",
+			composed: true,
+			setup: func(config *oauth2.Config) {
+				config.CIBAUserCodeSupported = true
+			},
+			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
+				assert.Equal(t, true, marshalMembers(t, metadata)[consts.DiscoveryBackChannelUserCodeParameterSupported])
+			},
+		},
+		{
+			name:     "ShouldOmitTheSigningAlgorithmsWhenNoneAreSupported",
+			composed: true,
+			setup: func(config *oauth2.Config) {
+				config.RequestObjectSigningAlgValues = []string{"HS256"}
+			},
+			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
+				members := marshalMembers(t, metadata)
+
+				assert.Equal(t, endpoint, members[consts.DiscoveryBackChannelAuthenticationEndpoint])
+				assert.NotContains(t, members, consts.DiscoveryBackChannelAuthenticationRequestSigningAlgValuesSupported)
+			},
+		},
+		{
+			name:     "ShouldOmitTheGrantTypeForPushOnly",
+			composed: true,
+			setup: func(config *oauth2.Config) {
+				config.CIBATokenDeliveryModes = []string{consts.CIBAModePush}
+			},
+			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
+				assert.Equal(t, []any{consts.CIBAModePush}, marshalMembers(t, metadata)[consts.DiscoveryBackChannelTokenDeliveryModesSupported])
+				assert.NotContains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
+			},
+		},
+		{
+			name: "ShouldOmitEveryMemberWithoutTheHandlers",
+			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
+				for _, member := range members {
+					assert.NotContains(t, marshalMembers(t, metadata), member)
+				}
+
+				assert.NotContains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
+				assert.Empty(t, metadata.MutualTLSEndpointAliases.BackChannelAuthentication)
+			},
+		},
+		{
+			name:     "ShouldOmitEveryMemberWithoutTheEndpointURL",
+			composed: true,
+			setup: func(config *oauth2.Config) {
+				config.EndpointURLs.BackChannelAuthentication = ""
+			},
+			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
+				for _, member := range members {
+					assert.NotContains(t, marshalMembers(t, metadata), member)
+				}
+
+				assert.Empty(t, metadata.MutualTLSEndpointAliases.BackChannelAuthentication)
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
+			config.EndpointURLs.BackChannelAuthentication = endpoint
+			config.EndpointURLs.MutualTLSAliases.BackChannelAuthentication = alias
+
+			if tc.setup != nil {
+				tc.setup(config)
+			}
+
+			factories := []compose.Factory{
+				compose.OAuth2AuthorizeExplicitFactory,
+				compose.OAuth2RefreshTokenGrantFactory,
+				compose.OpenIDConnectExplicitFactory,
+				compose.OpenIDConnectRefreshFactory,
+			}
+
+			if tc.composed {
+				factories = append(factories,
+					compose.CIBADecisionFactory,
+					compose.CIBATokenFactory,
+					compose.OpenIDConnectCIBAFactory,
+					compose.CIBAEndpointFactory,
+				)
+			}
+
+			strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
+
+			provider := compose.Compose(config, storage.NewMemoryStore(),
+				&compose.CommonStrategy{
+					CoreStrategy:               compose.NewOAuth2HMACStrategy(config),
+					OpenIDConnectTokenStrategy: compose.NewOpenIDConnectStrategy(nil, strategy, config),
+					Strategy:                   strategy,
+				},
+				factories...,
+			)
+
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			require.NoError(t, err)
+
+			tc.expected(t, config, metadata)
+		})
+	}
+}
+
+func TestDiscoveryLoginHintTokenTypes(t *testing.T) {
+	const (
+		backChannelEndpoint = "https://auth.example.com/backchannel"
+		typeJWT             = "urn:example:login-hint-token:jwt"
+		typeOpaque          = "urn:example:login-hint-token:opaque"
+	)
+
+	testCases := []struct {
+		name     string
+		types    []string
+		composed bool
+		expected any
+	}{
+		{name: "ShouldAdvertiseTheTypes", types: []string{typeJWT, typeOpaque}, composed: true, expected: []any{typeJWT, typeOpaque}},
+		{name: "ShouldOmitAnEmptyList", composed: true},
+		{name: "ShouldOmitTheTypesWithoutTheHandlers", types: []string{typeJWT}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
+			config.EndpointURLs.BackChannelAuthentication = backChannelEndpoint
+			config.CIBALoginHintTokenTypes = tc.types
+
+			factories := []compose.Factory{compose.OAuth2AuthorizeExplicitFactory, compose.OpenIDConnectExplicitFactory}
+
+			if tc.composed {
+				factories = append(factories, compose.CIBAFactories()...)
+			}
+
+			strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
+
+			provider := compose.Compose(config, storage.NewMemoryStore(),
+				&compose.CommonStrategy{
+					CoreStrategy:               compose.NewOAuth2HMACStrategy(config),
+					OpenIDConnectTokenStrategy: compose.NewOpenIDConnectStrategy(nil, strategy, config),
+					Strategy:                   strategy,
+				},
+				factories...,
+			)
+
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			require.NoError(t, err)
+
+			members := marshalMembers(t, metadata)
+
+			if tc.expected == nil {
+				assert.NotContains(t, members, consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported)
+
+				return
+			}
+
+			assert.Equal(t, tc.expected, members[consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported])
+
+			config.CIBALoginHintTokenTypes[0] = "mutated"
+
+			assert.NotContains(t, metadata.BackChannelEndpointLoginHintTokenTypesSupported, "mutated")
+		})
+	}
+}
+
+func TestDiscoveryGrantManagement(t *testing.T) {
+	members := []string{
+		consts.DiscoveryGrantManagementActionsSupported,
+		consts.DiscoveryGrantManagementEndpoint,
+		consts.DiscoveryGrantManagementActionRequired,
+	}
+
+	testCases := []struct {
+		name     string
+		setup    func(config *oauth2.Config) oauth2.Configurator
+		expected map[string]any
+	}{
+		{
+			name: "ShouldOmitEveryMemberWithoutTheConfig",
+			setup: func(config *oauth2.Config) oauth2.Configurator {
+				return config
+			},
+		},
+		{
+			name: "ShouldOmitEveryMemberWhenTheConfiguratorIsNotAProvider",
+			setup: func(config *oauth2.Config) oauth2.Configurator {
+				config.GrantManagement = &oauth2.GrantManagementConfig{
+					Actions:  []oauth2.GrantManagementAction{oauth2.GrantManagementActionQuery},
+					Endpoint: "https://as.example.com/grants",
+				}
+
+				config.AuthorizeEndpointBindingHandlers.Append(grantManagementHandlerStub{enabled: true})
+
+				return struct{ oauth2.Configurator }{config}
+			},
+		},
+		{
+			name: "ShouldOmitEveryMemberWithoutTheHandler",
+			setup: func(config *oauth2.Config) oauth2.Configurator {
+				config.GrantManagement = &oauth2.GrantManagementConfig{
+					Actions:  []oauth2.GrantManagementAction{oauth2.GrantManagementActionQuery},
+					Endpoint: "https://as.example.com/grants",
+				}
+
+				return config
+			},
+		},
+		{
+			name: "ShouldOmitEveryMemberWhenTheHandlerIsNotEnabled",
+			setup: func(config *oauth2.Config) oauth2.Configurator {
+				config.GrantManagement = &oauth2.GrantManagementConfig{
+					Actions:  []oauth2.GrantManagementAction{oauth2.GrantManagementActionQuery},
+					Endpoint: "https://as.example.com/grants",
+				}
+
+				config.AuthorizeEndpointBindingHandlers.Append(grantManagementHandlerStub{})
+
+				return config
+			},
+		},
+		{
+			name: "ShouldAdvertiseTheConfig",
+			setup: func(config *oauth2.Config) oauth2.Configurator {
+				config.GrantManagement = &oauth2.GrantManagementConfig{
+					Actions: []oauth2.GrantManagementAction{
+						oauth2.GrantManagementActionQuery,
+						oauth2.GrantManagementActionRevoke,
+						oauth2.GrantManagementActionCreate,
+						oauth2.GrantManagementActionMerge,
+					},
+					Endpoint:       "https://as.example.com/grants",
+					ActionRequired: true,
+				}
+
+				config.AuthorizeEndpointBindingHandlers.Append(grantManagementHandlerStub{enabled: true})
+
+				return config
+			},
+			expected: map[string]any{
+				consts.DiscoveryGrantManagementActionsSupported: []any{"query", "revoke", "create", "merge"},
+				consts.DiscoveryGrantManagementEndpoint:         "https://as.example.com/grants",
+				consts.DiscoveryGrantManagementActionRequired:   true,
+			},
+		},
+		{
+			name: "ShouldOmitTheEmptyMembers",
+			setup: func(config *oauth2.Config) oauth2.Configurator {
+				config.GrantManagement = &oauth2.GrantManagementConfig{
+					Endpoint: "https://as.example.com/grants",
+				}
+
+				config.AuthorizeEndpointBindingHandlers.Append(grantManagementHandlerStub{enabled: true})
+
+				return config
+			},
+			expected: map[string]any{
+				consts.DiscoveryGrantManagementEndpoint: "https://as.example.com/grants",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
+			strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
+
+			provider := composeDiscoveryOpenID(config, strategy)
+			provider.(*oauth2.Fosite).Config = tc.setup(config)
+
+			server, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
+			require.NoError(t, err)
+
+			openid, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			require.NoError(t, err)
+
+			documents := map[string]map[string]any{
+				"OAuth2AuthorizationServerMetadata": marshalMembers(t, server),
+				"OpenIDConnectProviderMetadata":     marshalMembers(t, openid),
+			}
+
+			for name, actual := range documents {
+				for _, member := range members {
+					if value, ok := tc.expected[member]; ok {
+						assert.Equal(t, value, actual[member], name)
+					} else {
+						assert.NotContains(t, actual, member, name)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestComposeAllEnabledExcludesCIBA(t *testing.T) {
+	store := &cibaLessStore{MemoryStore: storage.NewMemoryStore()}
+
+	_, ok := any(store).(ciba.Storage)
+	require.False(t, ok)
+
+	config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
+	config.EndpointURLs.BackChannelAuthentication = "https://auth.example.com/bc-authorize"
+
+	var provider oauth2.Provider
+
+	require.NotPanics(t, func() {
+		provider = compose.ComposeAllEnabled(config, store, gen.MustRSAKey())
+	})
+
+	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+	require.NoError(t, err)
+
+	members := marshalMembers(t, metadata)
+
+	assert.NotContains(t, members, consts.DiscoveryBackChannelAuthenticationEndpoint)
+	assert.NotContains(t, members, consts.DiscoveryBackChannelTokenDeliveryModesSupported)
+	assert.NotContains(t, members, consts.DiscoveryBackChannelAuthenticationRequestSigningAlgValuesSupported)
+	assert.NotContains(t, members, consts.DiscoveryBackChannelUserCodeParameterSupported)
+	assert.NotContains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
+}
+
+func TestOpenIDMetadataFrontChannelLogout(t *testing.T) {
+	testCases := []struct {
+		name    string
+		enabled bool
+	}{
+		{"ShouldAdvertiseWhenEnabled", true},
+		{"ShouldOmitWhenDisabled", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
+			config.FrontChannelLogoutEnabled = tc.enabled
+
+			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
+
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+			require.NoError(t, err)
+
+			members := marshalMembers(t, metadata)
+
+			if !tc.enabled {
+				assert.Nil(t, metadata.OpenIDConnectFrontChannelLogoutMetadata)
+				assert.NotContains(t, members, consts.DiscoveryFrontChannelLogoutSupported)
+				assert.NotContains(t, members, consts.DiscoveryFrontChannelLogoutSessionSupported)
+
+				return
+			}
+
+			require.NotNil(t, metadata.OpenIDConnectFrontChannelLogoutMetadata)
+			assert.True(t, metadata.FrontChannelLogoutSupported)
+			assert.True(t, metadata.FrontChannelLogoutSessionSupported)
+			assert.Contains(t, members, consts.DiscoveryFrontChannelLogoutSupported)
+			assert.Contains(t, members, consts.DiscoveryFrontChannelLogoutSessionSupported)
+		})
+	}
+}
+
+func TestOpenIDMetadataCheckSessionIFrame(t *testing.T) {
+	testCases := []struct {
+		name  string
+		value string
+		err   string
+	}{
+		{name: "ShouldAdvertiseTheCheckSessionIFrame", value: "https://auth.example.com/check_session?a=b"},
+		{name: "ShouldOmitTheCheckSessionIFrameWhenNotConfigured"},
+		{name: "ShouldRejectAnHTTPCheckSessionIFrame", value: "http://auth.example.com/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value 'http://auth.example.com/check_session' to be an absolute 'https' URL"},
+		{name: "ShouldRejectARelativeCheckSessionIFrame", value: "/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value '/check_session' to be an absolute 'https' URL"},
+		{name: "ShouldRejectAHostlessCheckSessionIFrame", value: "https:/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value 'https:/check_session' to be an absolute 'https' URL"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
+			config.EndpointURLs.CheckSessionIFrame = tc.value
+
+			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
+
+			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
+
+			if tc.err != "" {
+				assert.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			members := marshalMembers(t, metadata)
+
+			if tc.value == "" {
+				assert.Nil(t, metadata.OpenIDConnectSessionManagementMetadata)
+				assert.NotContains(t, members, consts.DiscoveryCheckSessionIFrame)
+
+				return
+			}
+
+			require.NotNil(t, metadata.OpenIDConnectSessionManagementMetadata)
+			assert.Equal(t, tc.value, metadata.CheckSessionIFrame)
+			assert.Contains(t, members, consts.DiscoveryCheckSessionIFrame)
 		})
 	}
 }
@@ -1446,454 +1881,10 @@ func (discoveryResolver) ResolveClientIDMetadataDocumentClient(ctx context.Conte
 	return nil, oauth2.ErrInvalidClient
 }
 
-func TestDiscoveryCIBA(t *testing.T) {
-	const (
-		endpoint = "https://auth.example.com/bc-authorize"
-		alias    = "https://mtls.auth.example.com/bc-authorize"
-	)
-
-	members := []string{
-		consts.DiscoveryBackChannelAuthenticationEndpoint,
-		consts.DiscoveryBackChannelTokenDeliveryModesSupported,
-		consts.DiscoveryBackChannelAuthenticationRequestSigningAlgValuesSupported,
-		consts.DiscoveryBackChannelUserCodeParameterSupported,
-		consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported,
-	}
-
-	testCases := []struct {
-		name     string
-		setup    func(config *oauth2.Config)
-		composed bool
-		expected func(t *testing.T, config *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata)
-	}{
-		{
-			name:     "ShouldAdvertiseTheComposedHandlers",
-			composed: true,
-			expected: func(t *testing.T, config *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
-				members := marshalMembers(t, metadata)
-
-				assert.Equal(t, endpoint, members[consts.DiscoveryBackChannelAuthenticationEndpoint])
-				assert.Equal(t, []any{consts.CIBAModePoll, consts.CIBAModePing, consts.CIBAModePush}, members[consts.DiscoveryBackChannelTokenDeliveryModesSupported])
-				assert.NotEmpty(t, config.GetCIBARequestSigningAlgValues(context.Background()))
-				assert.Equal(t, config.GetCIBARequestSigningAlgValues(context.Background()), metadata.BackChannelAuthenticationRequestSigningAlgValuesSupported)
-				assert.NotContains(t, members, consts.DiscoveryBackChannelUserCodeParameterSupported)
-				assert.NotContains(t, members, consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported)
-				assert.Contains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
-				assert.Equal(t, alias, metadata.MutualTLSEndpointAliases.BackChannelAuthentication)
-			},
-		},
-		{
-			name:     "ShouldAdvertiseTheUserCodeParameter",
-			composed: true,
-			setup: func(config *oauth2.Config) {
-				config.CIBAUserCodeSupported = true
-			},
-			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
-				assert.Equal(t, true, marshalMembers(t, metadata)[consts.DiscoveryBackChannelUserCodeParameterSupported])
-			},
-		},
-		{
-			name:     "ShouldOmitTheSigningAlgorithmsWhenNoneAreSupported",
-			composed: true,
-			setup: func(config *oauth2.Config) {
-				config.RequestObjectSigningAlgValues = []string{"HS256"}
-			},
-			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
-				members := marshalMembers(t, metadata)
-
-				assert.Equal(t, endpoint, members[consts.DiscoveryBackChannelAuthenticationEndpoint])
-				assert.NotContains(t, members, consts.DiscoveryBackChannelAuthenticationRequestSigningAlgValuesSupported)
-			},
-		},
-		{
-			name:     "ShouldOmitTheGrantTypeForPushOnly",
-			composed: true,
-			setup: func(config *oauth2.Config) {
-				config.CIBATokenDeliveryModes = []string{consts.CIBAModePush}
-			},
-			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
-				assert.Equal(t, []any{consts.CIBAModePush}, marshalMembers(t, metadata)[consts.DiscoveryBackChannelTokenDeliveryModesSupported])
-				assert.NotContains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
-			},
-		},
-		{
-			name: "ShouldOmitEveryMemberWithoutTheHandlers",
-			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
-				for _, member := range members {
-					assert.NotContains(t, marshalMembers(t, metadata), member)
-				}
-
-				assert.NotContains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
-				assert.Empty(t, metadata.MutualTLSEndpointAliases.BackChannelAuthentication)
-			},
-		},
-		{
-			name:     "ShouldOmitEveryMemberWithoutTheEndpointURL",
-			composed: true,
-			setup: func(config *oauth2.Config) {
-				config.EndpointURLs.BackChannelAuthentication = ""
-			},
-			expected: func(t *testing.T, _ *oauth2.Config, metadata *oauth2.OpenIDConnectProviderMetadata) {
-				for _, member := range members {
-					assert.NotContains(t, marshalMembers(t, metadata), member)
-				}
-
-				assert.Empty(t, metadata.MutualTLSEndpointAliases.BackChannelAuthentication)
-			},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
-			config.EndpointURLs.BackChannelAuthentication = endpoint
-			config.EndpointURLs.MutualTLSAliases.BackChannelAuthentication = alias
-
-			if tc.setup != nil {
-				tc.setup(config)
-			}
-
-			factories := []compose.Factory{
-				compose.OAuth2AuthorizeExplicitFactory,
-				compose.OAuth2RefreshTokenGrantFactory,
-				compose.OpenIDConnectExplicitFactory,
-				compose.OpenIDConnectRefreshFactory,
-			}
-
-			if tc.composed {
-				factories = append(factories,
-					compose.CIBADecisionFactory,
-					compose.CIBATokenFactory,
-					compose.OpenIDConnectCIBAFactory,
-					compose.CIBAEndpointFactory,
-				)
-			}
-
-			strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
-
-			provider := compose.Compose(config, storage.NewMemoryStore(),
-				&compose.CommonStrategy{
-					CoreStrategy:               compose.NewOAuth2HMACStrategy(config),
-					OpenIDConnectTokenStrategy: compose.NewOpenIDConnectStrategy(nil, strategy, config),
-					Strategy:                   strategy,
-				},
-				factories...,
-			)
-
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
-			require.NoError(t, err)
-
-			tc.expected(t, config, metadata)
-		})
-	}
-}
-
-func TestDiscoveryLoginHintTokenTypes(t *testing.T) {
-	const (
-		backChannelEndpoint = "https://auth.example.com/backchannel"
-		typeJWT             = "urn:example:login-hint-token:jwt"
-		typeOpaque          = "urn:example:login-hint-token:opaque"
-	)
-
-	testCases := []struct {
-		name     string
-		types    []string
-		composed bool
-		expected any
-	}{
-		{name: "ShouldAdvertiseTheTypes", types: []string{typeJWT, typeOpaque}, composed: true, expected: []any{typeJWT, typeOpaque}},
-		{name: "ShouldOmitAnEmptyList", composed: true},
-		{name: "ShouldOmitTheTypesWithoutTheHandlers", types: []string{typeJWT}},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
-			config.EndpointURLs.BackChannelAuthentication = backChannelEndpoint
-			config.CIBALoginHintTokenTypes = tc.types
-
-			factories := []compose.Factory{compose.OAuth2AuthorizeExplicitFactory, compose.OpenIDConnectExplicitFactory}
-
-			if tc.composed {
-				factories = append(factories, compose.CIBAFactories()...)
-			}
-
-			strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
-
-			provider := compose.Compose(config, storage.NewMemoryStore(),
-				&compose.CommonStrategy{
-					CoreStrategy:               compose.NewOAuth2HMACStrategy(config),
-					OpenIDConnectTokenStrategy: compose.NewOpenIDConnectStrategy(nil, strategy, config),
-					Strategy:                   strategy,
-				},
-				factories...,
-			)
-
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
-			require.NoError(t, err)
-
-			members := marshalMembers(t, metadata)
-
-			if tc.expected == nil {
-				assert.NotContains(t, members, consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported)
-
-				return
-			}
-
-			assert.Equal(t, tc.expected, members[consts.DiscoveryBackChannelEndpointLoginHintTokenTypesSupported])
-
-			config.CIBALoginHintTokenTypes[0] = "mutated"
-
-			assert.NotContains(t, metadata.BackChannelEndpointLoginHintTokenTypesSupported, "mutated")
-		})
-	}
-}
-
-// cibaLessStore hides the ciba.Storage methods of the MemoryStore: a field at a shallower depth than a promoted method
-// removes that method from the method set.
 type cibaLessStore struct {
 	*storage.MemoryStore
 
 	CreateCIBASession, GetCIBASession, GetCIBASessionByRequestID, UpdateCIBASession, DecideCIBASession, InvalidateCIBASession struct{}
-}
-
-func TestDiscoveryGrantManagement(t *testing.T) {
-	members := []string{
-		consts.DiscoveryGrantManagementActionsSupported,
-		consts.DiscoveryGrantManagementEndpoint,
-		consts.DiscoveryGrantManagementActionRequired,
-	}
-
-	testCases := []struct {
-		name     string
-		setup    func(config *oauth2.Config) oauth2.Configurator
-		expected map[string]any
-	}{
-		{
-			name: "ShouldOmitEveryMemberWithoutTheConfig",
-			setup: func(config *oauth2.Config) oauth2.Configurator {
-				return config
-			},
-		},
-		{
-			name: "ShouldOmitEveryMemberWhenTheConfiguratorIsNotAProvider",
-			setup: func(config *oauth2.Config) oauth2.Configurator {
-				config.GrantManagement = &oauth2.GrantManagementConfig{
-					Actions:  []oauth2.GrantManagementAction{oauth2.GrantManagementActionQuery},
-					Endpoint: "https://as.example.com/grants",
-				}
-
-				config.AuthorizeEndpointBindingHandlers.Append(grantManagementHandlerStub{enabled: true})
-
-				return struct{ oauth2.Configurator }{config}
-			},
-		},
-		{
-			name: "ShouldOmitEveryMemberWithoutTheHandler",
-			setup: func(config *oauth2.Config) oauth2.Configurator {
-				config.GrantManagement = &oauth2.GrantManagementConfig{
-					Actions:  []oauth2.GrantManagementAction{oauth2.GrantManagementActionQuery},
-					Endpoint: "https://as.example.com/grants",
-				}
-
-				return config
-			},
-		},
-		{
-			name: "ShouldOmitEveryMemberWhenTheHandlerIsNotEnabled",
-			setup: func(config *oauth2.Config) oauth2.Configurator {
-				config.GrantManagement = &oauth2.GrantManagementConfig{
-					Actions:  []oauth2.GrantManagementAction{oauth2.GrantManagementActionQuery},
-					Endpoint: "https://as.example.com/grants",
-				}
-
-				config.AuthorizeEndpointBindingHandlers.Append(grantManagementHandlerStub{})
-
-				return config
-			},
-		},
-		{
-			name: "ShouldAdvertiseTheConfig",
-			setup: func(config *oauth2.Config) oauth2.Configurator {
-				config.GrantManagement = &oauth2.GrantManagementConfig{
-					Actions: []oauth2.GrantManagementAction{
-						oauth2.GrantManagementActionQuery,
-						oauth2.GrantManagementActionRevoke,
-						oauth2.GrantManagementActionCreate,
-						oauth2.GrantManagementActionMerge,
-					},
-					Endpoint:       "https://as.example.com/grants",
-					ActionRequired: true,
-				}
-
-				config.AuthorizeEndpointBindingHandlers.Append(grantManagementHandlerStub{enabled: true})
-
-				return config
-			},
-			expected: map[string]any{
-				consts.DiscoveryGrantManagementActionsSupported: []any{"query", "revoke", "create", "merge"},
-				consts.DiscoveryGrantManagementEndpoint:         "https://as.example.com/grants",
-				consts.DiscoveryGrantManagementActionRequired:   true,
-			},
-		},
-		{
-			name: "ShouldOmitTheEmptyMembers",
-			setup: func(config *oauth2.Config) oauth2.Configurator {
-				config.GrantManagement = &oauth2.GrantManagementConfig{
-					Endpoint: "https://as.example.com/grants",
-				}
-
-				config.AuthorizeEndpointBindingHandlers.Append(grantManagementHandlerStub{enabled: true})
-
-				return config
-			},
-			expected: map[string]any{
-				consts.DiscoveryGrantManagementEndpoint: "https://as.example.com/grants",
-			},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
-			strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
-
-			provider := composeDiscoveryOpenID(config, strategy)
-			provider.(*oauth2.Fosite).Config = tc.setup(config)
-
-			server, err := provider.NewOAuth2AuthorizationServerMetadata(context.Background())
-			require.NoError(t, err)
-
-			openid, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
-			require.NoError(t, err)
-
-			documents := map[string]map[string]any{
-				"OAuth2AuthorizationServerMetadata": marshalMembers(t, server),
-				"OpenIDConnectProviderMetadata":     marshalMembers(t, openid),
-			}
-
-			for name, actual := range documents {
-				for _, member := range members {
-					if value, ok := tc.expected[member]; ok {
-						assert.Equal(t, value, actual[member], name)
-					} else {
-						assert.NotContains(t, actual, member, name)
-					}
-				}
-			}
-		})
-	}
-}
-
-func TestComposeAllEnabledExcludesCIBA(t *testing.T) {
-	store := &cibaLessStore{MemoryStore: storage.NewMemoryStore()}
-
-	_, ok := any(store).(ciba.Storage)
-	require.False(t, ok)
-
-	config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
-	config.EndpointURLs.BackChannelAuthentication = "https://auth.example.com/bc-authorize"
-
-	var provider oauth2.Provider
-
-	require.NotPanics(t, func() {
-		provider = compose.ComposeAllEnabled(config, store, gen.MustRSAKey())
-	})
-
-	metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
-	require.NoError(t, err)
-
-	members := marshalMembers(t, metadata)
-
-	assert.NotContains(t, members, consts.DiscoveryBackChannelAuthenticationEndpoint)
-	assert.NotContains(t, members, consts.DiscoveryBackChannelTokenDeliveryModesSupported)
-	assert.NotContains(t, members, consts.DiscoveryBackChannelAuthenticationRequestSigningAlgValuesSupported)
-	assert.NotContains(t, members, consts.DiscoveryBackChannelUserCodeParameterSupported)
-	assert.NotContains(t, metadata.GrantTypesSupported, consts.GrantTypeOpenIDCIBA)
-}
-
-func TestOpenIDMetadataFrontChannelLogout(t *testing.T) {
-	testCases := []struct {
-		name    string
-		enabled bool
-	}{
-		{"ShouldAdvertiseWhenEnabled", true},
-		{"ShouldOmitWhenDisabled", false},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
-			config.FrontChannelLogoutEnabled = tc.enabled
-
-			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
-
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
-			require.NoError(t, err)
-
-			members := marshalMembers(t, metadata)
-
-			if !tc.enabled {
-				assert.Nil(t, metadata.OpenIDConnectFrontChannelLogoutMetadata)
-				assert.NotContains(t, members, consts.DiscoveryFrontChannelLogoutSupported)
-				assert.NotContains(t, members, consts.DiscoveryFrontChannelLogoutSessionSupported)
-
-				return
-			}
-
-			require.NotNil(t, metadata.OpenIDConnectFrontChannelLogoutMetadata)
-			assert.True(t, metadata.FrontChannelLogoutSupported)
-			assert.True(t, metadata.FrontChannelLogoutSessionSupported)
-			assert.Contains(t, members, consts.DiscoveryFrontChannelLogoutSupported)
-			assert.Contains(t, members, consts.DiscoveryFrontChannelLogoutSessionSupported)
-		})
-	}
-}
-
-func TestOpenIDMetadataCheckSessionIFrame(t *testing.T) {
-	testCases := []struct {
-		name  string
-		value string
-		err   string
-	}{
-		{name: "ShouldAdvertiseTheCheckSessionIFrame", value: "https://auth.example.com/check_session?a=b"},
-		{name: "ShouldOmitTheCheckSessionIFrameWhenNotConfigured"},
-		{name: "ShouldRejectAnHTTPCheckSessionIFrame", value: "http://auth.example.com/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value 'http://auth.example.com/check_session' to be an absolute 'https' URL"},
-		{name: "ShouldRejectARelativeCheckSessionIFrame", value: "/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value '/check_session' to be an absolute 'https' URL"},
-		{name: "ShouldRejectAHostlessCheckSessionIFrame", value: "https:/check_session", err: "the openid provider metadata requires the 'check_session_iframe' value 'https:/check_session' to be an absolute 'https' URL"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			config := newDiscoveryOpenIDConfig(gen.MustRSAKey())
-			config.EndpointURLs.CheckSessionIFrame = tc.value
-
-			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
-
-			metadata, err := provider.NewOpenIDConnectProviderMetadata(context.Background())
-
-			if tc.err != "" {
-				assert.EqualError(t, err, tc.err)
-
-				return
-			}
-
-			require.NoError(t, err)
-
-			members := marshalMembers(t, metadata)
-
-			if tc.value == "" {
-				assert.Nil(t, metadata.OpenIDConnectSessionManagementMetadata)
-				assert.NotContains(t, members, consts.DiscoveryCheckSessionIFrame)
-
-				return
-			}
-
-			require.NotNil(t, metadata.OpenIDConnectSessionManagementMetadata)
-			assert.Equal(t, tc.value, metadata.CheckSessionIFrame)
-			assert.Contains(t, members, consts.DiscoveryCheckSessionIFrame)
-		})
-	}
 }
 
 type grantManagementHandlerStub struct {

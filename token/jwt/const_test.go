@@ -5,7 +5,8 @@
 package jwt
 
 import (
-	"github.com/pkg/errors"
+	"errors"
+	"sync"
 
 	"authelia.com/provider/jose"
 )
@@ -78,4 +79,11 @@ eBIPmwKBgEZxhqa0gVvHQG/7Od69KWj4eJP28kq13RhKay8JOoN0vPmspXJo1HY3
 CKuHRG+AP579dncdUnOMvfXOtkdM4vk0+hWASBQzM9xzVcztCa+koAugjVaLS9A+
 9uQoqEeVNTckxx0S2bYevRy7hGQmUJTyQm3j1zEUR5jpdbL83Fbq
 -----END RSA PRIVATE KEY-----`)
+)
+
+var getAlgorithmFixturesOnce = sync.OnceValues(newAlgorithmFixtures)
+
+var (
+	errRegisteredLevel   = errors.New("the level is not valid")
+	errRegisteredSubject = errors.New("the subject must be an email")
 )

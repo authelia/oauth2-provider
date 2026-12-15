@@ -99,7 +99,6 @@ func TestAuthenticateClientRegistrationJWTRejectsAClientResolvedAsADocumentClien
 	assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "The Access Token was issued to a client resolved from a Client ID Metadata Document.")
 }
 
-// FAPI 2.0 Security Profile Section 5.4.1.
 func TestAuthenticateClientRegistrationJWTTrustedIssuerFAPI2SecurityProfile(t *testing.T) {
 	rsa := newJWTAuthKeyedSigner(t, &oauth2.Config{}, gen.MustRSAKey(), "rs")
 
@@ -693,6 +692,64 @@ func TestAuthenticateClientRegistrationJWTRequiresAnIssuer(t *testing.T) {
 	assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
 }
 
+func TestAuthenticateClientRegistrationJWTResolvesAnIssuedToken(t *testing.T) {
+	testCases := []struct {
+		name  string
+		setup func(auth *DefaultEndpointAuthStrategy, access *hoauth2.JWTProfileCoreStrategy)
+	}{
+		{
+			name:  "ShouldResolveWithTheAccessTokenStrategy",
+			setup: func(auth *DefaultEndpointAuthStrategy, access *hoauth2.JWTProfileCoreStrategy) {},
+		},
+		{
+			name: "ShouldResolveWithTheConfiguredJWTStrategy",
+			setup: func(auth *DefaultEndpointAuthStrategy, access *hoauth2.JWTProfileCoreStrategy) {
+				auth.AccessTokenStrategy = access.HMACCoreStrategy
+				auth.JWTStrategy = access.Strategy
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		for name, store := range map[string]Storage{
+			"MemoryStore":          storage.NewMemoryStore(),
+			"HydratingMemoryStore": storage.NewHydratingMemoryStore(),
+		} {
+			t.Run(tc.name+"/"+name, func(t *testing.T) {
+				ctx := context.Background()
+
+				auth, config, _, access := newJWTAuthFixtures(t)
+
+				auth.Store = store
+				config.EnforceJWTProfileAccessTokens = true
+
+				tc.setup(auth, access)
+
+				request := &oauth2.Request{
+					ID:     testJWTRequestID,
+					Client: &oauth2.DefaultClient{ID: testOnboardingClientID},
+					Session: &hoauth2.JWTSession{
+						JWTClaims: &jwt.JWTClaims{Subject: "onboarding-bot"},
+						ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().Add(time.Hour)},
+					},
+					GrantedScope:    oauth2.Arguments{testRegistrationScope},
+					GrantedAudience: oauth2.Arguments{testEndpoint},
+				}
+
+				token, signature, err := access.GenerateAccessToken(ctx, request)
+				require.NoError(t, err)
+				require.NoError(t, store.CreateAccessTokenSession(ctx, signature, request))
+				registerTokenClient(t, ctx, store, request.Client)
+
+				requester, err := auth.AuthenticateClientRegistrationRequest(ctx, bindingRequest(oauth2.BearerAccessToken, token, "", nil), "")
+				require.NoError(t, err)
+
+				assert.Equal(t, testJWTCounterKey, requester.(RegistrationPolicyRequester).GetRegistrationCounterKey())
+			})
+		}
+	}
+}
+
 func persistJWTAuthToken(t *testing.T, store *storage.MemoryStore, token string) {
 	t.Helper()
 
@@ -800,62 +857,4 @@ func signJWTAuthClaims(overrides jwt.MapClaims) jwt.MapClaims {
 	}
 
 	return claims
-}
-
-func TestAuthenticateClientRegistrationJWTResolvesAnIssuedToken(t *testing.T) {
-	testCases := []struct {
-		name  string
-		setup func(auth *DefaultEndpointAuthStrategy, access *hoauth2.JWTProfileCoreStrategy)
-	}{
-		{
-			name:  "ShouldResolveWithTheAccessTokenStrategy",
-			setup: func(auth *DefaultEndpointAuthStrategy, access *hoauth2.JWTProfileCoreStrategy) {},
-		},
-		{
-			name: "ShouldResolveWithTheConfiguredJWTStrategy",
-			setup: func(auth *DefaultEndpointAuthStrategy, access *hoauth2.JWTProfileCoreStrategy) {
-				auth.AccessTokenStrategy = access.HMACCoreStrategy
-				auth.JWTStrategy = access.Strategy
-			},
-		},
-	}
-
-	for _, tc := range testCases {
-		for name, store := range map[string]Storage{
-			"MemoryStore":          storage.NewMemoryStore(),
-			"HydratingMemoryStore": storage.NewHydratingMemoryStore(),
-		} {
-			t.Run(tc.name+"/"+name, func(t *testing.T) {
-				ctx := context.Background()
-
-				auth, config, _, access := newJWTAuthFixtures(t)
-
-				auth.Store = store
-				config.EnforceJWTProfileAccessTokens = true
-
-				tc.setup(auth, access)
-
-				request := &oauth2.Request{
-					ID:     testJWTRequestID,
-					Client: &oauth2.DefaultClient{ID: testOnboardingClientID},
-					Session: &hoauth2.JWTSession{
-						JWTClaims: &jwt.JWTClaims{Subject: "onboarding-bot"},
-						ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().Add(time.Hour)},
-					},
-					GrantedScope:    oauth2.Arguments{testRegistrationScope},
-					GrantedAudience: oauth2.Arguments{testEndpoint},
-				}
-
-				token, signature, err := access.GenerateAccessToken(ctx, request)
-				require.NoError(t, err)
-				require.NoError(t, store.CreateAccessTokenSession(ctx, signature, request))
-				registerTokenClient(t, ctx, store, request.Client)
-
-				requester, err := auth.AuthenticateClientRegistrationRequest(ctx, bindingRequest(oauth2.BearerAccessToken, token, "", nil), "")
-				require.NoError(t, err)
-
-				assert.Equal(t, testJWTCounterKey, requester.(RegistrationPolicyRequester).GetRegistrationCounterKey())
-			})
-		}
-	}
 }

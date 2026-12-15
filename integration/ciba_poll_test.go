@@ -32,17 +32,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	cibaClientID           = "ciba-client"
-	cibaKeyBindingClientID = "ciba-key-binding-client"
-	cibaMTLSClientID       = "ciba-mtls-client"
-	cibaMTLSSubjectDN      = "CN=ciba-mtls-client"
-	cibaCertificateHdr     = "X-Client-Certificate"
-	cibaScope              = consts.ScopeOpenID + " " + consts.ScopeOffline
-)
-
-var cibaClientCA, cibaClientCAKey = gen.MustCertificateAndKey(gen.CertificateOptions{Subject: pkix.Name{CommonName: "ciba-client-ca"}, IsCA: true})
-
 func TestCIBAPollFlow(t *testing.T) {
 	stores := []struct {
 		name string
@@ -144,7 +133,6 @@ func TestCIBAPollFlow(t *testing.T) {
 	}
 }
 
-// cibaMTLSClient is a poll mode CIBA client which authenticates with 'tls_client_auth'.
 type cibaMTLSClient struct {
 	*oauth2.DefaultMTLSClient
 }
@@ -276,7 +264,6 @@ func newCIBAFlow(t *testing.T, newStore func() (any, map[string]oauth2.Client), 
 			return
 		}
 
-		// The application resolves the end user from the hint.
 		session.Subject = request.GetRequestForm().Get(consts.FormParameterLoginHint)
 		session.Claims.Subject = session.Subject
 
@@ -345,7 +332,6 @@ func (f *cibaFlow) polled() (polled bool) {
 	return err == nil && request.GetPollID() != "" && !request.GetLastPolled().IsZero()
 }
 
-// authenticate makes a backchannel authentication request for the test subject and returns the 'auth_req_id'.
 func (f *cibaFlow) authenticate(t *testing.T, clientID string, opts *cibaRequestOptions) (id string) {
 	t.Helper()
 
@@ -358,7 +344,6 @@ func (f *cibaFlow) authenticate(t *testing.T, clientID string, opts *cibaRequest
 	return id
 }
 
-// backchannel makes a backchannel authentication request for the test subject and returns the response.
 func (f *cibaFlow) backchannel(t *testing.T, clientID string, opts *cibaRequestOptions) (status int, body map[string]any) {
 	t.Helper()
 
@@ -377,15 +362,12 @@ func (f *cibaFlow) backchannel(t *testing.T, clientID string, opts *cibaRequestO
 	return f.post(t, "/bc-authorize", clientID, form, opts)
 }
 
-// approve records the end user's approval of the latest backchannel authentication request, granting every scope.
 func (f *cibaFlow) approve(t *testing.T) {
 	t.Helper()
 
 	f.approveScopes(t, nil)
 }
 
-// approveScopes records the end user's approval of the latest backchannel authentication request, granting every
-// requested scope except those withheld.
 func (f *cibaFlow) approveScopes(t *testing.T, withheld []string) {
 	t.Helper()
 
@@ -434,7 +416,6 @@ func (f *cibaFlow) post(t *testing.T, path, clientID string, form url.Values, op
 
 	mtls := opts != nil && opts.certificate != nil
 
-	// A 'tls_client_auth' client identifies itself with the 'client_id' parameter.
 	if mtls {
 		form.Set(consts.FormParameterClientID, clientID)
 	}

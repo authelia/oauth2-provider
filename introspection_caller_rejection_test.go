@@ -36,7 +36,6 @@ func TestWriteIntrospectionErrorClassification(t *testing.T) {
 		{name: "ShouldReportMisconfiguration", err: errorsx.WithStack(ErrMisconfiguration), code: http.StatusInternalServerError, contains: `"error":"misconfiguration"`},
 		{name: "ShouldReportServerError", err: errorsx.WithStack(ErrServerError), code: http.StatusInternalServerError, contains: `"error":"server_error"`},
 		{name: "ShouldReportTooManyRequests", err: errorsx.WithStack(ErrTooManyRequests), code: http.StatusTooManyRequests, contains: `"error":"too_many_requests"`},
-		// RFC 7662 Section 2.3: an inactive or otherwise invalid token is not an error response.
 		{name: "ShouldAnswerInactiveForErrInactiveToken", err: errorsx.WithStack(ErrInactiveToken), code: http.StatusOK, contains: `{"active":false}`},
 		{name: "ShouldAnswerInactiveForErrNotFound", err: errorsx.WithStack(ErrNotFound), code: http.StatusOK, contains: `{"active":false}`},
 		{name: "ShouldAnswerInactiveForErrTokenSignatureMismatch", err: errorsx.WithStack(ErrTokenSignatureMismatch), code: http.StatusOK, contains: `{"active":false}`},
@@ -109,14 +108,12 @@ func TestIntrospectionBearerCallerRejection(t *testing.T) {
 	}{
 		{name: "ShouldAnswerARegisteredCaller", credential: "caller", code: http.StatusOK, contains: `"active":true`},
 		{name: "ShouldAnswerARegisteredCallerUsingTheFormBody", credential: "caller", transmission: "body", code: http.StatusOK, contains: `"active":true`},
-		// RFC 7662 Section 2.3: a bearer token which is invalid for the request is answered as described in RFC 6750 Section 3.
 		{name: "ShouldChallengeACredentialOfAnUnregisteredClient", credential: "caller", unregistered: true, code: http.StatusUnauthorized, challenge: failed, contains: `"error":"invalid_token"`},
 		{name: "ShouldChallengeACredentialOfAnUnregisteredClientInTheFormBody", credential: "caller", transmission: "body", unregistered: true, code: http.StatusUnauthorized, challenge: failed, contains: `"error":"invalid_token"`},
 		{name: "ShouldChallengeACredentialOfAClientNotPermitted", credential: "caller", enforce: true, code: http.StatusUnauthorized, challenge: failed, contains: `"error":"invalid_token"`},
 		{name: "ShouldChallengeAnUnknownCredentialInTheHeader", credential: "unknown", code: http.StatusUnauthorized, challenge: failed, contains: `"error":"invalid_token"`},
 		{name: "ShouldChallengeAnUnknownCredentialInTheFormBody", credential: "unknown", transmission: "body", code: http.StatusUnauthorized, challenge: failed, contains: `"error":"invalid_token"`},
 		{name: "ShouldChallengeAnExpiredCredentialInTheFormBody", credential: "expired", transmission: "body", code: http.StatusUnauthorized, challenge: failed, contains: `"error":"invalid_token"`},
-		// RFC 6750 Section 3.1.
 		{name: "ShouldChallengeWithoutErrorWhenNoCredentialIsPresented", transmission: "none", disabled: true, code: http.StatusUnauthorized, challenge: `Bearer`},
 		{name: "ShouldReportAnUnavailableClientStore", credential: "caller", lookup: errorsx.WithStack(ErrTemporarilyUnavailable), code: http.StatusServiceUnavailable, contains: `"error":"temporarily_unavailable"`},
 		{name: "ShouldReportAnUnavailableClientStoreForAFormBodyCredential", credential: "caller", transmission: "body", lookup: errorsx.WithStack(ErrTemporarilyUnavailable), code: http.StatusServiceUnavailable, contains: `"error":"temporarily_unavailable"`},
@@ -283,7 +280,6 @@ func TestIntrospectionClientAuthenticationFailure(t *testing.T) {
 		challenge string
 		contains  string
 	}{
-		// RFC 7662 Section 2.3: invalid client credentials are answered as described in RFC 6749 Section 5.2.
 		{name: "ShouldReportInvalidClient", failure: errorsx.WithStack(ErrInvalidClient), code: http.StatusUnauthorized, challenge: basic, contains: `"error":"invalid_client"`},
 		{name: "ShouldReportAnotherRejectionAsInvalidClient", failure: errorsx.WithStack(ErrAccessDenied), code: http.StatusUnauthorized, challenge: basic, contains: `"error":"invalid_client"`},
 		{name: "ShouldReportInvalidRequest", failure: errorsx.WithStack(ErrInvalidRequest), code: http.StatusBadRequest, contains: `"error":"invalid_request"`},
@@ -336,28 +332,11 @@ func TestIntrospectionClientAuthenticationMultipleMethods(t *testing.T) {
 
 	provider.WriteIntrospectionError(context.Background(), rw, nil, err)
 
-	// RFC 6749 Section 5.2: a request which "utilizes more than one mechanism for authenticating the client" is invalid_request.
 	assert.Equal(t, http.StatusBadRequest, rw.Code)
 	assert.Contains(t, rw.Body.String(), `"error":"invalid_request"`)
 	assert.Empty(t, rw.Header().Get(consts.HeaderWWWAuthenticate))
 }
 
-type failingClientAuthenticationStrategy struct {
-	err error
-}
-
-func (s *failingClientAuthenticationStrategy) AuthMethodsSupported(_ context.Context) (methods []string) {
-	return []string{consts.ClientAuthMethodClientSecretBasic}
-}
-
-func (s *failingClientAuthenticationStrategy) AuthenticateClient(_ context.Context, _ *http.Request, _ url.Values, _ EndpointClientAuthStrategy) (client Client, method string, err error) {
-	return nil, "", s.err
-}
-
-// The method checked against the introspection endpoint's permitted methods is the one which carried the credential.
-//
-// See: https://www.rfc-editor.org/rfc/rfc6750#section-2
-// See: https://www.rfc-editor.org/rfc/rfc9449#section-7.1
 func TestIntrospectionEndpointAuthMethodsFollowTheCredentialTransport(t *testing.T) {
 	const (
 		endpoint = "https://as.example.com/introspect"
@@ -472,4 +451,16 @@ func TestIntrospectionEndpointAuthMethodsFollowTheCredentialTransport(t *testing
 			}
 		})
 	}
+}
+
+type failingClientAuthenticationStrategy struct {
+	err error
+}
+
+func (s *failingClientAuthenticationStrategy) AuthMethodsSupported(_ context.Context) (methods []string) {
+	return []string{consts.ClientAuthMethodClientSecretBasic}
+}
+
+func (s *failingClientAuthenticationStrategy) AuthenticateClient(_ context.Context, _ *http.Request, _ url.Values, _ EndpointClientAuthStrategy) (client Client, method string, err error) {
+	return nil, "", s.err
 }

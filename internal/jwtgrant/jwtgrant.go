@@ -217,8 +217,6 @@ func CapExpiry(expires, grant time.Time, allowance time.Duration) (capped time.T
 	return expires
 }
 
-var errNoCandidateKey = errors.New("no candidate key matches the token header")
-
 func verifyWithKeys(token *josejwt.JSONWebToken, jwks *jose.JSONWebKeySet, header jose.Header) (claims josejwt.Claims, raw map[string]any, kid string, err error) {
 	if jwks == nil {
 		return claims, nil, "", errNoCandidateKey

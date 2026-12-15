@@ -17,27 +17,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-type decideFailingStorage struct {
-	ciba.Storage
-
-	err error
-}
-
-func (s decideFailingStorage) DecideCIBASession(_ context.Context, _ string, _ oauth2.BackChannelAuthenticationRequester) error {
-	return s.err
-}
-
-func newDecisionTestRequest(status oauth2.CIBAStatus) (request *oauth2.BackChannelAuthenticationRequest) {
-	request = oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID("request-id")
-	request.SetAuthRequestIDSignature("signature")
-	request.Client = &oauth2.DefaultClient{ID: "client"}
-	request.Session = &oauth2.DefaultSession{Subject: "john"}
-	request.SetStatus(status)
-
-	return request
-}
-
 func TestDecisionHandlerShouldRecordTheDecision(t *testing.T) {
 	stores := []struct {
 		name string
@@ -107,24 +86,6 @@ func TestDecisionHandlerShouldMapErrors(t *testing.T) {
 	}
 }
 
-func statusName(status oauth2.CIBAStatus) string {
-	switch status {
-	case oauth2.CIBAStatusApproved:
-		return "Approved"
-	case oauth2.CIBAStatusDenied:
-		return "Denied"
-	case oauth2.CIBAStatusFailed:
-		return "Failed"
-	default:
-		return "Pending"
-	}
-}
-
-// customDecisionTestRequest is a custom oauth2.BackChannelAuthenticationRequester.
-type customDecisionTestRequest struct {
-	*oauth2.BackChannelAuthenticationRequest
-}
-
 func TestDecisionHandlerShouldRejectACustomRequestWithAUserCode(t *testing.T) {
 	store := storage.NewMemoryStore()
 
@@ -145,4 +106,42 @@ func TestDecisionHandlerShouldRejectACustomRequestWithAUserCode(t *testing.T) {
 	decided.UserCode = ""
 
 	require.NoError(t, handler.HandleBackChannelAuthenticationDecision(t.Context(), &customDecisionTestRequest{decided}, &oauth2.BackChannelAuthenticationDecisionResult{}))
+}
+
+type decideFailingStorage struct {
+	ciba.Storage
+
+	err error
+}
+
+func (s decideFailingStorage) DecideCIBASession(_ context.Context, _ string, _ oauth2.BackChannelAuthenticationRequester) error {
+	return s.err
+}
+
+func newDecisionTestRequest(status oauth2.CIBAStatus) (request *oauth2.BackChannelAuthenticationRequest) {
+	request = oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID("request-id")
+	request.SetAuthRequestIDSignature("signature")
+	request.Client = &oauth2.DefaultClient{ID: "client"}
+	request.Session = &oauth2.DefaultSession{Subject: "john"}
+	request.SetStatus(status)
+
+	return request
+}
+
+func statusName(status oauth2.CIBAStatus) string {
+	switch status {
+	case oauth2.CIBAStatusApproved:
+		return "Approved"
+	case oauth2.CIBAStatusDenied:
+		return "Denied"
+	case oauth2.CIBAStatusFailed:
+		return "Failed"
+	default:
+		return "Pending"
+	}
+}
+
+type customDecisionTestRequest struct {
+	*oauth2.BackChannelAuthenticationRequest
 }

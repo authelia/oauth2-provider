@@ -188,7 +188,6 @@ func TestJWTProfileAccessTokenAuthenticationContext(t *testing.T) {
 				}
 			}
 
-			// RFC 9068 Section 2.2.1 and RFC 9470 Section 6.1.
 			assert.Equal(t, tc.expected, actual)
 		})
 	}

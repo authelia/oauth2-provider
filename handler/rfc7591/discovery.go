@@ -21,12 +21,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-const (
-	discoveredJWKSURILifespan        = time.Hour
-	discoveredJWKSURIFailureLifespan = time.Minute
-	discoveryTimeout                 = 10 * time.Second
-)
-
 // jwksURIDiscovery caches the outcome of each issuer's discovery, a failure briefly and a success for longer, and merges
 // concurrent lookups of the same issuer into one fetch.
 type jwksURIDiscovery struct {

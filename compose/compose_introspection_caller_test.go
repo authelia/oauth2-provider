@@ -22,14 +22,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	testIntrospectedClientID  = "app"
-	testIntrospectingClientID = "rs"
-	testIntrospectionEndpoint = "https://as.example.com/introspect"
-	testIntrospectionServed   = "https://rs-a.example.com"
-	testIntrospectionElsewise = "https://rs-b.example.com"
-)
-
 func TestIntrospectionCallerAuthorization(t *testing.T) {
 	testCases := []struct {
 		name          string
@@ -190,7 +182,6 @@ func TestIntrospectionCallerAuthorizationWithoutAClient(t *testing.T) {
 
 		provider := Compose(config, store, strategy, OAuth2TokenIntrospectionFactory)
 
-		// A credential issued without client authentication records a client without an ID.
 		credential := newIntrospectionTestToken(t, store, strategy, "caller", &oauth2.DefaultClient{}, []string{testIntrospectionEndpoint}, []string{consts.ScopeIntrospection})
 		token := newIntrospectionTestToken(t, store, strategy, "introspected", &oauth2.DefaultClient{ID: testIntrospectedClientID}, nil, nil)
 
@@ -239,4 +230,6 @@ func (c *introspectionTestClient) GetIntrospectionPermitted() bool { return c.pe
 
 func (c *introspectionTestClient) GetIntrospectionAudience() []string { return c.audience }
 
-var _ oauth2.IntrospectionClient = (*introspectionTestClient)(nil)
+var (
+	_ oauth2.IntrospectionClient = (*introspectionTestClient)(nil)
+)

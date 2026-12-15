@@ -26,7 +26,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// RFC 9700 Section 4.14.2: a public client's refresh token that is not sender-constrained is rotated.
 func TestRefreshRotatesAnUnboundPublicClientTokenThatTheRequestBinds(t *testing.T) {
 	stores := []struct {
 		name string

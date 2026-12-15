@@ -158,7 +158,6 @@ func TestDeviceCodeTokenRequestResourceAndAudience(t *testing.T) {
 			stored, err := store.GetRefreshTokenSession(t.Context(), strategy.RefreshTokenSignature(t.Context(), refresh), &oauth2.DefaultSession{})
 			require.NoError(t, err)
 
-			// RFC 8707 Section 2.2: a refresh token is bound to the full original grant.
 			assert.ElementsMatch(t, oauth2.Arguments{audienceA, audienceB}, stored.GetGrantedAudience())
 			assert.ElementsMatch(t, oauth2.Arguments{resourceA, resourceB}, stored.GetGrantedResource())
 		})

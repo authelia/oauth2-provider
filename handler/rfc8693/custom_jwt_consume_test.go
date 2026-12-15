@@ -412,7 +412,6 @@ func TestReplayedSingleUseTokenDoesNotConsumeTheOtherToken(t *testing.T) {
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.handle(t, first)))
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(f.populate(t, first, oauth2.NewAccessResponse())))
 
-				// RFC 8693 Section 2.2.2.
 				request := f.request(tc.form(fresh, replayed))
 				response := oauth2.NewAccessResponse()
 
@@ -919,11 +918,6 @@ func TestCustomJWTExpiration(t *testing.T) {
 		}
 	}
 }
-
-const (
-	customJWTConsumeGrantType    = "urn:spec:grant"
-	customJWTConsumeUnissuedType = "urn:spec:unissued"
-)
 
 func customJWTConsumeStores() []struct {
 	name     string

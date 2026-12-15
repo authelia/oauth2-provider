@@ -21,47 +21,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-var (
-	// cibaSignedRequestFormParameters are the parameters a signed authentication request keeps outside of the JWT: the
-	// request itself and the parameters of the client authentication method.
-	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1.1
-	cibaSignedRequestFormParameters = []string{
-		consts.FormParameterRequest,
-		consts.FormParameterClientID,
-		consts.FormParameterClientAssertion,
-		consts.FormParameterClientAssertionType,
-		consts.FormParameterClientSecret,
-	}
-
-	// cibaAuthenticationRequestParameters are the authentication request parameters this endpoint recognizes, which a
-	// signed authentication request must only include within the JWT.
-	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1.1
-	cibaAuthenticationRequestParameters = []string{
-		consts.FormParameterScope,
-		consts.FormParameterClientNotificationToken,
-		consts.FormParameterAuthenticationContextClassReferenceValues,
-		consts.FormParameterLoginHintToken,
-		consts.FormParameterIDTokenHint,
-		consts.FormParameterLoginHint,
-		consts.FormParameterBindingMessage,
-		consts.FormParameterUserCode,
-		consts.FormParameterRequestedExpiry,
-		consts.FormParameterRequestContext,
-		consts.FormParameterResource,
-		consts.FormParameterAudience,
-		consts.FormParameterAuthorizationDetails,
-		consts.FormParameterDPoPJKT,
-		consts.FormParameterNonce,
-		consts.FormParameterClaims,
-		consts.FormParameterGrantManagementAction,
-		consts.FormParameterGrantID,
-	}
-)
-
-const cibaSignedRequestJTIPrefix = "ciba-request:"
-
 // decodeBackChannelSignedRequest decodes a signed authentication request and returns its parameters and its raw
 // 'request_context'.
 //

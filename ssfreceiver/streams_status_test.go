@@ -18,66 +18,6 @@ import (
 	"authelia.com/provider/oauth2/ssfreceiver"
 )
 
-func testStreamStatus(status string, extra map[string]any) map[string]any {
-	members := map[string]any{"stream_id": testStreamID, "status": status}
-
-	for name, value := range extra {
-		if value == nil {
-			delete(members, name)
-		} else {
-			members[name] = value
-		}
-	}
-
-	return members
-}
-
-// testStatusCall is a read or an update of the status of the stream of a record.
-type testStatusCall struct {
-	name   string
-	method string
-	scope  string
-	call   func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (status *ssfreceiver.StreamStatus, err error)
-}
-
-func testStatusCalls() []testStatusCall {
-	return []testStatusCall{
-		{
-			name:   "Read",
-			method: http.MethodGet,
-			scope:  oauth2.ScopeSSFRead,
-			call: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (status *ssfreceiver.StreamStatus, err error) {
-				return receiver.ReadStreamStatus(ctx, issuer, testStreamID)
-			},
-		},
-		{
-			name:   "Update",
-			method: http.MethodPost,
-			scope:  oauth2.ScopeSSFManage,
-			call: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (status *ssfreceiver.StreamStatus, err error) {
-				return receiver.UpdateStreamStatus(ctx, issuer, testStreamID, oauth2.SSFStreamStatusDisabled, "requested")
-			},
-		},
-	}
-}
-
-// testFirstReadFailStore fails the first read of a stream record.
-type testFirstReadFailStore struct {
-	ssfreceiver.Storage
-
-	read bool
-}
-
-func (s *testFirstReadFailStore) GetSSFReceiverStream(ctx context.Context, issuer, streamID string) (record *ssfreceiver.StreamRecord, err error) {
-	if !s.read {
-		s.read = true
-
-		return nil, errors.New("the store is unavailable")
-	}
-
-	return s.Storage.GetSSFReceiverStream(ctx, issuer, streamID)
-}
-
 func TestReceiverReadStreamStatus(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -102,10 +42,8 @@ func TestReceiverReadStreamStatus(t *testing.T) {
 				assert.Equal(t, "Bearer "+testStreamToken, call.authorization)
 				assert.Empty(t, call.body)
 
-				// Profile Section 2.7.3: the 'ssf.read' scope allows Get Stream Status.
 				assert.Equal(t, []string{oauth2.ScopeSSFRead}, tx.requestedScopes())
 
-				// Without a record nothing is stored.
 				requireNoStreamRecords(t, receiver.Store, tx.URL)
 			})
 
@@ -136,7 +74,6 @@ func TestReceiverReadStreamStatus(t *testing.T) {
 						require.NoError(t, err)
 						assert.Equal(t, &ssfreceiver.StreamStatus{StreamID: testStreamID, Status: tc.status["status"].(string), Reason: tc.reason}, status)
 
-						// Only the status and its reason change.
 						record.Status, record.StatusReason = status.Status, tc.reason
 
 						requireStreamRecord(t, receiver.Store, record)
@@ -231,7 +168,6 @@ func TestReceiverReadStreamStatus(t *testing.T) {
 
 				call := tx.received()[0]
 
-				// SSF Section 8.1.1: a request which references the stream is activity, and nothing is stored.
 				assert.Equal(t, testStreamsPath, call.path)
 				assert.Equal(t, http.MethodGet, call.method)
 				assert.Equal(t, "stream_id="+testStreamID, call.query)
@@ -272,7 +208,6 @@ func TestReceiverReadStreamStatus(t *testing.T) {
 
 				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
 
-				// A stream updated event is stored while the request is made.
 				tx.on(func(w http.ResponseWriter, _ testStreamCall) {
 					assert.NoError(t, receiver.Store.UpdateSSFReceiverStreamStatus(context.Background(), tx.URL, testStreamID, oauth2.SSFStreamStatusDisabled, "event"))
 
@@ -339,7 +274,6 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 
 				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
 
-				// The status of the response is the one of the Transmitter, whatever was asked for.
 				tx.answer(http.StatusOK, testStreamStatus(oauth2.SSFStreamStatusPaused, map[string]any{"reason": "held"}))
 
 				status, err := receiver.UpdateStreamStatus(t.Context(), tx.URL, testStreamID, oauth2.SSFStreamStatusDisabled, "requested")
@@ -379,7 +313,6 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 
 				require.NoError(t, receiver.Store.CreateSSFReceiverStream(t.Context(), record))
 
-				// The body of a 202 is not the status of the stream.
 				tx.answer(http.StatusAccepted, testStreamStatus(oauth2.SSFStreamStatusDisabled, nil))
 
 				status, err := receiver.UpdateStreamStatus(t.Context(), tx.URL, testStreamID, oauth2.SSFStreamStatusDisabled, "requested")
@@ -424,7 +357,6 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 						require.ErrorIs(t, err, ssfreceiver.ErrStreamChangeApplied)
 						assert.Equal(t, 1, strings.Count(err.Error(), "ssfreceiver:"), err.Error())
 
-						// The Transmitter applied the update, so what was sent is stored, and nothing of the response is.
 						record.Status, record.StatusReason = oauth2.SSFStreamStatusDisabled, "requested"
 
 						requireStreamRecord(t, receiver.Store, record)
@@ -452,7 +384,6 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 
 						require.Len(t, tx.received(), 1)
 
-						// The 200 means the Transmitter applied the update, so what was sent is stored.
 						record.Status, record.StatusReason = oauth2.SSFStreamStatusDisabled, "requested"
 
 						requireStreamRecord(t, receiver.Store, record)
@@ -475,7 +406,6 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 
 				status, err := receiver.UpdateStreamStatus(t.Context(), tx.URL, testStreamID, oauth2.SSFStreamStatusDisabled, "requested")
 
-				// The Transmitter may have applied the update.
 				assert.Nil(t, status)
 				require.ErrorIs(t, err, ssfreceiver.ErrTransmitterUnconfirmed)
 				assert.NotErrorIs(t, err, ssfreceiver.ErrStreamChangeApplied)
@@ -528,7 +458,6 @@ func TestReceiverUpdateStreamStatus(t *testing.T) {
 	}
 }
 
-// TestReceiverStreamStatus has what a read and an update of the status share.
 func TestReceiverStreamStatus(t *testing.T) {
 	for _, st := range testStores() {
 		for _, sc := range testStatusCalls() {
@@ -588,7 +517,6 @@ func TestReceiverStreamStatus(t *testing.T) {
 							assert.Nil(t, status)
 							require.ErrorIs(t, err, ssfreceiver.ErrStreamStatus)
 
-							// A read which is refused changed nothing at the Transmitter, and stores nothing.
 							assert.Equal(t, sc.method == http.MethodPost, errors.Is(err, ssfreceiver.ErrStreamChangeApplied))
 
 							if sc.method == http.MethodGet {
@@ -663,4 +591,62 @@ func TestReceiverStreamStatus(t *testing.T) {
 			})
 		}
 	}
+}
+
+func testStreamStatus(status string, extra map[string]any) map[string]any {
+	members := map[string]any{"stream_id": testStreamID, "status": status}
+
+	for name, value := range extra {
+		if value == nil {
+			delete(members, name)
+		} else {
+			members[name] = value
+		}
+	}
+
+	return members
+}
+
+type testStatusCall struct {
+	name   string
+	method string
+	scope  string
+	call   func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (status *ssfreceiver.StreamStatus, err error)
+}
+
+func testStatusCalls() []testStatusCall {
+	return []testStatusCall{
+		{
+			name:   "Read",
+			method: http.MethodGet,
+			scope:  oauth2.ScopeSSFRead,
+			call: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (status *ssfreceiver.StreamStatus, err error) {
+				return receiver.ReadStreamStatus(ctx, issuer, testStreamID)
+			},
+		},
+		{
+			name:   "Update",
+			method: http.MethodPost,
+			scope:  oauth2.ScopeSSFManage,
+			call: func(ctx context.Context, receiver *ssfreceiver.Receiver, issuer string) (status *ssfreceiver.StreamStatus, err error) {
+				return receiver.UpdateStreamStatus(ctx, issuer, testStreamID, oauth2.SSFStreamStatusDisabled, "requested")
+			},
+		},
+	}
+}
+
+type testFirstReadFailStore struct {
+	ssfreceiver.Storage
+
+	read bool
+}
+
+func (s *testFirstReadFailStore) GetSSFReceiverStream(ctx context.Context, issuer, streamID string) (record *ssfreceiver.StreamRecord, err error) {
+	if !s.read {
+		s.read = true
+
+		return nil, errors.New("the store is unavailable")
+	}
+
+	return s.Storage.GetSSFReceiverStream(ctx, issuer, streamID)
 }

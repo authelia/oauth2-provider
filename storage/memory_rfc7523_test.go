@@ -122,8 +122,6 @@ func TestMemoryStoreRFC7523(t *testing.T) {
 	}
 }
 
-const rfc7523TestIssuer = "https://as.a.example/grants"
-
 func rfc7523TestTrustedIssuer() oauth2.RFC7523TrustedIssuer {
 	return oauth2.RFC7523TrustedIssuer{
 		Issuer:         rfc7523TestIssuer,

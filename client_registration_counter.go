@@ -6,12 +6,7 @@ package oauth2
 
 import (
 	"context"
-	"errors"
 )
-
-// ErrClientRegistrationLimitReached is returned by ClientRegistrationCounterStorage.ReserveClientRegistration when the
-// count for the key already equals the maximum.
-var ErrClientRegistrationLimitReached = errors.New("client registration limit reached")
 
 // ClientRegistrationCounterStorage is an optional storage interface which counts the clients registered per creation
 // token key, so a registration policy can cap how many clients one token creates. Entries are keyed per creation token

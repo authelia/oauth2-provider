@@ -23,11 +23,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	subjectIdentifierNameIDFormat = "nameid_format"
-	nameIDFormatTransient         = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
-)
-
 // IssueHandler issues an Identity Assertion JWT Authorization Grant for an RFC 8693 token exchange whose
 // 'requested_token_type' is 'urn:ietf:params:oauth:token-type:id-jag'. It MUST be registered after the
 // rfc8693.TokenExchangeGrantHandler and before the rfc8693.ActorTokenValidationHandler.
@@ -555,11 +550,6 @@ func (h *IssueHandler) RFC8693TokenTypesSupported(ctx context.Context) (types []
 	})
 }
 
-var (
-	_ oauth2.TokenEndpointHandler                     = (*IssueHandler)(nil)
-	_ oauth2.AuthorizationDetailsTokenEndpointHandler = (*IssueHandler)(nil)
-)
-
 // SigningAlgValuesSupported returns the JWS algorithms the handler can sign an ID-JAG with.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-7.1
@@ -580,6 +570,8 @@ func (h *IssueHandler) IdentityChainingRequestedTokenTypesSupported(ctx context.
 }
 
 var (
-	_ oauth2.IDJAGIssuingHandler     = (*IssueHandler)(nil)
-	_ oauth2.IdentityChainingHandler = (*IssueHandler)(nil)
+	_ oauth2.TokenEndpointHandler                     = (*IssueHandler)(nil)
+	_ oauth2.AuthorizationDetailsTokenEndpointHandler = (*IssueHandler)(nil)
+	_ oauth2.IDJAGIssuingHandler                      = (*IssueHandler)(nil)
+	_ oauth2.IdentityChainingHandler                  = (*IssueHandler)(nil)
 )

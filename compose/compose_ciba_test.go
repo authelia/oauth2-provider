@@ -29,16 +29,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-func newCIBATestStrategy(config *oauth2.Config) *CommonStrategy {
-	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
-
-	return &CommonStrategy{
-		CoreStrategy:               NewOAuth2HMACStrategy(config),
-		OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(nil, strategy, config),
-		Strategy:                   strategy,
-	}
-}
-
 func TestComposeCIBAFactories(t *testing.T) {
 	config := &oauth2.Config{GlobalSecret: []byte("some-cool-secret-that-is-32bytes")}
 
@@ -283,4 +273,14 @@ func TestComposeCIBAFactoriesServeThePollFlow(t *testing.T) {
 
 	assert.NotEmpty(t, token.GetAccessToken())
 	assert.NotEmpty(t, token.GetExtra(consts.AccessResponseIDToken))
+}
+
+func newCIBATestStrategy(config *oauth2.Config) *CommonStrategy {
+	strategy := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}
+
+	return &CommonStrategy{
+		CoreStrategy:               NewOAuth2HMACStrategy(config),
+		OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(nil, strategy, config),
+		Strategy:                   strategy,
+	}
 }

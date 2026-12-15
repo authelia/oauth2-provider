@@ -206,7 +206,6 @@ func TestNewAuthorizeResponseRecordsAuthenticationContextRequirements(t *testing
 	_, err := provider.NewAuthorizeResponse(context.Background(), request, session)
 	require.NoError(t, err)
 
-	// RFC 9470 Section 5.
 	assert.Equal(t, []string{consts.ClaimAuthenticationContextClassReference, consts.ClaimAuthenticationTime}, session.requested)
 }
 
@@ -223,7 +222,6 @@ func TestNewRFC8628UserAuthorizeResponseRecordsAuthenticationContextRequirements
 	_, err := provider.NewRFC8628UserAuthorizeResponse(context.Background(), request, session)
 	require.NoError(t, err)
 
-	// RFC 9470 Section 5.
 	assert.Equal(t, []string{consts.ClaimAuthenticationTime}, session.requested)
 }
 

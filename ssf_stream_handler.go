@@ -27,10 +27,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const ssfStreamAllowedMethods = http.MethodGet + ", " + http.MethodPost + ", " + http.MethodPut + ", " + http.MethodPatch + ", " + http.MethodDelete
-
-const ssfStreamQueryStreamID = "stream_id"
-
 // SSFStreamRequester is a validated and authorized request to the SSF stream configuration endpoint.
 type SSFStreamRequester interface {
 	// GetMethod returns the HTTP method of the request.

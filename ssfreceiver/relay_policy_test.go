@@ -16,29 +16,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// riscSessionsRevoked is the deprecated RISC sessions revoked event type, which is received as a raw event.
-const riscSessionsRevoked = "https://schemas.openid.net/secevent/risc/event-type/sessions-revoked"
-
-// testRelayCommon returns the common claims of an upstream event, reasons included.
-func testRelayCommon() jwt.SecurityEventCommon {
-	return jwt.SecurityEventCommon{
-		EventTimestamp:   1615304991,
-		InitiatingEntity: jwt.SecurityEventInitiatingEntityPolicy,
-		ReasonAdmin:      map[string]string{"en": "Upstream policy 7 violated by an operator"},
-		ReasonUser:       map[string]string{"en": "Contact the upstream help desk"},
-	}
-}
-
-// testRelayJSON returns the event as the object placed in the 'events' claim.
-func testRelayJSON(t *testing.T, event jwt.SecurityEvent) string {
-	t.Helper()
-
-	data, err := json.Marshal(event)
-	require.NoError(t, err)
-
-	return string(data)
-}
-
 func TestSanitizeRelayEvent(t *testing.T) {
 	replacement := map[string]string{"en": "Relayed by the authorization server"}
 
@@ -273,7 +250,6 @@ func TestSanitizeRelayEvent(t *testing.T) {
 		assert.Equal(t, testRelayCommon(), have.SecurityEventCommon)
 	})
 
-	// Every registered event type either has a rule or is refused, never passed through unsanitised.
 	t.Run("ShouldCoverEveryRegisteredEventType", func(t *testing.T) {
 		payloads := map[string]map[string]any{
 			jwt.SecurityEventTypeCAEPSessionRevoked:         {},
@@ -551,4 +527,22 @@ func TestRelayPolicyDecide(t *testing.T) {
 		assert.False(t, relay)
 		assert.Nil(t, out)
 	})
+}
+
+func testRelayCommon() jwt.SecurityEventCommon {
+	return jwt.SecurityEventCommon{
+		EventTimestamp:   1615304991,
+		InitiatingEntity: jwt.SecurityEventInitiatingEntityPolicy,
+		ReasonAdmin:      map[string]string{"en": "Upstream policy 7 violated by an operator"},
+		ReasonUser:       map[string]string{"en": "Contact the upstream help desk"},
+	}
+}
+
+func testRelayJSON(t *testing.T, event jwt.SecurityEvent) string {
+	t.Helper()
+
+	data, err := json.Marshal(event)
+	require.NoError(t, err)
+
+	return string(data)
 }

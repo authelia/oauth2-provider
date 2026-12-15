@@ -20,39 +20,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	// DefaultTokenRetention is how long the 'jti' of a received SET is remembered when Config.TokenRetention is not
-	// positive, and the oldest 'iat' accepted when Config.MaxTokenAge is zero and Config.TokenRetention is not
-	// positive.
-	DefaultTokenRetention = 30 * 24 * time.Hour
-
-	// DefaultMaxTokenAhead is the furthest ahead of the clock of the Receiver an 'iat' is accepted when
-	// Config.MaxTokenAhead is zero.
-	DefaultMaxTokenAhead = 365 * 24 * time.Hour
-)
-
-// The descriptions of a SetError are fixed, and never hold a value of the SET.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8935#section-2.4
-var (
-	errSetNotCompact       = &SetError{Code: SetErrorInvalidRequest, Description: "The SET is not a compact serialized JWS or JWE."}
-	errSetMalformed        = &SetError{Code: SetErrorInvalidRequest, Description: "The SET could not be parsed."}
-	errSetNotDecrypted     = &SetError{Code: SetErrorInvalidRequest, Description: "The SET could not be decrypted, or does not nest a compact serialized JWS."}
-	errSetNotNested        = &SetError{Code: SetErrorInvalidRequest, Description: "The encrypted SET does not nest a compact serialized JWS."}
-	errSetHeader           = &SetError{Code: SetErrorInvalidRequest, Description: "The SET does not have the 'secevent+jwt' type header, or is encrypted without the headers of a nested JWT."}
-	errSetClaims           = &SetError{Code: SetErrorInvalidRequest, Description: "The claims of the SET are not valid."}
-	errSetTooOld           = &SetError{Code: SetErrorInvalidRequest, Description: "The SET was issued too long ago."}
-	errSetTooFarAhead      = &SetError{Code: SetErrorInvalidRequest, Description: "The SET was issued too far ahead of the current time."}
-	errSetEvent            = &SetError{Code: SetErrorInvalidRequest, Description: "The event of the SET is not valid."}
-	errSetSigningAlgorithm = &SetError{Code: SetErrorInvalidKey, Description: "The signature algorithm of the SET is not allowed."}
-	errSetKeyAlgorithm     = &SetError{Code: SetErrorInvalidKey, Description: "The key management algorithm of the SET is not allowed."}
-	errSetSigningKey       = &SetError{Code: SetErrorInvalidKey, Description: "The Transmitter has no acceptable key for the signature of the SET."}
-	errSetDecryptionKey    = &SetError{Code: SetErrorInvalidKey, Description: "The SET is not encrypted to a key of the Receiver."}
-	errSetSignature        = &SetError{Code: SetErrorAuthenticationFailed, Description: "The signature of the SET is not valid."}
-	errSetIssuer           = &SetError{Code: SetErrorInvalidIssuer, Description: "The issuer of the SET is not the Transmitter of the stream."}
-	errSetAudience         = &SetError{Code: SetErrorInvalidAudience, Description: "The audience of the SET has no value of the audience of the stream."}
-)
-
 // reject returns a copy of the fixed error, so a caller can not change it.
 func reject(fixed *SetError) (event *ReceivedEvent, serr *SetError, err error) {
 	c := *fixed

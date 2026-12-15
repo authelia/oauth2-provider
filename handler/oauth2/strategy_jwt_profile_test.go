@@ -423,7 +423,6 @@ func TestSplitN(t *testing.T) {
 	assert.Len(t, split3, 3)
 }
 
-// RFC 9068 Section 2.2: the 'client_id' claim is REQUIRED.
 func TestGenerateJWTIncludesClientID(t *testing.T) {
 	config := &oauth2.Config{
 		EnforceJWTProfileAccessTokens: true,
@@ -531,7 +530,6 @@ func TestGenerateJWTDefaultsTheSigningAlgorithm(t *testing.T) {
 	assert.NoError(t, strategy.ValidateAccessToken(t.Context(), r, token))
 }
 
-// RFC 9068 Section 2.1: JWT access tokens MUST be signed.
 func TestGenerateJWTRefusesSigningAlgorithmNone(t *testing.T) {
 	jwks := &jose.JSONWebKeySet{
 		Keys: []jose.JSONWebKey{

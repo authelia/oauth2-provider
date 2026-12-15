@@ -22,66 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const ssfVerifyURL = "https://ssf.example.com/ssf/verify"
-
-type ssfVerifyRecorder struct {
-	calls   int
-	stream  *SSFStream
-	state   *string
-	failure error
-	onCall  func()
-}
-
-func (v *ssfVerifyRecorder) HandleSSFVerification(_ context.Context, stream *SSFStream, state *string) (err error) {
-	v.calls++
-	v.stream = stream
-	v.state = state
-
-	if v.onCall != nil {
-		v.onCall()
-	}
-
-	return v.failure
-}
-
-type ssfFailUpdateStore struct {
-	*ssfCountingStore
-}
-
-func (s *ssfFailUpdateStore) UpdateSSFStreamLastVerification(context.Context, string, string, time.Time) error {
-	return errors.New("update failed")
-}
-
-type ssfReadCountingStore struct {
-	*ssfCountingStore
-	gets int
-}
-
-func (s *ssfReadCountingStore) GetSSFStream(ctx context.Context, clientID, streamID string) (*SSFStream, error) {
-	s.gets++
-
-	return s.ssfCountingStore.GetSSFStream(ctx, clientID, streamID)
-}
-
-func (h *ssfHandlerHarness) doVerify(t *testing.T, client, method, contentType, body string) (rw *httptest.ResponseRecorder, err error) {
-	t.Helper()
-
-	r := httptest.NewRequest(method, ssfVerifyURL, strings.NewReader(body))
-	r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
-
-	if contentType != "" {
-		r.Header.Set(consts.HeaderContentType, contentType)
-	}
-
-	rw = httptest.NewRecorder()
-
-	if err = h.provider.HandleSSFVerificationRequest(context.Background(), r, &DefaultSession{}); err != nil {
-		h.provider.WriteSSFError(context.Background(), rw, r, err)
-	}
-
-	return rw, err
-}
-
 func TestSSFVerification(t *testing.T) {
 	newHarness := func(t *testing.T, interval time.Duration) (*ssfHandlerHarness, *ssfVerifyRecorder, string) {
 		t.Helper()
@@ -455,4 +395,62 @@ func TestNewSSFVerificationSubject(t *testing.T) {
 
 	_, err = NewSSFVerificationSubject("")
 	assert.Error(t, err)
+}
+
+type ssfVerifyRecorder struct {
+	calls   int
+	stream  *SSFStream
+	state   *string
+	failure error
+	onCall  func()
+}
+
+func (v *ssfVerifyRecorder) HandleSSFVerification(_ context.Context, stream *SSFStream, state *string) (err error) {
+	v.calls++
+	v.stream = stream
+	v.state = state
+
+	if v.onCall != nil {
+		v.onCall()
+	}
+
+	return v.failure
+}
+
+type ssfFailUpdateStore struct {
+	*ssfCountingStore
+}
+
+func (s *ssfFailUpdateStore) UpdateSSFStreamLastVerification(context.Context, string, string, time.Time) error {
+	return errors.New("update failed")
+}
+
+type ssfReadCountingStore struct {
+	*ssfCountingStore
+	gets int
+}
+
+func (s *ssfReadCountingStore) GetSSFStream(ctx context.Context, clientID, streamID string) (*SSFStream, error) {
+	s.gets++
+
+	return s.ssfCountingStore.GetSSFStream(ctx, clientID, streamID)
+}
+
+func (h *ssfHandlerHarness) doVerify(t *testing.T, client, method, contentType, body string) (rw *httptest.ResponseRecorder, err error) {
+	t.Helper()
+
+	r := httptest.NewRequest(method, ssfVerifyURL, strings.NewReader(body))
+	r.Header.Set(consts.HeaderAuthorization, "Bearer tok-"+client)
+
+	if contentType != "" {
+		r.Header.Set(consts.HeaderContentType, contentType)
+	}
+
+	rw = httptest.NewRecorder()
+
+	if err = h.provider.HandleSSFVerificationRequest(context.Background(), r, &DefaultSession{}); err != nil {
+		h.provider.WriteSSFError(context.Background(), rw, r, err)
+	}
+
+	return rw, err
 }

@@ -711,7 +711,6 @@ func TestAuthenticateClientSelfSignedMTLS(t *testing.T) {
 		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
 	})
 
-	// RFC 7517 Section 4.7: only the first 'x5c' certificate holds the key; the rest certify it.
 	t.Run("ShouldRejectACertificateAfterTheFirstInX5C", func(t *testing.T) {
 		chained := &DefaultMTLSClient{
 			DefaultJARClient: &DefaultJARClient{

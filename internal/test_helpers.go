@@ -18,31 +18,12 @@ import (
 	"golang.org/x/net/html"
 	xoauth2 "golang.org/x/oauth2"
 
-	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
 func ptr(d time.Duration) *time.Duration {
 	return &d
-}
-
-// TestLifespans is a client lifespan configuration with a distinct value for each lifespan.
-var TestLifespans = oauth2.ClientLifespanConfig{
-	AuthorizationCodeGrantAccessTokenLifespan:  ptr(31 * time.Hour),
-	AuthorizationCodeGrantIDTokenLifespan:      ptr(32 * time.Hour),
-	AuthorizationCodeGrantRefreshTokenLifespan: ptr(33 * time.Hour),
-	ClientCredentialsGrantAccessTokenLifespan:  ptr(34 * time.Hour),
-	ImplicitGrantAccessTokenLifespan:           ptr(35 * time.Hour),
-	ImplicitGrantIDTokenLifespan:               ptr(36 * time.Hour),
-	JwtBearerGrantAccessTokenLifespan:          ptr(37 * time.Hour),
-	PasswordGrantAccessTokenLifespan:           ptr(38 * time.Hour),
-	PasswordGrantRefreshTokenLifespan:          ptr(39 * time.Hour),
-	RefreshTokenGrantIDTokenLifespan:           ptr(40 * time.Hour),
-	RefreshTokenGrantAccessTokenLifespan:       ptr(41 * time.Hour),
-	RefreshTokenGrantRefreshTokenLifespan:      ptr(42 * time.Hour),
-	TokenExchangeGrantAccessTokenLifespan:      ptr(43 * time.Hour),
-	TokenExchangeGrantRefreshTokenLifespan:     ptr(44 * time.Hour),
 }
 
 // RequireEqualDuration fails the test unless the durations differ by less than the precision.

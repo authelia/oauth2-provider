@@ -19,62 +19,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	testIssuer      = "https://tx.example.com"
-	testOtherIssuer = "https://other.example.com"
-	testPushURL     = "https://rx.example.com/push/1"
-)
-
-type testStore struct {
-	name string
-	new  func(clock func() time.Time) ssfreceiver.Storage
-}
-
-func testStores() []testStore {
-	return []testStore{
-		{
-			name: "MemoryStore",
-			new: func(clock func() time.Time) ssfreceiver.Storage {
-				s := storage.NewMemoryStore()
-				s.Clock = clock
-
-				return s
-			},
-		},
-		{
-			name: "HydratingMemoryStore",
-			new: func(clock func() time.Time) ssfreceiver.Storage {
-				s := storage.NewHydratingMemoryStore()
-				s.Clock = clock
-
-				return s
-			},
-		},
-	}
-}
-
-func newTestRecord(issuer, streamID, endpoint string) *ssfreceiver.StreamRecord {
-	return &ssfreceiver.StreamRecord{
-		Issuer:          issuer,
-		StreamID:        streamID,
-		Audience:        []string{"https://rx.example.com"},
-		Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: endpoint, AuthorizationHeader: "Bearer s"},
-		EventsRequested: []string{"a", "b"},
-		EventsDelivered: []string{"a"},
-		Status:          oauth2.SSFStreamStatusEnabled,
-		State:           ssfreceiver.StreamRecordActive,
-	}
-}
-
-func mutateTestRecord(record *ssfreceiver.StreamRecord) {
-	record.Audience[0] = "mutated"
-	record.EventsRequested[0] = "mutated"
-	record.EventsDelivered[0] = "mutated"
-	record.Delivery.AuthorizationHeader = "mutated"
-	record.Status = oauth2.SSFStreamStatusDisabled
-	record.VerificationState = "mutated"
-}
-
 func TestStreamStorage(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
@@ -216,10 +160,8 @@ func TestStreamStorage(t *testing.T) {
 				assert.ErrorIs(t, s.CreateSSFReceiverStream(ctx, newTestRecord(testIssuer, "s1", "https://rx.example.com/push/2")), ssfreceiver.ErrStreamRecordConflict)
 				assert.ErrorIs(t, s.CreateSSFReceiverStream(ctx, newTestRecord(testOtherIssuer, "s9", testPushURL)), ssfreceiver.ErrStreamRecordConflict)
 
-				// The stream ID is unique per Transmitter only.
 				require.NoError(t, s.CreateSSFReceiverStream(ctx, newTestRecord(testOtherIssuer, "s1", "https://rx.example.com/push/2")))
 
-				// A poll record holds the Transmitter endpoint, which is not a push endpoint of this Receiver.
 				poll := newTestRecord(testIssuer, "s2", testPushURL)
 				poll.Delivery = oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPoll, EndpointURL: testPushURL}
 
@@ -241,7 +183,6 @@ func TestStreamStorage(t *testing.T) {
 
 				require.NoError(t, s.CreateSSFReceiverStream(ctx, pending))
 
-				// One pending record without a stream ID per Transmitter.
 				second := newTestRecord(testIssuer, "", "https://rx.example.com/push/2")
 				second.State = ssfreceiver.StreamRecordPending
 
@@ -336,14 +277,12 @@ func TestStreamStorage(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, expected, got)
 
-				// The record which is read shares no memory with the stored one.
 				got.PendingAuthorizationHeader = "mutated"
 
 				got, err = s.GetSSFReceiverStreamByPushEndpoint(ctx, testPushURL)
 				require.NoError(t, err)
 				assert.Equal(t, expected, got)
 
-				// An update of the record keeps the pending secret, whatever the record has.
 				for _, pending := range []string{"", "Bearer other"} {
 					update := newTestRecord(testIssuer, "s1", testPushURL)
 					update.Delivery.AuthorizationHeader = "Bearer n"
@@ -380,14 +319,12 @@ func TestStreamStorage(t *testing.T) {
 				require.NoError(t, s.SetSSFReceiverStreamVerificationState(ctx, testIssuer, "s1", "state", requested))
 				require.NoError(t, s.ConsumeSSFReceiverStreamVerificationState(ctx, testIssuer, "s1", "state", verified))
 
-				// A record built from a Transmitter response has no VerifiedAt.
 				require.NoError(t, s.UpdateSSFReceiverStream(ctx, testIssuer, "s1", newTestRecord(testIssuer, "s1", testPushURL)))
 
 				got, err := s.GetSSFReceiverStream(ctx, testIssuer, "s1")
 				require.NoError(t, err)
 				assert.Equal(t, verified, got.VerifiedAt)
 
-				// A verification the Receiver did not request sets only VerifiedAt.
 				require.NoError(t, s.SetSSFReceiverStreamVerificationState(ctx, testIssuer, "s1", "next", verified))
 				require.NoError(t, s.SetSSFReceiverStreamVerifiedAt(ctx, testIssuer, "s1", verified.Add(time.Minute)))
 
@@ -421,7 +358,6 @@ func TestStreamStorage(t *testing.T) {
 
 				require.NoError(t, s.CreateSSFReceiverStream(ctx, newTestRecord(testIssuer, "s1", testPushURL)))
 
-				// Nothing was requested.
 				assert.ErrorIs(t, s.ConsumeSSFReceiverStreamVerificationState(ctx, testIssuer, "s1", "", verified), ssfreceiver.ErrVerificationStateMismatch)
 
 				require.NoError(t, s.SetSSFReceiverStreamVerificationState(ctx, testIssuer, "s1", "state", requested))
@@ -578,4 +514,54 @@ func TestTokenStorage(t *testing.T) {
 			})
 		})
 	}
+}
+
+type testStore struct {
+	name string
+	new  func(clock func() time.Time) ssfreceiver.Storage
+}
+
+func testStores() []testStore {
+	return []testStore{
+		{
+			name: "MemoryStore",
+			new: func(clock func() time.Time) ssfreceiver.Storage {
+				s := storage.NewMemoryStore()
+				s.Clock = clock
+
+				return s
+			},
+		},
+		{
+			name: "HydratingMemoryStore",
+			new: func(clock func() time.Time) ssfreceiver.Storage {
+				s := storage.NewHydratingMemoryStore()
+				s.Clock = clock
+
+				return s
+			},
+		},
+	}
+}
+
+func newTestRecord(issuer, streamID, endpoint string) *ssfreceiver.StreamRecord {
+	return &ssfreceiver.StreamRecord{
+		Issuer:          issuer,
+		StreamID:        streamID,
+		Audience:        []string{"https://rx.example.com"},
+		Delivery:        oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush, EndpointURL: endpoint, AuthorizationHeader: "Bearer s"},
+		EventsRequested: []string{"a", "b"},
+		EventsDelivered: []string{"a"},
+		Status:          oauth2.SSFStreamStatusEnabled,
+		State:           ssfreceiver.StreamRecordActive,
+	}
+}
+
+func mutateTestRecord(record *ssfreceiver.StreamRecord) {
+	record.Audience[0] = "mutated"
+	record.EventsRequested[0] = "mutated"
+	record.EventsDelivered[0] = "mutated"
+	record.Delivery.AuthorizationHeader = "mutated"
+	record.Status = oauth2.SSFStreamStatusDisabled
+	record.VerificationState = "mutated"
 }

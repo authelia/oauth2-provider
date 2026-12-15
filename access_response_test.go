@@ -103,7 +103,6 @@ func TestAccessResponseSetScopes(t *testing.T) {
 			scopes:   Arguments{"openid", "profile", "email"},
 			expected: "openid profile email",
 		},
-		// RFC 6749 Section 3.3.
 		{
 			name:   "ShouldOmitEmptyScopes",
 			scopes: Arguments{},

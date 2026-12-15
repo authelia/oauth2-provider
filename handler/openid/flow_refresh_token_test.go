@@ -201,7 +201,6 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 			},
 		},
 		{
-			// OpenID Connect Core 1.0 Section 12.2.
 			name: "ShouldPassOmittingTheOriginalNonce",
 			areq: &oauth2.AccessRequest{
 				GrantTypes: []string{consts.GrantTypeRefreshToken},

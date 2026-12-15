@@ -273,7 +273,6 @@ func TestGrantMergeDoesNotGrantOpenIDWhenNotRequested(t *testing.T) {
 			id, ok := created.GetExtra(consts.AccessResponseGrantID).(string)
 			require.True(t, ok)
 
-			// The merged authorization does not request 'openid', so it is not an authentication request (Section 5.2).
 			merged := issue(url.Values{
 				consts.FormParameterScope:                 []string{"write"},
 				consts.FormParameterGrantManagementAction: []string{"merge"},
@@ -1139,7 +1138,6 @@ func TestGrantManagementPushMergeIssuesForTheTargetsOfTheRequest(t *testing.T) {
 					require.Len(t, notifier.notifications, 1)
 					assert.Contains(t, string(notifier.notifications[0].Body), `"error":"transaction_failed"`)
 
-					// The approval cannot be rolled back as the store is not transactional.
 					stored, err := provider.(*oauth2.Fosite).Store.(oauth2.CIBADecisionStorage).GetCIBASessionByRequestID(ctx, request.GetID(), openid.NewDefaultSession())
 					require.NoError(t, err)
 					assert.Equal(t, oauth2.CIBAStatusApproved, stored.GetStatus())
@@ -1159,53 +1157,6 @@ func TestGrantManagementPushMergeIssuesForTheTargetsOfTheRequest(t *testing.T) {
 			})
 		}
 	}
-}
-
-const (
-	grantManagementClientID     = "grant-client"
-	grantManagementClientSecret = "grant-client-secret"
-	grantManagementRedirectURI  = "https://client.example.com/cb"
-)
-
-var grantManagementClientKey = gen.MustRSAKey()
-
-type grantManagementRejectingBinder struct {
-	err error
-}
-
-func (b *grantManagementRejectingBinder) BindAccessRequest(context.Context, oauth2.AccessRequester) error {
-	return b.err
-}
-
-func (b *grantManagementRejectingBinder) PopulateBoundTokenEndpointResponse(context.Context, oauth2.AccessRequester, oauth2.AccessResponder) error {
-	return nil
-}
-
-type grantManagementFailingDecisionHandler struct {
-	err   error
-	calls int
-}
-
-func (h *grantManagementFailingDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, _ oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
-	h.calls++
-
-	return h.err
-}
-
-var grantManagementTestStores = []struct {
-	name string
-	new  func() (any, *storage.MemoryStore)
-}{
-	{"MemoryStore", func() (any, *storage.MemoryStore) {
-		store := storage.NewMemoryStore()
-
-		return store, store
-	}},
-	{"HydratingMemoryStore", func() (any, *storage.MemoryStore) {
-		store := storage.NewHydratingMemoryStore()
-
-		return store, store.MemoryStore
-	}},
 }
 
 func TestGrantMergeLimitsTheScopesOfAnAccessTokenToItsTargets(t *testing.T) {
@@ -1251,7 +1202,6 @@ func TestGrantMergeLimitsTheScopesOfAnAccessTokenToItsTargets(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, oauth2.Arguments{"offline_access", "read"}, requester.GetGrantedScopes())
 
-				// The refresh token stays bound to the whole grant.
 				refresh := grantManagementRefreshToken(t, merged)
 
 				for _, tc := range []struct{ target, scope string }{{b, "write offline_access"}, {a, "offline_access read"}} {
@@ -1312,7 +1262,6 @@ func TestGrantMergeRequiresATargetWhenNoScopeAppliesToAll(t *testing.T) {
 			_, err := flow.exchange(form)
 			require.ErrorIs(t, err, oauth2.ErrInvalidTarget)
 
-			// The refusal changes neither the code nor the grant.
 			grant, err := flow.memory.GetGrant(flow.ctx, grantID)
 			require.NoError(t, err)
 			assert.Equal(t, []string{first}, grant.RequestIDs())
@@ -1468,14 +1417,6 @@ func TestGrantMergeRetriedAfterAFailedAuthorizationKeepsTheTargets(t *testing.T)
 	}
 }
 
-type grantManagementFailingAuthorizeHandler struct {
-	oauth2.AuthorizeEndpointHandler
-}
-
-func (grantManagementFailingAuthorizeHandler) HandleAuthorizeEndpointRequest(context.Context, oauth2.AuthorizeRequester, oauth2.AuthorizeResponder) error {
-	return oauth2.ErrServerError
-}
-
 func TestGrantReplaceKeepsTheNewestApproval(t *testing.T) {
 	for _, sc := range grantManagementTestStores {
 		for _, newestFirst := range []bool{false, true} {
@@ -1526,6 +1467,37 @@ func TestGrantReplaceKeepsTheNewestApproval(t *testing.T) {
 			})
 		}
 	}
+}
+
+type grantManagementRejectingBinder struct {
+	err error
+}
+
+func (b *grantManagementRejectingBinder) BindAccessRequest(context.Context, oauth2.AccessRequester) error {
+	return b.err
+}
+
+func (b *grantManagementRejectingBinder) PopulateBoundTokenEndpointResponse(context.Context, oauth2.AccessRequester, oauth2.AccessResponder) error {
+	return nil
+}
+
+type grantManagementFailingDecisionHandler struct {
+	err   error
+	calls int
+}
+
+func (h *grantManagementFailingDecisionHandler) HandleBackChannelAuthenticationDecision(_ context.Context, _ oauth2.BackChannelAuthenticationRequester, _ *oauth2.BackChannelAuthenticationDecisionResult) error {
+	h.calls++
+
+	return h.err
+}
+
+type grantManagementFailingAuthorizeHandler struct {
+	oauth2.AuthorizeEndpointHandler
+}
+
+func (grantManagementFailingAuthorizeHandler) HandleAuthorizeEndpointRequest(context.Context, oauth2.AuthorizeRequester, oauth2.AuthorizeResponder) error {
+	return oauth2.ErrServerError
 }
 
 type grantManagementFlow struct {

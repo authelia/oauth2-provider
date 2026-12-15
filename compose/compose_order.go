@@ -22,9 +22,6 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc9449"
 )
 
-// ErrHandlerOrder is wrapped by every error ValidateHandlerOrder returns.
-var ErrHandlerOrder = errors.New("oauth2: handlers are registered in an order which does not work")
-
 // ValidateHandlerOrder returns an error for every handler in config which is registered in an order it does not work
 // in, each wrapping ErrHandlerOrder, or nil when there is none. Compose calls it and panics on an error, so a
 // configuration built with Compose and the factories in this package is always checked. A configuration which sets

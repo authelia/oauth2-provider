@@ -13,43 +13,12 @@ import (
 	"net/mail"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	jjson "authelia.com/provider/jose/json"
 )
-
-const (
-	// SubjectIdentifierFormatEmail is the subject identifier format for an email address.
-	SubjectIdentifierFormatEmail = "email"
-	// SubjectIdentifierFormatIssuerSubject is the subject identifier format for an issuer and subject pair.
-	SubjectIdentifierFormatIssuerSubject = "iss_sub"
-	// SubjectIdentifierFormatOpaque is the subject identifier format for an opaque identifier.
-	SubjectIdentifierFormatOpaque = "opaque"
-	// SubjectIdentifierFormatPhoneNumber is the subject identifier format for a phone number.
-	SubjectIdentifierFormatPhoneNumber = "phone_number"
-	// SubjectIdentifierFormatAccount is the subject identifier format for an account URI.
-	SubjectIdentifierFormatAccount = "account"
-	// SubjectIdentifierFormatDID is the subject identifier format for a decentralized identifier.
-	SubjectIdentifierFormatDID = "did"
-	// SubjectIdentifierFormatURI is the subject identifier format for a URI.
-	SubjectIdentifierFormatURI = "uri"
-	// SubjectIdentifierFormatAliases is the subject identifier format for a list of aliases.
-	SubjectIdentifierFormatAliases = "aliases"
-	// SubjectIdentifierFormatComplex is the subject identifier format for a complex identifier.
-	SubjectIdentifierFormatComplex = "complex"
-	// SubjectIdentifierFormatJWTID is the subject identifier format for a JWT identifier.
-	SubjectIdentifierFormatJWTID = "jwt_id"
-	// SubjectIdentifierFormatSAMLAssertionID is the subject identifier format for a SAML assertion identifier.
-	SubjectIdentifierFormatSAMLAssertionID = "saml_assertion_id"
-	// SubjectIdentifierFormatIPAddresses is the subject identifier format for a list of IP addresses.
-	SubjectIdentifierFormatIPAddresses = "ip-addresses"
-)
-
-// ErrInvalidSubjectIdentifier is returned for a subject identifier that is missing a required member.
-var ErrInvalidSubjectIdentifier = errors.New("invalid subject identifier")
 
 // SubjectIdentifierComplexMembers are the members of a complex subject (SSF 1.0 §3.3). At least one is required. Every
 // member describes the same subject, and together they refer to exactly one (SSF 1.0 §3.3.1).
@@ -388,14 +357,6 @@ func subjectMember(format, member, value, rule string, valid func(value string) 
 	return nil
 }
 
-const (
-	subjectIdentifierMemberFormat      = "format"
-	subjectIdentifierMemberIdentifiers = "identifiers"
-
-	subjectRuleStringOrURI = "a string without a ':' or a URI"
-	subjectRuleURI         = "a URI"
-)
-
 // Validate checks the members required by the format and their values (RFC 9493 §3.2, SSF 1.0 §3.3 and §3.5).
 func (s *SubjectIdentifier) Validate() (err error) {
 	return s.validate(false)
@@ -572,20 +533,6 @@ func (s *SubjectIdentifier) validateIPAddresses() (err error) {
 
 	return nil
 }
-
-const (
-	uriPathChar  = `(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})`
-	uriIPLiteral = `\[(?:[0-9A-Fa-f:.]+(?:%25(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)?|[vV][0-9A-Fa-f]+\.[A-Za-z0-9._~!$&'()*+,;=:-]+)\]`
-	uriAuthority = `(?:(?:[A-Za-z0-9._~!$&'()*+,;=:-]|%[0-9A-Fa-f]{2})*@)?(?:` + uriIPLiteral + `|(?:[A-Za-z0-9._~!$&'()*+,;=-]|%[0-9A-Fa-f]{2})*)(?::[0-9]*)?`
-)
-
-var (
-	regexpSubjectPhoneNumber = regexp.MustCompile(`^\+[1-9][0-9]{1,14}$`)
-	regexpSubjectAccount     = regexp.MustCompile(`^(?i:acct):(?:[A-Za-z0-9._~!$&'()*+,;=-]|%[0-9A-Fa-f]{2})+@(?:(?:[A-Za-z0-9._~!$&'()*+,;=-]|%[0-9A-Fa-f]{2})+|\[[0-9A-Fa-f:.]+\])$`)
-	regexpSubjectDID         = regexp.MustCompile(`^did:[a-z0-9]+:(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*)?(?:\?(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?(?:#(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?$`)
-	regexpURIScheme          = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
-	regexpURIRemainder       = regexp.MustCompile(`^(?://` + uriAuthority + `(?:/` + uriPathChar + `*)*|/?(?:` + uriPathChar + `+(?:/` + uriPathChar + `*)*)?)(?:\?(?:` + uriPathChar + `|[/?])*)?(?:#(?:` + uriPathChar + `|[/?])*)?$`)
-)
 
 func isAddrSpec(value string) bool {
 	// RFC 5322 §3.4: an angle-addr is an addr-spec in angle brackets, and a name-addr has a display name before it.

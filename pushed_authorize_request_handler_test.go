@@ -26,7 +26,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#Terminology
 func TestNewPushedAuthorizeRequest(t *testing.T) {
 	redir, _ := url.Parse("https://foo.bar/cb")
 	specialCharRedir, _ := url.Parse("web+application://callback")

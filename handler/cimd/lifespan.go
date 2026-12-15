@@ -6,15 +6,10 @@ package cimd
 
 import (
 	"errors"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
-)
-
-const (
-	maxDeltaSeconds = uint64(math.MaxInt64 / time.Second)
 )
 
 type cachePolicy struct {

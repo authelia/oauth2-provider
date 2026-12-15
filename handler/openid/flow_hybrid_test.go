@@ -787,7 +787,6 @@ func TestHybrid_HandleAuthorizeEndpointRequestRequiresImplicitGrant(t *testing.T
 
 			response := oauth2.NewAuthorizeResponse()
 
-			// OpenID Connect Dynamic Client Registration 1.0 Section 2.
 			err := handler.HandleAuthorizeEndpointRequest(t.Context(), request, response)
 
 			if tc.err != nil {
@@ -856,29 +855,4 @@ func makeOpenIDConnectHybridHandler(minParameterEntropy int) OpenIDConnectHybrid
 		OpenIDConnectRequestValidator: NewOpenIDConnectRequestValidator(j.Strategy, config),
 		OpenIDConnectRequestStorage:   storage.NewMemoryStore(),
 	}
-}
-
-//nolint:unused
-type defaultSession struct {
-	Claims  *jwt.IDTokenClaims
-	Headers *jwt.Headers
-	*oauth2.DefaultSession
-}
-
-//nolint:unused
-func (s *defaultSession) IDTokenHeaders() *jwt.Headers {
-	if s.Headers == nil {
-		s.Headers = &jwt.Headers{}
-	}
-
-	return s.Headers
-}
-
-//nolint:unused
-func (s *defaultSession) IDTokenClaims() *jwt.IDTokenClaims {
-	if s.Claims == nil {
-		s.Claims = &jwt.IDTokenClaims{}
-	}
-
-	return s.Claims
 }

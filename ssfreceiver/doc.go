@@ -115,7 +115,10 @@
 //
 // Receiver.CreateStream stores a pending record under the issuer and the empty stream ID before the request, and
 // deletes it when the request fails. A process which ends in between leaves that record, which makes every later
-// create for the issuer fail with ErrStreamRecordConflict until the application deletes it through the store.
+// create for the issuer fail with ErrStreamRecordConflict until the application deletes it through the store. The
+// Transmitter may have created the stream before the process ended: find it with Receiver.ListStreams and remove it
+// with Receiver.DeleteStream before the next create, as a Transmitter which allows one stream refuses it with
+// ErrStreamConflict.
 //
 // A push to a pending record is answered with a 503, a verification event included, as the stream ID the SET is
 // checked against is not known yet. A Transmitter which delivers again verifies the stream once the record is

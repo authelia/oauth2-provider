@@ -310,6 +310,8 @@ func isMatchingRedirectURI(needle string, haystack []string, strategy URICompari
 }
 
 // RedirectURICustomComparisonClient is implemented by a client that selects its own redirect URI comparison strategy.
+// Redirect URIs are otherwise compared by exact string, which RFC 9700 Section 2.1 requires; see
+// OriginURIComparisonStrategy for one that does not meet it.
 type RedirectURICustomComparisonClient interface {
 	// GetRedirectURIComparisonStrategy returns the strategy which compares the redirect URIs of the client. A nil strategy
 	// selects BestPracticeURIComparisonStrategy.

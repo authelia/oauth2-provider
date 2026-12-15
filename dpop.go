@@ -39,6 +39,13 @@ func IsValidDPoPJWKThumbprint(jkt string) bool {
 // proxy, otherwise a client could influence the reconstructed htu scheme. Only the first element of a comma separated
 // value is used, which is the scheme of the hop closest to the client.
 //
+// The result is the DPoP 'htu' a proof is compared against, alongside the configured EndpointURLs, and the audience
+// required of a bearer credential at an endpoint with no configured audience or URL, including the RFC 7592 client
+// configuration endpoint when EndpointURLs.Registration is empty. Set EndpointURLs so audiences do not depend on the
+// request.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.13
+//
 // The path is taken in its escaped form. The decoded (*url.URL).Path would silently turn a percent-encoded delimiter
 // in the request target into a real one, so a request to '/token%3Fx=1' would reconstruct as '/token?x=1' and compare
 // equal to a proof bound to '/token' once the query is discarded.

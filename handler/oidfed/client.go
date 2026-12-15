@@ -1,0 +1,179 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oidfed
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+
+	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/handler/rfc7591"
+	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/reflection"
+	"authelia.com/provider/oauth2/token/jwt"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+// Client is a client registered through OpenID Federation.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12
+type Client struct {
+	*oauth2.DefaultRegisteredClient
+
+	// RegistrationType is oauth2.OpenIDFederationRegistrationTypeAutomatic or
+	// oauth2.OpenIDFederationRegistrationTypeExplicit.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12
+	RegistrationType string
+}
+
+// GetOpenIDFederationRegistrationType returns the registration type of the client.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12
+func (c *Client) GetOpenIDFederationRegistrationType() (registration string) {
+	return c.RegistrationType
+}
+
+// GetTokenExchangePermitted reports whether client is listed as permitted to exchange a token issued to this one. No
+// other client is permitted when the list is empty.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
+func (c *Client) GetTokenExchangePermitted(client oauth2.Client, _ oauth2.RFC8693TokenType) (allowed bool) {
+	return !reflection.IsNil(client) && slices.Contains(c.TokenExchangePermittedClientIDs, client.GetID())
+}
+
+// ClientStrategy builds the client of a registration.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12
+type ClientStrategy interface {
+	// NewClient returns the client of the registration. The client must implement oauth2.OpenIDFederationClient and
+	// report the registration type of the registration, must have the identifier registration.ID, must not be a public
+	// client, must not have the implicit grant type, and must not have a client secret or an authentication method
+	// other than the one of the registration when the registration type is automatic. The registration is a copy the
+	// client may retain.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
+	NewClient(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (client oauth2.Client, err error)
+}
+
+// DefaultClientStrategy is the ClientStrategy which builds a *Client.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12
+type DefaultClientStrategy struct{}
+
+// NewClient returns a *Client built from the registration with rfc7591.DefaultClientRegistrationStrategy. The client
+// has no secret.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
+func (DefaultClientStrategy) NewClient(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (client oauth2.Client, err error) {
+	if client, err = rfc7591.NewDefaultClientRegistrationStrategy().NewClient(ctx, registration.ID, nil, registration.Metadata); err != nil {
+		return nil, err
+	}
+
+	registered, ok := client.(*oauth2.DefaultRegisteredClient)
+	if !ok {
+		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The default client registration strategy returned a '%T' for the Federation Entity %q.", client, registration.ID))
+	}
+
+	registered.ClientIDIssuedAt = registration.RegisteredAt
+
+	if registered.AuthorizationDetailsTypes == nil {
+		registered.AuthorizationDetailsTypes = []string{}
+	}
+
+	return &Client{DefaultRegisteredClient: registered, RegistrationType: registration.RegistrationType}, nil
+}
+
+func (r *Resolver) bounded(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (cloned *oauth2.OpenIDFederationRegistration, err error) {
+	if registration.Metadata == nil {
+		return nil, errMetadata(nil, "The registration of the Federation Entity %q has no metadata.", registration.ID)
+	}
+
+	var data []byte
+
+	cloned = &oauth2.OpenIDFederationRegistration{}
+
+	if data, err = json.Marshal(registration); err == nil {
+		err = json.Unmarshal(data, cloned)
+	}
+
+	if err != nil {
+		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("The registration of the Federation Entity %q could not be copied: %s.", registration.ID, quote(err)))
+	}
+
+	if err = r.applyBounds(ctx, cloned.Metadata); err != nil {
+		return nil, err
+	}
+
+	if cloned.RegistrationType == oauth2.OpenIDFederationRegistrationTypeAutomatic {
+		if err = checkAuthMethods(cloned.Metadata, r.permittedAuthMethods(ctx)); err != nil {
+			return nil, err
+		}
+	}
+
+	return cloned, nil
+}
+
+func (r *Resolver) newClient(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (client oauth2.Client, err error) {
+	var cloned *oauth2.OpenIDFederationRegistration
+
+	if cloned, err = r.bounded(ctx, registration); err != nil {
+		return nil, err
+	}
+
+	// Without a value every authorization details type is permitted.
+	if cloned.Metadata.AuthorizationDetailsTypes == nil {
+		cloned.Metadata.AuthorizationDetailsTypes = []string{}
+	}
+
+	method := cloned.Metadata.TokenEndpointAuthMethod
+
+	if client, err = r.config.Strategy.NewClient(ctx, cloned); err != nil {
+		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The client strategy failed for the Federation Entity %q: %s.", registration.ID, quote(err)))
+	}
+
+	if fault := checkClient(client, registration, method); fault != "" {
+		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The client strategy returned a client for the Federation Entity %q which %s.", registration.ID, fault))
+	}
+
+	return client, nil
+}
+
+func checkClient(client oauth2.Client, registration *oauth2.OpenIDFederationRegistration, method string) (fault string) {
+	switch {
+	case reflection.IsNil(client):
+		return "is nil"
+	case client.GetID() != registration.ID:
+		return "has another identifier"
+	case jwt.OpenIDFederationRegistrationType(client) != registration.RegistrationType:
+		return "does not report its registration type"
+	case jwt.IsClientIDMetadataDocumentClient(client):
+		return "reports that it was resolved from a Client ID Metadata Document"
+	case client.IsPublic():
+		return "is a public client"
+	case client.GetGrantTypes().Has(consts.GrantTypeImplicit):
+		return "has the implicit grant type"
+	case registration.RegistrationType != oauth2.OpenIDFederationRegistrationTypeAutomatic:
+		return ""
+	case !reflection.IsNil(client.GetClientSecret()):
+		return "has a client secret"
+	}
+
+	if c, ok := client.(oauth2.RotatedClientSecretsClient); ok && len(c.GetRotatedClientSecrets()) != 0 {
+		return "has a rotated client secret"
+	}
+
+	if c, ok := client.(oauth2.AuthenticationMethodClient); !ok || c.GetTokenEndpointAuthMethod() != method {
+		return "has another token endpoint authentication method, or none"
+	}
+
+	return ""
+}
+
+var (
+	_ oauth2.OpenIDFederationClient = (*Client)(nil)
+	_ ClientStrategy                = DefaultClientStrategy{}
+)

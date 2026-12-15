@@ -1292,6 +1292,40 @@ func TestResolveOptions(t *testing.T) {
 		assert.Equal(t, 0, cache.gets)
 	})
 
+	t.Run("ShouldNotReadTheCacheForFreshStatements", func(t *testing.T) {
+		s := testNewSimple(t)
+		cache := &testCache{}
+
+		resolver := s.resolver(t, func(config *federation.ChainResolverConfig) { config.Cache = cache })
+
+		_, err := resolver.Resolve(t.Context(), testLeafID)
+		require.NoError(t, err)
+
+		old := cache.get(testIntermediateID, testLeafID)
+
+		s.f.SetNow(s.f.Now().Add(time.Second))
+
+		before, gets := s.f.Requests(""), cache.gets
+
+		chain, err := resolver.Resolve(t.Context(), testLeafID, federation.WithFreshStatements())
+		require.NoError(t, err)
+
+		assert.Equal(t, s.rp.Chain(testAnchorID), chain.Raw())
+		assert.Equal(t, 5, s.f.Requests("")-before)
+		assert.Equal(t, gets, cache.gets)
+		assert.NotEqual(t, old, cache.get(testIntermediateID, testLeafID))
+		assert.Equal(t, chain.Raw()[1], cache.get(testIntermediateID, testLeafID))
+
+		// One which can not be fetched is not taken from the cache either.
+		s.f.Fail(testAnchorHost, http.StatusServiceUnavailable)
+
+		_, err = resolver.ResolveAll(t.Context(), testLeafID, federation.WithFreshStatements())
+		testAssertError(t, err, federation.ErrTemporarilyUnavailable)
+
+		_, err = resolver.Resolve(t.Context(), testLeafID)
+		require.NoError(t, err)
+	})
+
 	t.Run("ShouldDiscoverWhenTrustChainIsRefused", func(t *testing.T) {
 		testCases := []struct {
 			name string
@@ -2489,6 +2523,97 @@ func TestResolveAttacks(t *testing.T) {
 		assert.Equal(t, s.rp.Chain(testAnchorID), chain.Raw())
 		assert.Equal(t, 10, s.f.Requests(""))
 	})
+}
+
+func TestChainResolverEntityConfiguration(t *testing.T) {
+	s := testNewSimple(t)
+
+	cache := &testCache{}
+
+	resolver := s.resolver(t, func(config *federation.ChainResolverConfig) { config.Cache = cache })
+
+	testCases := []struct {
+		name     string
+		resolver *federation.ChainResolver
+		id       string
+		status   int
+		requests int
+		err      *federation.Error
+	}{
+		{name: "ShouldReturnEntityConfiguration", resolver: resolver, id: testLeafID, requests: 1},
+		{name: "ShouldReportEntityConfigurationWhichIsNotPublished", resolver: resolver, id: testLeafID + "/none", requests: 1, err: federation.ErrNotFound},
+		{name: "ShouldReportEndpointWhichIsUnavailable", resolver: resolver, id: testLeafID, status: http.StatusServiceUnavailable, requests: 1, err: federation.ErrTemporarilyUnavailable},
+		{name: "ShouldRefuseIdentifierWithoutARequest", resolver: resolver, id: "http://" + testLeafHost, err: federation.ErrInvalidRequest},
+		{name: "ShouldRefuseResolverWhichIsNil", id: testLeafID, err: federation.ErrServerError},
+		{name: "ShouldRefuseResolverWhichWasNotMade", resolver: &federation.ChainResolver{}, id: testLeafID, err: federation.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			s.f.Fail(testLeafHost, tc.status)
+
+			defer s.f.Fail(testLeafHost, 0)
+
+			before := s.f.Requests("")
+
+			compact, err := tc.resolver.EntityConfiguration(t.Context(), tc.id)
+
+			assert.Equal(t, tc.requests, s.f.Requests("")-before)
+			assert.Empty(t, cache.keys())
+
+			if tc.err != nil {
+				testAssertError(t, err, tc.err)
+				assert.Empty(t, compact)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, s.rp.Configuration(), compact)
+		})
+	}
+
+	t.Run("ShouldReturnContextErrorWithoutACode", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		cancel()
+
+		_, err := resolver.EntityConfiguration(ctx, testLeafID)
+
+		var e *federation.Error
+
+		require.ErrorIs(t, err, context.Canceled)
+		assert.NotErrorAs(t, err, &e)
+	})
+
+	t.Run("ShouldReturnWhatTheEntityPublishesWithoutValidation", func(t *testing.T) {
+		s.f.Handle(testLeafHost, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, "a.b.c") }))
+
+		defer s.f.Handle(testLeafHost, nil)
+
+		compact, err := resolver.EntityConfiguration(t.Context(), testLeafID)
+		require.NoError(t, err)
+
+		assert.Equal(t, "a.b.c", compact)
+	})
+}
+
+func TestChainResolverOptions(t *testing.T) {
+	s := testNewSimple(t)
+
+	resolver := s.resolver(t, func(config *federation.ChainResolverConfig) { config.Options.ClockSkew = time.Minute })
+
+	opts := resolver.Options()
+
+	require.NotNil(t, opts)
+	assert.Equal(t, time.Minute, opts.ClockSkew)
+	assert.Equal(t, s.f.Now(), opts.Clock.Now())
+
+	opts.ClockSkew = time.Hour
+
+	assert.Equal(t, time.Minute, resolver.Options().ClockSkew)
+	assert.Equal(t, &federation.Options{}, s.resolver(t, func(config *federation.ChainResolverConfig) { config.Options = nil }).Options())
+	assert.Equal(t, &federation.Options{}, (*federation.ChainResolver)(nil).Options())
 }
 
 type testSimple struct {

@@ -31,6 +31,7 @@ type discovery struct {
 	anchors  []TrustAnchor
 	index    map[string]*TrustAnchor
 	all      bool
+	fresh    bool
 	supplied *string
 	kind     StatementKind
 
@@ -92,7 +93,7 @@ func (d *discovery) run() (chains []*TrustChain, err error) {
 		d.index[d.anchors[i].EntityID] = &d.anchors[i]
 	}
 
-	d.attempt(true)
+	d.attempt(!d.fresh)
 
 	if len(d.found) == 0 && d.hit && !d.halted() {
 		d.attempt(false)

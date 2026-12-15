@@ -357,6 +357,10 @@ func (c *introspectionSignedResponseAlgClient) IsClientIDMetadataDocumentClient(
 	return jwt.IsClientIDMetadataDocumentClient(c.IntrospectionClient)
 }
 
+func (c *introspectionSignedResponseAlgClient) GetOpenIDFederationRegistrationType() (registration string) {
+	return jwt.OpenIDFederationRegistrationType(c.IntrospectionClient)
+}
+
 func (c *introspectionSignedResponseAlgClient) GetClientSecretExpiresAt() (expires time.Time) {
 	if client, ok := c.IntrospectionClient.(jwt.ExpiringClientSecretClient); ok {
 		return client.GetClientSecretExpiresAt()

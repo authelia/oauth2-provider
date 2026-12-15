@@ -347,13 +347,23 @@ func decodeKeySourceFailure(err error) (failure error, ok bool) {
 // holds an RFC6749Error comes from retrieving the JSON Web Key Set of the client the JWT is encrypted to, and is
 // answered with its own error name and status, and a hint which names neither the location nor the reason, as both
 // are known only to the party which registered the location, keeping the failure as the cause and in the debug
-// information. Any other failure is returned as it is, which is answered as a server error.
+// information. The exceptions are ErrInvalidTrustChain, ErrInvalidTrustAnchor and ErrInvalidMetadata, which say
+// nothing about the request and are answered as a server error in the same way. Any other failure is returned as it
+// is, which is answered as a server error.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-8.9
 func ClientKeySetEncodeError(err error) error {
-	if _, ok := AsRFC6749Error(err); ok {
-		return errorsx.WithStack(errKeySourceFailure(err, hintClientKeySet))
+	rfc, ok := AsRFC6749Error(err)
+	if !ok {
+		return err
 	}
 
-	return err
+	switch rfc.ErrorField {
+	case errInvalidTrustChainName, errInvalidTrustAnchorName, errInvalidMetadataName:
+		rfc = ErrServerError
+	}
+
+	return errorsx.WithStack(errKeySourceFailureAs(rfc, err, hintClientKeySet))
 }
 
 // TransientKeySetFetchError reports whether an error of a jwt.JWKSFetcherStrategy is a transient failure to fetch the
@@ -369,8 +379,10 @@ func TransientKeySetFetchError(err error, hint string) (failure error, ok bool) 
 }
 
 func errKeySourceFailure(failure error, hint string) error {
-	rfc := ErrorToRFC6749Error(failure)
+	return errKeySourceFailureAs(ErrorToRFC6749Error(failure), failure, hint)
+}
 
+func errKeySourceFailureAs(rfc *RFC6749Error, failure error, hint string) error {
 	return (&RFC6749Error{ErrorField: rfc.ErrorField, DescriptionField: rfc.DescriptionField, CodeField: rfc.CodeField}).WithHint(hint).WithWrap(failure).WithDebugError(failure)
 }
 

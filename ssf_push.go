@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/go-retryablehttp"
 	"golang.org/x/net/http/httpguts"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -130,7 +131,7 @@ func (f *Fosite) PushSecurityEventToken(ctx context.Context, client Client, deli
 
 	var httpClient *http.Client
 
-	if httpClient, err = f.ssfPushHTTPClient(ctx, config); err != nil {
+	if httpClient, err = f.ssfPushHTTPClient(ctx, config, client); err != nil {
 		return SSFPushResult{Outcome: SSFPushRejected, Err: errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))}
 	}
 
@@ -309,14 +310,20 @@ func newSSFPushRequest(ctx context.Context, delivery SSFDelivery, token string) 
 	return request, nil
 }
 
-func (f *Fosite) ssfPushHTTPClient(ctx context.Context, config *SSFConfig) (client *http.Client, err error) {
-	base := config.HTTPClient
+func (f *Fosite) ssfPushHTTPClient(ctx context.Context, config *SSFConfig, receiver Client) (client *http.Client, err error) {
+	var base *retryablehttp.Client
 
-	if base == nil {
-		base = f.Config.GetHTTPClient(ctx)
+	if isOpenIDFederationFetchClient(ctx, f.Config, receiver) {
+		base, err = openIDFederationHTTPClient(ctx, f.Config)
+	} else {
+		if base = config.HTTPClient; base == nil {
+			base = f.Config.GetHTTPClient(ctx)
+		}
+
+		base, err = SpecialUseAddressGuardHTTPClient(ctx, f.Config, base)
 	}
 
-	if base, err = SpecialUseAddressGuardHTTPClient(ctx, f.Config, base); err != nil {
+	if err != nil {
 		return nil, err
 	}
 

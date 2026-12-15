@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"authelia.com/provider/oauth2/internal/jwkset"
 )
 
 // StatementSigning is what SignEntityStatement signs with an Entity Statement and which is not a field of it.
@@ -229,7 +231,7 @@ func keyVerifies(members map[string]json.RawMessage) (verifies bool) {
 			return false
 		}
 
-		return !slices.ContainsFunc(encryptionAlgorithmPrefixes, func(prefix string) bool { return strings.HasPrefix(alg, prefix) })
+		return !jwkset.IsEncryptionAlgorithm(alg)
 	}
 
 	return true

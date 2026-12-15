@@ -25,6 +25,9 @@ type AuthorizeRequest struct {
 	// responseModeRefused is set when the requested or default response mode is refused.
 	responseModeRefused bool
 
+	// clientReplaced is set when the client is the one of a registration which replaced the one the request began with.
+	clientReplaced bool
+
 	Request
 }
 

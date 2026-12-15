@@ -372,6 +372,9 @@ type Provider interface {
 	// is ErrServerError. The token is a JWE nesting the signed Security Event Token when the owner configures
 	// 'security_event_token_encrypted_response_alg', and a token that is not a JWE is then ErrServerError.
 	//
+	// An owner the store does not have is resolved through OpenID Federation when it is enabled, which can send requests
+	// to other servers, so ctx must then have a deadline.
+	//
 	// The following specs must be considered in any implementation of this method:
 	// * https://www.rfc-editor.org/rfc/rfc8417.html#section-2 (everything MUST be implemented)
 	// * https://www.rfc-editor.org/rfc/rfc8417.html#section-5.1 (everything MUST be implemented).

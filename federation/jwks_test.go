@@ -149,6 +149,65 @@ func TestDecodeJWKS(t *testing.T) {
 	})
 }
 
+func TestParseJWKS(t *testing.T) {
+	const now int64 = 1618410883
+
+	jwk := func(kid string, values map[string]any) map[string]any {
+		key := testJWK(t, testECKey(t, elliptic.P256()).Public(), kid)
+
+		maps.Copy(key, values)
+
+		return key
+	}
+
+	testCases := []struct {
+		name    string
+		keys    any
+		kids    []string
+		expires int64
+		err     *Error
+	}{
+		{"ShouldReturnKeysWhichDoNotExpire", []any{jwk("a", nil), jwk("", nil)}, []string{"a", ""}, 0, nil},
+		{"ShouldReturnEarliestExpiry", []any{jwk("a", map[string]any{"exp": now + 20}), jwk("b", map[string]any{"exp": now + 10})}, []string{"a", "b"}, now + 10, nil},
+		{"ShouldLeaveOutKeyWhichIsExpired", []any{jwk("a", nil), jwk("b", map[string]any{"exp": now})}, []string{"a"}, 0, nil},
+		{"ShouldReturnKeysWithAUse", []any{jwk("a", map[string]any{"use": "sig"}), jwk("b", map[string]any{"use": "enc"})}, []string{"a", "b"}, 0, nil},
+		{"ShouldRefuseEncryptionKeyBesideKeyWithoutAUse", []any{jwk("a", nil), jwk("b", map[string]any{"use": "enc"})}, nil, 0, ErrInvalidMetadata},
+		{"ShouldRefusePrivateKey", []any{testJWK(t, testECKey(t, elliptic.P256()), "a")}, nil, 0, ErrInvalidMetadata},
+		{"ShouldRefuseSetWithoutAKey", []any{}, nil, 0, ErrInvalidMetadata},
+		{"ShouldRefuseKeysWhichAreNotAnArray", "a", nil, 0, ErrInvalidMetadata},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{"keys": tc.keys})
+			require.NoError(t, err)
+
+			jwks, expires, err := ParseJWKS(raw, testOptions(now))
+
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				assert.Nil(t, jwks)
+				assert.True(t, expires.IsZero())
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, jwks.Keys, len(tc.kids))
+
+			for i, kid := range tc.kids {
+				assert.Equal(t, kid, jwks.Keys[i].KeyID)
+			}
+
+			if tc.expires == 0 {
+				assert.True(t, expires.IsZero())
+			} else {
+				assert.Equal(t, tc.expires, expires.Unix())
+			}
+		})
+	}
+}
+
 func TestSignedJWKS(t *testing.T) {
 	const (
 		entityID       = "https://example.org/op"

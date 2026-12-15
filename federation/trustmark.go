@@ -110,7 +110,8 @@ type TrustMarkValidator struct {
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.3
 	Chains *ChainResolver
 
-	// Status obtains the status of a Trust Mark which does not expire, and is optional.
+	// Status obtains the status of a Trust Mark which does not expire, and of every Trust Mark with
+	// AlwaysCheckStatus, and is optional.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.3
 	Status TrustMarkStatusClient
@@ -129,6 +130,13 @@ type TrustMarkValidator struct {
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-17.5
 	AcceptUnlistedTypes bool
+
+	// AlwaysCheckStatus asks Status for the status of a Trust Mark which has an 'exp' Claim as well, which is
+	// otherwise accepted until it expires: a Trust Mark is then accepted only while its issuer answers that it is
+	// 'active'. It has no effect without Status.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.4
+	AlwaysCheckStatus bool
 }
 
 // ParseTrustMark returns the Trust Mark of the JWS Compact Serialization, which is no larger than 65536 bytes. The
@@ -139,8 +147,8 @@ type TrustMarkValidator struct {
 // which uses the https or http scheme, and 'delegation' is absent or a string with a value. The signature is not
 // verified, the times are not compared with the current time, and the delegation is not validated: the contents are
 // not verified and MUST NOT be trusted. A Trust Mark which is refused is an ErrInvalidTrustChain, and an
-// Options.TrustMarkTypes which accepts the 'typ' of another JWT of this package, or the empty string, is an
-// ErrServerError.
+// Options.TrustMarkTypes which accepts the 'typ' of another JWT of this package, or a value which is not a media type
+// name that ends in '+jwt', is an ErrServerError.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-7.1
 func ParseTrustMark(compact string, opts *Options) (mark *TrustMark, err error) {
@@ -248,7 +256,8 @@ func WithTrustMarkClock(c clock.Clock) (option TrustMarkOption) {
 // rules of the 'trust_mark_issuers' and 'trust_mark_owners' Claims of both. That Entity Configuration is as old as
 // the StatementCache of Chains lets it be, which is until it expires: an issuer or the keys of an owner which the
 // Trust Anchor has removed are accepted until the Entity Configurations which name them have expired. When Status is
-// set and the Trust Mark has no 'exp' Claim, the status which the issuer returns is 'active'.
+// set and the Trust Mark has no 'exp' Claim, or AlwaysCheckStatus is set as well, the status which the issuer returns
+// is 'active'.
 //
 // The type of the Trust Mark is not compared with a type which the caller expects: the caller MUST decide by the Type
 // of the result, and never by the 'trust_mark_type' of the element of the 'trust_marks' Claim which held it.
@@ -380,7 +389,10 @@ func SignTrustMarkDelegation(ctx context.Context, owner Signer, ownerID, issuerI
 }
 
 // SignTrustMark returns the Trust Mark in the JWS Compact Serialization, with the given 'typ', which is
-// 'trust-mark+jwt' when it is empty and is never the 'typ' of another JWT of this package. The Trust Mark is one which
+// 'trust-mark+jwt' when it is empty. Another 'typ' is a media type name which ends in '+jwt', with or without a
+// top-level type, each name of at most 127 of the characters of a restricted name of RFC 6838, and is never the 'typ'
+// of another JWT of this package or of a JWT of OAuth 2.0 or OpenID Connect which this module issues or accepts, such
+// as 'at+jwt', 'logout+jwt' and 'dpop+jwt', with or without 'application/' and in any case. The Trust Mark is one which
 // ParseTrustMark accepts with that 'typ': it is refused otherwise, before it is signed, as is one without a time of
 // issue, one which expires no later than it is issued, one with an Extra Claim which the specification defines, one
 // with a delegation which is not a Trust Mark delegation for its issuer and its type or which expires no later than
@@ -392,34 +404,10 @@ func SignTrustMarkDelegation(ctx context.Context, owner Signer, ownerID, issuerI
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-7.1
 func SignTrustMark(ctx context.Context, signer Signer, mark *TrustMark, typ string, opts *Options) (compact string, err error) {
-	if mark == nil {
-		return "", ErrServerError.WithCause(errors.New("federation: the Trust Mark is nil"))
-	}
-
-	if typ == "" {
-		typ = TypeTrustMark
-	}
-
 	var claims map[string]any
 
-	if claims, err = mark.claims(); err != nil {
-		return "", ErrServerError.WithCause(err)
-	}
-
-	opts = opts.signing()
-
-	opts.TrustMarkTypes = map[string][]string{mark.Type: {typ}}
-
-	if err = checkTrustMarkTypes(opts); err != nil {
+	if claims, typ, opts, err = mark.checked(typ, opts); err != nil {
 		return "", err
-	}
-
-	if err = checkTrustMarkClaims(claims); err != nil {
-		return "", ErrServerError.WithCause(err)
-	}
-
-	if err = mark.delegated(opts); err != nil {
-		return "", ErrServerError.WithCause(err)
 	}
 
 	if compact, err = Sign(ctx, signer, typ, claims, nil); err != nil {
@@ -437,6 +425,108 @@ func SignTrustMark(ctx context.Context, signer Signer, mark *TrustMark, typ stri
 	}
 
 	return compact, nil
+}
+
+// CheckTrustMark returns an error unless SignTrustMark signs the Trust Mark with the given 'typ', by every check which
+// SignTrustMark makes before it signs: nothing is signed and no key is used. Every error is an ErrServerError.
+//
+// It is for an Entity which issues a Trust Mark, before it does. It does not validate a Trust Mark which was
+// received: it verifies no signature, compares no time and no Trust Anchor, and a Trust Mark which it accepts MUST NOT
+// be trusted for it. Only TrustMarkValidator.Validate validates one.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-7.1
+func CheckTrustMark(mark *TrustMark, typ string, opts *Options) (err error) {
+	_, _, _, err = mark.checked(typ, opts)
+
+	return err
+}
+
+// TrustMarkDelegation is the Claims of a Trust Mark delegation. The contents of a Trust Mark delegation which
+// ParseTrustMarkDelegation returns are not verified and MUST NOT be trusted.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-7.2.1
+type TrustMarkDelegation struct {
+	// Issuer is the value of 'iss', the Entity Identifier of the owner of the type of Trust Mark.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.2.1
+	Issuer string
+
+	// Subject is the value of 'sub', the Entity Identifier of the issuer which the issuance is delegated to.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.2.1
+	Subject string
+
+	// Type is the value of 'trust_mark_type', the identifier of the type of Trust Mark, which is compared as an exact
+	// string.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.2.1
+	Type string
+
+	// IssuedAt is the value of 'iat' in seconds since the epoch. A value with a fraction is rounded up.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.2.1
+	IssuedAt int64
+
+	// ExpiresAt is the value of 'exp' in seconds since the epoch, which is 0 for a delegation which does not expire.
+	// A value with a fraction is rounded down.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.2.1
+	ExpiresAt int64
+}
+
+// ParseTrustMarkDelegation returns the Trust Mark delegation of the JWS Compact Serialization, which is no larger
+// than 65536 bytes. The 'typ' header parameter is exactly 'trust-mark-delegation+jwt', the 'alg' header parameter is
+// in Options.Algorithms, and the 'kid' header parameter has a value. The Claims 'iss' and 'sub' are Entity
+// Identifiers, 'trust_mark_type' is a string with a value, 'iat' is a number, and 'exp' is absent or a number after
+// the epoch. The signature is not verified, which only TrustMarkValidator.Validate does with the keys of the owner in
+// the Entity Configuration of the Trust Anchor, and the times are not compared with the current time: the contents
+// are not verified and MUST NOT be trusted. A delegation which is refused is an ErrInvalidTrustChain.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-7.2.1
+// See: https://openid.net/specs/openid-federation-1_0.html#section-7.2.2
+func ParseTrustMarkDelegation(compact string, opts *Options) (delegation *TrustMarkDelegation, err error) {
+	var parsed *trustMarkDelegation
+
+	if err = opts.check(); err != nil {
+		return nil, err
+	}
+
+	if parsed, err = parseTrustMarkDelegation(compact, opts); err != nil {
+		return nil, err
+	}
+
+	delegation = &TrustMarkDelegation{Issuer: parsed.issuer, Subject: parsed.subject, Type: parsed.markType, IssuedAt: parsed.issued.ceil()}
+
+	if parsed.expires != nil {
+		delegation.ExpiresAt = parsed.expires.floor()
+	}
+
+	return delegation, nil
+}
+
+// UnverifiedTrustMarkIssuer returns the 'iss' Claim of a JWT of at most 65536 bytes, which is a string with a value.
+// Nothing of the JWT is verified, and it is not known to be a Trust Mark: the result is the Entity which the JWT
+// claims to be from, MUST NOT be trusted, and is only for a Trust Mark status endpoint to tell a JWT which it did not
+// issue, which it answers with the status code 404, before VerifyTrustMark. A JWT which is refused is an
+// ErrInvalidRequest.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-8.4.2
+func UnverifiedTrustMarkIssuer(compact string) (issuer string, err error) {
+	var claims map[string]json.RawMessage
+
+	if len(compact) > maxTrustMarkLength {
+		return "", ErrInvalidRequest.WithDescription("The Trust Mark is larger than %d bytes.", maxTrustMarkLength)
+	}
+
+	if claims, err = unverifiedTrustMarkClaims(compact); err != nil {
+		return "", ErrInvalidRequest.WithDescription("The Trust Mark is not a JWT in the JWS Compact Serialization whose payload is a JSON object.").WithCause(withoutCode(err))
+	}
+
+	if issuer, err = decodeString(claims[claimIssuer]); err != nil || issuer == "" {
+		return "", ErrInvalidRequest.WithDescription("The Trust Mark has no Claim '%s' which is a string with a value.", claimIssuer).WithCause(withoutCode(err))
+	}
+
+	return issuer, nil
 }
 
 const maxTrustMarkLength = int(DefaultMaxBodyBytes)
@@ -508,6 +598,42 @@ func (m *TrustMark) claims() (claims map[string]any, err error) {
 	return claims, nil
 }
 
+func (m *TrustMark) checked(typ string, opts *Options) (claims map[string]any, headerType string, signing *Options, err error) {
+	if m == nil {
+		return nil, "", nil, ErrServerError.WithCause(errors.New("federation: the Trust Mark is nil"))
+	}
+
+	if typ == "" {
+		typ = TypeTrustMark
+	}
+
+	if claims, err = m.claims(); err != nil {
+		return nil, "", nil, ErrServerError.WithCause(err)
+	}
+
+	signing = opts.signing()
+
+	signing.TrustMarkTypes = map[string][]string{m.Type: {typ}}
+
+	if err = checkTrustMarkTypes(signing); err != nil {
+		return nil, "", nil, err
+	}
+
+	if isTypeOf(typ, moduleTypes) {
+		return nil, "", nil, ErrServerError.WithCause(fmt.Errorf("federation: the 'typ' value %s of the Trust Mark is the 'typ' of a JWT of OAuth 2.0 or OpenID Connect", quoteName(typ)))
+	}
+
+	if err = checkTrustMarkClaims(claims); err != nil {
+		return nil, "", nil, ErrServerError.WithCause(err)
+	}
+
+	if err = m.delegated(signing); err != nil {
+		return nil, "", nil, ErrServerError.WithCause(err)
+	}
+
+	return claims, typ, signing, nil
+}
+
 func (m *TrustMark) delegated(opts *Options) (err error) {
 	if m.Delegation == "" {
 		return nil
@@ -564,13 +690,50 @@ func checkSigner(ctx context.Context, signer Signer, jws *parsedJWS) (err error)
 }
 
 func isOtherType(typ string) (other bool) {
+	return isTypeOf(typ, otherTypes)
+}
+
+func isTypeOf(typ string, types []string) (is bool) {
 	if len(typ) >= len(mediaTypeApplication) && strings.EqualFold(typ[:len(mediaTypeApplication)], mediaTypeApplication) {
 		typ = typ[len(mediaTypeApplication):]
 	}
 
-	return slices.ContainsFunc(otherTypes, func(other string) bool {
+	return slices.ContainsFunc(types, func(other string) bool {
 		return strings.EqualFold(typ, other)
 	})
+}
+
+func isTrustMarkHeaderType(typ string) (is bool) {
+	if len(typ) <= len(suffixJWT) || !strings.EqualFold(typ[len(typ)-len(suffixJWT):], suffixJWT) {
+		return false
+	}
+
+	top, sub, both := strings.Cut(typ, "/")
+
+	if !both {
+		return isRestrictedName(top)
+	}
+
+	return isRestrictedName(top) && isRestrictedName(sub) && len(sub) > len(suffixJWT)
+}
+
+func isRestrictedName(name string) (is bool) {
+	if name == "" || len(name) > maxRestrictedNameLength {
+		return false
+	}
+
+	for i := range len(name) {
+		c := name[i]
+
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case i != 0 && strings.IndexByte(restrictedNameSymbols, c) >= 0:
+		default:
+			return false
+		}
+	}
+
+	return true
 }
 
 func checkTrustMarkTypes(opts *Options) (err error) {
@@ -580,8 +743,8 @@ func checkTrustMarkTypes(opts *Options) (err error) {
 
 	for markType, types := range opts.TrustMarkTypes {
 		for _, typ := range types {
-			if typ == "" || isOtherType(typ) {
-				return ErrServerError.WithCause(fmt.Errorf("federation: the option TrustMarkTypes accepts the 'typ' value %s for the Trust Mark type %s, which is empty or is the 'typ' of another JWT", quoteName(typ), quoteName(markType)))
+			if !isTrustMarkHeaderType(typ) || isOtherType(typ) {
+				return ErrServerError.WithCause(fmt.Errorf("federation: the option TrustMarkTypes accepts the 'typ' value %s for the Trust Mark type %s, which is not a media type name which ends in '%s' or is the 'typ' of another JWT", quoteName(typ), quoteName(markType), suffixJWT))
 			}
 		}
 	}
@@ -966,7 +1129,7 @@ func (c *trustMarkCheck) newer(statement *EntityStatement) (newer bool) {
 }
 
 func (c *trustMarkCheck) status(ctx context.Context, compact string) (err error) {
-	if c.v.Status == nil || c.parsed.expires != nil {
+	if c.v.Status == nil || (c.parsed.expires != nil && !c.v.AlwaysCheckStatus) {
 		return nil
 	}
 
@@ -978,11 +1141,11 @@ func (c *trustMarkCheck) status(ctx context.Context, compact string) (err error)
 	case ctx.Err() != nil:
 		return fmt.Errorf("federation: the context ended before the status of the Trust Mark was obtained: %w", ctx.Err())
 	case errors.Is(err, ErrNotFound):
-		return statementError(err, "The Trust Mark does not expire and its issuer does not know the Trust Mark.")
+		return statementError(err, "The status of the Trust Mark is required and its issuer does not know the Trust Mark.")
 	case err != nil:
-		return ErrTemporarilyUnavailable.WithDescription("The status of the Trust Mark, which does not expire, could not be obtained from its issuer at this time.").WithCause(withoutCode(err))
+		return ErrTemporarilyUnavailable.WithDescription("The status of the Trust Mark, which is required, could not be obtained from its issuer at this time.").WithCause(withoutCode(err))
 	case status != StatusActive:
-		return statementError(fmt.Errorf("federation: the status of the Trust Mark is %q", status), "The Trust Mark does not expire and its status at its issuer is not '%s'.", StatusActive)
+		return statementError(fmt.Errorf("federation: the status of the Trust Mark is %q", status), "The status of the Trust Mark is required and its status at its issuer is not '%s'.", StatusActive)
 	}
 
 	return nil
@@ -1109,5 +1272,10 @@ var (
 	otherTypes = []string{
 		TypeEntityStatement, TypeTrustMarkDelegation, TypeResolveResponse, TypeJWKSet, TypeTrustMarkStatusResponse, TypeExplicitRegistrationResponse,
 		typeClientAssertion,
+	}
+
+	moduleTypes = []string{
+		"at+jwt", "software-statement+jwt", "logout+jwt", "oauth-authz-req+jwt", "client-authentication+jwt", "token-introspection+jwt", "dpop+jwt",
+		"oauth-id-jag+jwt", "txntoken+jwt", "secevent+jwt",
 	}
 )

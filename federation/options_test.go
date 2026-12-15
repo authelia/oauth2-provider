@@ -88,6 +88,34 @@ func TestOptionsAlgorithms(t *testing.T) {
 	})
 }
 
+func TestOptionsSignatureAlgorithms(t *testing.T) {
+	defaults := []jose.SignatureAlgorithm{jose.RS256, jose.PS256, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA}
+
+	testCases := []struct {
+		name     string
+		opts     *federation.Options
+		expected []jose.SignatureAlgorithm
+	}{
+		{"ShouldReturnTheDefaultsForNilOptions", nil, defaults},
+		{"ShouldReturnTheDefaultsWithoutAlgorithms", &federation.Options{}, defaults},
+		{"ShouldReturnTheAlgorithmsInTheirOrder", &federation.Options{Algorithms: []jose.SignatureAlgorithm{jose.ES512, jose.RS384}}, []jose.SignatureAlgorithm{jose.ES512, jose.RS384}},
+		{"ShouldLeaveOutWhatIsNeverAccepted", &federation.Options{Algorithms: []jose.SignatureAlgorithm{"none", jose.HS256, jose.ES256, "ES256K", jose.ES256}}, []jose.SignatureAlgorithm{jose.ES256}},
+		{"ShouldReturnNoneForOptionsWhichAreRefused", &federation.Options{Algorithms: []jose.SignatureAlgorithm{jose.HS256, "none"}}, nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, tc.opts.SignatureAlgorithms())
+		})
+	}
+
+	t.Run("ShouldReturnACopy", func(t *testing.T) {
+		(*federation.Options)(nil).SignatureAlgorithms()[0] = jose.HS256
+
+		assert.Equal(t, defaults, (*federation.Options)(nil).SignatureAlgorithms())
+	})
+}
+
 func TestTrustAnchorKeyWithoutUsableAlgorithm(t *testing.T) {
 	s := testNewSimple(t)
 

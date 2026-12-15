@@ -142,6 +142,37 @@ func (f *HTTPFetcher) SubordinateStatement(ctx context.Context, issuer, endpoint
 
 var fetchParameters = []string{claimSubject}
 
+// ValidateEndpoint returns an ErrInvalidRequest unless the endpoint is a URL which the 'federation_entity' metadata
+// parameter with the name, such as MetadataFetchEndpoint, is permitted to have: one which uses the https scheme and has
+// no fragment component, and which is permitted a port, a path and a query component. A name which is not that of
+// the metadata parameter of a federation endpoint is an ErrServerError.
+//
+// This package also refuses every endpoint which an HTTPFetcher and an EndpointClient do not request: one without a
+// host component, one which an Entity Identifier is refused for other than its query component, and one with a query
+// component which is not encoded or which has a parameter of the request to the endpoint or of client authentication.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.1.1
+func ValidateEndpoint(name, endpoint string) (err error) {
+	parameters, ok := endpointParameters[name]
+	if !ok {
+		return ErrServerError.WithCause(fmt.Errorf("federation: the metadata parameter %s is not that of a federation endpoint", quoteName(name)))
+	}
+
+	_, err = parseEndpoint(endpoint, append(slices.Clone(parameters), parameterClientAssertion, parameterClientAssertionType))
+
+	return err
+}
+
+var endpointParameters = map[string][]string{
+	MetadataFetchEndpoint:           fetchParameters,
+	MetadataListEndpoint:            listParameters,
+	MetadataResolveEndpoint:         resolveParameters,
+	MetadataTrustMarkStatusEndpoint: statusParameters,
+	MetadataTrustMarkListEndpoint:   markParameters,
+	MetadataTrustMarkEndpoint:       markParameters,
+	MetadataHistoricalKeysEndpoint:  nil,
+}
+
 func parseEndpoint(endpoint string, parameters []string) (u *url.URL, err error) {
 	if u, err = url.Parse(endpoint); err != nil {
 		return nil, ErrInvalidRequest.WithDescription("The federation endpoint is not a URL.").WithCause(err)

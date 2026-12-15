@@ -5,8 +5,14 @@
 package federation_test
 
 import (
+	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,6 +87,266 @@ func TestVerifyTrustMark(t *testing.T) {
 
 			assert.Equal(t, parsed, mark)
 			assert.True(t, mark.ValidUntil.IsZero())
+		})
+	}
+}
+
+func TestParseTrustMarkDelegation(t *testing.T) {
+	m := testNewMarks(t)
+
+	now := m.f.Now().Unix()
+
+	sign := func(mutate ...func(claims map[string]any)) string {
+		return testSignTyped(t, m.owner, federation.TypeTrustMarkDelegation, m.claims(testMarkOwnerID, testMarkIssuerID, testMarkOwned, mutate...))
+	}
+
+	t.Run("ShouldReturnTheClaims", func(t *testing.T) {
+		delegation, err := federation.ParseTrustMarkDelegation(sign(testPut("exp", now+3600)), m.f.Options())
+		require.NoError(t, err)
+
+		assert.Equal(t, &federation.TrustMarkDelegation{Issuer: testMarkOwnerID, Subject: testMarkIssuerID, Type: testMarkOwned, IssuedAt: now, ExpiresAt: now + 3600}, delegation)
+	})
+
+	t.Run("ShouldReturnNoExpiryOfADelegationWhichDoesNotExpire", func(t *testing.T) {
+		delegation, err := federation.ParseTrustMarkDelegation(sign(), nil)
+		require.NoError(t, err)
+
+		assert.Equal(t, int64(0), delegation.ExpiresAt)
+	})
+
+	t.Run("ShouldNotCompareTheTimes", func(t *testing.T) {
+		delegation, err := federation.ParseTrustMarkDelegation(sign(testPut("iat", now+60), testPut("exp", now-60)), m.f.Options())
+		require.NoError(t, err)
+
+		assert.Equal(t, now+60, delegation.IssuedAt)
+		assert.Equal(t, now-60, delegation.ExpiresAt)
+	})
+
+	t.Run("ShouldNotVerifyTheSignature", func(t *testing.T) {
+		_, err := federation.ParseTrustMarkDelegation(testChangeSignature(t, sign()), nil)
+
+		assert.NoError(t, err)
+	})
+
+	testCases := []struct {
+		name    string
+		compact string
+		opts    *federation.Options
+		err     *federation.Error
+	}{
+		{name: "ShouldRefuseATrustMark", compact: m.mark(t, m.tmi, testLeafID, testMarkOwned), err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseAnEntityConfiguration", compact: m.owner.Configuration(), err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseTextWhichIsNotAJWT", compact: "a.b.c", err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseTheEmptyString", err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseADelegationWithoutASubject", compact: sign(testDelete("sub")), err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseADelegationWithoutAType", compact: sign(testDelete("trust_mark_type")), err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseADelegationOfAnIssuerWhichIsNotAnEntityIdentifier", compact: sign(testPut("iss", "owner")), err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseADelegationForASubjectWhichIsNotAnEntityIdentifier", compact: sign(testPut("sub", "issuer")), err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseADelegationWhichIsLargerThanIsPermitted", compact: sign() + strings.Repeat("A", 65536), err: federation.ErrInvalidTrustChain},
+		{name: "ShouldRefuseOptionsWithoutAnAlgorithm", compact: sign(), opts: &federation.Options{Algorithms: []jose.SignatureAlgorithm{"none"}}, err: federation.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			delegation, err := federation.ParseTrustMarkDelegation(tc.compact, tc.opts)
+
+			testAssertError(t, err, tc.err)
+			assert.Nil(t, delegation)
+		})
+	}
+}
+
+func TestCheckTrustMark(t *testing.T) {
+	m := testNewMarks(t)
+
+	delegate := func(issuer, markType string) string {
+		delegation, err := federation.SignTrustMarkDelegation(t.Context(), m.owner.Signer(), testMarkOwnerID, issuer, markType, 0, m.f.Options())
+		require.NoError(t, err)
+
+		return delegation
+	}
+
+	valid := func(mutate ...func(mark *federation.TrustMark)) *federation.TrustMark {
+		mark := &federation.TrustMark{Issuer: testMarkIssuerID, Subject: testLeafID, Type: testMarkOwned, IssuedAt: m.f.Now().Unix()}
+
+		for _, change := range mutate {
+			change(mark)
+		}
+
+		return mark
+	}
+
+	testCases := []struct {
+		name string
+		mark *federation.TrustMark
+		typ  string
+		err  bool
+	}{
+		{name: "ShouldAcceptATrustMark", mark: valid()},
+		{name: "ShouldAcceptEveryClaim", mark: valid(func(mark *federation.TrustMark) {
+			mark.ExpiresAt, mark.LogoURI, mark.Ref, mark.Delegation = mark.IssuedAt+1, "https://tmi.example/logo.svg", "http://tmi.example/ref", delegate(testMarkIssuerID, testMarkOwned)
+		})},
+		{name: "ShouldAcceptATypeOfTheFederation", mark: valid(), typ: "member-trust-mark+jwt"},
+		{name: "ShouldRefuseNil", err: true},
+		{name: "ShouldRefuseAnEmptyType", mark: valid(func(mark *federation.TrustMark) { mark.Type = "" }), err: true},
+		{name: "ShouldRefuseAnIssuerWhichIsNotAnEntityIdentifier", mark: valid(func(mark *federation.TrustMark) { mark.Issuer = "tmi" }), err: true},
+		{name: "ShouldRefuseALogoWhichIsNotAURL", mark: valid(func(mark *federation.TrustMark) { mark.LogoURI = "logo.svg" }), err: true},
+		{name: "ShouldRefuseAReferenceWithAnotherScheme", mark: valid(func(mark *federation.TrustMark) { mark.Ref = "ftp://tmi.example/ref" }), err: true},
+		{name: "ShouldRefuseTheTypeOfAnEntityStatement", mark: valid(), typ: federation.TypeEntityStatement, err: true},
+		{name: "ShouldRefuseTheMediaTypeOfADelegationInAnotherCase", mark: valid(), typ: "Application/Trust-Mark-Delegation+JWT", err: true},
+		{name: "ShouldAcceptATypeOfTheFederationAsAMediaType", mark: valid(), typ: "application/member-trust-mark+jwt"},
+		{name: "ShouldRefuseTheTypeOfAnAccessToken", mark: valid(), typ: "at+jwt", err: true},
+		{name: "ShouldRefuseTheTypeOfALogoutToken", mark: valid(), typ: "logout+jwt", err: true},
+		{name: "ShouldRefuseTheMediaTypeOfADPoPProofInAnotherCase", mark: valid(), typ: "Application/DPoP+JWT", err: true},
+		{name: "ShouldRefuseTheTypeOfAnyJWT", mark: valid(), typ: "JWT", err: true},
+		{name: "ShouldRefuseATypeWhichIsASpace", mark: valid(), typ: " ", err: true},
+		{name: "ShouldRefuseATypeWithALineFeed", mark: valid(), typ: "a\nb+jwt", err: true},
+		{name: "ShouldRefuseATypeWithASpace", mark: valid(), typ: "member trust-mark+jwt", err: true},
+		{name: "ShouldRefuseATypeWhichDoesNotEndInJWT", mark: valid(), typ: "member-trust-mark", err: true},
+		{name: "ShouldRefuseATypeWhichIsOnlyTheSuffix", mark: valid(), typ: "+jwt", err: true},
+		{name: "ShouldRefuseATypeWithAParameter", mark: valid(), typ: "member+jwt; charset=utf-8", err: true},
+		{name: "ShouldRefuseATypeWithTwoSlashes", mark: valid(), typ: "application/x/member+jwt", err: true},
+		{name: "ShouldRefuseATypeWhichIsNotASCII", mark: valid(), typ: "m\u00e9mber+jwt", err: true},
+		{name: "ShouldRefuseATypeWhichIsLongerThanAMediaTypeName", mark: valid(), typ: strings.Repeat("a", 124) + "+jwt", err: true},
+		{name: "ShouldRefuseADelegationWhichIsNotOne", mark: valid(func(mark *federation.TrustMark) { mark.Delegation = "a.b.c" }), err: true},
+		{name: "ShouldRefuseADelegationForAnotherIssuer", mark: valid(func(mark *federation.TrustMark) { mark.Delegation = delegate(testEvilID, testMarkOwned) }), err: true},
+		{name: "ShouldRefuseADelegationForAnotherType", mark: valid(func(mark *federation.TrustMark) { mark.Delegation = delegate(testMarkIssuerID, testMarkListed) }), err: true},
+		{name: "ShouldRefuseAnExtraClaimWhichIsDefined", mark: valid(func(mark *federation.TrustMark) {
+			mark.Extra = map[string]json.RawMessage{"iss": json.RawMessage(`"x"`)}
+		}), err: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := federation.CheckTrustMark(tc.mark, tc.typ, nil)
+
+			_, signErr := federation.SignTrustMark(t.Context(), m.tmi.Signer(), tc.mark, tc.typ, nil)
+
+			if !tc.err {
+				assert.NoError(t, err)
+				assert.NoError(t, signErr)
+
+				return
+			}
+
+			testAssertError(t, err, federation.ErrServerError)
+			testAssertError(t, signErr, federation.ErrServerError)
+		})
+	}
+}
+
+func TestCheckTrustMarkTypesOfTheModule(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "../internal/consts/jwt.go", nil, 0)
+	require.NoError(t, err)
+
+	var types []string
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		spec, ok := node.(*ast.ValueSpec)
+		if !ok || len(spec.Names) != 1 || len(spec.Values) != 1 || !strings.HasPrefix(spec.Names[0].Name, "JSONWebTokenType") {
+			return true
+		}
+
+		if literal, ok := spec.Values[0].(*ast.BasicLit); ok && literal.Kind == token.STRING {
+			value, err := strconv.Unquote(literal.Value)
+			require.NoError(t, err)
+
+			types = append(types, value)
+		}
+
+		return true
+	})
+
+	require.Contains(t, types, "at+jwt")
+	require.GreaterOrEqual(t, len(types), 12)
+
+	mark := &federation.TrustMark{Issuer: testMarkIssuerID, Subject: testLeafID, Type: testMarkListed, IssuedAt: 1}
+
+	for _, typ := range types {
+		testAssertError(t, federation.CheckTrustMark(mark, typ, nil), federation.ErrServerError)
+		testAssertError(t, federation.CheckTrustMark(mark, "application/"+strings.ToUpper(typ), nil), federation.ErrServerError)
+	}
+}
+
+func TestTrustMarkTypesOfTheOptions(t *testing.T) {
+	m := testNewMarks(t)
+
+	compact := m.mark(t, m.tmi, testLeafID, testMarkListed)
+
+	testCases := []struct {
+		name string
+		typ  string
+		err  *federation.Error
+	}{
+		{"ShouldAcceptAType", "member+jwt", nil},
+		{"ShouldAcceptAMediaType", "application/member+jwt", nil},
+		{"ShouldAcceptTheTypeOfAnotherSpecificationWhichTheDeploymentChose", "at+jwt", nil},
+		{"ShouldRefuseTheTypeOfAnEntityStatement", federation.TypeEntityStatement, federation.ErrServerError},
+		{"ShouldRefuseAnEmptyType", "", federation.ErrServerError},
+		{"ShouldRefuseASpace", " ", federation.ErrServerError},
+		{"ShouldRefuseALineFeed", "a\nb+jwt", federation.ErrServerError},
+		{"ShouldRefuseATypeWhichDoesNotEndInJWT", "member", federation.ErrServerError},
+		{"ShouldRefuseATypeWithAParameter", "member+jwt;a=b", federation.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := federation.ParseTrustMark(compact, &federation.Options{TrustMarkTypes: map[string][]string{testMarkListed: {tc.typ}}})
+
+			if tc.err == nil {
+				assert.NoError(t, err)
+
+				return
+			}
+
+			testAssertError(t, err, tc.err)
+		})
+	}
+}
+
+func TestUnverifiedTrustMarkIssuer(t *testing.T) {
+	m := testNewMarks(t)
+
+	forge := func(payload string) string {
+		return testEncodeSegment(`{"alg":"none"}`) + "." + testEncodeSegment(payload) + ".AA"
+	}
+
+	t.Run("ShouldReturnTheIssuerWhichIsClaimed", func(t *testing.T) {
+		for compact, expected := range map[string]string{
+			m.mark(t, m.tmi, testLeafID, testMarkListed):               testMarkIssuerID,
+			testChangeSignature(t, m.mark(t, m.evil, testLeafID, "a")): testEvilID,
+			m.ta.Configuration():                 testAnchorID,
+			forge(`{"iss":"not an identifier"}`): "not an identifier",
+		} {
+			issuer, err := federation.UnverifiedTrustMarkIssuer(compact)
+			require.NoError(t, err)
+
+			assert.Equal(t, expected, issuer)
+		}
+	})
+
+	testCases := []struct {
+		name    string
+		compact string
+	}{
+		{"ShouldRefuseTheEmptyString", ""},
+		{"ShouldRefuseTwoSegments", "a.b"},
+		{"ShouldRefuseFourSegments", "a.b.c.d"},
+		{"ShouldRefuseAPayloadWhichIsNotEncoded", "a.!.c"},
+		{"ShouldRefuseAPayloadWhichIsNotAnObject", forge(`["iss"]`)},
+		{"ShouldRefuseAPayloadWithoutAnIssuer", forge(`{"sub":"https://rp.example"}`)},
+		{"ShouldRefuseAnIssuerWhichIsNotAString", forge(`{"iss":1}`)},
+		{"ShouldRefuseAnIssuerWhichIsEmpty", forge(`{"iss":""}`)},
+		{"ShouldRefuseAnIssuerWhichIsNamedTwice", forge(`{"iss":"https://tmi.example","iss":"https://evil.example"}`)},
+		{"ShouldRefuseAJWTWhichIsLargerThanIsPermitted", forge(`{"iss":"https://tmi.example","pad":"` + strings.Repeat("a", 65536) + `"}`)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			issuer, err := federation.UnverifiedTrustMarkIssuer(tc.compact)
+
+			testAssertError(t, err, federation.ErrInvalidRequest)
+			assert.Empty(t, issuer)
 		})
 	}
 }

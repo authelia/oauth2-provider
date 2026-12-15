@@ -743,7 +743,9 @@ func applyLimitDefaults(config *Config) {
 //
 // A 'trust_chain' which is not valid is not used, and does not fail the request unless Config.RequireTrustChain is
 // set. A 'peer_trust_chain' which is not valid, does not begin at Config.Issuer or does not end at the Trust Anchor of
-// a valid 'trust_chain' is ErrInvalidTrustChain, also for an entity with a stored registration, and a registration
+// a valid 'trust_chain' is ErrInvalidTrustChain, one which ends at a Trust Anchor that Config.Chains does not have is
+// ErrInvalidTrustAnchor, one whose metadata policy fails is ErrInvalidMetadata, and one which this server can not
+// validate for a reason of its own is ErrServerError, also for an entity with a stored registration. A registration
 // which is made uses the Trust Anchor it ends at. A 'peer_trust_chain' alone does not replace a registration.
 //
 // An expired registration is kept until 24 hours after it expired, whatever the entity publishes, as an old Trust Chain
@@ -891,6 +893,10 @@ func (r *Resolver) validateHints(ctx context.Context, id string, chain, peer []s
 		var own *federation.TrustChain
 
 		if own, err = r.config.Chains.ValidateTrustChain(peer, federation.WithClock(r.provided(ctx))); err != nil {
+			if refusal := toRFC6749(err); !oauth2.IsOutermostError(refusal, oauth2.ErrInvalidTrustChain) {
+				return hints{}, refusal
+			}
+
 			return hints{}, errChain(id, "The 'peer_trust_chain' is not valid: %s.", quote(err))
 		}
 

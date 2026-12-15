@@ -20,6 +20,7 @@ import (
 
 	"authelia.com/provider/jose"
 
+	"authelia.com/provider/oauth2/internal/httpguard"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -424,7 +425,7 @@ func SpecialUseAddressGuardJWKSFetcherStrategy(ctx context.Context, config any, 
 	}
 
 	if s, ok := strategy.(*DefaultJWKSFetcherStrategy); ok {
-		return &guardedJWKSFetcherStrategy{strategy: s, allowed: allowedNetworkPrefixes(SpecialUseAddressGuardAllowedNetworks(ctx, config))}
+		return &guardedJWKSFetcherStrategy{strategy: s, allowed: httpguard.Prefixes(SpecialUseAddressGuardAllowedNetworks(ctx, config))}
 	}
 
 	return strategy

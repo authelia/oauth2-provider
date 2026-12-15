@@ -92,7 +92,8 @@ const (
 // error response is not signed, and MUST NOT change stored state.
 //
 // The requests are made to hosts which the Entities of a federation choose. The Client MUST refuse to connect to a
-// special-use address after name resolution.
+// special-use address after name resolution, as those of package addressguard do. One which evidently can not is an
+// ErrServerError, as for an HTTPFetcher.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.8

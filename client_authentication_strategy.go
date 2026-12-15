@@ -902,7 +902,7 @@ func errClientLookup(err error, fallback *RFC6749Error) error {
 		return errorsx.WithStack(failure)
 	}
 
-	return errorsx.WithStack(fallback)
+	return errorsx.WithStack(withOpenIDFederationLookupHint(err, fallback))
 }
 
 // AuthMethodsSupported returns the client authentication methods the strategy can authenticate, including the mutual

@@ -630,8 +630,8 @@ func TestSignEntityStatementKeys(t *testing.T) {
 
 		compact := testSignTyped(t, s.im, federation.TypeEntityStatement, claims)
 
-		_, err = federation.ParseEntityStatement(compact, federation.KindEntityStatement, s.f.Options())
-		assert.NoError(t, err)
+		_, err := federation.ParseEntityStatement(compact, federation.KindEntityStatement, s.f.Options())
+		require.NoError(t, err)
 	}
 }
 
@@ -644,6 +644,10 @@ func TestParseRegistrationResponseKeys(t *testing.T) {
 	require.NoError(t, err)
 
 	expired := `{"keys":[` + strings.Replace(string(key), "{", `{"exp":`+testNumber(now.Unix())+`,`, 1) + `]}`
+
+	// Keys which the response can not have a copy of.
+	private := `{"keys":[` + string(key) + `,{"kty":"XYZ","kid":"a","d":"AAAA"}]}`
+	signs := `{"keys":[` + strings.Replace(string(key), "{", `{"key_ops":["sign"],`, 1) + `]}`
 
 	claims := func(kind federation.StatementKind, jwks string) (compact string) {
 		claims := map[string]any{"iss": testLeafID, "sub": testLeafID, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "jwks": json.RawMessage(jwks), "authority_hints": []string{testIntermediateID}, "metadata": map[string]any{"openid_relying_party": map[string]any{}}}
@@ -674,6 +678,13 @@ func TestParseRegistrationResponseKeys(t *testing.T) {
 		{"ShouldRefuseResponseWhoseKeysAreNotAJWKSet", federation.KindExplicitRegistrationResponse, `{"keys":"a"}`, 0, "is not a JWK Set"},
 		{"ShouldRefuseResponseWithTwoKeysWithOneKeyIdentifier", federation.KindExplicitRegistrationResponse, `{"keys":[` + string(key) + `,` + string(key) + `]}`, 0, "is not a JWK Set"},
 		{"ShouldRefuseRequestWhoseOnlyKeyExpired", federation.KindExplicitRegistrationRequest, expired, 0, "has no key which is usable"},
+		{"ShouldKeepTheKeysOfARequest", federation.KindExplicitRegistrationRequest, `{"keys":[` + string(key) + `]}`, 1, ""},
+		{"ShouldKeepRequestWithAKeyOfATypeWhichIsNotKnown", federation.KindExplicitRegistrationRequest, `{"keys":[` + string(key) + `,{"kty":"XYZ","kid":"a"}]}`, 1, ""},
+		{"ShouldRefuseRequestWithAPrivateMemberOfATypeWhichIsNotKnown", federation.KindExplicitRegistrationRequest, private, 0, "no key which verifies a signature"},
+		{"ShouldRefuseRequestWithoutAKeyWhichVerifies", federation.KindExplicitRegistrationRequest, signs, 0, "no key which verifies a signature"},
+		{"ShouldKeepResponseWithAPrivateMemberOfATypeWhichIsNotKnown", federation.KindExplicitRegistrationResponse, private, 1, ""},
+		{"ShouldKeepEntityConfigurationWithAPrivateMemberOfATypeWhichIsNotKnown", federation.KindEntityStatement, private, 1, ""},
+		{"ShouldKeepEntityConfigurationWithoutAKeyWhichVerifies", federation.KindEntityStatement, signs, 1, ""},
 		{"ShouldRefuseEntityConfigurationWhoseOnlyKeyExpired", federation.KindEntityStatement, expired, 0, "has no key which is usable"},
 	}
 

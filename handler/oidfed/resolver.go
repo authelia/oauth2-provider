@@ -78,7 +78,8 @@ const (
 	pruneInterval = 5 * time.Minute
 	waitGrace     = time.Second
 
-	hintEntity = "The client identifier is the Entity Identifier of an entity which could not be registered as a client."
+	hintEntity   = "The client identifier is the Entity Identifier of an entity which could not be registered as a client."
+	hintRegister = "The client has no registration which is valid. It has to register again through OpenID Federation Explicit Registration."
 )
 
 // DefaultTokenEndpointAuthMethods is the default value of Config.TokenEndpointAuthMethods.
@@ -121,6 +122,12 @@ type RegistrationTypesProvider interface {
 // See: https://openid.net/specs/openid-federation-1_0.html#section-9
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 //
+// An Explicit Registration request needs the same confirmation, unless a Trust Anchor of Chains or one of
+// TrustedIntermediates issued every Subordinate Statement of its Trust Chain: an entity which publishes no Entity
+// Configuration, or whose location does not answer, is then registered from its request.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
+//
 // RequiredTrustMarks, Policy, Filter and Validators decide about a registration when it is made. A change of one of
 // them applies to a stored registration when it is made again, at the latest when MaxLifespan after it was made ends.
 // Scopes, GrantTypes, ResponseTypes, TokenEndpointAuthMethods and MaxLifespan also apply to a stored registration.
@@ -137,8 +144,10 @@ type Config struct {
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.3
 	Storage oauth2.OpenIDFederationStorage
 
-	// Chains resolves and validates Trust Chains. Required. The current time of the Resolver is that of its Options. Its
-	// StatementCache is not read for an entity with a stored registration. The one of TrustMarks.Chains is always read.
+	// Chains resolves and validates Trust Chains. Required. The Clock of its Options is the current time of the Resolver
+	// and of its own validation without a Clock of the Config. Its StatementCache is not read for an entity with a
+	// stored registration, nor for an Explicit Registration request, and expires a statement by the system time. The
+	// one of TrustMarks.Chains is always read.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-10
 	Chains *federation.ChainResolver
@@ -253,8 +262,9 @@ type Config struct {
 	// rfc7591.NewLocalMetadataDocumentValidator built from ValidatorConfig is used, and a 'sector_identifier_uri' is
 	// refused as it is not validated. An empty non-nil slice runs none. An *rfc7591.SectorIdentifierValidator fetches with
 	// HTTPClient in place of the HTTP client it was built with, and requires it. Any other validator which fetches a URL
-	// of the entity, including one which wraps that one, must refuse special-use addresses itself. Each must return when
-	// the context ends, see Config.
+	// of the entity, including one which wraps that one, must refuse special-use addresses itself, and must keep what it
+	// fetched out of the hint of its error, which a RegistrationHandler answers with. Each must return when the context
+	// ends, see Config.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 	Validators []oauth2.ClientRegistrationValidator
@@ -290,14 +300,16 @@ type Config struct {
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 	ResponseTypes []string
 
-	// TokenEndpointAuthMethods is the set of authentication methods a client of automatic registration may use, each
-	// private_key_jwt or self_signed_tls_client_auth. The 'token_endpoint_auth_method' of an entity must be one of them,
-	// and is client_secret_basic when it is omitted. With 'token_endpoint_auth_methods_supported' it is replaced by one of
-	// that list when it is not permitted or the keys of the entity can not be used with it, private_key_jwt first. At
-	// least one value must be supported by the configuration which is given to oauth2.GetClient, as no entity can be
-	// registered otherwise, which ProviderMetadata can not check. The self_signed_tls_client_auth method requires a
-	// key with an 'x5c' member in a 'jwks', and the keys of a 'jwks_uri' are not inspected. Defaults to
-	// DefaultTokenEndpointAuthMethods.
+	// TokenEndpointAuthMethods is the set of authentication methods a client may use, each private_key_jwt or
+	// self_signed_tls_client_auth. A client of explicit registration may also use those which
+	// RegistrationConfig.AllowClientSecret permits, and one which is stored keeps its client secret until it expires.
+	//
+	// The 'token_endpoint_auth_method' of an entity must be one of them, and is client_secret_basic when it is omitted.
+	// With 'token_endpoint_auth_methods_supported' it is replaced by one of that list when it is not permitted or the
+	// keys of the entity can not be used with it, private_key_jwt first. At least one value must be supported by the
+	// configuration which is given to oauth2.GetClient, as no entity can be registered otherwise, which
+	// ProviderMetadata can not check. The self_signed_tls_client_auth method requires a key with an 'x5c' member in a
+	// 'jwks', and the keys of a 'jwks_uri' are not inspected. Defaults to DefaultTokenEndpointAuthMethods.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 	// See: https://datatracker.ietf.org/doc/html/rfc8705#section-2.2.2
@@ -309,6 +321,19 @@ type Config struct {
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
 	AllowedDomainSuffixes []string
+
+	// TrustedIntermediates is the Entity Identifiers of Intermediate Entities whose Subordinate Statements are trusted as
+	// those of a Trust Anchor of Chains are, compared as exact strings. An entity which publishes no Entity
+	// Configuration, which Section 9 permits a client whose registration gives the server its Entity Configuration, or
+	// whose location does not answer, is registered by an Explicit Registration request only when a Trust Anchor of
+	// Chains or one of these issued every Subordinate Statement of its Trust Chain. Such a request is registered also
+	// when it replaces a stored registration which has other keys, and a Trust Anchor of Chains has this power without
+	// an entry here. It has no effect on Automatic Registration, nor on an entity which publishes an Entity
+	// Configuration. Each must be an Entity Identifier.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-9
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
+	TrustedIntermediates []string
 
 	// MaxLifespan bounds the lifetime of a registration, which never exceeds that of its Trust Chain, of the keys of the
 	// client which have an expiration time, and of the required Trust Mark. A stored registration is served only until
@@ -327,6 +352,11 @@ type Config struct {
 	// valid 'trust_chain', and half of that half for a stored registration alone. They default to
 	// DefaultMaxConcurrentResolutions and DefaultMaxConcurrentResolutionsPerDomain.
 	//
+	// The Explicit Registration requests which neither a key of a stored registration signed nor have a valid Trust Chain
+	// are counted apart, up to the same numbers and without a reserved part, so that neither they nor the lookups of
+	// entities which are not known can take the places of the other. Up to twice each number of resolutions can therefore
+	// be in progress at once when a RegistrationHandler is used.
+	//
 	// An identifier without evidence that it is a Federation Entity is undetermined when a limit is reached, for which
 	// oauth2.GetClient goes on to a Client ID Metadata Document. An entity which is known, and a request with a
 	// 'trust_chain', is refused with ErrTemporarilyUnavailable.
@@ -335,15 +365,24 @@ type Config struct {
 	// ResolutionTimeout, and for longer when a function of the Config does not return when its context ends. An entity
 	// which was not seen before is then not resolved, and one which also publishes a Client ID Metadata Document is the
 	// client of that document for the lookup. Nothing of this is remembered, so the next lookup for which no limit is
-	// reached resolves the entity. AllowedDomainSuffixes prevents the occupation.
+	// reached resolves the entity.
+	//
+	// AllowedDomainSuffixes keeps the identifiers of other domains from the resolutions, and not those below a domain
+	// which it permits: anyone can name hosts below one, which need not exist, and use up what ResolutionRatePerDomain and
+	// ResolutionBurstPerDomain leave for its unknown entities. Explicit Registration requests can occupy the resolutions
+	// which are counted for them in the same way, and the sender also names the superiors, whose hosts are asked whatever
+	// they are. RequireTrustChain prevents that resolutions are started for an identifier without a valid Trust Chain.
+	// Otherwise only a limit on the requests of one sender in front of the endpoints prevents it. An entity with a usable
+	// registration is served meanwhile.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
 	MaxConcurrentResolutions          int
 	MaxConcurrentResolutionsPerDomain int
 
 	// ResolutionRatePerDomain and ResolutionBurstPerDomain bound how often a resolution is started for one registrable
-	// domain: up to ResolutionBurstPerDomain at once, then ResolutionRatePerDomain per second. The burst is reserved as
-	// MaxConcurrentResolutions is. They default to DefaultResolutionRatePerDomain and DefaultResolutionBurstPerDomain.
+	// domain: up to ResolutionBurstPerDomain at once, then ResolutionRatePerDomain per second. The burst is reserved, and
+	// Explicit Registration requests are counted apart, as MaxConcurrentResolutions describes. They default to
+	// DefaultResolutionRatePerDomain and DefaultResolutionBurstPerDomain.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
 	ResolutionRatePerDomain  float64
@@ -369,7 +408,9 @@ type Config struct {
 	// which failed while the stored registration is served, a 'trust_chain' which was not used as it is not valid, is that
 	// of another entity or is older than the stored registration, a Trust Mark which did not validate, an Entity
 	// Configuration which could not be fetched for an update, and expired registrations which could not be deleted. It is
-	// not called for an error which ResolveOpenIDFederationClient returns. A nil OnError drops the cause.
+	// not called for an error which ResolveOpenIDFederationClient returns. It also receives each failure of this
+	// authorization server which a RegistrationHandler answered with 'server_error', which does not have the cause. A nil
+	// OnError drops the cause.
 	//
 	// Anyone can cause most of these without authentication, with a request which names an entity and has any
 	// 'trust_chain', as often as requests are accepted. The error may have text which the sender of the request chose.
@@ -416,6 +457,7 @@ type Resolver struct {
 	clock  clock.Clock
 
 	limits   *limiter
+	explicit *limiter
 	evidence *memory[bool]
 	answers  *memory[bool]
 	refusals *memory[error]
@@ -482,6 +524,12 @@ func NewResolver(config Config) (resolver *Resolver, err error) {
 		return nil, fmt.Errorf("oidfed: the issuer %q is not an Entity Identifier", config.Issuer)
 	}
 
+	for _, id := range config.TrustedIntermediates {
+		if !oauth2.IsOpenIDFederationEntityIdentifier(id) {
+			return nil, fmt.Errorf("oidfed: the trusted intermediate %q is not an Entity Identifier", id)
+		}
+	}
+
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
 	if config.HTTPClient != nil {
 		if err = httpguard.Validate(config.HTTPClient); err != nil {
@@ -517,6 +565,7 @@ func NewResolver(config Config) (resolver *Resolver, err error) {
 		config:   config,
 		clock:    fallback,
 		limits:   newLimiter(&config),
+		explicit: newLimiter(&config),
 		evidence: newMemory[bool](evidenceLifespan, memorySize, memoryDomainSize),
 		answers:  newMemory[bool](staleLifespan, memorySize, memoryDomainSize),
 		refusals: newMemory[error](refusalLifespan, refusalsSize, refusalsDomainSize),
@@ -648,6 +697,12 @@ func applyLimitDefaults(config *Config) {
 // permits is ErrInvalidMetadata until it expires or the entity registers again. Any other registration is never
 // served, and is replaced.
 //
+// Nothing is resolved without automatic registration: an identifier which is known to be that of a Federation Entity and
+// has no registration which is served is ErrInvalidClient, with a hint that the entity has to register again unless its
+// host is not permitted. The error is the same with automatic registration for an entity whose explicit registration is
+// expired, or is not served for another reason, when its metadata is obtained and the 'client_registration_types' which
+// its superiors leave does not have the value 'automatic'.
+//
 // An entity without a stored registration is registered from the 'trust_chain' of the request when it is valid and
 // confirmed, and otherwise from a Trust Chain which is discovered. A 'trust_chain' is confirmed at the configuration
 // endpoints of the entity and of its Intermediate Entities, with one request each. The entity confirms its Entity
@@ -667,12 +722,16 @@ func applyLimitDefaults(config *Config) {
 // statement is then obtained from the entity and its superiors, without the StatementCache of Config.Chains. The Entity
 // Configuration of the 'trust_chain' is used only when a key the entity publishes signed it, and it is later than the
 // published one or that has no Trust Chain, so that such an update can cost two resolutions. When the entity publishes
-// none which is valid, it is used only when a key of the Entity Configuration of the stored registration signed it, or
-// the registration is expired and the entity publishes none. For an identifier which may be that of a Client ID
-// Metadata Document it is then not used at all, unless the entity publishes one which is not valid and the key is that
-// of the stored registration. A stored registration which is usable is replaced in this way for a later Entity
-// Configuration and for another Trust Anchor, and is served when that fails. With Config.RequireTrustChain nothing is
-// obtained from the superiors, and a 'trust_chain' which was not issued earlier is used once it is confirmed.
+// none which is valid, it is used only when a key of the Entity Configuration of the stored registration signed it
+// which has not expired, until 24 hours after the registration expired, and never when the entity answers that it
+// publishes none. For an identifier which may be that of a Client ID Metadata Document it is then not used at all,
+// unless the entity publishes one which is not valid and the key is that of the stored registration. A stored
+// registration which is usable is replaced in this way for a later Entity Configuration and for another Trust Anchor,
+// and is served when that fails. With Config.RequireTrustChain nothing is obtained from the superiors, and a
+// 'trust_chain' which was not issued earlier is used once it is confirmed.
+// A registration which is usable is kept after the one request to the entity when no key which the entity publishes
+// signed the Entity Configuration of the 'trust_chain', the Trust Anchor is the same and the published one is not later
+// than that of the registration, as anyone can make such a 'trust_chain'.
 //
 // An entity whose stored registration is expired therefore depends on its superiors being available, also when its
 // request has a complete 'trust_chain', where one without a stored registration does not. A 'trust_chain' without the
@@ -714,16 +773,23 @@ func (r *Resolver) ResolveOpenIDFederationClient(ctx context.Context, id string)
 	// A Trust Chain of the request is evidence for that request alone, as anyone can send one.
 	supplied := len(chain) != 0
 
-	if !isDomainAllowed(id, r.config.AllowedDomainSuffixes) {
-		return nil, errUnknown(id, true, supplied || r.isEntity(ctx, id), "its host is not permitted")
-	}
+	permitted := isDomainAllowed(id, r.config.AllowedDomainSuffixes)
 
 	if !slices.Contains(r.types(ctx), oauth2.OpenIDFederationRegistrationTypeAutomatic) {
-		if r.isUsable(ctx, registration, id) {
+		switch {
+		case permitted && r.isUsable(ctx, registration, id):
 			return r.newClient(ctx, registration)
+		case !supplied && !r.isEntity(ctx, id):
+			return nil, errUnknown(id, true, false, "it has no registration and automatic registration is not supported")
+		case !permitted:
+			return nil, errorsx.WithStack(oauth2.ErrInvalidClient.WithHint(hintEntity).WithDebugf("The host of the Federation Entity %q is not permitted.", id))
+		default:
+			return nil, errUnregistered(id, "automatic registration is not supported")
 		}
+	}
 
-		return nil, errUnknown(id, true, supplied || r.isEntity(ctx, id), "it has no registration and automatic registration is not supported")
+	if !permitted {
+		return nil, errUnknown(id, true, supplied || r.isEntity(ctx, id), "its host is not permitted")
 	}
 
 	if h, err = r.validateHints(ctx, id, chain, peer); err != nil {
@@ -763,11 +829,16 @@ func (r *Resolver) serve(ctx context.Context, id string, registration *oauth2.Op
 
 	h.replaces = false
 
-	if registration, err = r.resolve(ctx, id, registration != nil, supplied, h); err != nil {
+	resolved, err := r.resolve(ctx, id, registration != nil, supplied, h)
+
+	switch {
+	case err == nil:
+		return r.newClient(ctx, resolved)
+	case errors.Is(err, errRegistrationType) && r.isExplicit(ctx, registration):
+		return nil, errUnregistered(id, "the entity does not support automatic registration")
+	default:
 		return nil, err
 	}
-
-	return r.newClient(ctx, registration)
 }
 
 // renew reduces the hints of a request for an entity with a stored registration to what the request may decide. The
@@ -1046,7 +1117,7 @@ func (r *Resolver) run(ctx context.Context, shared *resolution, key, domain, id 
 		}
 	}
 
-	a := &admission{registrationType: oauth2.OpenIDFederationRegistrationTypeAutomatic, methods: r.permittedAuthMethods(within), lost: &lost}
+	a := &admission{registrationType: oauth2.OpenIDFederationRegistrationTypeAutomatic, methods: r.permittedAuthMethods(within, false), lost: &lost}
 
 	if a.chain, a.supplied, shared.err = r.obtain(within, id, h, &lost); shared.err != nil {
 		return
@@ -1190,6 +1261,11 @@ func (r *Resolver) isUsable(ctx context.Context, registration *oauth2.OpenIDFede
 	return err == nil
 }
 
+func (r *Resolver) isExplicit(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (explicit bool) {
+	return registration != nil && registration.RegistrationType == oauth2.OpenIDFederationRegistrationTypeExplicit &&
+		slices.Contains(r.types(ctx), oauth2.OpenIDFederationRegistrationTypeExplicit)
+}
+
 func (r *Resolver) expiry(registration *oauth2.OpenIDFederationRegistration) (expires time.Time) {
 	if bound := registration.RegisteredAt.Add(r.config.MaxLifespan); bound.Before(registration.ExpiresAt) {
 		return bound
@@ -1295,8 +1371,9 @@ const (
 )
 
 var (
-	errDomainLimit = errors.New("oidfed: the limit of registrations of the domain is reached")
-	errChanged     = errors.New("oidfed: the registration was made by another request")
+	errDomainLimit      = errors.New("oidfed: the limit of registrations of the domain is reached")
+	errChanged          = errors.New("oidfed: the registration was made by another request")
+	errRegistrationType = errors.New("oidfed: the entity does not support the registration type")
 )
 
 type unansweredError struct {
@@ -1465,18 +1542,34 @@ func errUnknown(id string, final, evidence bool, reason string) error {
 	}
 }
 
+func errUnregistered(id, reason string) error {
+	return errorsx.WithStack(oauth2.ErrInvalidClient.WithHint(hintRegister).WithDebugf("The Federation Entity %q has no registration which is usable and has to register by an explicit request, as %s.", id, reason))
+}
+
 func errChain(id, debug string, args ...any) error {
 	return errorsx.WithStack(oauth2.ErrInvalidTrustChain.WithHint(hintEntity).WithDebugf("The request of the Federation Entity %q is refused. "+debug, append([]any{id}, args...)...))
 }
 
 func errMetadata(cause error, debug string, args ...any) error {
-	rfc := oauth2.ErrInvalidMetadata.WithHint(hintEntity).WithDebugf(debug, args...)
-
-	if cause != nil {
-		rfc = rfc.WithWrap(cause)
+	if cause == nil {
+		cause = &detailError{text: fmt.Sprintf(debug, args...)}
 	}
 
-	return errorsx.WithStack(rfc)
+	return errorsx.WithStack(oauth2.ErrInvalidMetadata.WithHint(hintEntity).WithWrap(cause).WithDebugf(debug, args...))
+}
+
+// detailError is a cause which the entity may read: it has only what the entity sent.
+type detailError struct {
+	text  string
+	cause error
+}
+
+func (e *detailError) Error() (message string) {
+	return e.text
+}
+
+func (e *detailError) Unwrap() (cause error) {
+	return e.cause
 }
 
 func errTemporary(debug string, args ...any) error {

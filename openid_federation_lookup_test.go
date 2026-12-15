@@ -345,6 +345,14 @@ func TestGetClientOpenIDFederation(t *testing.T) {
 			documents: 0,
 		},
 		{
+			name:      "ShouldReturnInvalidClientWithoutConsultingClientIDMetadataDocuments",
+			config:    &Config{Issuer: testIssuer, OpenIDFederationClientRegistrationTypes: automatic, OpenIDFederationClientResolver: &stubFederationResolver{err: ErrInvalidClient}, ClientIDMetadataDocumentResolver: &stubResolver{client: document}},
+			id:        pathed,
+			err:       ErrInvalidClient,
+			resolves:  1,
+			documents: 0,
+		},
+		{
 			name:      "ShouldReturnInvalidTrustAnchorWithoutConsultingClientIDMetadataDocuments",
 			config:    &Config{Issuer: testIssuer, OpenIDFederationClientRegistrationTypes: automatic, OpenIDFederationClientResolver: &stubFederationResolver{err: ErrInvalidTrustAnchor}, ClientIDMetadataDocumentResolver: &stubResolver{client: document}},
 			id:        pathed,
@@ -715,6 +723,34 @@ func TestGetClientOpenIDFederationReservedIdentifierSpellings(t *testing.T) {
 					assert.Equal(t, tc.id, client.GetID())
 					assert.Equal(t, 1, resolver.calls)
 				})
+			}
+		})
+	}
+}
+
+func TestValidateOpenIDFederationClientIdentifier(t *testing.T) {
+	config := &Config{Issuer: "https://op.example", OpenIDFederationReservedIdentifiers: []string{"https://ta.example"}}
+
+	for id, valid := range map[string]bool{
+		"https://rp.example":         true,
+		"https://rp.example/client":  true,
+		"https://192.0.2.1":          true,
+		"":                           false,
+		"http://rp.example":          false,
+		"https://rp.example?a=b":     false,
+		"https://op.example":         false,
+		"https://OP.example:443/":    false,
+		"https://ta.example":         false,
+		"https://rp.example.0x7f":    false,
+		"https://xn--ta.example%2e/": false,
+	} {
+		t.Run(id, func(t *testing.T) {
+			err := ValidateOpenIDFederationClientIdentifier(t.Context(), config, nil, id)
+
+			if valid {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrInvalidClient)
 			}
 		})
 	}

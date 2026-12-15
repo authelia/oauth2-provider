@@ -37,7 +37,7 @@ func TestFederationAutomaticRequestObjectCodeFlow(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env := newFederationEnv(t, store())
 
-		tokens := env.tokens(env.authenticated(env.exchange(env.code(env.byValue(env.requestObject(nil, nil))))))
+		tokens := env.tokens(env.authenticated(env.exchange(env.code(env.byValue(env.requestObject(map[string]any{"nonce": testState}, nil))))))
 
 		token, err := jose.ParseSignedCompact(tokens.text("id_token"), []jose.SignatureAlgorithm{jose.RS256})
 		require.NoError(t, err)
@@ -254,7 +254,7 @@ func TestFederationAutomaticTrustChainHeader(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env := newFederationEnv(t, store())
 
-		configuration, err := env.publish().EntityConfiguration(t.Context())
+		configuration, err := env.entity.EntityConfiguration(t.Context())
 		require.NoError(t, err)
 
 		peer := []string{configuration, env.anchor.SubordinateStatement(federationOP), env.anchor.Configuration()}
@@ -539,30 +539,80 @@ func TestFederationAutomaticRemoteKeys(t *testing.T) {
 }
 
 func TestFederationProviderEntityConfiguration(t *testing.T) {
+	const documentation = federationAnchor + "/documentation"
+
+	testCases := []struct {
+		name                string
+		types               []string
+		automatic, explicit bool
+	}{
+		{"ShouldPublishAutomaticRegistration", []string{"automatic"}, true, false},
+		{"ShouldPublishExplicitRegistration", []string{"explicit"}, false, true},
+		{"ShouldPublishBoth", []string{"automatic", "explicit"}, true, true},
+	}
+
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		env := newFederationEnv(t, store())
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				env := newFederationEnv(t, store(), withFederationTypes(tc.types...))
 
-		env.publish()
+				env.anchor.SetPolicyFor(federationOP, federation.MetadataPolicy{federation.EntityTypeOpenIDProvider: {
+					"service_documentation":                 {"value": json.RawMessage(`"` + documentation + `"`)},
+					"token_endpoint_auth_methods_supported": {"subset_of": json.RawMessage(`["private_key_jwt", "self_signed_tls_client_auth"]`)},
+				}})
 
-		chains, err := federation.NewChainResolver(federation.ChainResolverConfig{
-			Fetcher:      &federation.HTTPFetcher{Client: env.client("relying party")},
-			TrustAnchors: []federation.TrustAnchor{env.anchor.TrustAnchor()},
-			Options:      env.federation.Options(),
-		})
-		require.NoError(t, err)
+				chain, err := env.chains(federationFetcherParty, env.anchor.TrustAnchor()).Resolve(t.Context(), federationOP)
+				require.NoError(t, err)
 
-		chain, err := chains.Resolve(t.Context(), federationOP)
-		require.NoError(t, err)
+				published, resolved := chain.Statements[0].Metadata, chain.Metadata[federation.EntityTypeOpenIDProvider]
 
-		metadata := chain.Metadata[federation.EntityTypeOpenIDProvider]
+				// The document and the Entity Configuration tell the same.
+				document := env.send(http.MethodGet, federationDiscoveryPath, nil)
+				require.Equal(t, http.StatusOK, document.status, document.raw)
 
-		assert.Equal(t, federationOP, metadata["issuer"])
-		assert.Equal(t, []any{"automatic"}, metadata["client_registration_types_supported"])
-		assert.Equal(t, federationOP+"/auth", metadata["authorization_endpoint"])
-		assert.Equal(t, federationOP+"/par", metadata["pushed_authorization_request_endpoint"])
-		assert.Contains(t, metadata["token_endpoint_auth_methods_supported"], consts.ClientAuthMethodPrivateKeyJWT)
-		assert.Contains(t, metadata["token_endpoint_auth_methods_supported"], consts.ClientAuthMethodSelfSignedTLSClientAuth)
-		assert.Equal(t, "Example", chain.Metadata[federation.EntityTypeFederationEntity]["organization_name"])
+				metadata, err := json.Marshal(published[federation.EntityTypeOpenIDProvider])
+				require.NoError(t, err)
+
+				assert.JSONEq(t, document.raw, string(metadata))
+
+				assert.Equal(t, federationOP, document.body["issuer"])
+				assert.ElementsMatch(t, tc.types, document.body["client_registration_types_supported"])
+				assert.Equal(t, federationOP+"/auth", document.body["authorization_endpoint"])
+				assert.Equal(t, federationOP+"/par", document.body["pushed_authorization_request_endpoint"])
+
+				assert.NotContains(t, document.body, "service_documentation")
+				assert.Equal(t, documentation, resolved["service_documentation"])
+				assert.Contains(t, document.body["token_endpoint_auth_methods_supported"], consts.ClientAuthMethodClientSecretBasic)
+				assert.ElementsMatch(t, []string{consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodSelfSignedTLSClientAuth}, resolved["token_endpoint_auth_methods_supported"])
+				assert.Equal(t, "Example", chain.Metadata[federation.EntityTypeFederationEntity]["organization_name"])
+
+				// The endpoints do what the document tells.
+				automatic := env.get("/auth", env.byValue(env.requestObject(nil, nil)))
+
+				if tc.automatic {
+					assert.NotEmpty(t, automatic.query.Get(consts.FormParameterAuthorizationCode), automatic.query)
+				} else {
+					assertFederationRefusal(t, automatic, http.StatusBadRequest, "invalid_client")
+				}
+
+				env.advance(time.Second)
+
+				explicit := env.register(federation.MediaTypeEntityStatement, env.request(nil, nil, nil))
+
+				if !tc.explicit {
+					assert.NotContains(t, document.body, "federation_registration_endpoint")
+					assertFederationRefusal(t, explicit, http.StatusBadRequest, "invalid_request")
+					assertFederationRefusal(t, env.get("/auth", env.parameters()), http.StatusBadRequest, "invalid_request")
+
+					return
+				}
+
+				assert.Equal(t, federationOP+federationRegisterPath, document.body["federation_registration_endpoint"])
+
+				env.accepted(explicit)
+				env.tokens(env.authenticated(env.exchange(env.code(env.parameters()))))
+			})
+		}
 	})
 }
 

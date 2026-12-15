@@ -6,12 +6,15 @@ package oidfed
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
 )
@@ -46,6 +49,23 @@ func TestResolveStoredRegistration(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "private_key_jwt", client.(*Client).GetTokenEndpointAuthMethod())
 		assert.Equal(t, "private_key_jwt", e.record(t, testRP).Metadata.TokenEndpointAuthMethod)
+	})
+
+	t.Run("ShouldNotServeAnAutomaticRegistrationWithTheDigestOfASecret", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		_, err := e.resolve(t)
+		require.NoError(t, err)
+
+		registration := e.record(t, testRP)
+		registration.ClientSecretDigest = "digest"
+		require.NoError(t, e.store.SetOpenIDFederationRegistration(t.Context(), registration))
+		require.Equal(t, "digest", e.record(t, testRP).ClientSecretDigest)
+
+		client, err := e.resolve(t)
+		requireRefused(t, err, oauth2.ErrServerError)
+		assert.Contains(t, oauth2.ErrorToRFC6749Error(err).DebugField, "has a client secret")
+		assert.Nil(t, client)
 	})
 
 	for _, tc := range []struct {
@@ -138,7 +158,7 @@ func TestResolveStoredRegistration(t *testing.T) {
 		e.f.SetNow(e.f.Now().Add(time.Minute))
 
 		_, err := e.resolve(t)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+		requireUnregistered(t, err)
 	})
 }
 
@@ -148,6 +168,48 @@ func TestClientWithRotatedSecrets(t *testing.T) {
 	_, err := e.resolve(t)
 	requireRefused(t, err, oauth2.ErrServerError)
 	assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), "has a rotated client secret")
+}
+
+func TestUnexpiredKeys(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+
+	a, b := testKey(t, "a", "sig"), testKey(t, "b", "sig")
+
+	keys := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{a, b}}
+
+	testCases := []struct {
+		name     string
+		raw      string
+		expected []string
+	}{
+		{"ShouldKeepKeysWithoutAnExpiry", `{"keys":[{"kid":"a"},{"kid":"b"}]}`, []string{"a", "b"}},
+		{"ShouldKeepAKeyWhichExpiresLater", `{"keys":[{"kid":"a"},{"kid":"b","exp":1700000001}]}`, []string{"a", "b"}},
+		{"ShouldLeaveOutAKeyWithAnExpiryWhichIsNotANumber", `{"keys":[{"kid":"a"},{"kid":"b","exp":"invalid"}]}`, []string{"a"}},
+		{"ShouldLeaveOutAKeyWithAnExpiryWhichIsOutOfRange", `{"keys":[{"kid":"a"},{"kid":"b","exp":1e999}]}`, []string{"a"}},
+		{"ShouldLeaveOutAKeyWithAnExpiryWhichIsNull", `{"keys":[{"kid":"a"},{"kid":"b","exp":null}]}`, []string{"a"}},
+		{"ShouldLeaveOutAKeyWhichExpiresNow", `{"keys":[{"kid":"a"},{"kid":"b","exp":1700000000}]}`, []string{"a"}},
+		{"ShouldLeaveOutAKeyWhichExpired", `{"keys":[{"kid":"a","exp":1699999999},{"kid":"b","exp":"invalid"}]}`, []string{}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			unexpired := unexpiredKeys(keys, json.RawMessage(tc.raw), now)
+
+			require.NotNil(t, unexpired)
+
+			kids := []string{}
+
+			for _, key := range unexpired.Keys {
+				kids = append(kids, key.KeyID)
+			}
+
+			assert.Equal(t, tc.expected, kids)
+		})
+	}
+
+	t.Run("ShouldReturnNothingForKeysWhichAreNotAnObject", func(t *testing.T) {
+		assert.Nil(t, unexpiredKeys(keys, json.RawMessage(`["a"]`), now))
+	})
 }
 
 type rotatedStrategy struct{}

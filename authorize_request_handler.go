@@ -238,7 +238,7 @@ func (f *Fosite) authorizeRequestClient(ctx context.Context, request *AuthorizeR
 			return nil, errorsx.WithStack(failure)
 		}
 
-		return nil, errorsx.WithStack(ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist.").WithWrap(err).WithDebugError(err))
+		return nil, errorsx.WithStack(withOpenIDFederationLookupHint(err, ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist.").WithWrap(err).WithDebugError(err)))
 	}
 
 	return client, nil
@@ -1176,7 +1176,7 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 				return false, errorsx.WithStack(failure)
 			}
 
-			return false, errorsx.WithStack(ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist.").WithWrap(err).WithDebugError(err))
+			return false, errorsx.WithStack(withOpenIDFederationLookupHint(err, ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist.").WithWrap(err).WithDebugError(err)))
 		} else if client == nil {
 			return false, errorsx.WithStack(ErrInvalidClient.WithHint("The requested OAuth 2.0 Client does not exist."))
 		}

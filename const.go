@@ -10,7 +10,6 @@ import (
 	"html/template"
 	"math/big"
 	"net/http"
-	"net/netip"
 	"regexp"
 	"slices"
 	"sync"
@@ -21,6 +20,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/httpguard"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -524,11 +524,6 @@ const MaxFetchedBodyBytes = 1 << 20
 //
 // See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
 const FetchTimeout = 30 * time.Second
-
-// addressDialDelay is the delay before the next address is attempted while an earlier attempt is still pending.
-//
-// See: https://www.rfc-editor.org/rfc/rfc8305#section-5
-const addressDialDelay = 250 * time.Millisecond
 
 const (
 	// maxPresentedIntermediates bounds the certificates a client or proxy can present for chain building.
@@ -1894,47 +1889,7 @@ var (
 var scopesWithoutTarget = Arguments{consts.ScopeOpenID, consts.ScopeBoundKey, consts.ScopeOfflineAccess, consts.ScopeOffline}
 
 // ErrSpecialUseAddress is returned, wrapped, when a guarded HTTP client refuses to connect to a special-use address.
-var ErrSpecialUseAddress = errors.New("the address is a special-use address")
-
-var specialUsePrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),       // RFC 791, this network.
-	netip.MustParsePrefix("10.0.0.0/8"),      // RFC 1918, private use.
-	netip.MustParsePrefix("100.64.0.0/10"),   // RFC 6598, shared address space.
-	netip.MustParsePrefix("127.0.0.0/8"),     // RFC 1122, loopback.
-	netip.MustParsePrefix("169.254.0.0/16"),  // RFC 3927, link local.
-	netip.MustParsePrefix("172.16.0.0/12"),   // RFC 1918, private use.
-	netip.MustParsePrefix("192.0.0.0/24"),    // RFC 6890, IETF protocol assignments.
-	netip.MustParsePrefix("192.0.2.0/24"),    // RFC 5737, documentation.
-	netip.MustParsePrefix("192.31.196.0/24"), // RFC 7535, AS112-v4.
-	netip.MustParsePrefix("192.52.193.0/24"), // RFC 7450, AMT.
-	netip.MustParsePrefix("192.88.99.0/24"),  // RFC 7526, deprecated 6to4 relay anycast.
-	netip.MustParsePrefix("192.168.0.0/16"),  // RFC 1918, private use.
-	netip.MustParsePrefix("192.175.48.0/24"), // RFC 7534, direct delegation AS112 service.
-	netip.MustParsePrefix("198.18.0.0/15"),   // RFC 2544, benchmarking.
-	netip.MustParsePrefix("198.51.100.0/24"), // RFC 5737, documentation.
-	netip.MustParsePrefix("203.0.113.0/24"),  // RFC 5737, documentation.
-	netip.MustParsePrefix("224.0.0.0/4"),     // RFC 5771, multicast.
-	netip.MustParsePrefix("240.0.0.0/4"),     // RFC 1112, reserved, and RFC 919, limited broadcast.
-
-	netip.MustParsePrefix("::/128"),            // RFC 4291, unspecified.
-	netip.MustParsePrefix("::1/128"),           // RFC 4291, loopback.
-	netip.MustParsePrefix("::/96"),             // RFC 4291, deprecated IPv4-compatible.
-	netip.MustParsePrefix("::ffff:0:0/96"),     // RFC 4291, IPv4-mapped.
-	netip.MustParsePrefix("64:ff9b::/96"),      // RFC 6052, IPv4-IPv6 translation.
-	netip.MustParsePrefix("64:ff9b:1::/48"),    // RFC 8215, IPv4-IPv6 translation.
-	netip.MustParsePrefix("100::/64"),          // RFC 6666, discard only.
-	netip.MustParsePrefix("100:0:0:1::/64"),    // RFC 9780, dummy IPv6 prefix.
-	netip.MustParsePrefix("2001::/23"),         // RFC 2928, IETF protocol assignments.
-	netip.MustParsePrefix("2001:db8::/32"),     // RFC 3849, documentation.
-	netip.MustParsePrefix("2002::/16"),         // RFC 3056, 6to4.
-	netip.MustParsePrefix("2620:4f:8000::/48"), // RFC 7534, direct delegation AS112 service.
-	netip.MustParsePrefix("3fff::/20"),         // RFC 9637, documentation.
-	netip.MustParsePrefix("5f00::/16"),         // RFC 9602, segment routing SIDs.
-	netip.MustParsePrefix("fc00::/7"),          // RFC 4193, unique local.
-	netip.MustParsePrefix("fe80::/10"),         // RFC 4291, link local.
-	netip.MustParsePrefix("fec0::/10"),         // RFC 3879, deprecated site local.
-	netip.MustParsePrefix("ff00::/8"),          // RFC 4291, multicast.
-}
+var ErrSpecialUseAddress = httpguard.ErrSpecialUseAddress
 
 var guardedHTTPClients sync.Map
 

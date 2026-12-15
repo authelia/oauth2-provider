@@ -116,6 +116,7 @@ type federationEnv struct {
 	intermediate *federationtest.Entity
 	op           *federationtest.Entity
 	superiors    []string
+	anchorHints  []string
 	entity       *entity.Entity
 	registration oidfed.RegistrationConfig
 	agent        *http.Client
@@ -148,7 +149,7 @@ func newFederationEnv(t *testing.T, store federationStore, options ...federation
 
 	env.anchor = env.federation.AddEntity(federationAnchor)
 	env.intermediate = env.federation.AddEntity(federationIntermediate, federationAnchor)
-	env.op = env.federation.AddEntity(federationOP, federationAnchor, federationOtherAnchor)
+	env.op = env.federation.AddEntity(federationOP, federationAnchor, federationOtherAnchor, federationIntermediate)
 	env.superiors = []string{federationAnchor}
 	env.rp = env.federation.AddEntity(federationRP, federationIntermediate)
 	env.setMetadata(nil)
@@ -294,6 +295,10 @@ func (e *federationEnv) serve() {
 		e.server.WriteDiscoveryResponse(r.Context(), rw, metadata)
 	})
 
+	router.HandleFunc("/jwks.json", func(rw http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(rw).Encode(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: defaultRSAKey.Public(), KeyID: "default", Algorithm: string(jose.RS256), Use: consts.JSONWebTokenUseSignature}}})
+	})
+
 	e.publish(router)
 
 	e.provider = httptest.NewUnstartedServer(router)
@@ -321,11 +326,12 @@ func (e *federationEnv) publish(router *http.ServeMux) {
 	require.NoError(e.t, err)
 
 	e.entity, err = entity.New(entity.Config{
-		EntityID:       federationOP,
-		Signer:         e.registration.Signer,
-		AuthorityHints: func(context.Context) ([]string, error) { return e.superiors, nil },
-		Metadata:       oidfed.EntityMetadata(e.server.NewOpenIDConnectProviderMetadata, map[string]any{"organization_name": "Example"}),
-		Options:        e.federation.Options(),
+		EntityID:         federationOP,
+		Signer:           e.registration.Signer,
+		AuthorityHints:   func(context.Context) ([]string, error) { return e.superiors, nil },
+		TrustAnchorHints: e.anchorHints,
+		Metadata:         oidfed.EntityMetadata(e.server.NewOpenIDConnectProviderMetadata, map[string]any{"organization_name": "Example"}),
+		Options:          e.federation.Options(),
 	})
 	require.NoError(e.t, err)
 
@@ -659,7 +665,13 @@ func (e *federationEnv) newRequest(method, path, contentType, body string) (requ
 func (e *federationEnv) do(request *http.Request) (response *federationResponse) {
 	e.t.Helper()
 
-	received, err := e.agent.Do(request)
+	return e.doWith(e.agent, request)
+}
+
+func (e *federationEnv) doWith(agent *http.Client, request *http.Request) (response *federationResponse) {
+	e.t.Helper()
+
+	received, err := agent.Do(request)
 	require.NoError(e.t, err)
 
 	defer received.Body.Close()

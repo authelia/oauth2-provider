@@ -71,8 +71,8 @@ const (
 // is read only from a response which is a statement, and no error has a description with text of the response.
 //
 // The requests are made to hosts which the Entities of a federation choose. The Client MUST refuse to connect to a
-// special-use address after name resolution, and NewChainResolver refuses one which evidently can not. A host which is
-// an IP address literal is requested when the Client connects to it.
+// special-use address after name resolution, as those of package addressguard do. One which evidently can not is an
+// ErrServerError. A host which is an IP address literal is requested when the Client connects to it.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-9.1
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.1.1

@@ -196,6 +196,9 @@ func TestExplicitRegistrationRequest(t *testing.T) {
 		{name: "ShouldRefuseAPeerChainToAnAnchorWhichIsNotConfigured", mutate: func(e *testEnv) {
 			e.config.Chains = e.onlyA
 		}, have: header(func(e *explicitEnv) map[string]any { return map[string]any{"peer_trust_chain": e.op.Chain(testB)} }), err: "invalid_trust_anchor", cheap: true},
+		{name: "ShouldRefuseAPeerChainWhoseMetadataPolicyFails", setup: func(e *explicitEnv) {
+			e.refuseProvider()
+		}, have: header(func(e *explicitEnv) map[string]any { return map[string]any{"peer_trust_chain": e.op.Chain(testA)} }), err: "invalid_metadata", cheap: true},
 		{name: "ShouldUseTheAnchorOfAPeerChain", have: header(func(e *explicitEnv) map[string]any { return map[string]any{"peer_trust_chain": e.op.Chain(testB)} }), anchor: testB, requests: 6},
 		{name: "ShouldAcceptBothChains", have: header(func(e *explicitEnv) map[string]any {
 			return map[string]any{"trust_chain": e.rp.Chain(testB), "peer_trust_chain": e.op.Chain(testB)}

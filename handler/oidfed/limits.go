@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/net/publicsuffix"
+	"authelia.com/provider/oauth2/internal/urls"
 )
 
 const (
@@ -246,28 +246,7 @@ func (m *memory[T]) drop(e *list.Element) {
 }
 
 func registrableDomain(id string) (domain string) {
-	parsed, err := url.Parse(id)
-	if err != nil {
-		return ""
-	}
-
-	host := hostOf(parsed)
-
-	if addr, err := netip.ParseAddr(host); err == nil {
-		if addr = addr.Unmap().WithZone(""); addr.Is4() {
-			return addr.String()
-		}
-
-		prefix, _ := addr.Prefix(48)
-
-		return prefix.String()
-	}
-
-	if domain, err = publicsuffix.EffectiveTLDPlusOne(host); err != nil {
-		return host
-	}
-
-	return domain
+	return urls.RegistrableDomain(id)
 }
 
 func isDomainAllowed(id string, suffixes []string) (allowed bool) {
@@ -276,7 +255,7 @@ func isDomainAllowed(id string, suffixes []string) (allowed bool) {
 		return false
 	}
 
-	host := hostOf(parsed)
+	host := urls.Hostname(parsed)
 
 	_, err = netip.ParseAddr(host)
 	literal := err == nil
@@ -300,8 +279,4 @@ func isDomainAllowed(id string, suffixes []string) (allowed bool) {
 	}
 
 	return !restricted
-}
-
-func hostOf(u *url.URL) (host string) {
-	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 }

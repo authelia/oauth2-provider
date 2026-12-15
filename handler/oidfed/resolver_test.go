@@ -281,6 +281,56 @@ func testResolveAutomatic(t *testing.T, store func() testStore) {
 		}
 	})
 
+	t.Run("ShouldRefusePeerTrustChainToATrustAnchorWhichIsNotConfigured", func(t *testing.T) {
+		e := newTest(t, func(e *testEnv) { e.config.Chains = e.chains(t, e.a) })
+
+		for range 2 {
+			before := e.f.Requests("")
+
+			_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testB)), testRP)
+			requireRefused(t, err, oauth2.ErrInvalidTrustAnchor)
+			assert.Equal(t, 0, e.f.Requests("")-before)
+
+			_, err = e.resolve(t)
+			require.NoError(t, err)
+		}
+	})
+
+	t.Run("ShouldRefusePeerTrustChainWhoseMetadataPolicyFails", func(t *testing.T) {
+		e := newTest(t)
+		e.refuseProvider()
+
+		for range 2 {
+			before := e.f.Requests("")
+
+			_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testA)), testRP)
+			requireRefused(t, err, oauth2.ErrInvalidMetadata)
+			assert.Equal(t, 0, e.f.Requests("")-before)
+
+			_, err = e.resolve(t)
+			require.NoError(t, err)
+		}
+	})
+
+	t.Run("ShouldReportFailureToValidatePeerTrustChainAsServerError", func(t *testing.T) {
+		e := newTest(t, func(e *testEnv) {
+			options := e.f.Options()
+			options.PolicyOperators = []federation.PolicyOperator{nil}
+
+			chains, err := federation.NewChainResolver(federation.ChainResolverConfig{
+				TrustAnchors: []federation.TrustAnchor{e.a.TrustAnchor()},
+				Fetcher:      &federation.HTTPFetcher{Client: e.f.HTTPClient()},
+				Options:      options,
+			})
+			require.NoError(t, err)
+
+			e.config.Chains = chains
+		})
+
+		_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testA)), testRP)
+		requireRefused(t, err, oauth2.ErrServerError)
+	})
+
 	t.Run("ShouldRegisterFromTheTrustChainOfTheRequestWithoutADiscovery", func(t *testing.T) {
 		e := newTest(t)
 
@@ -2030,6 +2080,12 @@ func requireUnregistered(t *testing.T, err error) {
 
 	rfc, _ := oauth2.AsRFC6749Error(err)
 	require.Contains(t, rfc.HintField, "register again")
+}
+
+// refuseProvider makes the metadata policy of the Trust Anchor refuse the metadata of the OP.
+func (e *testEnv) refuseProvider() {
+	e.op.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDProvider: {"issuer": testOP}})
+	e.a.SetPolicyFor(testOP, federation.MetadataPolicy{federation.EntityTypeOpenIDProvider: {"issuer": {"one_of": json.RawMessage(`["https://op2.example"]`)}}})
 }
 
 func requireRefused(t *testing.T, err error, want *oauth2.RFC6749Error) {

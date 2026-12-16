@@ -13,6 +13,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/federation"
+	"authelia.com/provider/oauth2/handler/rfc7591"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -26,6 +27,16 @@ type admission struct {
 	methods          []string
 	supplied         *federation.EntityStatement
 	lost             *[]error
+
+	// secret makes a client secret and returns its digest.
+	secret func(ctx context.Context) (digest string, err error)
+
+	// respond makes the response for the registration, which is complete except for its Version. Nothing is stored when it
+	// fails.
+	respond func(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (err error)
+
+	// check returns why the registration must not replace the current one, which is nil when none is stored.
+	check func(current *oauth2.OpenIDFederationRegistration) (err error)
 }
 
 func (r *Resolver) lose(ctx context.Context, a *admission, err error) {
@@ -38,6 +49,7 @@ func (r *Resolver) lose(ctx context.Context, a *admission, err error) {
 	*a.lost = append(*a.lost, err)
 }
 
+//nolint:gocyclo
 func (r *Resolver) register(ctx context.Context, a *admission) (registration *oauth2.OpenIDFederationRegistration, err error) {
 	chain, registrationType := a.chain, a.registrationType
 
@@ -87,11 +99,16 @@ func (r *Resolver) register(ctx context.Context, a *admission) (registration *oa
 		}
 	}
 
-	if !now.Before(expires) {
-		return nil, errorsx.WithStack(oauth2.ErrInvalidTrustChain.WithHint(hintEntity).WithDebugf("The Trust Chain, the keys or the Trust Mark of the Federation Entity %q are expired.", chain.Subject))
+	// The entity is told the time, in seconds.
+	if registrationType == oauth2.OpenIDFederationRegistrationTypeExplicit {
+		expires = time.Unix(expires.Unix(), 0)
 	}
 
-	return r.store(ctx, a, &oauth2.OpenIDFederationRegistration{
+	if !now.Before(expires) {
+		return nil, errExpired(chain.Subject)
+	}
+
+	registration = &oauth2.OpenIDFederationRegistration{
 		ID:               chain.Subject,
 		RegistrationType: registrationType,
 		TrustAnchor:      chain.TrustAnchor,
@@ -101,7 +118,30 @@ func (r *Resolver) register(ctx context.Context, a *admission) (registration *oa
 		IssuedAt:         time.Unix(chain.Statements[0].IssuedAt, 0).UTC(),
 		RegisteredAt:     now.UTC(),
 		ExpiresAt:        expires.UTC(),
-	})
+	}
+
+	if registrationType == oauth2.OpenIDFederationRegistrationTypeExplicit {
+		registration.RequestedAt = registration.IssuedAt
+	}
+
+	if a.secret != nil && hasSecretMethod(metadata.client) {
+		if registration.ClientSecretDigest, err = a.secret(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	// The response is made before the registration has its place in the storage, for which every other one would wait.
+	if a.respond != nil {
+		if err = a.respond(ctx, registration); err != nil {
+			return nil, err
+		}
+	}
+
+	return r.store(ctx, a, registration)
+}
+
+func errExpired(id string) error {
+	return errorsx.WithStack(oauth2.ErrInvalidTrustChain.WithHint(hintEntity).WithDebugf("The Trust Chain, the keys or the Trust Mark of the Federation Entity %q are expired.", id))
 }
 
 func (r *Resolver) applyMetadataPolicy(ctx context.Context, id string, metadata *oauth2.ClientRegistrationMetadata, methods []string) (err error) {
@@ -125,11 +165,28 @@ func (r *Resolver) applyMetadataPolicy(ctx context.Context, id string, metadata 
 
 	for _, validator := range r.config.Validators {
 		if err = validator.ValidateClientRegistrationMetadata(ctx, nil, metadata); err != nil {
+			if _, ok := validator.(*rfc7591.SectorIdentifierValidator); ok {
+				err = &withheldError{cause: err}
+			}
+
 			return errHook(err, oauth2.ErrInvalidMetadata, "The metadata of the Federation Entity %q was refused by a validator", id)
 		}
 	}
 
 	return nil
+}
+
+// withheldError is a cause with the answer of a server which the entity chose, which the entity must not read.
+type withheldError struct {
+	cause error
+}
+
+func (e *withheldError) Error() (message string) {
+	return e.cause.Error()
+}
+
+func (e *withheldError) Unwrap() (cause error) {
+	return e.cause
 }
 
 //nolint:gocyclo
@@ -281,8 +338,32 @@ func (r *Resolver) replace(ctx context.Context, a *admission, registration *oaut
 
 	if current != nil {
 		registration.Version = current.Version
+
+		// An old request is recognized by it, also after an automatic registration replaced the explicit one. The
+		// IssuedAt of an explicit registration is the time of its request, which a storage may have alone.
+		//
+		// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
+		if registration.RegistrationType == oauth2.OpenIDFederationRegistrationTypeAutomatic {
+			registration.RequestedAt = current.RequestedAt
+
+			if current.RegistrationType == oauth2.OpenIDFederationRegistrationTypeExplicit && current.IssuedAt.After(current.RequestedAt) {
+				registration.RequestedAt = current.IssuedAt
+			}
+		}
 	} else if err = r.checkDomainLimit(ctx, registration.ID); err != nil {
 		return nil, err
+	}
+
+	// A storage may not look at the context, and the caller was told that the registration failed.
+	if ctx.Err() != nil {
+		return nil, errTemporary("The registration of the Federation Entity %q was not stored in time.", registration.ID)
+	}
+
+	// A registration which expired while it waited for the storage is not stored.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
+	if !r.now(ctx).Before(registration.ExpiresAt) {
+		return nil, errExpired(registration.ID)
 	}
 
 	if err = r.config.Storage.SetOpenIDFederationRegistration(ctx, registration); err != nil {
@@ -297,6 +378,12 @@ func (r *Resolver) replace(ctx context.Context, a *admission, registration *oaut
 }
 
 func (r *Resolver) isKept(ctx context.Context, a *admission, registration, current *oauth2.OpenIDFederationRegistration) (kept bool, err error) {
+	if a.check != nil {
+		if err = a.check(current); err != nil {
+			return false, err
+		}
+	}
+
 	if current == nil || registration.RegistrationType != oauth2.OpenIDFederationRegistrationTypeAutomatic {
 		return false, nil
 	}

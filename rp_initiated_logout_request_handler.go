@@ -95,7 +95,7 @@ func (f *Fosite) resolveRPInitiatedLogoutClient(ctx context.Context, request *RP
 			return errorsx.WithStack(failure)
 		}
 
-		return errorsx.WithStack(ErrInvalidClient.WithHint("The provided 'client_id' is unknown.").WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(withOpenIDFederationLookupHint(err, ErrInvalidClient.WithHint("The provided 'client_id' is unknown.").WithWrap(err).WithDebugError(err)))
 	}
 
 	request.Client = client

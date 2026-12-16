@@ -21,6 +21,9 @@ var fallbackScopeStrategies = []oauth2.ScopeStrategy{
 	oauth2.WildcardScopeStrategy,
 }
 
+// secretAuthMethods are those which need no more than the digest of the client secret.
+var secretAuthMethods = []string{consts.ClientAuthMethodClientSecretBasic, consts.ClientAuthMethodClientSecretPost}
+
 func (r *Resolver) applyCeiling(ctx context.Context, metadata *oauth2.ClientRegistrationMetadata, methods []string) (err error) {
 	if err = r.applyBounds(ctx, metadata); err != nil {
 		return err
@@ -178,20 +181,26 @@ func (r *Resolver) permittedResponseTypes(ctx context.Context) (responseTypes []
 	return responseTypes
 }
 
-func (r *Resolver) permittedAuthMethods(ctx context.Context) (methods []string) {
+func (r *Resolver) permittedAuthMethods(ctx context.Context, secret bool) (methods []string) {
+	methods = slices.Clone(r.config.TokenEndpointAuthMethods)
+
+	if secret {
+		methods = append(methods, secretAuthMethods...)
+	}
+
 	if r.config.ValidatorConfig == nil {
-		return r.config.TokenEndpointAuthMethods
+		return methods
 	}
 
 	supported := oauth2.SupportedTokenEndpointAuthMethods(ctx, r.config.ValidatorConfig)
 
-	for _, method := range r.config.TokenEndpointAuthMethods {
-		if slices.Contains(supported, method) {
-			methods = append(methods, method)
-		}
-	}
+	return slices.DeleteFunc(methods, func(method string) bool { return !slices.Contains(supported, method) })
+}
 
-	return methods
+func hasSecretMethod(metadata *oauth2.ClientRegistrationMetadata) (has bool) {
+	return slices.ContainsFunc([]string{metadata.TokenEndpointAuthMethod, metadata.IntrospectionEndpointAuthMethod, metadata.RevocationEndpointAuthMethod}, func(method string) bool {
+		return slices.Contains(secretAuthMethods, method)
+	})
 }
 
 func selectAuthMethod(metadata *oauth2.ClientRegistrationMetadata, methods []string) (err error) {

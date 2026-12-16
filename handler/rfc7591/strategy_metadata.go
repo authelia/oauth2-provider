@@ -7,9 +7,9 @@ package rfc7591
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/internal/clientmetadata"
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
@@ -117,11 +117,7 @@ func dropUnrecognizedMetadata(ctx context.Context, config Configurator, metadata
 	custom := customMetadata(ctx, config)
 
 	for name := range metadata.Extra {
-		if slices.Contains(custom, name) {
-			continue
-		}
-
-		if base, tag, ok := strings.Cut(name, "#"); ok && tag != "" && (slices.Contains(humanReadableMetadata, base) || slices.Contains(custom, base)) {
+		if slices.Contains(custom, name) || clientmetadata.IsLanguageTagged(name, custom) {
 			continue
 		}
 

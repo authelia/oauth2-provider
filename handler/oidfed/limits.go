@@ -36,11 +36,12 @@ const (
 	tierUnknown tier = iota
 	tierChain
 	tierStored
+	tierExplicit
 )
 
 func (t tier) reserved(limit int) (reserved int) {
 	switch t {
-	case tierStored:
+	case tierStored, tierExplicit:
 		return 0
 	case tierChain:
 		return limit / 4
@@ -76,6 +77,14 @@ func newLimiter(config *Config) (l *limiter) {
 		domains:    map[string]int{},
 		buckets:    map[string]*bucket{},
 	}
+}
+
+func (r *Resolver) limiter(t tier) (l *limiter) {
+	if t == tierExplicit {
+		return r.explicit
+	}
+
+	return r.limits
 }
 
 func (l *limiter) acquire(domain string, t tier, now time.Time) (reached string) {

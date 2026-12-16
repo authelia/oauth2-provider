@@ -1110,7 +1110,7 @@ func TestResolveRegistrationTypes(t *testing.T) {
 		requireNotFound(t, err)
 
 		_, err = e.resolveWith(t, e.rp.Chain(testA))
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+		requireUnregistered(t, err)
 
 		e.explicit(t)
 
@@ -1123,9 +1123,110 @@ func TestResolveRegistrationTypes(t *testing.T) {
 		e.f.SetNow(e.f.Now().Add(time.Hour))
 
 		_, err = e.resolve(t)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+		requireUnregistered(t, err)
 		assert.Equal(t, 0, e.f.Requests(""))
 	})
+
+	t.Run("ShouldNotAnswerThatTheEntityHasToRegisterWhenTheStorageFails", func(t *testing.T) {
+		e := newTestEnv(t, func(e *testEnv) {
+			e.types = []string{"explicit"}
+			e.fault("get", errors.New("storage"))
+		})
+
+		_, err := e.resolve(t)
+		requireRefused(t, err, oauth2.ErrServerError)
+	})
+
+	t.Run("ShouldNotAnswerThatTheEntityHasToRegisterWhenItsHostIsNoLongerPermitted", func(t *testing.T) {
+		e := newTestEnv(t, func(e *testEnv) { e.types = []string{"explicit"} })
+
+		e.explicit(t)
+
+		e.config.AllowedDomainSuffixes = []string{"other.example"}
+		e.renew(t)
+
+		for _, chain := range [][]string{nil, e.rp.Chain(testA)} {
+			_, err := e.resolveWith(t, chain)
+			require.True(t, oauth2.IsOutermostError(err, oauth2.ErrInvalidClient), "%v", err)
+			assert.NotErrorIs(t, err, oauth2.ErrNotFound)
+			assert.Equal(t, hintEntity, oauth2.ErrorToRFC6749Error(err).HintField)
+		}
+
+		_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
+		requireNotFound(t, err)
+	})
+
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, e *testEnv)
+		types any
+		err   func(t *testing.T, err error)
+
+		// requests is the number of requests for the Entity Configuration of two lookups.
+		requests int
+	}{
+		{"ShouldAnswerThatAnEntityWhichIsNotAutomaticHasToRegister", nil, []string{"explicit"}, requireUnregistered, 1},
+		{"ShouldAnswerThatAnEntityWhoseTrustAnchorIsNoLongerTrustedHasToRegister", func(t *testing.T, e *testEnv) {
+			record := e.record(t, testRP)
+			record.TrustAnchor, record.ExpiresAt = testStranger, e.f.Now().Add(time.Hour)
+			require.NoError(t, e.put(t.Context(), record))
+		}, []string{"explicit"}, requireUnregistered, 1},
+		{"ShouldRefuseAnEntityWhichPublishesNothing", func(_ *testing.T, e *testEnv) {
+			e.f.Fail(testHostRP, http.StatusNotFound)
+			e.rp.SetAuthorityHints(testStranger)
+		}, nil, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidTrustChain) }, 1},
+		{"ShouldReportAnOutageOfAnEntityWhichIsNotAutomatic", func(_ *testing.T, e *testEnv) {
+			e.f.Fail(testHostRP, http.StatusServiceUnavailable)
+		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrTemporarilyUnavailable) }, 2},
+		{"ShouldReportAnOutageOfTheSuperiorsOfAnEntityWhichIsNotAutomatic", func(_ *testing.T, e *testEnv) {
+			e.f.Fail(testHostA, http.StatusServiceUnavailable)
+			e.f.Fail(testHostIM, http.StatusServiceUnavailable)
+		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrTemporarilyUnavailable) }, 2},
+		{"ShouldRefuseOtherMetadataAsBefore", func(_ *testing.T, e *testEnv) {
+			e.setMetadata(map[string]any{"token_endpoint_auth_method": "client_secret_basic"})
+		}, nil, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
+		{"ShouldRefuseAnEntityWithoutARegistrationAsBefore", func(t *testing.T, e *testEnv) {
+			require.NoError(t, e.store.DeleteOpenIDFederationRegistration(t.Context(), testRP))
+		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
+		{"ShouldRefuseAnEntityWhichCanNotRegisterAsBefore", func(_ *testing.T, e *testEnv) {
+			e.provider.OpenIDFederationClientRegistrationTypes = []string{"automatic"}
+		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, supplied := range []bool{false, true} {
+				e := newTestEnv(t, func(e *testEnv) { e.types = []string{"automatic", "explicit"} })
+
+				e.explicit(t)
+
+				if tc.types != nil {
+					e.setMetadata(map[string]any{"client_registration_types": tc.types})
+				}
+
+				e.f.SetNow(e.f.Now().Add(time.Hour))
+
+				if tc.setup != nil {
+					tc.setup(t, e)
+				}
+
+				var chain []string
+
+				if supplied {
+					chain = e.rp.Chain(testA)
+				}
+
+				before := e.f.Requests(testHostRP)
+
+				for range 2 {
+					_, err := e.resolveWith(t, chain)
+					tc.err(t, err)
+				}
+
+				if !supplied {
+					assert.Equal(t, tc.requests, e.f.Requests(testHostRP)-before)
+				}
+			}
+		})
+	}
 
 	t.Run("ShouldNotReplaceAnExplicitRegistration", func(t *testing.T) {
 		e := newTestEnv(t, func(e *testEnv) { e.types = []string{"explicit", "automatic"} })
@@ -1351,6 +1452,27 @@ func TestGetClient(t *testing.T) {
 		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
 	})
 
+	// The entity registered explicitly and publishes a document. It would be a client without a Trust Chain.
+	t.Run("ShouldNotReturnDocumentClientOfAnExplicitRegistrationWhichExpired", func(t *testing.T) {
+		for _, types := range [][]string{{"explicit"}, {"automatic", "explicit"}} {
+			e, document := setup(t, func(e *testEnv) { e.types = types })
+
+			const id = "https://client.example/client"
+
+			entity := e.f.AddEntity(id, testA)
+			entity.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: e.metadata(map[string]any{"client_registration_types": []string{"explicit"}})})
+
+			require.NoError(t, e.store.SetOpenIDFederationRegistration(t.Context(), &oauth2.OpenIDFederationRegistration{ID: id, RegistrationType: "explicit", TrustAnchor: testA, ExpiresAt: e.f.Now()}))
+
+			if len(types) == 1 {
+				document("client.example")
+			}
+
+			_, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
+			requireUnregistered(t, err)
+		}
+	})
+
 	t.Run("ShouldReturnTheTemporaryErrorWhenNothingIsFound", func(t *testing.T) {
 		e, _ := setup(t)
 
@@ -1503,6 +1625,7 @@ type testEnv struct {
 	provider         *oauth2.Config
 	resolver         *Resolver
 	key              jose.JSONWebKey
+	onlyA            *federation.ChainResolver
 
 	mu     sync.Mutex
 	calls  int
@@ -1892,6 +2015,21 @@ func requireUndetermined(t *testing.T, err error) {
 	}
 
 	requireNoFederationError(t, err)
+}
+
+// requireUnregistered requires the error for an entity which has to register by an explicit request.
+func requireUnregistered(t *testing.T, err error) {
+	t.Helper()
+
+	requireRefused(t, err, oauth2.ErrInvalidClient)
+	requireNoFederationError(t, err)
+
+	for _, other := range []error{oauth2.ErrNotFound, oauth2.ErrTemporarilyUnavailable, oauth2.ErrInvalidTrustChain, oauth2.ErrInvalidTrustAnchor, oauth2.ErrInvalidMetadata} {
+		require.NotErrorIs(t, err, other)
+	}
+
+	rfc, _ := oauth2.AsRFC6749Error(err)
+	require.Contains(t, rfc.HintField, "register again")
 }
 
 func requireRefused(t *testing.T, err error, want *oauth2.RFC6749Error) {

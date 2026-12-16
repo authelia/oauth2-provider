@@ -92,6 +92,78 @@ func TestConfigClock(t *testing.T) {
 	})
 }
 
+func TestConfigClockOfEvidence(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+
+	e := newTestEnv(t, func(e *testEnv) {
+		e.f.SetNow(at)
+
+		e.config.Clock = testContextClock{clock: testClockFunc(func() time.Time { return at })}
+	})
+
+	ctx := context.WithValue(t.Context(), testClockKey{}, t.Name())
+
+	_, err := e.resolver.ResolveOpenIDFederationClient(ctx, testRP)
+	require.NoError(t, err)
+
+	e.provider.OpenIDFederationClientRegistrationTypes = []string{oauth2.OpenIDFederationRegistrationTypeExplicit}
+
+	_, err = e.resolver.ResolveOpenIDFederationClient(ctx, testRP)
+	requireUnregistered(t, err)
+}
+
+func TestConfigClockOfSuppliedChains(t *testing.T) {
+	supplied := func(e *testEnv) []string { return e.rp.Chain(testA) }
+
+	changed := func(e *testEnv) (chain []string) {
+		chain = e.rp.Chain(testA)
+
+		e.setMetadata(map[string]any{"client_name": "Changed"})
+
+		return chain
+	}
+
+	marked := func(e *testEnv) []string {
+		e.setMarks(e.mark(t, testMarkType, 10*time.Minute))
+
+		return e.rp.Chain(testA)[:2]
+	}
+
+	required := func(e *testEnv) { e.config.RequiredTrustMarks = []string{testMarkType} }
+
+	testCases := []struct {
+		name    string
+		offset  time.Duration
+		setup   func(e *testEnv)
+		chain   func(e *testEnv) []string
+		err     *oauth2.RFC6749Error
+		unasked bool
+	}{
+		{"ShouldUseATrustChainBeforeItExpiresByTheClock", 29 * time.Minute, nil, supplied, nil, true},
+		{"ShouldRefuseATrustChainWhichIsExpiredByTheClock", 30 * time.Minute, nil, supplied, oauth2.ErrInvalidTrustChain, false},
+		{"ShouldConfirmATrustChainAtTheTimeOfTheClock", 29 * time.Minute, nil, changed, nil, true},
+		{"ShouldObtainTheTrustAnchorOfATrustMarkAtTheTimeOfTheClock", 9 * time.Minute, required, marked, nil, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := testNewRealChains(t, tc.offset, tc.setup)
+
+			_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), tc.chain(e), nil), testRP)
+
+			if tc.unasked {
+				assert.Zero(t, e.f.Requests(testHostA))
+			}
+
+			if tc.err == nil {
+				require.NoError(t, err)
+			} else {
+				requireRefused(t, err, tc.err)
+			}
+		})
+	}
+}
+
 func TestConfigClockOfChains(t *testing.T) {
 	required := func(e *testEnv) { e.config.RequiredTrustMarks = []string{testMarkType} }
 

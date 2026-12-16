@@ -408,7 +408,9 @@ func IsAuthorizationDetailsEnabled(ctx context.Context, config any) bool {
 
 // ValidateAuthorizationDetailsTypes rejects details of a type the client may not request or of a type with no
 // configured handler. It does not call the type handler's Validate. A client with no list of types may request every
-// type, except a client resolved from a Client ID Metadata Document, which may then request none.
+// type, except a client resolved from a Client ID Metadata Document or registered through OpenID Federation, which may
+// then request none. While OpenID Federation is configured this includes every client with an Entity Identifier as its
+// identifier, so that a registered one needs a list.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9396#section-5
 // See: https://www.rfc-editor.org/rfc/rfc9396#section-10
@@ -425,7 +427,7 @@ func ValidateAuthorizationDetailsTypes(ctx context.Context, config any, client C
 		allowed = c.GetAuthorizationDetailsTypes()
 	}
 
-	if allowed == nil && jwt.IsClientIDMetadataDocumentClient(client) {
+	if allowed == nil && (jwt.IsClientIDMetadataDocumentClient(client) || isOpenIDFederationFetchClient(ctx, config, client)) {
 		allowed = []string{}
 	}
 

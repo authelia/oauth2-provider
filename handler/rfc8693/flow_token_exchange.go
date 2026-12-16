@@ -734,11 +734,11 @@ func validateExchangeTokenPolicy(ctx context.Context, request oauth2.AccessReque
 }
 
 func permitsExchange(owner, client oauth2.Client, requested oauth2.RFC8693TokenType, role tokenRole) bool {
-	// A client resolved from a Client ID Metadata Document permits only the clients the operator lists for it, and no
-	// other client by default.
+	// A client resolved from a Client ID Metadata Document or registered through OpenID Federation permits only the
+	// clients the operator lists for it, and no other client by default.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
-	if jwt.IsClientIDMetadataDocumentClient(owner) {
+	if jwt.IsClientIDMetadataDocumentClient(owner) || jwt.OpenIDFederationRegistrationType(owner) != "" {
 		listed, ok := owner.(TokenExchangePermittedClientsClient)
 		if !ok || !slices.Contains(listed.GetTokenExchangePermittedClientIDs(), client.GetID()) {
 			return false
@@ -988,15 +988,15 @@ func validateExchangeOwner(ctx context.Context, request oauth2.AccessRequester, 
 }
 
 // exchangeOwner returns the client a token was issued to. A client which is not marked as resolved from a Client ID
-// Metadata Document, but has a Client Identifier URL as its identifier while the feature is enabled, may be a document
-// client a store rebuilt without oauth2.GetClient, so it is resolved again by oauth2.GetClient, where a registered
-// client takes precedence.
+// Metadata Document or as registered through OpenID Federation, but has an identifier such a client can have while the
+// feature is enabled, may be one a store rebuilt without oauth2.GetClient, so it is resolved again by oauth2.GetClient,
+// where a registered client takes precedence.
 func exchangeOwner(ctx context.Context, config any, store oauth2.ClientGetter, original oauth2.Client) (owner oauth2.Client, err error) {
-	if store == nil || jwt.IsClientIDMetadataDocumentClient(original) || !oauth2.IsClientIdentifierURL(original.GetID()) {
+	if store == nil || jwt.IsClientIDMetadataDocumentClient(original) || jwt.OpenIDFederationRegistrationType(original) != "" {
 		return original, nil
 	}
 
-	if provider, ok := config.(oauth2.ClientIDMetadataDocumentConfigProvider); !ok || provider.GetClientIDMetadataDocumentResolver(ctx) == nil {
+	if !isDocumentIdentifier(ctx, config, original.GetID()) && !isFederationIdentifier(ctx, config, original.GetID()) {
 		return original, nil
 	}
 
@@ -1009,6 +1009,16 @@ func exchangeOwner(ctx context.Context, config any, store oauth2.ClientGetter, o
 	}
 
 	return nil, errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The OAuth 2.0 client %s the token was issued to could not be resolved.", original.GetID()).WithWrap(err).WithDebugError(err))
+}
+
+func isDocumentIdentifier(ctx context.Context, config any, id string) bool {
+	provider, ok := config.(oauth2.ClientIDMetadataDocumentConfigProvider)
+
+	return ok && oauth2.IsClientIdentifierURL(id) && provider.GetClientIDMetadataDocumentResolver(ctx) != nil
+}
+
+func isFederationIdentifier(ctx context.Context, config any, id string) bool {
+	return oauth2.IsOpenIDFederationEntityIdentifier(id) && oauth2.IsOpenIDFederationConfigured(ctx, config)
 }
 
 func validateSubjectTokenScope(request oauth2.AccessRequester, granted []string) (err error) {

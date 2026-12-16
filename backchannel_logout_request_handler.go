@@ -63,21 +63,8 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 
 	results = make([]BackChannelLogoutResult, len(clients))
 
-	// Constructed once, outside the delivery loop, so every delivery shares a single transport and connection pool.
-	var client *retryablehttp.Client
-
-	base, guardErr := SpecialUseAddressGuardHTTPClient(ctx, f.Config, f.Config.GetHTTPClient(ctx))
-	if guardErr == nil {
-		client = backChannelLogoutHTTPClient(base)
-	}
-
-	var guarded *retryablehttp.Client
-
-	if provider, ok := f.Config.(ClientIDMetadataDocumentConfigProvider); ok {
-		if hc := provider.GetClientIDMetadataDocumentHTTPClient(ctx); hc != nil {
-			guarded = backChannelLogoutHTTPClient(hc)
-		}
-	}
+	// Constructed once, outside the delivery loop, so every delivery shares a transport and connection pool.
+	senders := newBackChannelLogoutHTTPClients(ctx, f.Config)
 
 	var wg sync.WaitGroup
 
@@ -91,24 +78,7 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 
 			// Each goroutine writes its own index, so no synchronization of results is required and the order
 			// always matches the order the clients were supplied in.
-			httpClient := client
-
-			// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
-			if isClientIDMetadataDocumentFetchClient(ctx, f.Config, c) {
-				if guarded == nil {
-					results[i] = BackChannelLogoutResult{ClientID: c.GetID(), Err: errorsx.WithStack(ErrServerError.WithDebug("The client was resolved from a Client ID Metadata Document but no HTTP client is configured to fetch the URLs of such a client."))}
-
-					return
-				}
-
-				httpClient = guarded
-			} else if guardErr != nil {
-				results[i] = BackChannelLogoutResult{ClientID: c.GetID(), Err: errorsx.WithStack(ErrServerError.WithWrap(guardErr).WithDebugError(guardErr))}
-
-				return
-			}
-
-			results[i] = f.sendBackChannelLogout(ctx, strategy, httpClient, c, subject, sid, extra)
+			results[i] = f.sendBackChannelLogout(ctx, strategy, senders, c, subject, sid, extra)
 		})
 	}
 
@@ -117,7 +87,55 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 	return results, nil
 }
 
-func (f *Fosite) sendBackChannelLogout(ctx context.Context, strategy BackChannelLogoutTokenStrategy, httpClient *retryablehttp.Client, client Client, subject, sid string, extra map[string]any) (result BackChannelLogoutResult) {
+type backChannelLogoutHTTPClients struct {
+	ordinary, document, federation *retryablehttp.Client
+	ordinaryErr, federationErr     error
+}
+
+func newBackChannelLogoutHTTPClients(ctx context.Context, config Configurator) (clients *backChannelLogoutHTTPClients) {
+	clients = &backChannelLogoutHTTPClients{}
+
+	var (
+		hc  *retryablehttp.Client
+		err error
+	)
+
+	if hc, err = SpecialUseAddressGuardHTTPClient(ctx, config, config.GetHTTPClient(ctx)); err != nil {
+		clients.ordinaryErr = errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
+	} else {
+		clients.ordinary = backChannelLogoutHTTPClient(hc)
+	}
+
+	if provider, ok := config.(ClientIDMetadataDocumentConfigProvider); ok {
+		if hc = provider.GetClientIDMetadataDocumentHTTPClient(ctx); hc != nil {
+			clients.document = backChannelLogoutHTTPClient(hc)
+		}
+	}
+
+	if hc, clients.federationErr = openIDFederationHTTPClient(ctx, config); clients.federationErr == nil {
+		clients.federation = backChannelLogoutHTTPClient(hc)
+	}
+
+	return clients
+}
+
+func (c *backChannelLogoutHTTPClients) forClient(ctx context.Context, config Configurator, client Client) (hc *retryablehttp.Client, err error) {
+	switch {
+	case isClientIDMetadataDocumentFetchClient(ctx, config, client):
+		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
+		if c.document == nil {
+			return nil, errorsx.WithStack(ErrServerError.WithDebug("The client was resolved from a Client ID Metadata Document but no HTTP client is configured to fetch the URLs of such a client."))
+		}
+
+		return c.document, nil
+	case isOpenIDFederationFetchClient(ctx, config, client):
+		return c.federation, c.federationErr
+	default:
+		return c.ordinary, c.ordinaryErr
+	}
+}
+
+func (f *Fosite) sendBackChannelLogout(ctx context.Context, strategy BackChannelLogoutTokenStrategy, senders *backChannelLogoutHTTPClients, client Client, subject, sid string, extra map[string]any) (result BackChannelLogoutResult) {
 	result.ClientID = client.GetID()
 
 	uri, reason := backChannelLogoutURI(client, sid)
@@ -129,9 +147,17 @@ func (f *Fosite) sendBackChannelLogout(ctx context.Context, strategy BackChannel
 	}
 
 	var (
-		token string
-		err   error
+		httpClient *retryablehttp.Client
+		token      string
+		err        error
 	)
+
+	// A client to which nothing is sent is skipped whether or not there is an HTTP client for it.
+	if httpClient, err = senders.forClient(ctx, f.Config, client); err != nil {
+		result.Err = err
+
+		return result
+	}
 
 	lifespan := f.Config.GetBackChannelLogoutLifespan(ctx)
 
@@ -216,7 +242,7 @@ func backChannelLogoutHTTPClient(base *retryablehttp.Client) (client *retryableh
 		RetryMax:        base.RetryMax,
 		RequestLogHook:  base.RequestLogHook,
 		ResponseLogHook: base.ResponseLogHook,
-		CheckRetry:      base.CheckRetry,
+		CheckRetry:      checkRetryOrDefault(base.CheckRetry),
 		Backoff:         boundedBackoff(base.Backoff),
 		PrepareRetry:    base.PrepareRetry,
 		ErrorHandler:    retryablehttp.PassthroughErrorHandler,

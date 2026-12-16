@@ -11,7 +11,9 @@ import (
 )
 
 func (f *Fosite) DecodeBackChannelSignedRequestForTest(ctx context.Context, client Client, form url.Values) (params url.Values, err error) {
-	params, _, err = f.decodeBackChannelSignedRequest(ctx, client, form)
+	var resolved Client
+
+	params, _, err = f.decodeBackChannelSignedRequest(ctx, client, form, &resolved)
 
 	return params, err
 }

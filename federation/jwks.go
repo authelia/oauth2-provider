@@ -10,10 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/jwkset"
 )
 
 // VerifySignedJWKS returns the usable keys of the signed JWK Set of the Entity, which the 'signed_jwks_uri' metadata
@@ -64,6 +65,27 @@ func VerifySignedJWKS(compact, entity string, keys *jose.JSONWebKeySet, opts *Op
 
 	if jwks, bound, err = t.signedJWKS(entity); err != nil {
 		return nil, time.Time{}, err
+	}
+
+	if bound != nil {
+		expires = time.Unix(*bound, 0)
+	}
+
+	return jwks, expires, nil
+}
+
+// ParseJWKS returns the usable keys of the JWK Set which the 'jwks' metadata parameter of an Entity Type has as its
+// value, and the time after which they MUST NOT be used, which is the earliest 'exp' member of the keys which are
+// returned and is the zero time when none of them has one. The keys are refused, left out and returned by the rules of
+// VerifySignedJWKS, and a set which is refused is an ErrInvalidMetadata. Nothing is verified about the party which
+// the keys are from: the metadata is that of a Trust Chain which was validated.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
+func ParseJWKS(raw []byte, opts *Options) (jwks *jose.JSONWebKeySet, expires time.Time, err error) {
+	var bound *int64
+
+	if jwks, bound, err = decodeApplicationJWKS(raw, atOneTime(opts)); err != nil {
+		return nil, time.Time{}, ErrInvalidMetadata.WithDescription("The JWK Set is not valid.").WithCause(err)
 	}
 
 	if bound != nil {
@@ -256,10 +278,7 @@ func decodeJWKEntries(entries []json.RawMessage, rules *jwkRules) (keys *jose.JS
 }
 
 func checkKeyUses(entries []json.RawMessage) (err error) {
-	var (
-		signing                     bool
-		encryption, unlabeled, both int
-	)
+	var uses jwkset.Uses
 
 	for i, entry := range entries {
 		var members map[string]json.RawMessage
@@ -269,72 +288,19 @@ func checkKeyUses(entries []json.RawMessage) (err error) {
 		}
 
 		use, _ := decodeString(members[jwkUse])
+		operations, _ := decodeStrings(members[jwkKeyOperations])
+		alg, _ := decodeString(members[jwkAlgorithm])
 
-		s, e := keyPurposes(members, use)
-
-		signing = signing || s
-
-		if e {
-			encryption++
-		}
-
-		if use == "" {
-			unlabeled++
-		}
-
-		if e && use == "" {
-			both++
-
-			if s {
-				return &claimError{"has a key without a 'use' which is a signing key and an encryption key", nil}
-			}
+		if err = uses.Add(use, operations, alg); err != nil {
+			return &claimError{err.Error(), nil}
 		}
 	}
 
-	switch {
-	case encryption == 0 || unlabeled == 0:
-		return nil
-	case encryption == 1 && unlabeled == 1 && both == 1 && !signing:
-		return nil
-	default:
-		return &claimError{"has an encryption key and a key without a 'use'", nil}
-	}
-}
-
-func keyPurposes(members map[string]json.RawMessage, use string) (signing, encryption bool) {
-	switch use {
-	case "":
-		break
-	case jwkUseSignature:
-		return true, false
-	case jwkUseEncryption:
-		return false, true
-	default:
-		return false, false
+	if err = uses.Check(); err != nil {
+		return &claimError{err.Error(), nil}
 	}
 
-	operations, _ := decodeStrings(members[jwkKeyOperations])
-
-	for _, operation := range operations {
-		signing = signing || slices.Contains(signingKeyOperations, operation)
-		encryption = encryption || slices.Contains(encryptionKeyOperations, operation)
-	}
-
-	if signing || encryption {
-		return signing, encryption
-	}
-
-	alg, _ := decodeString(members[jwkAlgorithm])
-
-	if alg == "" {
-		return false, false
-	}
-
-	encryption = slices.ContainsFunc(encryptionAlgorithmPrefixes, func(prefix string) bool {
-		return strings.HasPrefix(alg, prefix)
-	})
-
-	return !encryption, encryption
+	return nil
 }
 
 func (r *jwkRules) kid(members map[string]json.RawMessage) (kid string, err error) {
@@ -456,7 +422,7 @@ func decodePublicJWK(members map[string]json.RawMessage, kid string) (key *jose.
 
 	key = &jose.JSONWebKey{}
 
-	if key.UnmarshalJSON(data) != nil || !key.IsPublic() || !key.Valid() || validateRSAKeySize(key) != nil {
+	if key.UnmarshalJSON(data) != nil || !jwkset.IsUsable(key) {
 		return nil, nil
 	}
 
@@ -475,10 +441,4 @@ var (
 	jwkPublicMembers = []string{jwkKeyType, jwkKeyID, jwkUse, jwkKeyOperations, jwkAlgorithm, "crv", "x", "y", "n", "e", "pub", "x5c", "x5u", "x5t", "x5t#S256"}
 
 	jwkPrivateMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
-
-	signingKeyOperations = []string{"sign", jwkOperationVerify}
-
-	encryptionKeyOperations = []string{"encrypt", "decrypt", "wrapKey", "unwrapKey", "deriveKey", "deriveBits"}
-
-	encryptionAlgorithmPrefixes = []string{"RSA1_5", "RSA-OAEP", "ECDH-", "PBES2-", "HPKE-", "A128", "A192", "A256", "dir"}
 )

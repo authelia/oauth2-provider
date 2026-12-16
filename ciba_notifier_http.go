@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/go-retryablehttp"
 
 	"authelia.com/provider/oauth2/internal/reflection"
+	"authelia.com/provider/oauth2/token/jwt"
 )
 
 // HTTPBackChannelNotifier is a BackChannelNotifier which POSTs the notification to the client. It never follows a
@@ -26,24 +27,36 @@ import (
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.2
 type HTTPBackChannelNotifier struct {
-	// Client is the HTTP client used for delivery.
+	// Client is the HTTP client used for delivery to every client except one of OpenID Federation, including to a
+	// client which was not registered by the operator, so it must refuse to connect to a special-use address.
+	//
+	// It is never used as it is for a client of OpenID Federation, see Config. When Config is nil, a client which
+	// implements OpenIDFederationClient is delivered to with a copy of it which is guarded without exception, see
+	// GuardHTTPClient, and not at all when it can not be guarded.
 	Client *http.Client
 
-	// Config, when Client is nil, is read for each delivery for the special-use address guard settings of
-	// SpecialUseAddressGuardProvider, which apply as at every other location a client supplies. The notification
-	// endpoint of a client resolved from a Client ID Metadata Document is always guarded without exception; when the
-	// notification carries no Client, its ClientID decides. When Config is nil the guard applies without exception to
-	// every client.
+	// Config is read for each delivery. A client of OpenID Federation is delivered to with the HTTP client of
+	// OpenIDFederationConfigProvider, whose TLS settings apply, whether or not Client is set, and not at all without
+	// one. Such a client implements OpenIDFederationClient, or has an Entity Identifier as described there; when the
+	// notification carries no Client, its ClientID decides. Set Config as well as Client when OpenID Federation is
+	// configured, as without it a client which has only its identifier is not recognized.
+	//
+	// When Client is nil, the special-use address guard settings of SpecialUseAddressGuardProvider apply to every other
+	// client, as at every other location a client supplies, except that the notification endpoint of a client resolved
+	// from a Client ID Metadata Document is always guarded without exception. When Config is nil too the guard applies
+	// without exception to every client.
 	Config any
 
-	once sync.Once
-	base *retryablehttp.Client
+	once     sync.Once
+	base     *retryablehttp.Client
+	supplied *retryablehttp.Client
 }
 
 // NewHTTPBackChannelNotifier returns an HTTPBackChannelNotifier. When client is nil the notifier uses the guarded
 // client of NewSpecialUseAddressGuardedHTTPClient with TLS 1.2 as the minimum version and only the TLS 1.2 cipher
 // suites BCP 195 recommends, which refuses special-use addresses. A supplied client is used as is, except that it
-// never follows redirects.
+// never follows redirects and is not used as is for a client of OpenID Federation. Set Config of the returned notifier
+// when OpenID Federation is configured.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9325#section-4.2
 // See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
@@ -57,21 +70,36 @@ func NewHTTPBackChannelNotifier(client *http.Client) (notifier *HTTPBackChannelN
 }
 
 func (n *HTTPBackChannelNotifier) deliveryClient(ctx context.Context, notification *BackChannelNotification) (client *http.Client, err error) {
-	if n.Client != nil {
-		return n.Client, nil
-	}
-
 	n.once.Do(func() {
 		if n.base == nil {
 			n.base = newBackChannelBaseHTTPClient()
+		}
+
+		if n.Client != nil {
+			n.supplied = &retryablehttp.Client{HTTPClient: n.Client}
 		}
 	})
 
 	var hc *retryablehttp.Client
 
-	if reflection.IsNil(n.Config) || isClientIDMetadataDocumentFetchClient(ctx, n.Config, backChannelNotificationClient(notification)) {
+	recipient, configured := backChannelNotificationClient(notification), !reflection.IsNil(n.Config)
+
+	document := configured && isClientIDMetadataDocumentFetchClient(ctx, n.Config, recipient)
+
+	switch {
+	case configured && !document && isOpenIDFederationFetchClient(ctx, n.Config, recipient):
+		hc, err = openIDFederationHTTPClient(ctx, n.Config)
+
+		return boundedBackChannelHTTPClient(hc, err)
+	case n.Client != nil && jwt.OpenIDFederationRegistrationType(recipient) != "":
+		hc, err = guardedHTTPClient(n.supplied, nil)
+
+		return boundedBackChannelHTTPClient(hc, err)
+	case n.Client != nil:
+		return n.Client, nil
+	case !configured, document:
 		hc, err = guardedHTTPClient(n.base, nil)
-	} else {
+	default:
 		hc, err = SpecialUseAddressGuardHTTPClient(ctx, n.Config, n.base)
 	}
 
@@ -80,6 +108,20 @@ func (n *HTTPBackChannelNotifier) deliveryClient(ctx context.Context, notificati
 	}
 
 	return hc.HTTPClient, nil
+}
+
+func boundedBackChannelHTTPClient(hc *retryablehttp.Client, failure error) (client *http.Client, err error) {
+	if failure != nil {
+		return nil, failure
+	}
+
+	bounded := *hc.HTTPClient
+
+	if bounded.Timeout <= 0 {
+		bounded.Timeout = FetchTimeout
+	}
+
+	return &bounded, nil
 }
 
 func backChannelNotificationClient(notification *BackChannelNotification) (client any) {

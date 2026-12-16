@@ -126,10 +126,13 @@ func (s *DefaultSecurityEventTokenStrategy) GenerateSecurityEventToken(ctx conte
 // 'secevent+jwt'. The nested token is not visible here, so its signature and its 'typ' of 'secevent+jwt' are the duty
 // of the strategy. A token that is neither a compact serialized JWS nor JWE gives ErrServerError.
 //
-// The client that owns the stream, its ClientID, is loaded from the store and passed to the strategy, which is how the
-// strategy encrypts the token to that client. A stream with no ClientID, or one whose client does not load, gives
-// ErrServerError. So does a token that is not a JWE when that client is a SecurityEventTokenClient with an encryption
-// algorithm, whichever strategy returned it.
+// The client that owns the stream, its ClientID, is loaded from the store, or resolved through OpenID Federation when
+// the store does not have it, and passed to the strategy, which is how the strategy encrypts the token to that client.
+// A stream with no ClientID, or one whose client does not load, gives ErrServerError. So does a token that is not a JWE
+// when that client is a SecurityEventTokenClient with an encryption algorithm, whichever strategy returned it.
+//
+// Resolving an owner registered through OpenID Federation can send requests to other servers, so ctx must have a
+// deadline when OpenID Federation is enabled.
 //
 // With SSFConfig.EnforceCAEPInteroperabilityProfile, a token that is not a JWS signed with RS256 by an RSA key of at
 // least 2048 bits gives ErrServerError, and so does a JWE (CAEP Interoperability Profile Section 2.6). A client
@@ -202,7 +205,12 @@ func (f *Fosite) ssfStreamOwner(ctx context.Context, stream *SSFStream) (client 
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("Failed to generate the Security Event Token because the stream has no owner or the store is not configured."))
 	}
 
-	if client, err = f.Store.GetClient(ctx, stream.ClientID); err != nil {
+	if client, err = f.Store.GetClient(ctx, stream.ClientID); IsOutermostError(err, ErrNotFound) {
+		// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+		client, _, err = getOpenIDFederationClient(ctx, f.Config, stream.ClientID, err)
+	}
+
+	if err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithHint("Failed to load the client that owns the stream.").WithWrap(err).WithDebugError(err))
 	}
 

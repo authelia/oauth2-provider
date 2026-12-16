@@ -80,8 +80,9 @@ type DefaultRegisteredClient struct {
 
 	// TokenExchangePermittedClientIDs restricts the other clients which may exchange an access token issued to this
 	// client. An empty list applies no restriction to a subject token, as the access token's audience must include the
-	// other client either way, and permits no actor token, which requires the other client to be listed. A refresh token
-	// is only ever exchanged by this client.
+	// other client either way, unless this client was resolved from a Client ID Metadata Document or registered through
+	// OpenID Federation, and permits no actor token, which requires the other client to be listed. A refresh token is
+	// only ever exchanged by this client.
 	TokenExchangePermittedClientIDs []string `json:"token_exchange_permitted_client_ids"`
 
 	// TokenExchangeOwnAccessTokenRestrictTargets limits the exchange of an access token issued to this client to the
@@ -778,7 +779,7 @@ func (c *DefaultRegisteredClient) GetAuthorizationGrantProfilesSupported() (prof
 
 // GetTokenExchangePermittedClientIDs returns the clients permitted to exchange a token issued to this one. An empty
 // list permits any client through GetTokenExchangePermitted, but no client when this client was resolved from a Client
-// ID Metadata Document.
+// ID Metadata Document or registered through OpenID Federation.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 func (c *DefaultRegisteredClient) GetTokenExchangePermittedClientIDs() (ids []string) {

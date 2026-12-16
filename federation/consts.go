@@ -391,13 +391,11 @@ const (
 	jwkUse           = "use"
 	jwkKeyOperations = "key_ops"
 	jwkAlgorithm     = "alg"
-	jwkUseEncryption = "enc"
 )
 
 const (
 	maxKeysJWTLength         = 262144
 	maxResolveResponseLength = 1048576
-	rsaMinimumKeySize        = 2048
 )
 
 const (

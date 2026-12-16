@@ -334,6 +334,9 @@ const (
 	errInvalidRedirectURIName          = "invalid_redirect_uri"
 	errInvalidSoftwareStatementName    = "invalid_software_statement"
 	errUnapprovedSoftwareStatementName = "unapproved_software_statement"
+	errInvalidTrustChainName           = "invalid_trust_chain"
+	errInvalidTrustAnchorName          = "invalid_trust_anchor"
+	errInvalidMetadataName             = "invalid_metadata"
 
 	errServerErrorDescription = "The authorization server encountered an unexpected condition that prevented it from fulfilling the request."
 )
@@ -1402,6 +1405,33 @@ var (
 	ErrUnapprovedSoftwareStatement = &RFC6749Error{
 		ErrorField:       errUnapprovedSoftwareStatementName,
 		DescriptionField: "The software statement presented is not approved for use by this authorization server.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidTrustChain is returned when the Trust Chain of an entity cannot be validated (the 'invalid_trust_chain'
+	// error).
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.9
+	ErrInvalidTrustChain = &RFC6749Error{
+		ErrorField:       errInvalidTrustChainName,
+		DescriptionField: "The Trust Chain cannot be validated.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidTrustAnchor is returned when the Trust Anchor cannot be found or used (the 'invalid_trust_anchor'
+	// error).
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.9
+	ErrInvalidTrustAnchor = &RFC6749Error{
+		ErrorField:       errInvalidTrustAnchorName,
+		DescriptionField: "The Trust Anchor cannot be found or used.",
+		CodeField:        http.StatusNotFound,
+	}
+	// ErrInvalidMetadata is returned when metadata or metadata policy values are invalid or conflict (the
+	// 'invalid_metadata' error).
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.9
+	ErrInvalidMetadata = &RFC6749Error{
+		ErrorField:       errInvalidMetadataName,
+		DescriptionField: "Metadata or Metadata Policy values are invalid or conflict.",
 		CodeField:        http.StatusBadRequest,
 	}
 )

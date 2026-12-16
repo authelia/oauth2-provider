@@ -22,6 +22,7 @@ import (
 
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/reflection"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -587,7 +588,8 @@ type Config struct {
 	// 'backchannel_logout_uri', the 'sector_identifier_uri', the Shared Signals Framework push endpoint and the
 	// 'backchannel_client_notification_endpoint' the default BackChannelNotifier delivers to. A custom
 	// JWKSFetcherStrategy or BackChannelNotifier is not guarded and must guard itself. The HTTP clients of Client ID Metadata Documents are not
-	// changed, as they must already refuse special-use addresses. Defaults to false.
+	// changed, as they must already refuse special-use addresses, and neither are those of OpenID Federation. Defaults
+	// to false.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
 	DisableSpecialUseAddressGuard bool
@@ -621,6 +623,59 @@ type Config struct {
 	// accepted assertion audience of this authorization server, or to an identifier a token exchange token type
 	// configures, is not resolved. See ClientIDMetadataDocumentReservedIdentifiersProvider for what it must include.
 	ClientIDMetadataDocumentReservedIdentifiers []string
+
+	// OpenIDFederationClientResolver resolves an Entity Identifier which is not a registered client. No client is
+	// resolved through OpenID Federation when it is nil.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
+	OpenIDFederationClientResolver OpenIDFederationClientResolver
+
+	// OpenIDFederationHTTPClient is the HTTP client used for a request to a URL which a client registered through OpenID
+	// Federation chose: its 'request_uri', 'backchannel_logout_uri', 'backchannel_client_notification_endpoint' and
+	// Shared Signals Framework push endpoint. It must refuse to connect to a special-use address, such as a loopback,
+	// private or link-local one, and not follow a redirect to one, as NewSpecialUseAddressGuardedHTTPClient and
+	// GuardHTTPClient do. It is used as it is: DisableSpecialUseAddressGuard and SpecialUseAddressGuardAllowedNetworks do
+	// not apply to it. There is no default, and no such request is sent when it is nil or has no HTTPClient, or when it
+	// evidently connects to every address, see OpenIDFederationConfigProvider.
+	//
+	// It and OpenIDFederationJWKSFetcherStrategy are also used for an ordinary client whose identifier is an Entity
+	// Identifier while any of the OpenID Federation resolver, registration types, HTTP client and JWKS fetcher is
+	// configured, see OpenIDFederationConfigProvider. Keep both configured until the last registration has expired.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	OpenIDFederationHTTPClient *retryablehttp.Client
+
+	// OpenIDFederationJWKSFetcherStrategy fetches the 'jwks_uri' of the clients OpenIDFederationHTTPClient is used for.
+	// It must refuse to connect to a special-use address and not follow a redirect to one, as
+	// NewDefaultJWKSFetcherStrategy with JWKSFetcherWithHTTPClient and an HTTP client of
+	// NewSpecialUseAddressGuardedHTTPClient does. Without that option its HTTP client refuses no address, and neither
+	// does the one it has when the option is given a retryablehttp.Client without an HTTPClient. It should not share a
+	// cache with JWKSFetcherStrategy. There is no default, and no such 'jwks_uri' is fetched when it is nil.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
+	OpenIDFederationJWKSFetcherStrategy jwt.JWKSFetcherStrategy
+
+	// OpenIDFederationClientRegistrationTypes is the supported OpenID Federation client registration types, each
+	// OpenIDFederationRegistrationTypeAutomatic or OpenIDFederationRegistrationTypeExplicit. An Entity Identifier is
+	// resolved as a client only when it includes the registration type of that client.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-5.1.3
+	OpenIDFederationClientRegistrationTypes []string
+
+	// OpenIDFederationMetadata is the informational metadata, the 'signed_jwks_uri' and the 'jwks' which are published
+	// with the OpenIDFederationClientRegistrationTypes. Its own registration types and registration endpoint are left
+	// empty, as they are those of this configuration. See OpenIDFederationConfigProvider.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-5.1.3
+	OpenIDFederationMetadata *OpenIDFederationMetadata
+
+	// OpenIDFederationReservedIdentifiers is the Entity Identifiers of the Trust Anchors and of the superiors of this
+	// authorization server. Those of the Trust Anchors of an *oidfed.Resolver need not be repeated. An Entity Identifier
+	// which is one of them, an identifier that a Client Identifier URL may not equal, or an endpoint URL, in any
+	// spelling, is not resolved as a client.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-1.2
+	OpenIDFederationReservedIdentifiers []string
 
 	// AuthorizeEndpointHandlers is a list of handlers that are called before the authorization endpoint is served.
 	AuthorizeEndpointHandlers AuthorizeEndpointHandlers
@@ -1311,6 +1366,53 @@ func (c *Config) GetClientIDMetadataDocumentAllowedDomainSuffixes(_ context.Cont
 	return c.ClientIDMetadataDocumentAllowedDomainSuffixes
 }
 
+// GetOpenIDFederationClientResolver returns the OpenID Federation client resolver, or nil when disabled.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
+func (c *Config) GetOpenIDFederationClientResolver(_ context.Context) OpenIDFederationClientResolver {
+	return c.OpenIDFederationClientResolver
+}
+
+// GetOpenIDFederationHTTPClient returns the HTTP client used to fetch a URL taken from the metadata of a client
+// registered through OpenID Federation. There is no default.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+func (c *Config) GetOpenIDFederationHTTPClient(_ context.Context) *retryablehttp.Client {
+	return c.OpenIDFederationHTTPClient
+}
+
+// GetOpenIDFederationJWKSFetcherStrategy returns the strategy used to fetch the 'jwks_uri' of a client registered
+// through OpenID Federation. There is no default.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
+func (c *Config) GetOpenIDFederationJWKSFetcherStrategy(_ context.Context) jwt.JWKSFetcherStrategy {
+	return c.OpenIDFederationJWKSFetcherStrategy
+}
+
+// GetOpenIDFederationClientRegistrationTypes returns the supported OpenID Federation client registration types. It is
+// empty by default, which disables OpenID Federation client registration.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.1.3
+func (c *Config) GetOpenIDFederationClientRegistrationTypes(_ context.Context) []string {
+	return c.OpenIDFederationClientRegistrationTypes
+}
+
+// GetOpenIDFederationMetadata returns the OpenID Federation metadata which is published with the registration types.
+// There is no default.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.1.3
+func (c *Config) GetOpenIDFederationMetadata(_ context.Context) *OpenIDFederationMetadata {
+	return c.OpenIDFederationMetadata
+}
+
+// GetOpenIDFederationReservedIdentifiers returns the Entity Identifiers of the Trust Anchors and of the superiors of
+// this authorization server.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-1.2
+func (c *Config) GetOpenIDFederationReservedIdentifiers(_ context.Context) []string {
+	return c.OpenIDFederationReservedIdentifiers
+}
+
 // GetAllowedJWTAssertionAudiences returns the audiences accepted for an RFC 7523 JWT authorization grant in addition
 // to the issuer identifier and the token endpoint URL. See AllowedJWTAssertionAudiencesProvider.
 func (c *Config) GetAllowedJWTAssertionAudiences(ctx context.Context) []string {
@@ -1749,6 +1851,8 @@ func (c *Config) GetJWKSFetcherStrategy(_ context.Context) jwt.JWKSFetcherStrate
 }
 
 // GetClientJWKSFetcherStrategy returns the strategy used to fetch the 'jwks_uri' of the given client, which is the
+// OpenIDFederationJWKSFetcherStrategy for a client registered through OpenID Federation, or for any other client whose
+// identifier is an Entity Identifier while any part of OpenID Federation is configured, and may then be nil. It is the
 // ClientIDMetadataDocumentJWKSFetcherStrategy for a client resolved from a Client ID Metadata Document, or for any
 // client whose identifier is a Client Identifier URL while the feature is enabled, and may then be nil. Otherwise it is
 // the JWKSFetcherStrategy wrapped by SpecialUseAddressGuardJWKSFetcherStrategy, which refuses special-use addresses
@@ -1756,6 +1860,14 @@ func (c *Config) GetJWKSFetcherStrategy(_ context.Context) jwt.JWKSFetcherStrate
 func (c *Config) GetClientJWKSFetcherStrategy(ctx context.Context, client any) jwt.JWKSFetcherStrategy {
 	if isClientIDMetadataDocumentFetchClient(ctx, c, client) {
 		return c.ClientIDMetadataDocumentJWKSFetcherStrategy
+	}
+
+	if isOpenIDFederationFetchClient(ctx, c, client) {
+		if reflection.IsNil(c.OpenIDFederationJWKSFetcherStrategy) {
+			return nil
+		}
+
+		return c.OpenIDFederationJWKSFetcherStrategy
 	}
 
 	return SpecialUseAddressGuardJWKSFetcherStrategy(ctx, c, c.GetJWKSFetcherStrategy(ctx))
@@ -2860,6 +2972,8 @@ var (
 	_ ClientJWKSFetcherStrategyProvider                        = (*Config)(nil)
 	_ ClientIDMetadataDocumentConfigProvider                   = (*Config)(nil)
 	_ ClientIDMetadataDocumentReservedIdentifiersProvider      = (*Config)(nil)
+	_ OpenIDFederationConfigProvider                           = (*Config)(nil)
+	_ OpenIDFederationReservedIdentifiersProvider              = (*Config)(nil)
 	_ HMACHashingProvider                                      = (*Config)(nil)
 	_ AuthorizeEndpointHandlersProvider                        = (*Config)(nil)
 	_ TokenEndpointHandlersProvider                            = (*Config)(nil)

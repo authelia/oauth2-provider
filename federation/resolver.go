@@ -353,9 +353,13 @@ func (r *ChainResolver) Resolve(ctx context.Context, subject string, opts ...Res
 // When no Trust Chain is valid the error is an ErrTemporarilyUnavailable if a fetch failed for a transient reason,
 // or MaxFetches or MaxDuration was reached, an ErrNotFound if the subject publishes no Entity Configuration, which
 // is a response of the Fetcher that is an ErrNotFound, an ErrInvalidRequest if the subject is not an Entity
-// Identifier, and an ErrInvalidTrustChain otherwise, which includes an Entity Configuration of the subject that is
-// published and is not valid. The description says so when hints were not followed. A context which ends is returned
-// as its own error, without an error code, also when MaxDuration is reached as well.
+// Identifier, an ErrInvalidMetadata if a candidate Trust Chain was refused by its metadata policies, and an
+// ErrInvalidTrustChain otherwise, which includes an Entity Configuration of the subject that is published and is not
+// valid. An ErrInvalidMetadata does not say that the subject is at fault: a superior causes it with a metadata policy,
+// and another candidate is permitted to have failed for another reason. The description of an ErrInvalidTrustChain
+// says so when 'authority_hints' values were not followed or candidates were not inspected, and that of an
+// ErrInvalidMetadata does not. A context which ends is returned as its own error, without an error code, also when
+// MaxDuration is reached as well.
 //
 // The Entities which a subject names decide whether its failure is an ErrTemporarilyUnavailable: a subject which
 // names a superior that does not answer, or that refuses the request with a status code other than 404 and 410, is not

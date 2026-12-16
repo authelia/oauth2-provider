@@ -167,11 +167,16 @@ func postBackChannelLogout(ctx context.Context, client *retryablehttp.Client, ur
 
 	var response *http.Response
 
-	if response, err = client.Do(request); err != nil {
-		return 0, errorsx.WithStack(ErrServerError.WithHint("Failed to perform the Back-Channel Logout request.").WithWrap(err).WithDebugError(err))
+	response, err = client.Do(request)
+
+	// A CheckRetry which refuses a response returns it with the error, and its body is still open.
+	if response != nil {
+		defer response.Body.Close()
 	}
 
-	defer response.Body.Close()
+	if err != nil {
+		return 0, errorsx.WithStack(ErrServerError.WithHint("Failed to perform the Back-Channel Logout request.").WithWrap(err).WithDebugError(err))
+	}
 
 	// Drain a bounded amount of the body so the connection can be reused; the content is not used.
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, backChannelLogoutResponseBodyLimit))

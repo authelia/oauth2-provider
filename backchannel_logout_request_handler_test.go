@@ -7,6 +7,7 @@ package oauth2_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -119,6 +120,29 @@ func TestSendBackChannelLogout_ReportsNonSuccessStatus(t *testing.T) {
 			assert.Error(t, results[0].Err)
 		})
 	}
+}
+
+func TestSendBackChannelLogout_ClosesTheBodyOfARefusedResponse(t *testing.T) {
+	f, config := newBCLProvider(t)
+
+	body := &bclClosingBody{}
+
+	config.HTTPClient = &retryablehttp.Client{
+		HTTPClient: &http.Client{Transport: bclRoundTripper(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusInternalServerError, Body: body, Header: http.Header{}, Request: r}, nil
+		})},
+		CheckRetry: func(context.Context, *http.Response, error) (bool, error) {
+			return false, errors.New("the response is refused")
+		},
+	}
+
+	results, err := f.SendBackChannelLogout(t.Context(), oauth2.NewBackChannelLogoutRequest("alice", "", []oauth2.Client{bclClient("rp-1", "https://rp.example.com/logout", false)}))
+
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+
+	assert.Error(t, results[0].Err)
+	assert.True(t, body.closed.Load())
 }
 
 func TestSendBackChannelLogout_ReportsUnreachableRelyingParty(t *testing.T) {
@@ -571,3 +595,23 @@ type bclDocumentClient struct {
 }
 
 func (c *bclDocumentClient) IsClientIDMetadataDocumentClient() bool { return true }
+
+type bclRoundTripper func(r *http.Request) (*http.Response, error)
+
+func (f bclRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+type bclClosingBody struct {
+	closed atomic.Bool
+}
+
+func (b *bclClosingBody) Read([]byte) (n int, err error) {
+	return 0, io.EOF
+}
+
+func (b *bclClosingBody) Close() (err error) {
+	b.closed.Store(true)
+
+	return nil
+}

@@ -41,6 +41,7 @@ Stik = "Stik"
 WYA = "WYA"
 YOR = "YOR"
 Iif = "Iif"
+Jod = "Jod"
 
 [files]
 ignore-hidden = false

@@ -11,3 +11,4 @@
 ^testdata\/
 ^.*_test\.go$
 ^pnpm-lock\.yaml$
+^federation\/testdata\/figure4_trust_chain\.json$

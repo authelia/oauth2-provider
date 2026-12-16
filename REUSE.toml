@@ -10,6 +10,6 @@ SPDX-FileCopyrightText = "Authelia"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = [".github/assets/**", "testdata/**", "testing/mock/**"]
+path = [".github/assets/**", "federation/testdata/**", "testdata/**", "testing/mock/**"]
 SPDX-FileCopyrightText = "Authelia"
 SPDX-License-Identifier = "Apache-2.0"

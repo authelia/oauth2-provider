@@ -18,6 +18,7 @@ import (
 
 	"github.com/hashicorp/go-retryablehttp"
 
+	"authelia.com/provider/oauth2/internal/httpguard"
 	"authelia.com/provider/oauth2/internal/reflection"
 	"authelia.com/provider/oauth2/token/jwt"
 )
@@ -133,7 +134,7 @@ func backChannelNotificationClient(notification *BackChannelNotification) (clien
 }
 
 func newBackChannelBaseHTTPClient() (client *retryablehttp.Client) {
-	return newRetryableBackChannelHTTPClient(nil, newBackChannelTLSConfig())
+	return httpguard.NewBackChannelHTTPClient(nil, newBackChannelTLSConfig())
 }
 
 func newBackChannelTLSConfig() *tls.Config {

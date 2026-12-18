@@ -17,6 +17,8 @@ const (
 	prefixSchemeBasic = "Basic "
 )
 
+const testCredentialIssuer = "https://issuer.example.com"
+
 const (
 	testRARDetailsJSON              = `[{"type":"payment_initiation","actions":["initiate"]}]`
 	testRARMalformedJSON            = "not json"

@@ -190,7 +190,7 @@ func TestDPoPProofClientIsCarriedToTheStrategy(t *testing.T) {
 		requester.Client = client
 		requester.Session = &DefaultSession{JWKThumbprint: "some-jkt"}
 
-		require.ErrorIs(t, validateBearerProofOfPossession(t.Context(), &Config{DPoPEnabled: true, DPoPStrategy: strategy}, newBearerRequest(), requester, requester.GetClient(), "token", nil), ErrInvalidDPoPProof)
+		require.ErrorIs(t, validateBearerProofOfPossession(t.Context(), &Config{DPoPEnabled: true, DPoPStrategy: strategy}, newBearerRequest(), requester, requester.GetClient(), "token", nil, false), ErrInvalidDPoPProof)
 		assert.Equal(t, Client(client), strategy.client)
 	})
 }

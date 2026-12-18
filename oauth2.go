@@ -535,6 +535,37 @@ type Provider interface {
 	// The following specs must be considered in any implementation of this method:
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7
 	WriteCredentialNonceError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
+
+	// NewCredentialRequest authorizes and validates a Credential Request. The access token must carry the Credential
+	// Issuer Identifier as an audience and be sender-constrained unless CredentialIssuerConfig.AllowBearerAccessTokens
+	// is set; the key proofs are validated when the configuration requires binding.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.10
+	NewCredentialRequest(ctx context.Context, r *http.Request, session Session) (requester CredentialRequester, err error)
+
+	// NewCredentialResponse issues one SD-JWT VC for each holder key of the request, with the Credential Dataset of
+	// each from CredentialIssuerConfig.Datasets. Any failure issues nothing.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-3.3.2
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3
+	NewCredentialResponse(ctx context.Context, request CredentialRequester) (response *CredentialResponse, err error)
+
+	// WriteCredentialResponse writes the Credential Response as a 200 JSON response with 'Cache-Control: no-store'.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+	WriteCredentialResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request, request CredentialRequester, response *CredentialResponse)
+
+	// WriteCredentialError writes an error response for the Credential Endpoint with 'Cache-Control: no-store'.
+	// Access token errors carry the bearer authorization challenge.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1
+	WriteCredentialError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
 }
 
 // GrantManagementProvider is the Grant Management API of OpenID Grant Management for OAuth 2.0. It is implemented by

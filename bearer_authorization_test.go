@@ -513,6 +513,78 @@ func TestValidateBearerAuthorizationSenderConstrained(t *testing.T) {
 	}
 }
 
+func TestValidateBearerAuthorizationRequireSenderConstrained(t *testing.T) {
+	const expected = "The access token provided is expired, revoked, malformed, or invalid for other reasons. The credential used to authenticate the request is not sender-constrained. Sender-constrained access tokens are enforced, so every credential presented to authenticate a request must be bound to a DPoP key or a client certificate, but this credential records no binding of an enabled method."
+
+	cert := gen.MustCertificate(gen.CertificateOptions{})
+
+	testCases := []struct {
+		name     string
+		require  bool
+		client   Client
+		session  Session
+		expected string
+	}{
+		{
+			name:    "ShouldAdmitAnUnboundCredentialWhenNotRequired",
+			client:  &DefaultClient{},
+			session: &DefaultSession{},
+		},
+		{
+			name:     "ShouldRejectAnUnboundCredentialWhenRequired",
+			require:  true,
+			client:   &DefaultClient{},
+			session:  &DefaultSession{},
+			expected: expected,
+		},
+		{
+			name:     "ShouldRejectAnUnboundCredentialWithoutAClientWhenRequired",
+			require:  true,
+			session:  &DefaultSession{},
+			expected: expected,
+		},
+		{
+			name:    "ShouldAdmitADPoPBoundCredentialWhenRequired",
+			require: true,
+			client:  &DefaultClient{},
+			session: &DefaultSession{JWKThumbprint: "some-jkt"},
+		},
+		{
+			name:    "ShouldAdmitACertificateBoundCredentialWhenRequired",
+			require: true,
+			client:  &DefaultClient{},
+			session: &DefaultSession{ClientCertificateThumbprint: X509CertificateSHA256Thumbprint(cert)},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			requester := NewRequest()
+			requester.Client = tc.client
+			requester.Session = tc.session
+			requester.GrantAudience("urn:aud")
+
+			r := newBearerRequest()
+			r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+
+			config := &Config{DPoPEnabled: true, MTLSEnabled: true, DPoPStrategy: &bearerResourceStrategy{}}
+
+			_, err := ValidateBearerAuthorization(t.Context(), config, nil, r, requester, "token", BearerAuthorization{Audiences: []string{"urn:aud"}, RequireSenderConstrained: tc.require})
+
+			if tc.expected == "" {
+				assert.NoError(t, ErrorToDebugRFC6749Error(err))
+
+				return
+			}
+
+			require.Error(t, err)
+
+			assert.Equal(t, http.StatusUnauthorized, ErrorToRFC6749Error(err).CodeField)
+			assert.EqualError(t, ErrorToDebugRFC6749Error(err), tc.expected)
+		})
+	}
+}
+
 func TestValidateBearerAuthorizationPassesEndpointsToTheDPoPCheck(t *testing.T) {
 	strategy := &bearerResourceStrategy{}
 	config := &Config{DPoPEnabled: true, DPoPStrategy: strategy}

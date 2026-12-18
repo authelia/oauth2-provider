@@ -39,6 +39,10 @@ type BearerAuthorization struct {
 
 	// Scopes are the required scopes. The credential must carry at least one. Empty means no scope check.
 	Scopes []string
+
+	// RequireSenderConstrained rejects a credential bound to neither an enabled DPoP key nor a client certificate,
+	// as if sender-constrained access tokens were enforced.
+	RequireSenderConstrained bool
 }
 
 // ValidateBearerAuthorization performs the checks common to every endpoint that accepts an Access Token as a bearer
@@ -55,9 +59,9 @@ type BearerAuthorization struct {
 // every earlier check passed, so the order bounds what an error discloses: the scope diagnostic only reaches a caller
 // who has proven possession, and discloses nothing about the audience.
 //
-// An access token bound to neither a DPoP key nor a client certificate is rejected when the configuration implements
-// EnforceSenderConstrainedAccessTokensProvider and enforces them, or the client it was issued to requires them, as a
-// client held to the FAPI 2.0 Security Profile does.
+// An access token bound to neither a DPoP key nor a client certificate is rejected when auth requires
+// sender-constrained access tokens, the configuration implements EnforceSenderConstrainedAccessTokensProvider and
+// enforces them, or the client it was issued to requires them, as a client held to the FAPI 2.0 Security Profile does.
 //
 // See: https://www.rfc-editor.org/rfc/rfc6750#section-3.1
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.4
@@ -72,7 +76,7 @@ func ValidateBearerAuthorization(ctx context.Context, config BearerAuthorization
 		return nil, err
 	}
 
-	if err = validateBearerProofOfPossession(ctx, config, r, requester, client, token, auth.Endpoints); err != nil {
+	if err = validateBearerProofOfPossession(ctx, config, r, requester, client, token, auth.Endpoints, auth.RequireSenderConstrained); err != nil {
 		return nil, err
 	}
 
@@ -141,7 +145,7 @@ func resolveBearerClient(ctx context.Context, config any, store ClientGetter, re
 //   - A method disabled in configuration contributes neither check, whatever its enforcement setting, and a credential
 //     bound by it is rejected with ErrInvalidToken unless AcceptBoundTokensWhenBindingDisabledProvider accepts it.
 //
-// A credential bound by neither enabled method is rejected with ErrInvalidToken when
+// A credential bound by neither enabled method is rejected with ErrInvalidToken when required is true or
 // IsSenderConstrainedAccessTokenEnforced reports that the configuration, the client recorded with the credential, or
 // client requires sender-constrained access tokens. The DPoP proof is validated with the policy of client, or of the
 // recorded client when client is nil.
@@ -149,7 +153,7 @@ func resolveBearerClient(ctx context.Context, config any, store ClientGetter, re
 // Errors from the underlying strategies are returned unwrapped, as the response writers depend on their codes.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9449 and https://www.rfc-editor.org/rfc/rfc8705
-func validateBearerProofOfPossession(ctx context.Context, config BearerAuthorizationConfig, r *http.Request, requester Requester, client Client, token string, endpoints []string) (err error) {
+func validateBearerProofOfPossession(ctx context.Context, config BearerAuthorizationConfig, r *http.Request, requester Requester, client Client, token string, endpoints []string, required bool) (err error) {
 	// A nil session, and one whose type cannot record a binding, both leave the thumbprint empty below rather than
 	// returning early, which would bypass enforcement.
 	session := requester.GetSession()
@@ -211,7 +215,7 @@ func validateBearerProofOfPossession(ctx context.Context, config BearerAuthoriza
 		}
 	}
 
-	return validateBearerSenderConstrainedClients(ctx, config, requester.GetClient(), client, session)
+	return validateBearerSenderConstrainedClients(ctx, config, requester.GetClient(), client, session, required)
 }
 
 func bearerProofClient(requester Requester, client Client) Client {
@@ -222,19 +226,19 @@ func bearerProofClient(requester Requester, client Client) Client {
 	return client
 }
 
-func validateBearerSenderConstrainedClients(ctx context.Context, config BearerAuthorizationConfig, recorded, client Client, session Session) (err error) {
-	if err = validateBearerSenderConstrained(ctx, config, recorded, session); err != nil || client == nil {
+func validateBearerSenderConstrainedClients(ctx context.Context, config BearerAuthorizationConfig, recorded, client Client, session Session, required bool) (err error) {
+	if err = validateBearerSenderConstrained(ctx, config, recorded, session, required); err != nil || client == nil {
 		return err
 	}
 
-	return validateBearerSenderConstrained(ctx, config, client, session)
+	return validateBearerSenderConstrained(ctx, config, client, session, required)
 }
 
-func validateBearerSenderConstrained(ctx context.Context, config BearerAuthorizationConfig, client Client, session Session) (err error) {
+func validateBearerSenderConstrained(ctx context.Context, config BearerAuthorizationConfig, client Client, session Session, required bool) (err error) {
 	enforced, _ := config.(EnforceSenderConstrainedAccessTokensProvider)
 
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.4
-	if !IsSenderConstrainedAccessTokenEnforced(ctx, enforced, client) || isSenderConstrained(ctx, config, session) {
+	if (!required && !IsSenderConstrainedAccessTokenEnforced(ctx, enforced, client)) || isSenderConstrained(ctx, config, session) {
 		return nil
 	}
 

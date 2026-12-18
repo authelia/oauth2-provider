@@ -1,0 +1,168 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package openid4vci
+
+import (
+	"context"
+	"slices"
+
+	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+// AuthorizeHandler grants the Credential Issuer access to the authorization once the end user has consented. When the
+// granted scopes or 'openid_credential' authorization details name a credential configuration, it grants the
+// Credential Issuer Identifier as an audience, so the access token is accepted at the Credential Endpoint. When an
+// 'openid_credential' detail is granted, it also grants a detail for each configuration granted only by its scope, so
+// the token response carries a 'credential_identifiers' value for every granted configuration, and records the scope in
+// its oauth2.CredentialMemberDerivedFromScope member so a refresh without that scope drops it. Every granted
+// 'openid_credential' detail is given its 'credential_identifiers', replacing any value the client supplied. Two granted
+// 'openid_credential' details naming the same configuration fail with oauth2.ErrInvalidAuthorizationDetails. It is
+// inert unless Config implements oauth2.CredentialIssuerConfigProvider and returns a configuration, and Config returns
+// an issuer. It must precede
+// the hoauth2.AuthorizeExplicitGrantHandler, the hoauth2.AuthorizeImplicitGrantTypeHandler and the
+// openid.OpenIDConnectHybridHandler. The device authorization and CIBA grants do not run it.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+type AuthorizeHandler struct {
+	Config oauth2.Configurator
+}
+
+// HandleAuthorizeEndpointRequest implements oauth2.AuthorizeEndpointHandler.
+func (h *AuthorizeHandler) HandleAuthorizeEndpointRequest(ctx context.Context, request oauth2.AuthorizeRequester, _ oauth2.AuthorizeResponder) (err error) {
+	provider, ok := h.Config.(oauth2.CredentialIssuerConfigProvider)
+	if !ok {
+		return nil
+	}
+
+	config := provider.GetCredentialIssuerConfig(ctx)
+	if config == nil {
+		return nil
+	}
+
+	issuer := h.Config.GetIssuer(ctx)
+	if issuer == "" {
+		return nil
+	}
+
+	details := request.GetGrantedAuthorizationDetails().Clone()
+
+	granted, err := grantedCredentialConfigurationIDs(details)
+	if err != nil {
+		return err
+	}
+
+	scoped := scopedCredentialConfigurationIDs(config, request.GetGrantedScopes())
+
+	if len(granted) == 0 && len(scoped) == 0 {
+		return nil
+	}
+
+	request.GrantAudience(issuer)
+
+	if len(granted) == 0 {
+		return nil
+	}
+
+	// OpenID4VCI 1.0 Section 5.1.2: only a detail derived from a scope records the scope.
+	for _, detail := range details {
+		if detail.Type == oauth2.AuthorizationDetailsTypeOpenIDCredential {
+			delete(detail.Extra, oauth2.CredentialMemberDerivedFromScope)
+		}
+	}
+
+	// OpenID4VCI 1.0 Section 8.2: once 'credential_identifiers' are returned only 'credential_identifier' is usable.
+	// OpenID4VCI 1.0 Section 5.1.2: the scope is recorded so the detail lapses with it.
+	for _, id := range scoped {
+		if !slices.Contains(granted, id) {
+			details = append(details, newScopedCredentialDetail(config, id))
+		}
+	}
+
+	// OpenID4VCI 1.0 Section 6.2: the identifiers are assigned by the library, not the client.
+	for i, detail := range details {
+		if id, ok := detail.Extra[oauth2.CredentialMemberConfigurationID].(string); ok && detail.Type == oauth2.AuthorizationDetailsTypeOpenIDCredential {
+			details[i].Extra[oauth2.CredentialMemberIdentifiers] = []any{id}
+		}
+	}
+
+	request.SetGrantedAuthorizationDetails(details)
+
+	return nil
+}
+
+// newScopedCredentialDetail returns the 'openid_credential' detail granted for a configuration requested only by its
+// scope, recording the scope in its oauth2.CredentialMemberDerivedFromScope member when the configuration has one.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
+func newScopedCredentialDetail(config *oauth2.CredentialIssuerConfig, id string) (detail oauth2.AuthorizationDetail) {
+	detail = oauth2.AuthorizationDetail{
+		Type:  oauth2.AuthorizationDetailsTypeOpenIDCredential,
+		Extra: map[string]any{oauth2.CredentialMemberConfigurationID: id},
+	}
+
+	if configuration := config.Configuration(id); configuration != nil && configuration.Scope != "" {
+		detail.Extra[oauth2.CredentialMemberDerivedFromScope] = configuration.Scope
+	}
+
+	return detail
+}
+
+// scopedCredentialConfigurationIDs returns the distinct configuration identifiers the granted scopes name. Unknown scope
+// values are ignored.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
+func scopedCredentialConfigurationIDs(config *oauth2.CredentialIssuerConfig, scopes oauth2.Arguments) (ids []string) {
+	for _, scope := range scopes {
+		if configuration := config.ConfigurationByScope(scope); configuration != nil && !slices.Contains(ids, configuration.ID) {
+			ids = append(ids, configuration.ID)
+		}
+	}
+
+	return ids
+}
+
+// grantedCredentialConfigurationIDs returns the 'credential_configuration_id' of each granted 'openid_credential'
+// detail, failing when two details name the same configuration.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2
+func grantedCredentialConfigurationIDs(details oauth2.AuthorizationDetails) (ids []string, err error) {
+	for _, detail := range details {
+		id, ok := detail.Extra[oauth2.CredentialMemberConfigurationID].(string)
+		if !ok || detail.Type != oauth2.AuthorizationDetailsTypeOpenIDCredential {
+			continue
+		}
+
+		if slices.Contains(ids, id) {
+			return nil, errorsx.WithStack(oauth2.ErrInvalidAuthorizationDetails.WithHint("A credential configuration is granted by more than one authorization details object.").WithDebugf("The credential configuration '%s' is granted more than once.", id))
+		}
+
+		ids = append(ids, id)
+	}
+
+	return ids, nil
+}
+
+// ResponseTypesSupported implements oauth2.AuthorizeEndpointHandler.
+func (h *AuthorizeHandler) ResponseTypesSupported(_ context.Context) (types []string) {
+	return nil
+}
+
+// GrantTypesSupported implements oauth2.AuthorizeEndpointHandler.
+func (h *AuthorizeHandler) GrantTypesSupported(_ context.Context) (types []string) {
+	return nil
+}
+
+// CodeChallengeMethodsSupported implements oauth2.AuthorizeEndpointHandler.
+func (h *AuthorizeHandler) CodeChallengeMethodsSupported(_ context.Context) (methods []string) {
+	return nil
+}
+
+// IDTokenSigningAlgValuesSupported implements oauth2.AuthorizeEndpointHandler.
+func (h *AuthorizeHandler) IDTokenSigningAlgValuesSupported(_ context.Context) (algs []string) {
+	return nil
+}

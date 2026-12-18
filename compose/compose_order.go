@@ -15,6 +15,7 @@ import (
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/oidckb"
 	"authelia.com/provider/oauth2/handler/openid"
+	"authelia.com/provider/oauth2/handler/openid4vci"
 	"authelia.com/provider/oauth2/handler/pkce"
 	"authelia.com/provider/oauth2/handler/rfc8628"
 	"authelia.com/provider/oauth2/handler/rfc8693"
@@ -33,6 +34,10 @@ import (
 //     pkce.Handler must follow the hoauth2.AuthorizeExplicitGrantHandler and the openid.OpenIDConnectHybridHandler, in
 //     the authorize endpoint handlers. Each records a session keyed by the authorization code the handler it follows
 //     issues, so registered first it finds no code and fails the request.
+//   - Every openid4vci.AuthorizeHandler must precede the hoauth2.AuthorizeExplicitGrantHandler, the
+//     hoauth2.AuthorizeImplicitGrantTypeHandler and the openid.OpenIDConnectHybridHandler in the authorize endpoint
+//     handlers, as it grants the Credential Issuer audience and authorization details on the request each persists or
+//     issues an access token for.
 //   - Every pkce.Handler must follow the hoauth2.AuthorizeExplicitGrantHandler in the token endpoint handlers. The
 //     PKCE request session is removed once the token request succeeds, so the authorization code must already be
 //     invalidated; otherwise a request failing in between leaves the code redeemable without its PKCE binding.
@@ -113,6 +118,18 @@ func validateAuthorizeEndpointHandlerOrder(config *oauth2.Config) (err error) {
 
 	if handlerPrecedes[*pkce.Handler, *openid.OpenIDConnectHybridHandler](handlers) {
 		err = errors.Join(err, errHandlerOrder("the pkce.Handler (OAuth2PKCEFactory) must be registered after the openid.OpenIDConnectHybridHandler (OpenIDConnectHybridFactory) in the authorize endpoint handlers, as it records the PKCE request session under the authorization code the openid.OpenIDConnectHybridHandler issues"))
+	}
+
+	if handlerFollows[*openid4vci.AuthorizeHandler, *hoauth2.AuthorizeExplicitGrantHandler](handlers) {
+		err = errors.Join(err, errHandlerOrder("the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the hoauth2.AuthorizeExplicitGrantHandler persists"))
+	}
+
+	if handlerFollows[*openid4vci.AuthorizeHandler, *hoauth2.AuthorizeImplicitGrantTypeHandler](handlers) {
+		err = errors.Join(err, errHandlerOrder("the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the hoauth2.AuthorizeImplicitGrantTypeHandler (OAuth2AuthorizeImplicitFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the hoauth2.AuthorizeImplicitGrantTypeHandler issues an access token for"))
+	}
+
+	if handlerFollows[*openid4vci.AuthorizeHandler, *openid.OpenIDConnectHybridHandler](handlers) {
+		err = errors.Join(err, errHandlerOrder("the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the openid.OpenIDConnectHybridHandler (OpenIDConnectHybridFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the openid.OpenIDConnectHybridHandler persists"))
 	}
 
 	return err

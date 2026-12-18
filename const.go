@@ -646,6 +646,33 @@ const (
 )
 
 const (
+	// AuthorizationDetailsTypeOpenIDCredential is the authorization details type requesting issuance of a credential.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.1
+	AuthorizationDetailsTypeOpenIDCredential = "openid_credential" //nolint:gosec // G101: authorization details type, not a credential.
+
+	// CredentialMemberConfigurationID is the 'credential_configuration_id' member of an 'openid_credential' detail.
+	CredentialMemberConfigurationID = "credential_configuration_id" //nolint:gosec // G101: member name, not a credential.
+
+	// CredentialMemberIdentifiers is the 'credential_identifiers' member of an 'openid_credential' detail in the token
+	// response.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2
+	CredentialMemberIdentifiers = "credential_identifiers" //nolint:gosec // G101: member name, not a credential.
+
+	// CredentialMemberClaims is the 'claims' member of an 'openid_credential' detail.
+	CredentialMemberClaims = "claims"
+
+	// CredentialMemberDerivedFromScope is the member of an 'openid_credential' detail granted for a configuration
+	// requested only by its scope, holding that scope value. It is not defined by OpenID4VCI 1.0, and Section 6.2
+	// requires the Wallet to ignore it. A value a client supplies only restricts the detail, which then lapses with
+	// that scope.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
+	CredentialMemberDerivedFromScope = "derived_from_scope" //nolint:gosec // G101: member name, not a credential.
+)
+
+const (
 	vciParameterFormat                    = "format"
 	vciParameterScope                     = "scope"
 	vciParameterSigningAlgValuesSupported = "credential_signing_alg_values_supported"
@@ -653,6 +680,7 @@ const (
 	vciParameterProofTypesSupported       = "proof_types_supported"
 	vciParameterVCT                       = "vct"
 	vciParameterMetadata                  = "credential_metadata"
+	vciParameterClaimPath                 = "path"
 )
 
 const (

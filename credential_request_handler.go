@@ -1,0 +1,424 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oauth2
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"slices"
+
+	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/reflection"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+// NewCredentialRequest authorizes and validates a Credential Request. The access token is read from the Authorization
+// header only, must carry the Credential Issuer Identifier as an audience, and must be sender-constrained unless
+// CredentialIssuerConfig.AllowBearerAccessTokens is set. A token granted 'openid_credential' authorization details
+// requires 'credential_identifier' naming one of their 'credential_identifiers'; any other token requires
+// 'credential_configuration_id' naming a configuration whose scope is granted. When the configuration requires binding
+// the key proofs are validated with CredentialIssuerConfig.Strategy.
+//
+// The session passed in must implement DPoPBoundSession and MTLSBoundSession, otherwise a bound token looks unbound.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.10
+func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, session Session) (requester CredentialRequester, err error) {
+	// OpenID4VCI 1.0 Section 8.2.
+	if r.Method != http.MethodPost {
+		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("HTTP method must be 'POST'.").WithDebugf("HTTP method is '%s'.", r.Method).WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodPost))
+	}
+
+	var config *CredentialIssuerConfig
+
+	if config, err = f.credentialIssuer(ctx); err != nil {
+		return nil, err
+	}
+
+	var body []byte
+
+	if body, err = readCredentialRequestBody(r); err != nil {
+		return nil, err
+	}
+
+	ctx = context.WithValue(ctx, SkipStatelessIntrospectionContextKey, true)
+
+	var (
+		token string
+		ar    AccessRequester
+	)
+
+	if token, ar, err = f.introspectBearerCredential(ctx, r, session); err != nil {
+		return nil, err
+	}
+
+	var client Client
+
+	// OpenID4VCI 1.0 Section 13.10.
+	if client, err = ValidateBearerAuthorization(ctx, f.Config, f.Store, r, ar, token, BearerAuthorization{
+		Audiences:                []string{f.Config.GetIssuer(ctx)},
+		Endpoints:                []string{config.CredentialEndpoint},
+		RequireSenderConstrained: !config.AllowBearerAccessTokens,
+	}); err != nil {
+		return nil, err
+	}
+
+	if reflection.IsNil(client) {
+		return nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
+	}
+
+	var members map[string]json.RawMessage
+
+	if members, err = decodeCredentialRequestObject(body); err != nil {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The Credential Request must be a JSON object without repeated parameters.").WithWrap(err).WithDebugError(err))
+	}
+
+	request := &CredentialRequest{AccessRequester: ar, Client: client}
+
+	if request.Configuration, request.CredentialIdentifier, request.RequestedClaims, err = credentialRequestConfiguration(config, ar, members); err != nil {
+		return nil, err
+	}
+
+	// OpenID4VCI 1.0 Section 8.2.
+	if _, ok := members[vciParameterCredentialResponseEncryption]; ok {
+		return nil, errorsx.WithStack(ErrInvalidEncryptionParameters.WithHint("Credential Response encryption is not supported."))
+	}
+
+	if request.HolderKeys, err = credentialRequestHolderKeys(ctx, config, client, request.Configuration, members); err != nil {
+		return nil, err
+	}
+
+	return request, nil
+}
+
+// credentialIssuer returns the validated Credential Issuer configuration with the providers the Credential Endpoint
+// requires.
+func (f *Fosite) credentialIssuer(ctx context.Context) (config *CredentialIssuerConfig, err error) {
+	if provider, ok := f.Config.(CredentialIssuerConfigProvider); ok {
+		config = provider.GetCredentialIssuerConfig(ctx)
+	}
+
+	if err = ValidateCredentialIssuerConfig(f.Config.GetIssuer(ctx), config); err != nil {
+		return nil, err
+	}
+
+	switch {
+	case reflection.IsNil(config.Keys):
+		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no issuer key provider."))
+	case reflection.IsNil(config.Datasets):
+		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no credential dataset provider."))
+	default:
+		return config, nil
+	}
+}
+
+func readCredentialRequestBody(r *http.Request) (body []byte, err error) {
+	// OpenID4VCI 1.0 Section 8.2.
+	if mediaType, _, perr := mime.ParseMediaType(r.Header.Get(consts.HeaderContentType)); perr != nil || mediaType != consts.MediaTypeApplicationJSON {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The Credential Request must have the media type '%s'.", consts.MediaTypeApplicationJSON))
+	}
+
+	if r.Body == nil {
+		return nil, nil
+	}
+
+	if body, err = io.ReadAll(io.LimitReader(r.Body, credentialRequestMaxBodySize+1)); err != nil {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The Credential Request could not be read.").WithWrap(err).WithDebugError(err))
+	}
+
+	if len(body) > credentialRequestMaxBodySize {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The Credential Request exceeds %d bytes.", credentialRequestMaxBodySize))
+	}
+
+	return body, nil
+}
+
+// credentialRequestConfiguration resolves the requested configuration from the identifier form the access token
+// permits.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+func credentialRequestConfiguration(config *CredentialIssuerConfig, ar AccessRequester, members map[string]json.RawMessage) (configuration *CredentialConfiguration, identifier string, claims []any, err error) {
+	var (
+		id                     string
+		hasIdentifier, hasID   bool
+		details                AuthorizationDetails
+		identifierErr, idError error
+	)
+
+	identifier, hasIdentifier, identifierErr = credentialRequestString(members, vciParameterCredentialIdentifier)
+	id, hasID, idError = credentialRequestString(members, CredentialMemberConfigurationID)
+
+	if err = errors.Join(identifierErr, idError); err != nil {
+		return nil, "", nil, err
+	}
+
+	for _, detail := range ar.GetGrantedAuthorizationDetails() {
+		if detail.Type == AuthorizationDetailsTypeOpenIDCredential {
+			details = append(details, detail)
+		}
+	}
+
+	if len(details) != 0 {
+		switch {
+		case hasID:
+			return nil, "", nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'credential_configuration_id' parameter must not be used when 'credential_identifiers' were returned in the Token Response."))
+		case !hasIdentifier:
+			return nil, "", nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'credential_identifier' parameter is required when 'credential_identifiers' were returned in the Token Response."))
+		}
+
+		return credentialRequestIdentifierConfiguration(config, ar.GetGrantedScopes(), details, identifier)
+	}
+
+	switch {
+	case hasIdentifier:
+		return nil, "", nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'credential_identifier' parameter must not be used when no 'credential_identifiers' were returned in the Token Response."))
+	case !hasID:
+		return nil, "", nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'credential_configuration_id' parameter is required."))
+	}
+
+	if configuration = config.Configuration(id); configuration == nil {
+		return nil, "", nil, errorsx.WithStack(ErrUnknownCredentialConfiguration.WithHint("The credential configuration is not supported.").WithDebugf("The credential configuration '%s' is not supported.", id))
+	}
+
+	// OpenID4VCI 1.0 Section 8.3.1.1.
+	if !ar.GetGrantedScopes().Has(configuration.Scope) {
+		rfc := ErrInsufficientScope.WithHintf("The credential used to authenticate the request is not granted the scope '%s' of the credential configuration '%s'.", configuration.Scope, configuration.ID)
+
+		rfc.ScopeField = configuration.Scope
+
+		return nil, "", nil, errorsx.WithStack(rfc)
+	}
+
+	return configuration, "", nil, nil
+}
+
+// credentialRequestIdentifierConfiguration resolves the configuration of the granted 'openid_credential' detail which
+// carries the credential identifier.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+func credentialRequestIdentifierConfiguration(config *CredentialIssuerConfig, scopes Arguments, details AuthorizationDetails, identifier string) (configuration *CredentialConfiguration, _ string, claims []any, err error) {
+	for _, detail := range details {
+		if !slices.Contains(credentialIdentifiers(detail), identifier) {
+			continue
+		}
+
+		value, _ := detail.Extra[CredentialMemberConfigurationID].(string)
+
+		if configuration = config.Configuration(value); configuration == nil {
+			break
+		}
+
+		// RFC 6749 Section 7 and OpenID4VCI 1.0 Section 5.1.2: a detail derived from a scope requires the scope.
+		if scope, ok := detail.Extra[CredentialMemberDerivedFromScope].(string); ok && !scopes.Has(scope) {
+			return nil, "", nil, errorsx.WithStack(errCredentialDerivedScopeNotGranted(scope, identifier))
+		}
+
+		claims, _ = detail.Extra[CredentialMemberClaims].([]any)
+
+		return configuration, identifier, claims, nil
+	}
+
+	return nil, "", nil, errorsx.WithStack(ErrUnknownCredentialIdentifier.WithHint("The credential identifier was not granted.").WithDebugf("The credential identifier '%s' was not granted.", identifier))
+}
+
+// errCredentialDerivedScopeNotGranted returns the RFC 6750 'insufficient_scope' error for a credential identifier of a
+// detail derived from a scope the access token is not granted.
+//
+// See: https://www.rfc-editor.org/rfc/rfc6750#section-3.1
+func errCredentialDerivedScopeNotGranted(scope, identifier string) *RFC6749Error {
+	rfc := ErrInsufficientScope.WithHint("The credential used to authenticate the request is not granted the scope of the credential identifier.").WithDebugf("The credential identifier '%s' requires the scope '%s'.", identifier, scope)
+
+	rfc.ScopeField = scope
+
+	return rfc
+}
+
+// credentialRequestHolderKeys validates the key proofs of the request, and returns their bare public keys.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+func credentialRequestHolderKeys(ctx context.Context, config *CredentialIssuerConfig, client Client, configuration *CredentialConfiguration, members map[string]json.RawMessage) (keys []*jose.JSONWebKey, err error) {
+	raw, ok := members[vciParameterProofs]
+
+	if !configuration.RequiresBinding() {
+		if ok {
+			return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The credential configuration '%s' does not accept key proofs.", configuration.ID))
+		}
+
+		return nil, nil
+	}
+
+	// OpenID4VCI 1.0 Section 8.3.1.2.
+	if !ok {
+		return nil, errorsx.WithStack(ErrInvalidProof.WithHint("The 'proofs' parameter is required."))
+	}
+
+	var proofs []string
+
+	// OpenID4VCI 1.0 Section 3.3.2.
+	if proofs, err = credentialRequestProofs(raw, max(config.BatchSize, 1)); err != nil {
+		return nil, err
+	}
+
+	if reflection.IsNil(config.Strategy) {
+		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no strategy."))
+	}
+
+	var validated []*jose.JSONWebKey
+
+	if validated, err = config.Strategy.ValidateCredentialProofs(ctx, client, configuration, proofs); err != nil {
+		return nil, err
+	}
+
+	if len(validated) != len(proofs) {
+		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned %d holder keys for %d key proofs.", len(validated), len(proofs)))
+	}
+
+	keys = make([]*jose.JSONWebKey, len(validated))
+
+	for i, key := range validated {
+		if key == nil {
+			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned no holder key for the key proof at index %d.", i))
+		}
+
+		// RFC 7800 Section 3.2: only the key material is conveyed in 'cnf.jwk'.
+		public := &jose.JSONWebKey{Key: key.Public().Key}
+
+		if !public.Valid() {
+			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned an invalid holder key for the key proof at index %d.", i))
+		}
+
+		keys[i] = public
+	}
+
+	return keys, nil
+}
+
+// credentialRequestProofs returns the 'jwt' key proofs of the 'proofs' parameter.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+func credentialRequestProofs(raw json.RawMessage, limit int) (proofs []string, err error) {
+	var members map[string]json.RawMessage
+
+	if members, err = decodeCredentialRequestObject(raw); err != nil {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'proofs' parameter must be a JSON object without repeated parameters.").WithWrap(err).WithDebugError(err))
+	}
+
+	value, ok := members[CredentialProofTypeJWT]
+	if len(members) != 1 || !ok {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The 'proofs' parameter must contain exactly one parameter, '%s'.", CredentialProofTypeJWT))
+	}
+
+	var elements []json.RawMessage
+
+	if !isJSONKind(value, '[') || json.Unmarshal(value, &elements) != nil {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must be an array of strings.", CredentialProofTypeJWT))
+	}
+
+	switch {
+	case len(elements) == 0:
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must not be empty.", CredentialProofTypeJWT))
+	case len(elements) > limit:
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must not number more than %d.", CredentialProofTypeJWT, limit))
+	}
+
+	proofs = make([]string, len(elements))
+
+	for i, element := range elements {
+		if !isJSONKind(element, '"') || json.Unmarshal(element, &proofs[i]) != nil {
+			return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must be an array of strings.", CredentialProofTypeJWT))
+		}
+	}
+
+	return proofs, nil
+}
+
+func credentialRequestString(members map[string]json.RawMessage, name string) (value string, ok bool, err error) {
+	var raw json.RawMessage
+
+	if raw, ok = members[name]; !ok {
+		return "", false, nil
+	}
+
+	if !isJSONKind(raw, '"') || json.Unmarshal(raw, &value) != nil {
+		return "", true, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' parameter must be a string.", name))
+	}
+
+	return value, true, nil
+}
+
+func credentialIdentifiers(detail AuthorizationDetail) (identifiers []string) {
+	switch values := detail.Extra[CredentialMemberIdentifiers].(type) {
+	case []string:
+		return values
+	case []any:
+		for _, value := range values {
+			if identifier, ok := value.(string); ok {
+				identifiers = append(identifiers, identifier)
+			}
+		}
+	}
+
+	return identifiers
+}
+
+// decodeCredentialRequestObject decodes a JSON object, rejecting a repeated member or trailing data.
+func decodeCredentialRequestObject(data []byte) (members map[string]json.RawMessage, err error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+
+	var token json.Token
+
+	if token, err = decoder.Token(); err != nil {
+		return nil, err
+	}
+
+	if token != json.Delim('{') {
+		return nil, errors.New("the value is not a JSON object")
+	}
+
+	members = map[string]json.RawMessage{}
+
+	for decoder.More() {
+		if token, err = decoder.Token(); err != nil {
+			return nil, err
+		}
+
+		name, _ := token.(string)
+
+		var value json.RawMessage
+
+		if err = decoder.Decode(&value); err != nil {
+			return nil, err
+		}
+
+		if _, ok := members[name]; ok {
+			return nil, errors.New("the member '" + name + "' is repeated")
+		}
+
+		members[name] = value
+	}
+
+	if _, err = decoder.Token(); err != nil {
+		return nil, err
+	}
+
+	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("the JSON object is followed by other data")
+	}
+
+	return members, nil
+}
+
+func isJSONKind(raw json.RawMessage, kind byte) bool {
+	trimmed := bytes.TrimLeft(raw, " \t\r\n")
+
+	return len(trimmed) != 0 && trimmed[0] == kind
+}

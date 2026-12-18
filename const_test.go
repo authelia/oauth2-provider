@@ -20,6 +20,17 @@ const (
 const testCredentialIssuer = "https://issuer.example.com"
 
 const (
+	testCredentialEndpoint     = testCredentialIssuer + "/credential"
+	testCredentialNonceURL     = testCredentialIssuer + "/nonce"
+	testCredentialTokenURL     = testCredentialIssuer + "/token"
+	testCredentialClientID     = "wallet"
+	testCredentialClientSecret = "wallet-secret"
+	testCredentialRedirectURI  = "https://wallet.example.com/cb"
+	testCredentialStatusURI    = "https://status.example.com/lists/1"
+	testCredentialVCT          = "urn:eudi:pid:1"
+)
+
+const (
 	testRARDetailsJSON              = `[{"type":"payment_initiation","actions":["initiate"]}]`
 	testRARMalformedJSON            = "not json"
 	testRARNullJSON                 = "null"

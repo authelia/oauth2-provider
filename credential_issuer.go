@@ -57,6 +57,31 @@ type CredentialIssuerConfig struct {
 
 	// AllowBearerAccessTokens permits access tokens which are not sender-constrained at the Credential Endpoint.
 	AllowBearerAccessTokens bool
+
+	// Strategy issues and validates the 'c_nonce' values. Required when a configuration requires binding; see
+	// compose.NewOpenID4VCIStrategy.
+	Strategy CredentialIssuerStrategy
+}
+
+// CredentialIssuerStrategy is the Credential Issuer strategy.
+type CredentialIssuerStrategy interface {
+	// NewCredentialNonce returns a new 'c_nonce' value.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7.2
+	NewCredentialNonce(ctx context.Context) (nonce string, err error)
+
+	// ValidateCredentialNonce returns an error wrapping ErrInvalidNonce if the 'c_nonce' value was not issued by
+	// NewCredentialNonce or has expired.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
+	ValidateCredentialNonce(ctx context.Context, nonce string) (err error)
+
+	// ValidateCredentialProofs validates the 'jwt' key proofs of a Credential Request for the configuration and the
+	// authenticated client, which is nil when there is none, and returns their holder keys in proof order. It returns
+	// an error wrapping ErrInvalidProof for an invalid proof and ErrInvalidNonce for an invalid 'c_nonce'.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.4
+	ValidateCredentialProofs(ctx context.Context, client Client, configuration *CredentialConfiguration, proofs []string) (keys []*jose.JSONWebKey, err error)
 }
 
 // Configuration returns the credential configuration with the identifier, or nil.

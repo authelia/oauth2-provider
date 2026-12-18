@@ -111,7 +111,6 @@ finalized, so support for one may change in any release.
 | [OpenID Connect Extended Authentication Profile (EAP) ACR Values 1.0](https://openid.net/specs/openid-connect-eap-acr-values-1_0.html)                                  |   ✅   |            | The application asserts `phr`, `phrh` and `pop`; constants are provided                                                             |
 | [Initiating User Registration via OpenID Connect 1.0](https://openid.net/specs/openid-connect-prompt-create-1_0.html)                                                   |   🟡   |            | The `create` prompt is accepted and advertised when listed in `AllowedPrompts`; the registration flow is left to the application    |
 | [OpenID Connect Key Binding 1.0](https://openid.net/specs/openid-connect-key-binding-1_0.html)                                                                          |   ✅   | `draft-03` |                                                                                                                                     |
-| [OpenID Connect UserInfo Verifiable Credentials](https://openid.net/specs/openid-connect-userinfo-vc-1_0.html)                                                          |   🟡   | `draft-00` | Issuing the `c_nonce` under draft-suffixed names; the Credential Endpoint is left to the application                                |
 
 ### JOSE
 

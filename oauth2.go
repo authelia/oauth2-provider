@@ -497,6 +497,22 @@ type Provider interface {
 	// The following specs must be considered in any implementation of this method:
 	// * https://datatracker.ietf.org/doc/html/rfc8414#section-3.2
 	WriteDiscoveryResponse(ctx context.Context, rw http.ResponseWriter, metadata any)
+
+	// NewCredentialIssuerMetadata validates the Credential Issuer configuration and builds the unsigned Credential
+	// Issuer metadata. It returns an error wrapping ErrServerError when the Credential Issuer is not configured or its
+	// configuration is invalid.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+	// * https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-4.1
+	NewCredentialIssuerMetadata(ctx context.Context) (metadata *CredentialIssuerMetadata, err error)
+
+	// WriteCredentialIssuerMetadata writes the Credential Issuer metadata as a 200 JSON response with 'Cache-Control:
+	// no-store', or a 500 without a body when it is nil or cannot be marshaled.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.2
+	WriteCredentialIssuerMetadata(ctx context.Context, rw http.ResponseWriter, metadata *CredentialIssuerMetadata)
 }
 
 // GrantManagementProvider is the Grant Management API of OpenID Grant Management for OAuth 2.0. It is implemented by

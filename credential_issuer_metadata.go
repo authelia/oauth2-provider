@@ -1,0 +1,214 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oauth2
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+
+	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+// CredentialIssuerMetadata is the unsigned Credential Issuer metadata. 'authorization_servers' is omitted as the
+// authorization server is the Credential Issuer.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialIssuerMetadata struct {
+	CredentialIssuer                  string                                     `json:"credential_issuer"`
+	CredentialEndpoint                string                                     `json:"credential_endpoint"`
+	NonceEndpoint                     string                                     `json:"nonce_endpoint,omitempty"`
+	BatchCredentialIssuance           *CredentialBatchIssuanceMetadata           `json:"batch_credential_issuance,omitempty"`
+	Display                           []CredentialIssuerDisplay                  `json:"display,omitempty"`
+	CredentialConfigurationsSupported map[string]CredentialConfigurationMetadata `json:"credential_configurations_supported"`
+}
+
+// CredentialBatchIssuanceMetadata is the 'batch_credential_issuance' Credential Issuer metadata parameter.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialBatchIssuanceMetadata struct {
+	BatchSize int `json:"batch_size"`
+}
+
+// CredentialConfigurationMetadata is an entry of the 'credential_configurations_supported' Credential Issuer metadata
+// parameter.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3.2
+type CredentialConfigurationMetadata struct {
+	Format                               string                                  `json:"format"`
+	Scope                                string                                  `json:"scope,omitempty"`
+	CredentialSigningAlgValuesSupported  []string                                `json:"credential_signing_alg_values_supported,omitempty"`
+	CryptographicBindingMethodsSupported []string                                `json:"cryptographic_binding_methods_supported,omitempty"`
+	ProofTypesSupported                  map[string]CredentialProofTypeMetadata  `json:"proof_types_supported,omitempty"`
+	VCT                                  string                                  `json:"vct,omitempty"`
+	CredentialMetadata                   *CredentialConfigurationDisplayMetadata `json:"credential_metadata,omitempty"`
+
+	// Extra is the additional parameters, which are members of the object. A key naming a parameter this type
+	// defines is an error.
+	Extra map[string]any `json:"-"`
+}
+
+// MarshalJSON implements [json.Marshaler]. It returns an error when a key of Extra names a parameter this type defines.
+func (m CredentialConfigurationMetadata) MarshalJSON() (data []byte, err error) {
+	if data, err = json.Marshal(credentialConfigurationMetadata(m)); err != nil {
+		return nil, err
+	}
+
+	if len(m.Extra) == 0 {
+		return data, nil
+	}
+
+	for name := range m.Extra {
+		if isCredentialConfigurationMetadataParameter(name) {
+			return nil, fmt.Errorf("the credential configuration metadata extra parameter '%s' collides with a defined parameter", name)
+		}
+	}
+
+	var extra []byte
+
+	if extra, err = json.Marshal(m.Extra); err != nil {
+		return nil, err
+	}
+
+	data = append(data[:len(data)-1], ',')
+
+	return append(data, extra[1:]...), nil
+}
+
+// CredentialProofTypeMetadata is an entry of the 'proof_types_supported' credential configuration parameter.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialProofTypeMetadata struct {
+	ProofSigningAlgValuesSupported []string `json:"proof_signing_alg_values_supported"`
+}
+
+// CredentialConfigurationDisplayMetadata is the 'credential_metadata' credential configuration parameter.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialConfigurationDisplayMetadata struct {
+	Display []CredentialDisplay          `json:"display,omitempty"`
+	Claims  []CredentialClaimDescription `json:"claims,omitempty"`
+}
+
+// NewCredentialIssuerMetadata validates the Credential Issuer configuration and returns its unsigned metadata, with
+// the authorization server issuer identifier as the Credential Issuer identifier. The 'nonce_endpoint' is present if
+// and only if a credential configuration requires cryptographic key binding.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-4.1
+func (f *Fosite) NewCredentialIssuerMetadata(ctx context.Context) (metadata *CredentialIssuerMetadata, err error) {
+	var config *CredentialIssuerConfig
+
+	if provider, ok := f.Config.(CredentialIssuerConfigProvider); ok {
+		config = provider.GetCredentialIssuerConfig(ctx)
+	}
+
+	issuer := f.Config.GetIssuer(ctx)
+
+	if err = ValidateCredentialIssuerConfig(issuer, config); err != nil {
+		return nil, err
+	}
+
+	metadata = &CredentialIssuerMetadata{
+		CredentialIssuer:                  issuer,
+		CredentialEndpoint:                config.CredentialEndpoint,
+		Display:                           slices.Clone(config.Display),
+		CredentialConfigurationsSupported: make(map[string]CredentialConfigurationMetadata, len(config.Configurations)),
+	}
+
+	if config.BatchSize != 0 {
+		metadata.BatchCredentialIssuance = &CredentialBatchIssuanceMetadata{BatchSize: config.BatchSize}
+	}
+
+	for _, configuration := range config.Configurations {
+		entry := CredentialConfigurationMetadata{
+			Format:                              configuration.Format,
+			Scope:                               configuration.Scope,
+			CredentialSigningAlgValuesSupported: slices.Clone(configuration.CredentialSigningAlgValuesSupported),
+			VCT:                                 configuration.VCT,
+			Extra:                               maps.Clone(configuration.Extra),
+		}
+
+		if configuration.RequiresBinding() {
+			metadata.NonceEndpoint = config.NonceEndpoint
+
+			algs := make([]string, len(configuration.ProofSigningAlgValuesSupported))
+
+			for i, alg := range configuration.ProofSigningAlgValuesSupported {
+				algs[i] = string(alg)
+			}
+
+			if algs = FilterSecurityProfileSigningAlgValues(ctx, f.Config, nil, algs); len(algs) == 0 {
+				return nil, errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has no proof signing algorithm the security profile permits.", configuration.ID))
+			}
+
+			entry.CryptographicBindingMethodsSupported = slices.Clone(configuration.CryptographicBindingMethodsSupported)
+			entry.ProofTypesSupported = map[string]CredentialProofTypeMetadata{
+				CredentialProofTypeJWT: {ProofSigningAlgValuesSupported: algs},
+			}
+		}
+
+		if len(configuration.Display) != 0 || len(configuration.Claims) != 0 {
+			entry.CredentialMetadata = &CredentialConfigurationDisplayMetadata{
+				Display: slices.Clone(configuration.Display),
+				Claims:  slices.Clone(configuration.Claims),
+			}
+		}
+
+		metadata.CredentialConfigurationsSupported[configuration.ID] = entry
+	}
+
+	return metadata, nil
+}
+
+// WriteCredentialIssuerMetadata writes the Credential Issuer metadata as a 200 JSON response with 'Cache-Control:
+// no-store', or a 500 without a body when it is nil or cannot be marshaled. The 'Accept-Language' header is ignored.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.2
+func (f *Fosite) WriteCredentialIssuerMetadata(ctx context.Context, rw http.ResponseWriter, metadata *CredentialIssuerMetadata) {
+	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
+
+	if metadata == nil {
+		rw.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
+	f.WriteDiscoveryResponse(ctx, rw, metadata)
+}
+
+// CredentialIssuerMetadataURL returns the Credential Issuer metadata URL of the Credential Issuer identifier, with the
+// well-known URI suffix inserted between the host and the path, or an empty string when the identifier is not an
+// absolute URL.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.2
+func CredentialIssuerMetadataURL(issuer string) string {
+	location, err := WellKnownURLInsert(issuer, WellKnownOpenIDCredentialIssuer)
+	if err != nil {
+		return ""
+	}
+
+	return location
+}
+
+type credentialConfigurationMetadata CredentialConfigurationMetadata
+
+func isCredentialConfigurationMetadataParameter(name string) bool {
+	switch name {
+	case vciParameterFormat, vciParameterScope,
+		vciParameterSigningAlgValuesSupported,
+		vciParameterBindingMethodsSupported,
+		vciParameterProofTypesSupported, vciParameterVCT,
+		vciParameterMetadata:
+		return true
+	default:
+		return false
+	}
+}

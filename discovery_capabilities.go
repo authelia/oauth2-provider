@@ -247,10 +247,6 @@ type openIDConnectKeyBindingMarker interface {
 	IsOpenIDConnectKeyBindingHandler()
 }
 
-type verifiableCredentialsMarker interface {
-	IsVerifiableCredentialsHandler()
-}
-
 // IsOpenIDConnectRegistered returns true when the response types include an 'id_token' type or an OpenID Connect
 // authorization flow handler is registered.
 //
@@ -304,14 +300,6 @@ func supportedScopes(ctx context.Context, config Configurator, capabilities *dis
 		return ok
 	}) {
 		scopes = append(scopes, consts.ScopeBoundKey)
-	}
-
-	if anyHandler(ctx, config, func(h any) bool {
-		_, ok := h.(verifiableCredentialsMarker)
-
-		return ok
-	}) {
-		scopes = append(scopes, consts.ScopeUserinfoCredentialDraft00)
 	}
 
 	// See: https://openid.net/specs/openid-caep-interoperability-profile-1_0.html#section-2.7.3

@@ -1,0 +1,118 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package openid4vci
+
+import (
+	"context"
+	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"time"
+
+	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+func (s *DefaultStrategy) newStatelessNonce(ctx context.Context, now time.Time) (nonce string, err error) {
+	var secret []byte
+
+	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
+		return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	var key []byte
+
+	if key, err = statelessNonceKey(secret); err != nil {
+		return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	raw := make([]byte, 1+statelessNonceTimeLength, statelessNonceLength)
+	raw[0] = statelessNonceVersion
+	binary.BigEndian.PutUint64(raw[1:], uint64(now.UnixNano()))
+
+	return base64.RawURLEncoding.EncodeToString(append(raw, statelessNonceMAC(key, raw)...)), nil
+}
+
+func (s *DefaultStrategy) validateStatelessNonce(ctx context.Context, nonce string, now time.Time) (err error) {
+	config := s.Config.GetCredentialIssuerConfig(ctx)
+	if config == nil {
+		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The Credential Issuer is not configured."))
+	}
+
+	raw, err := base64.RawURLEncoding.DecodeString(nonce)
+	if err != nil || len(raw) != statelessNonceLength || raw[0] != statelessNonceVersion {
+		return errorsx.WithStack(oauth2.ErrInvalidNonce)
+	}
+
+	var (
+		secret  []byte
+		rotated [][]byte
+	)
+
+	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
+		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	if rotated, err = s.Config.GetRotatedGlobalSecrets(ctx); err != nil {
+		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	payload, tag := raw[:1+statelessNonceTimeLength], raw[1+statelessNonceTimeLength:]
+
+	if !statelessNonceAuthentic(payload, tag, append([][]byte{secret}, rotated...)) {
+		return errorsx.WithStack(oauth2.ErrInvalidNonce)
+	}
+
+	issued := time.Unix(0, int64(binary.BigEndian.Uint64(payload[1:]))) //nolint:gosec // Authenticated above.
+
+	lifespan := config.NonceLifespan
+	if lifespan <= 0 {
+		lifespan = defaultNonceLifespan
+	}
+
+	if issued.After(now.Add(s.clockSkew(ctx))) || now.After(issued.Add(lifespan)) {
+		return errorsx.WithStack(oauth2.ErrInvalidNonce)
+	}
+
+	return nil
+}
+
+// clockSkew returns the DPoP clock skew, the skew allowed between the clocks of the servers sharing the global secret.
+func (s *DefaultStrategy) clockSkew(ctx context.Context) time.Duration {
+	return s.Config.GetDPoPClockSkew(ctx)
+}
+
+func statelessNonceAuthentic(payload, tag []byte, secrets [][]byte) bool {
+	for _, secret := range secrets {
+		key, err := statelessNonceKey(secret)
+		if err != nil {
+			continue
+		}
+
+		if hmac.Equal(tag, statelessNonceMAC(key, payload)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func statelessNonceKey(secret []byte) (key []byte, err error) {
+	if len(secret) < statelessNonceSecretMinLength {
+		return nil, fmt.Errorf("the global secret must be at least %d bytes to derive the stateless c_nonce key but it is %d bytes", statelessNonceSecretMinLength, len(secret))
+	}
+
+	return hkdf.Key(sha256.New, secret, nil, statelessNonceKeyInfo, statelessNonceKeyLength)
+}
+
+func statelessNonceMAC(key, payload []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(payload)
+
+	return mac.Sum(nil)
+}

@@ -14,6 +14,7 @@ import (
 	"authelia.com/provider/jose"
 
 	. "authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/compose"
 	"authelia.com/provider/oauth2/token/claimspath"
 )
 
@@ -481,6 +482,16 @@ func TestConfigGetCredentialIssuerConfig(t *testing.T) {
 		assert.Equal(t, time.Minute, actual.NonceLifespan)
 		assert.Equal(t, "custom", actual.Configurations[0].Format)
 		assert.Equal(t, []jose.SignatureAlgorithm{jose.ES384}, actual.Configurations[0].ProofSigningAlgValuesSupported)
+	})
+
+	t.Run("ShouldCarryTheStrategy", func(t *testing.T) {
+		config := &Config{Issuer: testCredentialIssuer, CredentialIssuer: testCredentialIssuerConfig()}
+		config.CredentialIssuer.Strategy = compose.NewOpenID4VCIStrategy(config)
+
+		actual := config.GetCredentialIssuerConfig(t.Context())
+
+		require.NotNil(t, actual)
+		assert.Equal(t, config.CredentialIssuer.Strategy, actual.Strategy)
 	})
 }
 

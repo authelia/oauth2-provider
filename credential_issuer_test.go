@@ -318,6 +318,30 @@ func TestValidateCredentialIssuerConfig(t *testing.T) {
 			},
 			expected: "The credential configuration 'IdentityCredential' extra parameter 'vct' collides with a defined parameter.",
 		},
+		{
+			name:   "ShouldPassTxCodeSettings",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.TxCodeLength = 4
+				config.TxCodeMaxAttempts = 1
+			},
+		},
+		{
+			name:   "ShouldFailShortTxCodeLength",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.TxCodeLength = 3
+			},
+			expected: "The Credential Offer 'tx_code' length 3 must be 4 or greater.",
+		},
+		{
+			name:   "ShouldFailNegativeTxCodeMaxAttempts",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.TxCodeMaxAttempts = -1
+			},
+			expected: "The Credential Offer 'tx_code' maximum attempts must not be negative.",
+		},
 	}
 
 	for _, tc := range testCases {

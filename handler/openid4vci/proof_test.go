@@ -223,6 +223,18 @@ func TestValidateCredentialProofs(t *testing.T) {
 			err:    oauth2.ErrInvalidProof,
 		},
 		{
+			name:   "ShouldPassWithAnAnonymousClientAndNoIssuer",
+			client: &oauth2.DefaultClient{},
+			proofs: []string{mintTestProof(t, jose.ES256, keyA, publicTestJWK(keyA), nil, claims(func(c map[string]any) { delete(c, "iss") }))},
+			keys:   []*ecdsa.PrivateKey{keyA},
+		},
+		{
+			name:   "ShouldFailWithAnEmptyIssuerAndAnAnonymousClient",
+			client: &oauth2.DefaultClient{},
+			proofs: []string{mintTestProof(t, jose.ES256, keyA, publicTestJWK(keyA), nil, claims(func(c map[string]any) { c["iss"] = "" }))},
+			err:    oauth2.ErrInvalidProof,
+		},
+		{
 			name:   "ShouldFailWithoutNonce",
 			client: client,
 			proofs: []string{mintTestProof(t, jose.ES256, keyA, publicTestJWK(keyA), nil, claims(func(c map[string]any) { delete(c, "nonce") }))},

@@ -12,3 +12,9 @@ var (
 	testNonceSecretA = []byte("0123456789abcdef0123456789abcdef")
 	testNonceSecretB = []byte("fedcba9876543210fedcba9876543210")
 )
+
+const (
+	testTxCode                 = "123456"
+	testPreAuthorizedGrantType = "urn:ietf:params:oauth:grant-type:pre-authorized_code"
+	testPreAuthorizedRequestID = "pre-authorized-request"
+)

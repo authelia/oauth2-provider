@@ -10,11 +10,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -68,13 +70,17 @@ type CredentialOfferParams struct {
 	// PreAuthorizedCode offers the pre-authorized code grant.
 	PreAuthorizedCode bool
 
-	// TxCode selects whether the pre-authorized code requires a 'tx_code'. Nil requires one.
+	// TxCode selects whether the pre-authorized code requires a 'tx_code'. Nil requires one. An offer without one
+	// can be redeemed by whoever sees it.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.6
 	TxCode *bool
 
-	// TxCodeDescription is the 'tx_code' description, at most 300 characters.
+	// TxCodeDescription is the 'tx_code' description, at most 300 characters. It is ignored when TxCode is false.
 	TxCodeDescription string
 
-	// Scopes is the scopes other than credential scopes granted with the offer, such as 'offline_access'.
+	// Scopes is the scopes other than credential scopes granted with the pre-authorized code, such as
+	// 'offline_access'. None may be the scope of a credential configuration.
 	Scopes []string
 
 	// ClientID restricts the offer to a client when it is not empty.
@@ -84,7 +90,8 @@ type CredentialOfferParams struct {
 	// user at the authorization endpoint.
 	Subject string
 
-	// Session is the session of the pre-authorized grant.
+	// Session is the session of the pre-authorized grant, which carries the end user the credentials are issued to.
+	// Required with PreAuthorizedCode.
 	Session Session
 }
 
@@ -105,9 +112,14 @@ type CredentialOfferResult struct {
 }
 
 // NewCredentialOffer creates and stores a Credential Offer, and returns it with its Credential Offer URIs. The
-// storage must implement CredentialOfferStorage.
+// storage must implement CredentialOfferStorage. The pre-authorized code grant is offered only when
+// CredentialIssuerConfig.PreAuthorizedCode is on. Its code is single use and expires with the offer, and unless
+// CredentialOfferParams.TxCode opts out it requires a numeric 'tx_code', which is returned once in
+// CredentialOfferResult.TxCode for the application to give the end user over another channel than the offer, and of
+// which only a signature is stored.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.6
 func (f *Fosite) NewCredentialOffer(ctx context.Context, params *CredentialOfferParams) (result *CredentialOfferResult, err error) {
 	var config *CredentialIssuerConfig
 
@@ -156,6 +168,17 @@ func (f *Fosite) NewCredentialOffer(ctx context.Context, params *CredentialOffer
 		offer.Grants.AuthorizationCode = &CredentialOfferAuthorizationCodeGrant{IssuerState: issuerState}
 	}
 
+	var (
+		requester Requester
+		txCode    string
+	)
+
+	if params.PreAuthorizedCode {
+		if requester, txCode, err = f.newCredentialOfferPreAuthorizedCode(ctx, config, params, state, offer); err != nil {
+			return nil, err
+		}
+	}
+
 	var data []byte
 
 	if data, err = json.Marshal(offer); err != nil {
@@ -165,6 +188,7 @@ func (f *Fosite) NewCredentialOffer(ctx context.Context, params *CredentialOffer
 	result = &CredentialOfferResult{
 		Offer:      offer,
 		ByValueURI: credentialOfferURI(credentialOfferParameterValue, string(data)),
+		TxCode:     txCode,
 	}
 
 	// OpenID4VCI 1.0 Section 4.1.3.
@@ -173,7 +197,7 @@ func (f *Fosite) NewCredentialOffer(ctx context.Context, params *CredentialOffer
 		result.ByReferenceURI = credentialOfferURI(credentialOfferParameterReference, strings.TrimSuffix(config.CredentialOfferEndpoint, "/")+"/"+state.ID)
 	}
 
-	if err = storage.CreateCredentialOfferSession(ctx, state, nil); err != nil {
+	if err = storage.CreateCredentialOfferSession(ctx, state, requester); err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
@@ -282,6 +306,73 @@ func (f *Fosite) CredentialOfferForAuthorizeRequest(ctx context.Context, request
 	return state, nil
 }
 
+// newCredentialOfferPreAuthorizedCode adds the pre-authorized code grant to the offer and its state, and returns the
+// request of the grant and the 'tx_code' when one is required.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+func (f *Fosite) newCredentialOfferPreAuthorizedCode(ctx context.Context, config *CredentialIssuerConfig, params *CredentialOfferParams, state *CredentialOfferState, offer *CredentialOffer) (requester Requester, txCode string, err error) {
+	grant := &CredentialOfferPreAuthorizedCodeGrant{}
+
+	if grant.PreAuthorizedCode, state.PreAuthorizedCodeSignature, err = config.Strategy.NewCredentialOfferHandle(ctx); err != nil {
+		return nil, "", credentialStrategyError(err)
+	}
+
+	// OpenID4VCI 1.0 Section 13.6.
+	if params.TxCode == nil || *params.TxCode {
+		strategy, ok := config.Strategy.(CredentialOfferTxCodeStrategy)
+		if !ok {
+			return nil, "", errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer strategy does not implement oauth2.CredentialOfferTxCodeStrategy."))
+		}
+
+		length := config.TxCodeLength
+
+		// OpenID4VCI 1.0 Section 13.6.
+		if length < credentialOfferTxCodeMinLength {
+			return nil, "", errorsx.WithStack(ErrServerError.WithDebugf("The Credential Offer 'tx_code' length %d must be %d or greater.", length, credentialOfferTxCodeMinLength))
+		}
+
+		if txCode, err = newCredentialOfferTxCode(length); err != nil {
+			return nil, "", err
+		}
+
+		var signatures []string
+
+		if signatures, err = strategy.CredentialOfferTxCodeSignatures(ctx, state.PreAuthorizedCodeSignature, txCode); err != nil {
+			return nil, "", credentialStrategyError(err)
+		}
+
+		if len(signatures) == 0 || signatures[0] == "" {
+			return nil, "", errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer strategy returned no 'tx_code' signature."))
+		}
+
+		state.TxCodeSignature = signatures[0]
+
+		grant.TxCode = &CredentialOfferTxCode{InputMode: credentialOfferTxCodeInputModeNumeric, Length: length, Description: params.TxCodeDescription}
+	}
+
+	request := NewRequest()
+
+	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
+	request.Client = &DefaultClient{ID: params.ClientID}
+	request.Session = params.Session.Clone()
+
+	for _, id := range params.ConfigurationIDs {
+		if scope := config.Configuration(id).Scope; scope != "" {
+			request.AppendRequestedScope(scope)
+		}
+	}
+
+	for _, scope := range params.Scopes {
+		request.AppendRequestedScope(scope)
+	}
+
+	state.RequestID = request.GetID()
+
+	offer.Grants.PreAuthorizedCode = grant
+
+	return request, txCode, nil
+}
+
 func (f *Fosite) credentialOfferIssuer(ctx context.Context) (config *CredentialIssuerConfig, err error) {
 	if provider, ok := f.Config.(CredentialIssuerConfigProvider); ok {
 		config = provider.GetCredentialIssuerConfig(ctx)
@@ -323,8 +414,31 @@ func validateCredentialOfferParams(config *CredentialIssuerConfig, params *Crede
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'tx_code' description must not exceed %d characters.", credentialOfferTxCodeDescriptionMaxLength))
 	}
 
-	if params.PreAuthorizedCode {
-		return errorsx.WithStack(ErrInvalidRequest.WithHint("The pre-authorized code grant is not supported."))
+	if !params.PreAuthorizedCode {
+		return nil
+	}
+
+	return validateCredentialOfferPreAuthorizedParams(config, params)
+}
+
+func validateCredentialOfferPreAuthorizedParams(config *CredentialIssuerConfig, params *CredentialOfferParams) (err error) {
+	// OpenID4VCI 1.0 Section 3.5.
+	if !config.PreAuthorizedCode {
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("The pre-authorized code grant is not enabled."))
+	}
+
+	if params.Session == nil {
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("The pre-authorized code grant requires a session."))
+	}
+
+	for _, scope := range params.Scopes {
+		if scope == "" || strings.ContainsFunc(scope, unicode.IsSpace) {
+			return errorsx.WithStack(ErrInvalidRequest.WithHint("The Credential Offer scopes must not be empty or contain whitespace."))
+		}
+
+		if config.ConfigurationByScope(scope) != nil {
+			return errorsx.WithStack(ErrInvalidRequest.WithHint("The Credential Offer scopes must not contain the scope of a credential configuration.").WithDebugf("The scope '%s' is the scope of a credential configuration.", scope))
+		}
 	}
 
 	return nil
@@ -341,6 +455,25 @@ func credentialOfferServable(state *CredentialOfferState, now time.Time) bool {
 	code := state.PreAuthorizedCodeSignature != "" && !state.PreAuthorizedCodeConsumed
 
 	return issuerState || code
+}
+
+// newCredentialOfferTxCode returns a uniformly random numeric 'tx_code' of the length.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+func newCredentialOfferTxCode(length int) (txCode string, err error) {
+	digits := make([]byte, length)
+
+	for i := range digits {
+		var digit *big.Int
+
+		if digit, err = rand.Int(rand.Reader, credentialOfferTxCodeAlphabetSize); err != nil {
+			return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
+		}
+
+		digits[i] = credentialOfferTxCodeAlphabet[digit.Int64()]
+	}
+
+	return string(digits), nil
 }
 
 func newCredentialOfferID() (id string, err error) {

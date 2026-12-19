@@ -16,6 +16,7 @@ const (
 	GrantTypeOAuthDeviceCode                  = "urn:ietf:params:oauth:grant-type:device_code"
 	GrantTypeOAuthTokenExchange               = "urn:ietf:params:oauth:grant-type:token-exchange"
 	GrantTypeOpenIDCIBA                       = "urn:openid:params:grant-type:ciba"
+	GrantTypeOAuthPreAuthorizedCode           = "urn:ietf:params:oauth:grant-type:pre-authorized_code"
 )
 
 // Authorization grant profile identifiers.

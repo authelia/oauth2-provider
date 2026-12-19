@@ -26,6 +26,8 @@ const (
 	credentialOfferHandleRandomLength = 32
 	credentialOfferHandleLength       = credentialOfferHandleRandomLength + sha256.Size
 
+	credentialOfferTxCodeKeyInfo = "authelia.com/provider/oauth2 openid4vci credential offer tx_code" //nolint:gosec // G101: key derivation label, not a credential.
+
 	// credentialProofRSAMinimumKeySize is the smallest accepted modulus for an RSA key proof key, per RFC 7518
 	// Sections 3.3 and 3.5.
 	credentialProofRSAMinimumKeySize = 2048
@@ -39,8 +41,23 @@ var credentialProofRefusedHeaders = []string{consts.JSONWebTokenHeaderKeyIdentif
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.3
 var errInvalidIssuerState = oauth2.ErrInvalidRequest.WithHint("The 'issuer_state' parameter is invalid, expired, or has already been used.")
 
+// errInvalidPreAuthorizedCode is the error for a pre-authorized code which is unknown, expired or used, or which was
+// offered to another client.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.3
+var errInvalidPreAuthorizedCode = oauth2.ErrInvalidGrant.WithHint("The pre-authorized code is invalid, expired, or has already been used.")
+
+// errInvalidTxCode is the error for a wrong 'tx_code'.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.3
+var errInvalidTxCode = oauth2.ErrInvalidGrant.WithHint("The 'tx_code' is invalid, or it was wrong too many times.")
+
 var (
-	_ oauth2.AuthorizeEndpointHandler  = (*AuthorizeHandler)(nil)
-	_ oauth2.AuthorizeRequestValidator = (*AuthorizeHandler)(nil)
-	_ oauth2.CredentialIssuerStrategy  = (*DefaultStrategy)(nil)
+	_ oauth2.AuthorizeEndpointHandler                  = (*AuthorizeHandler)(nil)
+	_ oauth2.AuthorizeRequestValidator                 = (*AuthorizeHandler)(nil)
+	_ oauth2.CredentialIssuerStrategy                  = (*DefaultStrategy)(nil)
+	_ oauth2.CredentialOfferTxCodeStrategy             = (*DefaultStrategy)(nil)
+	_ oauth2.TokenEndpointHandler                      = (*PreAuthorizedCodeHandler)(nil)
+	_ oauth2.AuthorizationDetailsTokenEndpointHandler  = (*PreAuthorizedCodeHandler)(nil)
+	_ oauth2.AuthorizationDetailsTypeValidatingHandler = (*PreAuthorizedCodeHandler)(nil)
 )

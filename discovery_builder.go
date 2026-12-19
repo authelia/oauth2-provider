@@ -177,6 +177,7 @@ func (f *Fosite) newOAuth2AuthorizationServerMetadata(ctx context.Context, capab
 	metadata.RFC9701JWTIntrospectionResponseMetadata = f.rfc9701Metadata(ctx)
 	metadata.RFC9728ProtectedResourceMetadata = f.rfc9728Metadata(ctx)
 	metadata.OpenIDConnectJARMMetadata = f.jarmMetadata(ctx)
+	metadata.OpenID4VCIMetadata = f.openID4VCIMetadata(ctx, capabilities.grantTypes)
 	metadata.OpenIDGrantManagementMetadata = f.grantManagementMetadata(ctx)
 	metadata.DraftClientIDMetadataDocumentMetadata = f.cimdMetadata(ctx)
 	metadata.DraftIdentityChainingMetadata = f.identityChainingMetadata(ctx, capabilities.grantTypes)
@@ -436,6 +437,24 @@ func (f *Fosite) cibaMetadata(ctx context.Context, urls EndpointURLs) *OpenIDCon
 		BackChannelUserCodeParameterSupported:                     f.Config.GetCIBAUserCodeSupported(ctx),
 		BackChannelEndpointLoginHintTokenTypesSupported:           slices.Clone(f.Config.GetCIBALoginHintTokenTypes(ctx)),
 	}
+}
+
+// openID4VCIMetadata advertises anonymous access to the pre-authorized code grant when the grant is served and the
+// Credential Issuer permits it.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.3
+func (f *Fosite) openID4VCIMetadata(ctx context.Context, grantTypes []string) *OpenID4VCIMetadata {
+	provider, ok := f.Config.(CredentialIssuerConfigProvider)
+	if !ok || !slices.Contains(grantTypes, consts.GrantTypeOAuthPreAuthorizedCode) {
+		return nil
+	}
+
+	config := provider.GetCredentialIssuerConfig(ctx)
+	if config == nil || !config.PreAuthorizedCode || !config.PreAuthorizedAnonymousAccess {
+		return nil
+	}
+
+	return &OpenID4VCIMetadata{PreAuthorizedGrantAnonymousAccessSupported: true}
 }
 
 func (f *Fosite) grantManagementMetadata(ctx context.Context) *OpenIDGrantManagementMetadata {

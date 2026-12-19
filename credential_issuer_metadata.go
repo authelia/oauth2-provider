@@ -185,11 +185,15 @@ func (f *Fosite) NewCredentialIssuerMetadata(ctx context.Context) (metadata *Cre
 	return metadata, nil
 }
 
-// WriteCredentialIssuerMetadata writes the Credential Issuer metadata as a 200 JSON response with 'Cache-Control:
-// no-store', or a 500 without a body when it is nil or cannot be marshaled. The 'Accept-Language' header is ignored.
+// WriteCredentialIssuerMetadata writes the Credential Issuer metadata as a 200 response with 'Cache-Control: no-store'
+// and 'Vary: Accept', or a 500 without a body when it is nil or cannot be marshaled or signed. The response is the
+// metadata signed by CredentialIssuerConfig.SignedMetadata as 'application/jwt' when it is configured and the 'Accept'
+// header of r gives 'application/jwt' a weight strictly greater than 'application/json'; otherwise it is JSON. The
+// 'Accept-Language' header is ignored.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.2
-func (f *Fosite) WriteCredentialIssuerMetadata(ctx context.Context, rw http.ResponseWriter, metadata *CredentialIssuerMetadata) {
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+func (f *Fosite) WriteCredentialIssuerMetadata(ctx context.Context, rw http.ResponseWriter, r *http.Request, metadata *CredentialIssuerMetadata) {
 	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
 
 	if metadata == nil {
@@ -198,7 +202,47 @@ func (f *Fosite) WriteCredentialIssuerMetadata(ctx context.Context, rw http.Resp
 		return
 	}
 
-	f.WriteDiscoveryResponse(ctx, rw, metadata)
+	var (
+		body        []byte
+		contentType string
+		err         error
+	)
+
+	if signer := f.credentialIssuerMetadataSigner(ctx); signer != nil && r != nil && credentialIssuerMetadataPrefersJWT(r.Header.Values(consts.HeaderAccept)) {
+		var token string
+
+		token, err = signer.sign(GetClock(ctx, f.Config).NowUTC(), metadata)
+		body, contentType = []byte(token), consts.ContentTypeApplicationJWT
+	} else {
+		body, err = json.Marshal(metadata)
+		contentType = "application/json;charset=UTF-8"
+	}
+
+	if err != nil {
+		rw.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
+	// OpenID4VCI 1.0 Section 12.2.2.
+	rw.Header().Add(consts.HeaderVary, consts.HeaderAccept)
+	rw.Header().Set(consts.HeaderContentType, contentType)
+	rw.WriteHeader(http.StatusOK)
+
+	_, _ = rw.Write(body)
+}
+
+func (f *Fosite) credentialIssuerMetadataSigner(ctx context.Context) *CredentialIssuerMetadataSigner {
+	provider, ok := f.Config.(CredentialIssuerConfigProvider)
+	if !ok {
+		return nil
+	}
+
+	if config := provider.GetCredentialIssuerConfig(ctx); config != nil {
+		return config.SignedMetadata
+	}
+
+	return nil
 }
 
 // CredentialIssuerMetadataURL returns the Credential Issuer metadata URL of the Credential Issuer identifier, with the

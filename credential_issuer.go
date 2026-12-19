@@ -150,6 +150,12 @@ type CredentialIssuerConfig struct {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
 	Encryption *CredentialEncryptionConfig
 
+	// SignedMetadata signs the Credential Issuer metadata served to a Wallet which prefers 'application/jwt'. Has no
+	// default; nil serves only JSON. Build it with NewCredentialIssuerMetadataSigner.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+	SignedMetadata *CredentialIssuerMetadataSigner
+
 	// Strategy issues and validates the 'c_nonce' values. Required when a configuration requires binding; see
 	// compose.NewOpenID4VCIStrategy.
 	Strategy CredentialIssuerStrategy
@@ -388,6 +394,7 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 		validateCredentialIssuerDeferral,
 		validateCredentialIssuerNotification,
 		validateCredentialIssuerEncryption,
+		validateCredentialIssuerSignedMetadata,
 		validateCredentialIssuerDisplay,
 	} {
 		if err = validate(config); err != nil {

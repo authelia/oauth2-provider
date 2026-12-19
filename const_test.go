@@ -20,14 +20,15 @@ const (
 const testCredentialIssuer = "https://issuer.example.com"
 
 const (
-	testCredentialEndpoint     = testCredentialIssuer + "/credential"
-	testCredentialNonceURL     = testCredentialIssuer + "/nonce"
-	testCredentialTokenURL     = testCredentialIssuer + "/token"
-	testCredentialClientID     = "wallet"
-	testCredentialClientSecret = "wallet-secret"
-	testCredentialRedirectURI  = "https://wallet.example.com/cb"
-	testCredentialStatusURI    = "https://status.example.com/lists/1"
-	testCredentialVCT          = "urn:eudi:pid:1"
+	testCredentialEndpoint      = testCredentialIssuer + "/credential"
+	testCredentialNonceURL      = testCredentialIssuer + "/nonce"
+	testCredentialTokenURL      = testCredentialIssuer + "/token"
+	testCredentialClientID      = "wallet"
+	testCredentialClientSecret  = "wallet-secret"
+	testCredentialRedirectURI   = "https://wallet.example.com/cb"
+	testCredentialStatusURI     = "https://status.example.com/lists/1"
+	testCredentialVCT           = "urn:eudi:pid:1"
+	testCredentialOfferEndpoint = testCredentialIssuer + "/credential-offer"
 )
 
 const (
@@ -277,6 +278,8 @@ var cibaPushTestStores = []struct {
 }
 
 var errCIBAPushTestRefresh = errors.New("refresh token storage unavailable")
+
+var errCredentialOfferTestStrategy = errors.New("credential offer handle failure")
 
 var errCIBADecisionTestHandler = errors.New("openid connect session storage unavailable")
 

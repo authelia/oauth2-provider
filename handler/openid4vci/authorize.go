@@ -21,32 +21,35 @@ import (
 // 'openid_credential' detail is given its 'credential_identifiers', replacing any value the client supplied. Two granted
 // 'openid_credential' details naming the same configuration fail with oauth2.ErrInvalidAuthorizationDetails. It is
 // inert unless Config implements oauth2.CredentialIssuerConfigProvider and returns a configuration, and Config returns
-// an issuer. It must precede
-// the hoauth2.AuthorizeExplicitGrantHandler, the hoauth2.AuthorizeImplicitGrantTypeHandler and the
-// openid.OpenIDConnectHybridHandler. The device authorization and CIBA grants do not run it.
+// an issuer. A request carrying 'issuer_state' is validated against its Credential Offer, which needs Storage, and the
+// 'issuer_state' is consumed once the end user has consented. It must precede the hoauth2.AuthorizeExplicitGrantHandler,
+// the hoauth2.AuthorizeImplicitGrantTypeHandler and the openid.OpenIDConnectHybridHandler. The device authorization
+// and CIBA grants do not run it.
 //
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.3
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
 type AuthorizeHandler struct {
 	Config oauth2.Configurator
+
+	// Storage stores the Credential Offers. A request carrying 'issuer_state' fails with oauth2.ErrServerError when it
+	// is nil.
+	Storage oauth2.CredentialOfferStorage
 }
 
 // HandleAuthorizeEndpointRequest implements oauth2.AuthorizeEndpointHandler.
 func (h *AuthorizeHandler) HandleAuthorizeEndpointRequest(ctx context.Context, request oauth2.AuthorizeRequester, _ oauth2.AuthorizeResponder) (err error) {
-	provider, ok := h.Config.(oauth2.CredentialIssuerConfigProvider)
-	if !ok {
-		return nil
-	}
-
-	config := provider.GetCredentialIssuerConfig(ctx)
+	config := h.credentialIssuerConfig(ctx)
 	if config == nil {
 		return nil
 	}
 
 	issuer := h.Config.GetIssuer(ctx)
-	if issuer == "" {
-		return nil
+
+	offer, err := h.issuerStateOffer(ctx, config, request)
+	if err != nil {
+		return err
 	}
 
 	details := request.GetGrantedAuthorizationDetails().Clone()
@@ -57,6 +60,11 @@ func (h *AuthorizeHandler) HandleAuthorizeEndpointRequest(ctx context.Context, r
 	}
 
 	scoped := scopedCredentialConfigurationIDs(config, request.GetGrantedScopes())
+
+	// OpenID4VCI 1.0 Section 5.1.3: consumed only once nothing else can fail.
+	if err = h.consumeIssuerState(ctx, offer, append(slices.Clone(granted), scoped...)); err != nil {
+		return err
+	}
 
 	if len(granted) == 0 && len(scoped) == 0 {
 		return nil

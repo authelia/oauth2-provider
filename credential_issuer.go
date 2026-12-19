@@ -60,6 +60,18 @@ type CredentialIssuerConfig struct {
 	// AllowBearerAccessTokens permits access tokens which are not sender-constrained at the Credential Endpoint.
 	AllowBearerAccessTokens bool
 
+	// CredentialOfferEndpoint is the base URL Credential Offers are served from by reference, as the
+	// 'credential_offer_uri' of an offer is this URL with the path segment of the offer identifier appended. Has no
+	// default; empty serves Credential Offers by value only.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.3
+	CredentialOfferEndpoint string
+
+	// OfferLifespan is the lifespan of a Credential Offer, and with it of its 'issuer_state'. Defaults to 5 minutes.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+	OfferLifespan time.Duration
+
 	// Strategy issues and validates the 'c_nonce' values. Required when a configuration requires binding; see
 	// compose.NewOpenID4VCIStrategy.
 	Strategy CredentialIssuerStrategy
@@ -123,6 +135,16 @@ type CredentialIssuerStrategy interface {
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.4
 	ValidateCredentialProofs(ctx context.Context, client Client, configuration *CredentialConfiguration, proofs []string) (keys []*jose.JSONWebKey, err error)
+
+	// NewCredentialOfferHandle returns a new random Credential Offer handle, such as an 'issuer_state' value, and its
+	// signature, which is the only part stored.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+	NewCredentialOfferHandle(ctx context.Context) (value, signature string, err error)
+
+	// CredentialOfferHandleSignature returns the signature of a Credential Offer handle issued by
+	// NewCredentialOfferHandle, or an error wrapping ErrNotFound when the value was not issued by it.
+	CredentialOfferHandleSignature(ctx context.Context, value string) (signature string, err error)
 }
 
 // Configuration returns the credential configuration with the identifier, or nil.
@@ -321,6 +343,15 @@ func validateCredentialIssuerEndpoints(config *CredentialIssuerConfig) (err erro
 	// HAIP Section 4.1.
 	if (config.NonceEndpoint != "" || slices.ContainsFunc(config.Configurations, (*CredentialConfiguration).RequiresBinding)) && !isCredentialIssuerURL(config.NonceEndpoint, true) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Nonce Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.NonceEndpoint))
+	}
+
+	// OpenID4VCI 1.0 Section 4.1.3.
+	if config.CredentialOfferEndpoint != "" && !isCredentialIssuerURL(config.CredentialOfferEndpoint, false) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Offer Endpoint '%s' must be an absolute 'https' URL without a query or fragment component.", config.CredentialOfferEndpoint))
+	}
+
+	if config.OfferLifespan < 0 {
+		return errorsx.WithStack(ErrServerError.WithDebug("The Credential Offer lifespan must not be negative."))
 	}
 
 	if config.BatchSize != 0 && config.BatchSize < 2 {

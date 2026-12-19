@@ -69,7 +69,8 @@ type CredentialResponseItem struct {
 // the configuration does not require it. The Credential Dataset of each is collected from
 // CredentialIssuerConfig.Datasets before any is issued, and the library sets 'iat'. Any failure issues nothing. When a
 // dataset is pending the whole request is deferred: a transaction bound to the request ID of the access token is
-// stored and the response carries its 'transaction_id'.
+// stored and the response carries its 'transaction_id'. When notifications are enabled a response with credentials
+// carries a 'notification_id' bound to the request ID of the access token.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3
@@ -111,6 +112,21 @@ func (f *Fosite) NewCredentialResponse(ctx context.Context, request CredentialRe
 	response = &CredentialResponse{}
 
 	if response.Credentials, err = f.issueCredentials(ctx, config, configuration, keys, datasets); err != nil {
+		return nil, err
+	}
+
+	var requestID, subject string
+
+	if ar := request.GetAccessRequester(); !reflection.IsNil(ar) {
+		requestID = ar.GetID()
+
+		if session := ar.GetSession(); !reflection.IsNil(session) {
+			subject = session.GetSubject()
+		}
+	}
+
+	// OpenID4VCI 1.0 Section 8.3.
+	if response.NotificationID, err = f.newCredentialNotificationID(ctx, config, requestID, subject, configuration.ID); err != nil {
 		return nil, err
 	}
 

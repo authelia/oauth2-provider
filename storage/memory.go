@@ -227,6 +227,8 @@ type MemoryStore struct {
 
 	DeferredCredentials map[string]*oauth2.DeferredCredentialTransaction
 
+	CredentialNotifications map[string]*oauth2.CredentialNotificationRecord
+
 	// Clock returns the current time, and must return the time of the oauth2.Clock of the provider. time.Now is used
 	// when nil.
 	Clock func() time.Time
@@ -257,6 +259,7 @@ type MemoryStore struct {
 	grantsMutex                   sync.RWMutex
 	credentialOffersMutex         sync.RWMutex
 	deferredCredentialsMutex      sync.RWMutex
+	credentialNotificationsMutex  sync.RWMutex
 
 	clientIDMetadataDocumentsMutex sync.RWMutex
 
@@ -332,6 +335,8 @@ func NewMemoryStore() *MemoryStore {
 		CredentialOfferRequesters:   make(map[string]oauth2.Requester),
 
 		DeferredCredentials: make(map[string]*oauth2.DeferredCredentialTransaction),
+
+		CredentialNotifications: make(map[string]*oauth2.CredentialNotificationRecord),
 
 		ClientIDMetadataDocuments: make(map[string]StoreClientIDMetadataDocument),
 	}
@@ -2340,6 +2345,8 @@ var (
 	_ oauth2.CredentialOfferStorage           = (*MemoryStore)(nil)
 	_ oauth2.DeferredCredentialStorage        = (*MemoryStore)(nil)
 	_ oauth2.DeferredCredentialStorage        = (*HydratingMemoryStore)(nil)
+	_ oauth2.CredentialNotificationStorage    = (*MemoryStore)(nil)
+	_ oauth2.CredentialNotificationStorage    = (*HydratingMemoryStore)(nil)
 	_ ssfreceiver.StreamStorage               = (*MemoryStore)(nil)
 	_ ssfreceiver.TokenStorage                = (*MemoryStore)(nil)
 	_ ssfreceiver.RelayStorage                = (*MemoryStore)(nil)

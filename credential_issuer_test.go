@@ -375,6 +375,30 @@ func TestValidateCredentialIssuerConfig(t *testing.T) {
 			},
 			expected: "The deferred issuance lifespan and interval must not be negative.",
 		},
+		{
+			name:   "ShouldPassNotificationSettings",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.NotificationEndpoint = testCredentialIssuer + "/notification"
+				config.NotificationLifespan = time.Hour
+			},
+		},
+		{
+			name:   "ShouldFailHTTPNotificationEndpoint",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.NotificationEndpoint = "http://issuer.example.com/notification"
+			},
+			expected: "The Notification Endpoint 'http://issuer.example.com/notification' must be an absolute 'https' URL without a fragment component.",
+		},
+		{
+			name:   "ShouldFailNegativeNotificationLifespan",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.NotificationLifespan = -time.Second
+			},
+			expected: "The notification lifespan must not be negative.",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -429,6 +453,8 @@ func TestConfigGetCredentialIssuerConfig(t *testing.T) {
 		assert.Equal(t, "", actual.DeferredCredentialEndpoint)
 		assert.Equal(t, 24*time.Hour, actual.DeferredLifespan)
 		assert.Equal(t, 5*time.Second, actual.DeferredInterval)
+		assert.Equal(t, "", actual.NotificationEndpoint)
+		assert.Equal(t, 7*24*time.Hour, actual.NotificationLifespan)
 		assert.Equal(t, FormatSDJWTVC, actual.Configurations[0].Format)
 		assert.Equal(t, []jose.SignatureAlgorithm{jose.ES256}, actual.Configurations[0].ProofSigningAlgValuesSupported)
 		assert.Equal(t, FormatSDJWTVC, actual.Configurations[1].Format)

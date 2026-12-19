@@ -344,6 +344,8 @@ const (
 	errInvalidEncryptionParametersName = "invalid_encryption_parameters"
 	errCredentialRequestDeniedName     = "credential_request_denied" //nolint:gosec // G101: error code, not a credential.
 	errInvalidTransactionIDName        = "invalid_transaction_id"
+	errInvalidNotificationIDName       = "invalid_notification_id"
+	errInvalidNotificationRequestName  = "invalid_notification_request"
 	errInvalidClientMetadataName       = "invalid_client_metadata"
 	errInvalidRedirectURIName          = "invalid_redirect_uri"
 	errInvalidSoftwareStatementName    = "invalid_software_statement"
@@ -657,6 +659,25 @@ const (
 )
 
 const (
+	// CredentialNotificationEventAccepted is the Notification Request 'event' of Credentials stored by the Wallet.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.1
+	CredentialNotificationEventAccepted = "credential_accepted" //nolint:gosec // G101: event name, not a credential.
+
+	// CredentialNotificationEventFailure is the Notification Request 'event' of an issuance flow which failed for a
+	// reason other than a user action.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.1
+	CredentialNotificationEventFailure = "credential_failure" //nolint:gosec // G101: event name, not a credential.
+
+	// CredentialNotificationEventDeleted is the Notification Request 'event' of an issuance flow which failed due to a
+	// user action.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.1
+	CredentialNotificationEventDeleted = "credential_deleted" //nolint:gosec // G101: event name, not a credential.
+)
+
+const (
 	// AuthorizationDetailsTypeOpenIDCredential is the authorization details type requesting issuance of a credential.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.1
@@ -699,6 +720,9 @@ const (
 	vciParameterProofs                       = "proofs"
 	vciParameterCredentialResponseEncryption = "credential_response_encryption" //nolint:gosec // G101: parameter name, not a credential.
 	vciParameterTransactionID                = "transaction_id"
+	vciParameterNotificationID               = "notification_id"
+	vciParameterEvent                        = "event"
+	vciParameterEventDescription             = "event_description"
 	vciClaimIssuedAt                         = "iat"
 
 	// credentialRequestMaxBodySize is the largest Credential Request body read.
@@ -743,6 +767,8 @@ const (
 	defaultDeferredCredentialLifespan = 24 * time.Hour
 	defaultDeferredCredentialInterval = 5 * time.Second
 )
+
+const defaultCredentialNotificationLifespan = 7 * 24 * time.Hour
 
 const (
 	// ScopeSSFRead grants read access to the SSF stream management endpoints.
@@ -1412,6 +1438,25 @@ var (
 	ErrInvalidTransactionID = &RFC6749Error{
 		ErrorField:       errInvalidTransactionIDName,
 		DescriptionField: "The Deferred Credential Request contains an invalid 'transaction_id'.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidNotificationID is returned when a Notification Request carries a 'notification_id' which was not
+	// issued by the Credential Issuer, has expired, or belongs to another grant (the 'invalid_notification_id' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.3
+	ErrInvalidNotificationID = &RFC6749Error{
+		ErrorField:       errInvalidNotificationIDName,
+		DescriptionField: "The Notification Request contains an invalid 'notification_id'.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidNotificationRequest is returned when a Notification Request is missing a required parameter, includes
+	// an unsupported parameter value, repeats a parameter, or is otherwise malformed (the 'invalid_notification_request'
+	// error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.3
+	ErrInvalidNotificationRequest = &RFC6749Error{
+		ErrorField:       errInvalidNotificationRequestName,
+		DescriptionField: "The Notification Request is missing a required parameter, includes an unsupported parameter value, repeats a parameter, or is otherwise malformed.",
 		CodeField:        http.StatusBadRequest,
 	}
 	// ErrTokenExpired is returned when the token has expired.

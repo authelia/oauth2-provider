@@ -20,7 +20,6 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc7523"
 	"authelia.com/provider/oauth2/handler/rfc8628"
 	"authelia.com/provider/oauth2/handler/rfc8693"
-	"authelia.com/provider/oauth2/handler/verifiable"
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
@@ -72,10 +71,6 @@ func TestCapabilityMethodsAugmentingHandlersReturnNil(t *testing.T) {
 			name:       "ShouldReportCapabilitiesForOpenIDConnectDeviceAuthorize",
 			handler:    &openid.OpenIDConnectDeviceAuthorizeHandler{},
 			configured: []capabilityMethod{capabilityIDTokenSigningAlgValues},
-		},
-		{
-			name:    "ShouldReportCapabilitiesForVerifiable",
-			handler: &verifiable.Handler{},
 		},
 		{
 			name:       "ShouldReportCapabilitiesForIDJAGIssue",

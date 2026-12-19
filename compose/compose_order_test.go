@@ -25,6 +25,7 @@ import (
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"authelia.com/provider/oauth2/handler/oidckb"
 	"authelia.com/provider/oauth2/handler/openid"
+	"authelia.com/provider/oauth2/handler/openid4vci"
 	"authelia.com/provider/oauth2/handler/pkce"
 	"authelia.com/provider/oauth2/handler/rfc8628"
 	"authelia.com/provider/oauth2/handler/rfc8693"
@@ -142,6 +143,7 @@ func TestValidateHandlerOrderOpenIDConnect(t *testing.T) {
 func TestValidateHandlerOrderAuthorizeEndpoint(t *testing.T) {
 	explicit, hybrid := &hoauth2.AuthorizeExplicitGrantHandler{}, &openid.OpenIDConnectHybridHandler{}
 	oidc, proof := &openid.OpenIDConnectExplicitHandler{}, &pkce.Handler{}
+	credential := &openid4vci.AuthorizeHandler{}
 
 	testCases := []struct {
 		name     string
@@ -153,6 +155,10 @@ func TestValidateHandlerOrderAuthorizeEndpoint(t *testing.T) {
 		{name: "ShouldFailWhenTheOpenIDConnectExplicitHandlerIsRegisteredFirst", handlers: oauth2.AuthorizeEndpointHandlers{oidc, explicit}, contains: []string{"openid.OpenIDConnectExplicitHandler"}},
 		{name: "ShouldFailWhenThePKCEHandlerPrecedesTheExplicitHandler", handlers: oauth2.AuthorizeEndpointHandlers{proof, explicit}, contains: []string{"pkce.Handler", "hoauth2.AuthorizeExplicitGrantHandler"}},
 		{name: "ShouldFailWhenThePKCEHandlerPrecedesTheHybridHandler", handlers: oauth2.AuthorizeEndpointHandlers{explicit, proof, hybrid}, contains: []string{"pkce.Handler", "openid.OpenIDConnectHybridHandler"}},
+		{name: "ShouldPassWithTheOpenID4VCIHandlerFirst", handlers: oauth2.AuthorizeEndpointHandlers{credential, explicit, oidc, hybrid, proof}},
+		{name: "ShouldFailWhenTheOpenID4VCIHandlerFollowsTheExplicitHandler", handlers: oauth2.AuthorizeEndpointHandlers{explicit, credential}, contains: []string{"openid4vci.AuthorizeHandler", "hoauth2.AuthorizeExplicitGrantHandler"}},
+		{name: "ShouldFailWhenTheOpenID4VCIHandlerFollowsTheImplicitHandler", handlers: oauth2.AuthorizeEndpointHandlers{&hoauth2.AuthorizeImplicitGrantTypeHandler{}, credential}, contains: []string{"openid4vci.AuthorizeHandler", "hoauth2.AuthorizeImplicitGrantTypeHandler"}},
+		{name: "ShouldFailWhenTheOpenID4VCIHandlerFollowsTheHybridHandler", handlers: oauth2.AuthorizeEndpointHandlers{hybrid, credential}, contains: []string{"openid4vci.AuthorizeHandler", "openid.OpenIDConnectHybridHandler"}},
 	}
 
 	for _, tc := range testCases {

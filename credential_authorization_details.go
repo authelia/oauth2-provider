@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oauth2
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"authelia.com/provider/oauth2/token/claimspath"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+// OpenIDCredentialAuthorizationDetailsTypeHandler is the AuthorizationDetailsTypeHandler of the 'openid_credential'
+// authorization details type of the co-located Credential Issuer. A detail names a credential configuration of
+// the Credential Issuer by its 'credential_configuration_id'. Members this handler does not know are accepted and
+// preserved. At the token endpoint each assigned detail carries one 'credential_identifiers' value, the
+// 'credential_configuration_id' itself. It does not limit disclosure, so a JWT access token carries the details
+// unfiltered.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.1
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2
+type OpenIDCredentialAuthorizationDetailsTypeHandler struct {
+	Config interface {
+		CredentialIssuerConfigProvider
+		IssuerProvider
+	}
+}
+
+// Type implements AuthorizationDetailsTypeHandler.
+func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Type() string {
+	return AuthorizationDetailsTypeOpenIDCredential
+}
+
+// Validate implements AuthorizationDetailsTypeHandler. The 'credential_configuration_id' must name a supported
+// credential configuration, 'locations' when present must contain the Credential Issuer Identifier, and each
+// 'claims' element must have a valid claims path pointer. Every other member is accepted.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.1
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-B.1
+func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Validate(ctx context.Context, _ Requester, detail AuthorizationDetail) (err error) {
+	var id string
+
+	if id, err = openIDCredentialConfigurationID(detail); err != nil {
+		return err
+	}
+
+	if h.Config.GetCredentialIssuerConfig(ctx).Configuration(id) == nil {
+		return fmt.Errorf("the credential configuration '%s' is not supported", id)
+	}
+
+	if issuer := h.Config.GetIssuer(ctx); detail.Locations != nil && !slices.Contains(detail.Locations, issuer) {
+		return fmt.Errorf("the 'locations' member must contain the Credential Issuer Identifier '%s'", issuer)
+	}
+
+	if claims, ok := detail.Extra[CredentialMemberClaims]; ok {
+		return validateOpenIDCredentialClaims(claims)
+	}
+
+	return nil
+}
+
+// Assign implements AuthorizationDetailsTypeHandler. It assigns the granted details whose configuration a requested
+// detail names, or every granted detail when none is requested, each with 'credential_identifiers' set to its
+// 'credential_configuration_id' in place of any value the client supplied. A configuration granted by more than one
+// detail fails, so each 'credential_identifiers' value is unique in the token. At the refresh token grant a detail
+// derived from a scope is not granted unless the request is granted that scope.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2
+func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Assign(_ context.Context, request AccessRequester, granted, requested AuthorizationDetails) (assigned AuthorizationDetails, err error) {
+	// RFC 6749 Section 7 and OpenID4VCI 1.0 Section 5.1.2: a detail derived from a scope lapses with the scope.
+	if request != nil && request.GetGrantTypes().ExactOne(string(GrantTypeRefreshToken)) {
+		scopes := request.GetGrantedScopes()
+
+		granted = slices.DeleteFunc(slices.Clone(granted), func(detail AuthorizationDetail) bool {
+			scope, ok := detail.Extra[CredentialMemberDerivedFromScope].(string)
+
+			return ok && !scopes.Has(scope)
+		})
+	}
+
+	ids := make([]string, len(granted))
+
+	for i, detail := range granted {
+		if ids[i], err = openIDCredentialConfigurationID(detail); err != nil {
+			return nil, err
+		}
+
+		// OpenID4VCI 1.0 Section 6.2.
+		if slices.Contains(ids[:i], ids[i]) {
+			return nil, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The credential configuration '%s' is granted by more than one authorization details object.", ids[i]))
+		}
+	}
+
+	var selected []string
+
+	for _, detail := range requested {
+		var id string
+
+		if id, err = openIDCredentialConfigurationID(detail); err != nil {
+			return nil, err
+		}
+
+		if !slices.Contains(ids, id) {
+			return nil, fmt.Errorf("the credential configuration '%s' was not granted", id)
+		}
+
+		selected = append(selected, id)
+	}
+
+	for i, detail := range granted {
+		if len(requested) != 0 && !slices.Contains(selected, ids[i]) {
+			continue
+		}
+
+		detail = detail.Clone()
+
+		if detail.Extra == nil {
+			detail.Extra = map[string]any{}
+		}
+
+		detail.Extra[CredentialMemberIdentifiers] = []any{ids[i]}
+
+		assigned = append(assigned, detail)
+	}
+
+	return assigned, nil
+}
+
+// CredentialConfigurationIDs returns the distinct 'credential_configuration_id' values of the 'openid_credential'
+// details, in order.
+func CredentialConfigurationIDs(details AuthorizationDetails) (ids []string) {
+	for _, detail := range details {
+		if detail.Type != AuthorizationDetailsTypeOpenIDCredential {
+			continue
+		}
+
+		if id, err := openIDCredentialConfigurationID(detail); err == nil && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+
+	return ids
+}
+
+func openIDCredentialConfigurationID(detail AuthorizationDetail) (id string, err error) {
+	value, ok := detail.Extra[CredentialMemberConfigurationID]
+	if !ok {
+		return "", errors.New("the 'credential_configuration_id' member is required")
+	}
+
+	if id, ok = value.(string); !ok {
+		return "", errors.New("the 'credential_configuration_id' member must be a string")
+	}
+
+	return id, nil
+}
+
+// validateOpenIDCredentialClaims applies OpenID4VCI 1.0 Section 5.1.1 and Appendix B.1.
+func validateOpenIDCredentialClaims(value any) (err error) {
+	claims, ok := value.([]any)
+	if !ok || len(claims) == 0 {
+		return errors.New("the 'claims' member must be a non-empty array")
+	}
+
+	for i, element := range claims {
+		claim, ok := element.(map[string]any)
+		if !ok {
+			return fmt.Errorf("the 'claims' member element at index %d must be an object", i)
+		}
+
+		var data []byte
+
+		if data, err = json.Marshal(claim[vciParameterClaimPath]); err != nil {
+			return fmt.Errorf("the 'claims' member element at index %d has an invalid 'path': %w", i, err)
+		}
+
+		var path claimspath.Pointer
+
+		if err = json.Unmarshal(data, &path); err == nil {
+			err = path.Validate()
+		}
+
+		if err != nil {
+			return fmt.Errorf("the 'claims' member element at index %d has an invalid 'path': %w", i, err)
+		}
+	}
+
+	return nil
+}

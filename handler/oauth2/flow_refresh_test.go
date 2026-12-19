@@ -2368,6 +2368,81 @@ func TestRefreshFlow_CarriesClaimsRequest(t *testing.T) {
 	}
 }
 
+func TestRefreshFlow_CredentialIssuerAudience(t *testing.T) {
+	strategy := &hmacshaStrategy
+
+	credentialIssuer := &oauth2.CredentialIssuerConfig{Configurations: []*oauth2.CredentialConfiguration{{ID: "pid", Scope: "pid_scope", VCT: "urn:pid"}}}
+
+	testCases := []struct {
+		name     string
+		issuer   *oauth2.CredentialIssuerConfig
+		audience oauth2.Arguments
+		err      bool
+	}{
+		{name: "ShouldRefreshWithTheIssuerAudienceWhenTheCredentialIssuerIsConfigured", issuer: credentialIssuer, audience: oauth2.Arguments{"https://as.example.com", "https://rs.example.com"}},
+		{name: "ShouldRefuseTheIssuerAudienceWithoutTheCredentialIssuer", audience: oauth2.Arguments{"https://as.example.com", "https://rs.example.com"}, err: true},
+		{name: "ShouldRefuseAnotherAudienceTheClientIsNotPermitted", issuer: credentialIssuer, audience: oauth2.Arguments{"https://as.example.com", "https://other.example.com"}, err: true},
+	}
+
+	for _, tc := range testCases {
+		for _, s := range memoryStoreCases[TokenRevocationStorage]() {
+			t.Run(tc.name+"/"+s.name, func(t *testing.T) {
+				store := s.new()
+				client := &oauth2.DefaultClient{ID: "foo", GrantTypes: oauth2.Arguments{consts.GrantTypeRefreshToken}, Scopes: []string{"pid_scope", consts.ScopeOffline}, Audience: []string{"https://rs.example.com"}}
+
+				handler := &RefreshTokenGrantHandler{
+					TokenRevocationStorage: store,
+					RefreshTokenStrategy:   strategy,
+					AccessTokenStrategy:    strategy,
+					Config: &oauth2.Config{
+						Issuer:               "https://as.example.com",
+						CredentialIssuer:     tc.issuer,
+						AccessTokenLifespan:  time.Hour,
+						RefreshTokenLifespan: time.Hour,
+						ScopeStrategy:        oauth2.HierarchicScopeStrategy,
+						AudienceStrategy:     oauth2.DefaultAudienceStrategy,
+						RefreshTokenScopes:   []string{consts.ScopeOffline},
+					},
+				}
+
+				original := &oauth2.Request{
+					ID:              "req-id",
+					Client:          client,
+					RequestedAt:     time.Now().UTC(),
+					GrantedScope:    oauth2.Arguments{"pid_scope", consts.ScopeOffline},
+					RequestedScope:  oauth2.Arguments{"pid_scope", consts.ScopeOffline},
+					GrantedAudience: tc.audience,
+					Session:         &oauth2.DefaultSession{Subject: "peter", ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.RefreshToken: time.Now().UTC().Add(time.Minute * 30).Truncate(jwt.TimePrecision)}},
+					Form:            url.Values{},
+				}
+
+				refreshToken, refreshSignature, err := strategy.GenerateRefreshToken(t.Context(), nil)
+				require.NoError(t, err)
+
+				_, accessSignature, err := strategy.GenerateAccessToken(t.Context(), nil)
+				require.NoError(t, err)
+
+				require.NoError(t, store.CreateAccessTokenSession(t.Context(), accessSignature, original))
+				require.NoError(t, store.CreateRefreshTokenSession(t.Context(), refreshSignature, accessSignature, original))
+
+				requester := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
+				requester.GrantTypes = oauth2.Arguments{consts.GrantTypeRefreshToken}
+				requester.Client = client
+				requester.Form = url.Values{consts.FormParameterRefreshToken: {refreshToken}}
+
+				err = handler.HandleTokenEndpointRequest(t.Context(), requester)
+
+				if tc.err {
+					assert.ErrorIs(t, err, oauth2.ErrInvalidTarget)
+				} else {
+					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+					assert.Equal(t, oauth2.Arguments{"https://as.example.com", "https://rs.example.com"}, requester.GetGrantedAudience())
+				}
+			})
+		}
+	}
+}
+
 func TestRefreshFlow_ReusedRefreshTokenIsBoundToTheClient(t *testing.T) {
 	strategy := &hmacshaStrategy
 

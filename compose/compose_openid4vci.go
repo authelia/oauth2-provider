@@ -10,8 +10,9 @@ import (
 )
 
 // OpenID4VCIFactory creates the OpenID4VCI 1.0 authorize endpoint handler, which grants the Credential Issuer audience
-// and the 'openid_credential' authorization details for configurations granted by scope. It panics if the config does
-// not implement oauth2.CredentialIssuerConfigProvider.
+// and the 'openid_credential' authorization details for configurations granted by scope, and validates and consumes
+// 'issuer_state' with the storage when it implements oauth2.CredentialOfferStorage. It panics if the config does not
+// implement oauth2.CredentialIssuerConfigProvider.
 //
 // It MUST be registered before OAuth2AuthorizeExplicitFactory, OAuth2AuthorizeImplicitFactory and
 // OpenIDConnectHybridFactory.
@@ -22,7 +23,9 @@ func OpenID4VCIFactory(config oauth2.Configurator, storage any, strategy any) an
 		panic("oauth2: OpenID4VCIFactory requires a configuration implementing oauth2.CredentialIssuerConfigProvider")
 	}
 
-	return &openid4vci.AuthorizeHandler{Config: config}
+	offers, _ := storage.(oauth2.CredentialOfferStorage)
+
+	return &openid4vci.AuthorizeHandler{Config: config, Storage: offers}
 }
 
 // NewOpenID4VCIStrategy creates the default OpenID4VCI 1.0 Credential Issuer strategy, issuing stateless 'c_nonce'

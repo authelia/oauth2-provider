@@ -459,3 +459,35 @@ func (s *HydratingMemoryStore) hydrateCIBA(key string, request oauth2.BackChanne
 
 	return req, getErr
 }
+
+// CreateCredentialOfferSession marshals the session of the pre-authorized request, when there is one, under the
+// offer identifier and stores the offer.
+func (s *HydratingMemoryStore) CreateCredentialOfferSession(ctx context.Context, state *oauth2.CredentialOfferState, requester oauth2.Requester) (err error) {
+	if err = s.MemoryStore.CreateCredentialOfferSession(ctx, state, requester); err != nil {
+		return err
+	}
+
+	if requester == nil {
+		return nil
+	}
+
+	return s.marshal(credentialOfferSessionKey(state.ID), requester)
+}
+
+// GetCredentialOfferSessionByPreAuthorizedCode returns the offer with the pre-authorized code signature, and its
+// request carrying the caller-supplied session hydrated from the marshaled session.
+func (s *HydratingMemoryStore) GetCredentialOfferSessionByPreAuthorizedCode(ctx context.Context, signature string, session oauth2.Session) (state *oauth2.CredentialOfferState, requester oauth2.Requester, err error) {
+	if state, requester, err = s.MemoryStore.GetCredentialOfferSessionByPreAuthorizedCode(ctx, signature, session); err != nil || requester == nil {
+		return state, requester, err
+	}
+
+	if requester, err = s.hydrate(credentialOfferSessionKey(state.ID), requester, session); err != nil {
+		return nil, nil, err
+	}
+
+	return state, requester, nil
+}
+
+func credentialOfferSessionKey(id string) string {
+	return "vco:" + id
+}

@@ -69,10 +69,44 @@ type CredentialIssuerConfig struct {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.3
 	CredentialOfferEndpoint string
 
-	// OfferLifespan is the lifespan of a Credential Offer, and with it of its 'issuer_state'. Defaults to 5 minutes.
+	// OfferLifespan is the lifespan of a Credential Offer, and with it of its 'issuer_state'. A redeemed pre-authorized
+	// code with a 'tx_code' presented again only revokes the tokens issued from it within this lifespan. Defaults to 5
+	// minutes.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.6
 	OfferLifespan time.Duration
+
+	// PreAuthorizedCode enables the pre-authorized code grant: NewCredentialOffer may offer it, and the token endpoint
+	// handler of compose.OpenID4VCIPreAuthorizedCodeFactory redeems the code. It is off by default.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-3.5
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.6
+	PreAuthorizedCode bool
+
+	// PreAuthorizedAnonymousAccess lets a token request which identifies no client redeem a pre-authorized code, and
+	// advertises 'pre-authorized_grant_anonymous_access_supported'. An anonymous grant never gets a refresh token, and
+	// its access token is only accepted at the Credential Endpoint while this is on. It has no effect unless
+	// PreAuthorizedCode is on. A Credential Issuer with this on does not conform to HAIP, which requires client
+	// authentication at the token endpoint (HAIP Section 4.4.1).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.1
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.3
+	PreAuthorizedAnonymousAccess bool
+
+	// TxCodeLength is the number of digits of the 'tx_code' generated for a pre-authorized code. Defaults to 6, and
+	// must be 4 or greater.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+	TxCodeLength int
+
+	// TxCodeMaxAttempts is the number of wrong 'tx_code' attempts a pre-authorized code allows. Every request which
+	// reaches the 'tx_code' check reserves an attempt before its value is compared, a wrong value counts and a matching
+	// one releases its reservation, and the code can no longer be redeemed once the last one is wrong. A redeemed code
+	// presented again counts no attempt, and only revokes within OfferLifespan. Defaults to 5.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.6
+	TxCodeMaxAttempts int
 
 	// Strategy issues and validates the 'c_nonce' values. Required when a configuration requires binding; see
 	// compose.NewOpenID4VCIStrategy.
@@ -147,6 +181,18 @@ type CredentialIssuerStrategy interface {
 	// CredentialOfferHandleSignature returns the signature of a Credential Offer handle issued by
 	// NewCredentialOfferHandle, or an error wrapping ErrNotFound when the value was not issued by it.
 	CredentialOfferHandleSignature(ctx context.Context, value string) (signature string, err error)
+}
+
+// CredentialOfferTxCodeStrategy is implemented by a CredentialIssuerStrategy which signs the 'tx_code' of a
+// pre-authorized code, so that only the signature is stored. The pre-authorized code grant requires it for an offer
+// with a 'tx_code'.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+type CredentialOfferTxCodeStrategy interface {
+	// CredentialOfferTxCodeSignatures returns the signatures of the 'tx_code' bound to the signature of its
+	// pre-authorized code: first the one under the current secret, which is the one stored, then one under each
+	// rotated secret. A presented 'tx_code' is right when one of its signatures is the stored signature.
+	CredentialOfferTxCodeSignatures(ctx context.Context, code, txCode string) (signatures []string, err error)
 }
 
 // Configuration returns the credential configuration with the identifier, or nil.
@@ -359,6 +405,15 @@ func validateCredentialIssuerEndpoints(config *CredentialIssuerConfig) (err erro
 
 	if config.OfferLifespan < 0 {
 		return errorsx.WithStack(ErrServerError.WithDebug("The Credential Offer lifespan must not be negative."))
+	}
+
+	// OpenID4VCI 1.0 Section 13.6.
+	if config.TxCodeLength != 0 && config.TxCodeLength < credentialOfferTxCodeMinLength {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Offer 'tx_code' length %d must be %d or greater.", config.TxCodeLength, credentialOfferTxCodeMinLength))
+	}
+
+	if config.TxCodeMaxAttempts < 0 {
+		return errorsx.WithStack(ErrServerError.WithDebug("The Credential Offer 'tx_code' maximum attempts must not be negative."))
 	}
 
 	if config.BatchSize != 0 && config.BatchSize < 2 {

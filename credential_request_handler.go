@@ -80,8 +80,13 @@ func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, sess
 		}
 	}
 
-	if reflection.IsNil(client) {
-		return nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
+	// OpenID4VCI 1.0 Section 6.1: only an anonymous pre-authorized code grant has an access token without a client.
+	if reflection.IsNil(client) || client.GetID() == "" {
+		if !isAnonymousPreAuthorizedCodeAccess(config, ar) {
+			return nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
+		}
+
+		client = nil
 	}
 
 	var members map[string]json.RawMessage
@@ -106,6 +111,18 @@ func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, sess
 	}
 
 	return request, nil
+}
+
+// isAnonymousPreAuthorizedCodeAccess reports whether the access token of the request was issued by the pre-authorized
+// code grant while anonymous access is permitted. The grant type of a stored access token is kept in its form.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.1
+func isAnonymousPreAuthorizedCodeAccess(config *CredentialIssuerConfig, ar AccessRequester) bool {
+	if !config.PreAuthorizedCode || !config.PreAuthorizedAnonymousAccess {
+		return false
+	}
+
+	return ar.GetRequestForm().Get(consts.FormParameterGrantType) == consts.GrantTypeOAuthPreAuthorizedCode
 }
 
 // credentialIssuer returns the validated Credential Issuer configuration with the providers the Credential Endpoint

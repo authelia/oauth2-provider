@@ -588,6 +588,7 @@ func newCredentialHarness(t *testing.T, stores func() (any, *storage.MemoryStore
 
 	factories := []compose.Factory{
 		compose.OpenID4VCIFactory,
+		compose.OpenID4VCIPreAuthorizedCodeFactory,
 		compose.OAuth2AuthorizeExplicitFactory,
 		compose.OAuth2RefreshTokenGrantFactory,
 	}

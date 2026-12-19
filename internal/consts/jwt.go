@@ -73,6 +73,11 @@ const (
 	// See: https://openid.net/specs/openid-connect-key-binding-1_0.html#section-4
 	JSONWebTokenTypeDPoPIDToken = "dpop+id_token"
 
+	// JSONWebTokenTypeOpenID4VCIProof represents the JWT type value for an OpenID4VCI jwt key proof.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.1
+	JSONWebTokenTypeOpenID4VCIProof = "openid4vci-proof+jwt"
+
 	// JSONWebTokenTypeIDJAG represents the JWT type value for an Identity Assertion JWT Authorization Grant.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-3.1

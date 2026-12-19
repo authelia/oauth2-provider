@@ -24,3 +24,20 @@ func OpenID4VCIFactory(config oauth2.Configurator, storage any, strategy any) an
 
 	return &openid4vci.AuthorizeHandler{Config: config}
 }
+
+// NewOpenID4VCIStrategy creates the default OpenID4VCI 1.0 Credential Issuer strategy, issuing stateless 'c_nonce'
+// values under a key derived from the global secret. Set it as oauth2.CredentialIssuerConfig.Strategy. It panics if
+// the config does not implement oauth2.CredentialIssuerConfigProvider.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7
+func NewOpenID4VCIStrategy(config oauth2.Configurator) oauth2.CredentialIssuerStrategy {
+	provider, ok := config.(interface {
+		oauth2.Configurator
+		oauth2.CredentialIssuerConfigProvider
+	})
+	if !ok {
+		panic("oauth2: NewOpenID4VCIStrategy requires a configuration implementing oauth2.CredentialIssuerConfigProvider")
+	}
+
+	return &openid4vci.DefaultStrategy{Config: provider}
+}

@@ -335,6 +335,8 @@ const (
 
 	errInvalidDPoPProofName            = "invalid_dpop_proof"
 	errUseDPoPNonceName                = "use_dpop_nonce"
+	errInvalidNonceName                = "invalid_nonce"
+	errInvalidProofName                = "invalid_proof"
 	errInvalidClientMetadataName       = "invalid_client_metadata"
 	errInvalidRedirectURIName          = "invalid_redirect_uri"
 	errInvalidSoftwareStatementName    = "invalid_software_statement"
@@ -1263,6 +1265,24 @@ var (
 		ErrorField:       errUseDPoPNonceName,
 		DescriptionField: "Authorization server requires nonce in DPoP proof.",
 		HintField:        "Retry the request including a 'nonce' claim in the DPoP proof using the value from the most recent 'DPoP-Nonce' response header.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidNonce is returned when a key proof in a Credential Request has an invalid 'c_nonce' (the
+	// 'invalid_nonce' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
+	ErrInvalidNonce = &RFC6749Error{
+		ErrorField:       errInvalidNonceName,
+		DescriptionField: "At least one of the key proofs contains an invalid 'c_nonce' value.",
+		HintField:        "Retrieve a new 'c_nonce' value from the Nonce Endpoint.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidProof is returned when a key proof in a Credential Request is invalid (the 'invalid_proof' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
+	ErrInvalidProof = &RFC6749Error{
+		ErrorField:       errInvalidProofName,
+		DescriptionField: "At least one of the key proofs is invalid.",
 		CodeField:        http.StatusBadRequest,
 	}
 	// ErrTokenExpired is returned when the token has expired.

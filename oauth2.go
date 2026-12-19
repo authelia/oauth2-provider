@@ -513,6 +513,28 @@ type Provider interface {
 	// The following specs must be considered in any implementation of this method:
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.2
 	WriteCredentialIssuerMetadata(ctx context.Context, rw http.ResponseWriter, metadata *CredentialIssuerMetadata)
+
+	// NewCredentialNonceResponse handles an unauthenticated Nonce Request. A method other than POST is an
+	// ErrInvalidRequest with HTTP 405, and the endpoint is an ErrInvalidRequest with HTTP 404 unless a credential
+	// configuration requires cryptographic key binding.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7.1
+	NewCredentialNonceResponse(ctx context.Context, r *http.Request) (response *CredentialNonceResponse, err error)
+
+	// WriteCredentialNonceResponse writes the Nonce Response as a 200 JSON response with 'Cache-Control: no-store',
+	// and a 'DPoP-Nonce' header when DPoP nonces are required.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7.2
+	WriteCredentialNonceResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request, response *CredentialNonceResponse)
+
+	// WriteCredentialNonceError writes an error response for the Nonce Endpoint as JSON with 'Cache-Control:
+	// no-store'.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7
+	WriteCredentialNonceError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
 }
 
 // GrantManagementProvider is the Grant Management API of OpenID Grant Management for OAuth 2.0. It is implemented by

@@ -24,6 +24,7 @@ type CredentialIssuerMetadata struct {
 	CredentialIssuer                  string                                     `json:"credential_issuer"`
 	CredentialEndpoint                string                                     `json:"credential_endpoint"`
 	NonceEndpoint                     string                                     `json:"nonce_endpoint,omitempty"`
+	DeferredCredentialEndpoint        string                                     `json:"deferred_credential_endpoint,omitempty"`
 	BatchCredentialIssuance           *CredentialBatchIssuanceMetadata           `json:"batch_credential_issuance,omitempty"`
 	Display                           []CredentialIssuerDisplay                  `json:"display,omitempty"`
 	CredentialConfigurationsSupported map[string]CredentialConfigurationMetadata `json:"credential_configurations_supported"`
@@ -119,6 +120,7 @@ func (f *Fosite) NewCredentialIssuerMetadata(ctx context.Context) (metadata *Cre
 	metadata = &CredentialIssuerMetadata{
 		CredentialIssuer:                  issuer,
 		CredentialEndpoint:                config.CredentialEndpoint,
+		DeferredCredentialEndpoint:        config.DeferredCredentialEndpoint,
 		Display:                           slices.Clone(config.Display),
 		CredentialConfigurationsSupported: make(map[string]CredentialConfigurationMetadata, len(config.Configurations)),
 	}

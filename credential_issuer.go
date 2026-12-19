@@ -57,8 +57,27 @@ type CredentialIssuerConfig struct {
 	// NonceLifespan is the lifespan of a 'c_nonce'. Defaults to 5 minutes.
 	NonceLifespan time.Duration
 
-	// AllowBearerAccessTokens permits access tokens which are not sender-constrained at the Credential Endpoint.
+	// AllowBearerAccessTokens permits access tokens which are not sender-constrained at the Credential Endpoint and
+	// the Deferred Credential Endpoint.
 	AllowBearerAccessTokens bool
+
+	// DeferredCredentialEndpoint is the URL of the Deferred Credential Endpoint, advertised as
+	// 'deferred_credential_endpoint'. Has no default; empty disables deferred issuance, and a credential dataset
+	// provider which defers is then a server error.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9
+	DeferredCredentialEndpoint string
+
+	// DeferredLifespan is the lifespan of a deferred issuance transaction. Defaults to 24 hours.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+	DeferredLifespan time.Duration
+
+	// DeferredInterval is the polling 'interval' returned with a 'transaction_id' when the credential dataset provider
+	// does not set one and the deferred transaction stores none, rounded up to whole seconds. Defaults to 5 seconds.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+	DeferredInterval time.Duration
 
 	// CredentialOfferEndpoint is the base URL Credential Offers are served from by reference, as the
 	// 'credential_offer_uri' of an offer is this URL with the path segment of the offer identifier appended. Has no
@@ -114,7 +133,8 @@ type CredentialIssuerConfig struct {
 	// Endpoint.
 	Keys sdjwtvc.IssuerKeyProvider
 
-	// Datasets provides the Credential Dataset of each credential. Required by the Credential Endpoint.
+	// Datasets provides the Credential Dataset of each credential. Required by the Credential Endpoint. It must also
+	// implement DeferredCredentialDatasetProvider to defer issuance.
 	Datasets CredentialDatasetProvider
 }
 
@@ -122,8 +142,9 @@ type CredentialIssuerConfig struct {
 type CredentialDatasetProvider interface {
 	// GetCredentialDataset returns the Credential Dataset of the credential at index of the Credential Request,
 	// bound to holderKey, which is nil when the configuration does not require binding. It is called once for each
-	// credential, so each can carry its own status list index and expiry. An error which is not an *RFC6749Error is
-	// returned as ErrCredentialRequestDenied.
+	// credential, so each can carry its own status list index and expiry. ErrCredentialIssuancePending, or a
+	// CredentialIssuancePending, defers the whole request; any other error which is not an *RFC6749Error is returned as
+	// ErrCredentialRequestDenied.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-3.3.2
 	// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-6.1
@@ -170,14 +191,15 @@ type CredentialIssuerStrategy interface {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.4
 	ValidateCredentialProofs(ctx context.Context, client Client, configuration *CredentialConfiguration, proofs []string) (keys []*jose.JSONWebKey, err error)
 
-	// NewCredentialOfferHandle returns a new random Credential Offer handle, such as an 'issuer_state' value, and its
-	// signature, which is the only part stored.
+	// NewCredentialOfferHandle returns a new random Credential Offer handle, such as an 'issuer_state' value or a
+	// deferred 'transaction_id', and its signature, which is the only part stored. Every handle kind shares this
+	// strategy, so storage must keep each kind in its own key space.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
 	NewCredentialOfferHandle(ctx context.Context) (value, signature string, err error)
 
-	// CredentialOfferHandleSignature returns the signature of a Credential Offer handle issued by
-	// NewCredentialOfferHandle, or an error wrapping ErrNotFound when the value was not issued by it.
+	// CredentialOfferHandleSignature returns the signature of a handle issued by NewCredentialOfferHandle, an offer
+	// handle or a 'transaction_id' alike, or an error wrapping ErrNotFound when the value was not issued by it.
 	CredentialOfferHandleSignature(ctx context.Context, value string) (signature string, err error)
 }
 
@@ -339,6 +361,10 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 		return err
 	}
 
+	if err = validateCredentialIssuerDeferral(config); err != nil {
+		return err
+	}
+
 	if err = validateCredentialIssuerDisplay(config); err != nil {
 		return err
 	}
@@ -411,6 +437,19 @@ func validateCredentialIssuerEndpoints(config *CredentialIssuerConfig) (err erro
 
 	if config.BatchSize != 0 && config.BatchSize < 2 {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer batch size %d must be 2 or greater.", config.BatchSize))
+	}
+
+	return nil
+}
+
+func validateCredentialIssuerDeferral(config *CredentialIssuerConfig) (err error) {
+	// OpenID4VCI 1.0 Section 12.2.4.
+	if config.DeferredCredentialEndpoint != "" && !isCredentialIssuerURL(config.DeferredCredentialEndpoint, true) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Deferred Credential Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.DeferredCredentialEndpoint))
+	}
+
+	if config.DeferredLifespan < 0 || config.DeferredInterval < 0 {
+		return errorsx.WithStack(ErrServerError.WithDebug("The deferred issuance lifespan and interval must not be negative."))
 	}
 
 	return nil

@@ -44,41 +44,14 @@ func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, sess
 		return nil, err
 	}
 
-	var body []byte
-
-	if body, err = readCredentialRequestBody(r); err != nil {
-		return nil, err
-	}
-
-	ctx = context.WithValue(ctx, SkipStatelessIntrospectionContextKey, true)
-
 	var (
-		token string
-		ar    AccessRequester
+		body   []byte
+		ar     AccessRequester
+		client Client
 	)
 
-	if token, ar, err = f.introspectBearerCredential(ctx, r, session); err != nil {
+	if body, ar, client, err = f.authorizeCredentialIssuerRequest(ctx, r, session, config, config.CredentialEndpoint); err != nil {
 		return nil, err
-	}
-
-	var client Client
-
-	// OpenID4VCI 1.0 Section 13.10.
-	if client, err = ValidateBearerAuthorization(ctx, f.Config, f.Store, r, ar, token, BearerAuthorization{
-		Audiences:                []string{f.Config.GetIssuer(ctx)},
-		Endpoints:                []string{config.CredentialEndpoint},
-		RequireSenderConstrained: !config.AllowBearerAccessTokens,
-	}); err != nil {
-		return nil, err
-	}
-
-	// OpenID4VCI 1.0 Section 6.1: only an anonymous pre-authorized code grant has an access token without a client.
-	if reflection.IsNil(client) || client.GetID() == "" {
-		if !isAnonymousPreAuthorizedCodeAccess(config, ar) {
-			return nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
-		}
-
-		client = nil
 	}
 
 	var members map[string]json.RawMessage
@@ -103,6 +76,45 @@ func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, sess
 	}
 
 	return request, nil
+}
+
+// authorizeCredentialIssuerRequest reads the JSON body of a request to the Credential Issuer endpoint, and validates
+// its access token from storage, which keeps the request ID and grant type of the grant. It returns the client, or nil
+// for an anonymous pre-authorized code grant.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.10
+func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.Request, session Session, config *CredentialIssuerConfig, endpoint string) (body []byte, ar AccessRequester, client Client, err error) {
+	if body, err = readCredentialRequestBody(r); err != nil {
+		return nil, nil, nil, err
+	}
+
+	ctx = context.WithValue(ctx, SkipStatelessIntrospectionContextKey, true)
+
+	var token string
+
+	if token, ar, err = f.introspectBearerCredential(ctx, r, session); err != nil {
+		return nil, nil, nil, err
+	}
+
+	// OpenID4VCI 1.0 Section 13.10.
+	if client, err = ValidateBearerAuthorization(ctx, f.Config, f.Store, r, ar, token, BearerAuthorization{
+		Audiences:                []string{f.Config.GetIssuer(ctx)},
+		Endpoints:                []string{endpoint},
+		RequireSenderConstrained: !config.AllowBearerAccessTokens,
+	}); err != nil {
+		return nil, nil, nil, err
+	}
+
+	// OpenID4VCI 1.0 Section 6.1: only an anonymous pre-authorized code grant has an access token without a client.
+	if reflection.IsNil(client) || client.GetID() == "" {
+		if !isAnonymousPreAuthorizedCodeAccess(config, ar) {
+			return nil, nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
+		}
+
+		client = nil
+	}
+
+	return body, ar, client, nil
 }
 
 // isAnonymousPreAuthorizedCodeAccess reports whether the access token of the request was issued by the pre-authorized
@@ -206,13 +218,8 @@ func credentialRequestConfiguration(config *CredentialIssuerConfig, ar AccessReq
 		return nil, "", nil, errorsx.WithStack(ErrUnknownCredentialConfiguration.WithHint("The credential configuration is not supported.").WithDebugf("The credential configuration '%s' is not supported.", id))
 	}
 
-	// OpenID4VCI 1.0 Section 8.3.1.1.
-	if !ar.GetGrantedScopes().Has(configuration.Scope) {
-		rfc := ErrInsufficientScope.WithHintf("The credential used to authenticate the request is not granted the scope '%s' of the credential configuration '%s'.", configuration.Scope, configuration.ID)
-
-		rfc.ScopeField = configuration.Scope
-
-		return nil, "", nil, errorsx.WithStack(rfc)
+	if err = credentialConfigurationScopeGranted(ar, configuration); err != nil {
+		return nil, "", nil, err
 	}
 
 	return configuration, "", nil, nil
@@ -257,6 +264,21 @@ func errCredentialDerivedScopeNotGranted(scope, identifier string) *RFC6749Error
 	rfc.ScopeField = scope
 
 	return rfc
+}
+
+// credentialConfigurationScopeGranted requires the access token to be granted the scope of the configuration.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.1
+func credentialConfigurationScopeGranted(ar AccessRequester, configuration *CredentialConfiguration) (err error) {
+	if ar.GetGrantedScopes().Has(configuration.Scope) {
+		return nil
+	}
+
+	rfc := ErrInsufficientScope.WithHintf("The credential used to authenticate the request is not granted the scope '%s' of the credential configuration '%s'.", configuration.Scope, configuration.ID)
+
+	rfc.ScopeField = configuration.Scope
+
+	return errorsx.WithStack(rfc)
 }
 
 // credentialRequestHolderKeys validates the key proofs of the request, and returns their bare public keys.

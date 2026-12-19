@@ -45,19 +45,20 @@ func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, sess
 	}
 
 	var (
-		body   []byte
-		ar     AccessRequester
-		client Client
+		body      []byte
+		encrypted bool
+		ar        AccessRequester
+		client    Client
 	)
 
-	if body, ar, client, err = f.authorizeCredentialIssuerRequest(ctx, r, session, config, config.CredentialEndpoint); err != nil {
+	if body, encrypted, ar, client, err = f.authorizeCredentialIssuerRequest(ctx, r, session, config, config.CredentialEndpoint, config.Encryption); err != nil {
 		return nil, err
 	}
 
 	var members map[string]json.RawMessage
 
-	if members, err = decodeCredentialRequestObject(body); err != nil {
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The Credential Request must be a JSON object without repeated parameters.").WithWrap(err).WithDebugError(err))
+	if members, err = credentialRequestMembers(config.Encryption, body, encrypted, "Credential Request"); err != nil {
+		return nil, err
 	}
 
 	request := &CredentialRequest{AccessRequester: ar, Client: client}
@@ -67,8 +68,8 @@ func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, sess
 	}
 
 	// OpenID4VCI 1.0 Section 8.2.
-	if _, ok := members[vciParameterCredentialResponseEncryption]; ok {
-		return nil, errorsx.WithStack(ErrInvalidEncryptionParameters.WithHint("Credential Response encryption is not supported."))
+	if request.ResponseEncryption, err = credentialResponseEncryption(config.Encryption, members, encrypted); err != nil {
+		return nil, err
 	}
 
 	if request.HolderKeys, err = credentialRequestHolderKeys(ctx, config, client, request.Configuration, members); err != nil {
@@ -78,14 +79,16 @@ func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, sess
 	return request, nil
 }
 
-// authorizeCredentialIssuerRequest reads the JSON body of a request to the Credential Issuer endpoint, and validates
-// its access token from storage, which keeps the request ID and grant type of the grant. It returns the client, or nil
-// for an anonymous pre-authorized code grant.
+// authorizeCredentialIssuerRequest reads the body of a request to the Credential Issuer endpoint, and validates its
+// access token from storage, which keeps the request ID and grant type of the grant. The body is JSON, or a JWE when
+// encryption is not nil, which encrypted reports. It returns the client, or nil for an anonymous pre-authorized code
+// grant.
 //
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.10
-func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.Request, session Session, config *CredentialIssuerConfig, endpoint string) (body []byte, ar AccessRequester, client Client, err error) {
-	if body, err = readCredentialRequestBody(r); err != nil {
-		return nil, nil, nil, err
+func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.Request, session Session, config *CredentialIssuerConfig, endpoint string, encryption *CredentialEncryptionConfig) (body []byte, encrypted bool, ar AccessRequester, client Client, err error) {
+	if body, encrypted, err = readCredentialRequestBody(r, encryption != nil); err != nil {
+		return nil, false, nil, nil, err
 	}
 
 	ctx = context.WithValue(ctx, SkipStatelessIntrospectionContextKey, true)
@@ -93,7 +96,7 @@ func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.R
 	var token string
 
 	if token, ar, err = f.introspectBearerCredential(ctx, r, session); err != nil {
-		return nil, nil, nil, err
+		return nil, false, nil, nil, err
 	}
 
 	// OpenID4VCI 1.0 Section 13.10.
@@ -102,19 +105,19 @@ func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.R
 		Endpoints:                []string{endpoint},
 		RequireSenderConstrained: !config.AllowBearerAccessTokens,
 	}); err != nil {
-		return nil, nil, nil, err
+		return nil, false, nil, nil, err
 	}
 
 	// OpenID4VCI 1.0 Section 6.1: only an anonymous pre-authorized code grant has an access token without a client.
 	if reflection.IsNil(client) || client.GetID() == "" {
 		if !isAnonymousPreAuthorizedCodeAccess(config, ar) {
-			return nil, nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
+			return nil, false, nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
 		}
 
 		client = nil
 	}
 
-	return body, ar, client, nil
+	return body, encrypted, ar, client, nil
 }
 
 // isAnonymousPreAuthorizedCodeAccess reports whether the access token of the request was issued by the pre-authorized
@@ -150,25 +153,37 @@ func (f *Fosite) credentialIssuer(ctx context.Context) (config *CredentialIssuer
 	}
 }
 
-func readCredentialRequestBody(r *http.Request) (body []byte, err error) {
-	// OpenID4VCI 1.0 Section 8.2.
-	if mediaType, _, perr := mime.ParseMediaType(r.Header.Get(consts.HeaderContentType)); perr != nil || mediaType != consts.MediaTypeApplicationJSON {
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The Credential Request must have the media type '%s'.", consts.MediaTypeApplicationJSON))
+// readCredentialRequestBody reads a request body of the media type 'application/json', or 'application/jwt' when
+// encryption is permitted, which encrypted reports.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
+func readCredentialRequestBody(r *http.Request, permitEncrypted bool) (body []byte, encrypted bool, err error) {
+	mediaType, _, perr := mime.ParseMediaType(r.Header.Get(consts.HeaderContentType))
+
+	switch {
+	case perr == nil && mediaType == consts.MediaTypeApplicationJSON:
+	case perr == nil && permitEncrypted && mediaType == consts.ContentTypeApplicationJWT:
+		encrypted = true
+	case permitEncrypted:
+		return nil, false, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The Credential Request must have the media type '%s' or '%s'.", consts.MediaTypeApplicationJSON, consts.ContentTypeApplicationJWT))
+	default:
+		return nil, false, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The Credential Request must have the media type '%s'.", consts.MediaTypeApplicationJSON))
 	}
 
 	if r.Body == nil {
-		return nil, nil
+		return nil, encrypted, nil
 	}
 
 	if body, err = io.ReadAll(io.LimitReader(r.Body, credentialRequestMaxBodySize+1)); err != nil {
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The Credential Request could not be read.").WithWrap(err).WithDebugError(err))
+		return nil, false, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The Credential Request could not be read.").WithWrap(err).WithDebugError(err))
 	}
 
 	if len(body) > credentialRequestMaxBodySize {
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The Credential Request exceeds %d bytes.", credentialRequestMaxBodySize))
+		return nil, false, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The Credential Request exceeds %d bytes.", credentialRequestMaxBodySize))
 	}
 
-	return body, nil
+	return body, encrypted, nil
 }
 
 // credentialRequestConfiguration resolves the requested configuration from the identifier form the access token

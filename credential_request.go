@@ -42,6 +42,7 @@ type CredentialRequest struct {
 	CredentialIdentifier string
 	RequestedClaims      []any
 	HolderKeys           []*jose.JSONWebKey
+	ResponseEncryption   *CredentialResponseEncryption
 }
 
 // GetAccessRequester implements CredentialRequester.
@@ -68,4 +69,12 @@ func (r *CredentialRequest) GetRequestedClaims() (claims []any) { return r.Reque
 // GetHolderKeys implements CredentialRequester.
 func (r *CredentialRequest) GetHolderKeys() (keys []*jose.JSONWebKey) { return r.HolderKeys }
 
-var _ CredentialRequester = (*CredentialRequest)(nil)
+// GetResponseEncryption implements CredentialResponseEncryptionRequester.
+func (r *CredentialRequest) GetResponseEncryption() (encryption *CredentialResponseEncryption) {
+	return r.ResponseEncryption
+}
+
+var (
+	_ CredentialRequester                   = (*CredentialRequest)(nil)
+	_ CredentialResponseEncryptionRequester = (*CredentialRequest)(nil)
+)

@@ -32,6 +32,9 @@ type CredentialResponse struct {
 	TransactionID  string                   `json:"transaction_id,omitempty"`
 	Interval       int64                    `json:"interval,omitempty"`
 	NotificationID string                   `json:"notification_id,omitempty"`
+
+	// encrypted is the body encrypted by NewDeferredCredentialResponse before its side effects, written as is.
+	encrypted []byte
 }
 
 // MarshalJSON implements [json.Marshaler]. It returns an error unless the response carries exactly one of

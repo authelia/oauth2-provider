@@ -15,10 +15,17 @@ import (
 )
 
 // WriteCredentialResponse writes the Credential Response as JSON with 'Cache-Control: no-store': 200 with the
-// credentials, or 202 when it carries a 'transaction_id'. A 'DPoP-Nonce' header is written when DPoP nonces are
-// required and the access token is DPoP-bound.
+// credentials, or 202 when it carries a 'transaction_id'. When the request implements
+// CredentialResponseEncryptionRequester with encryption parameters the body is a JWE encrypted to the key of the
+// request instead, with the media type 'application/jwt'. When encryption is configured and the request does not
+// implement CredentialResponseEncryptionRequester, a server error is written rather than a plaintext body. A
+// 'DPoP-Nonce' header is written when DPoP nonces are required and the access token is DPoP-bound.
+//
+// A failure to encrypt is written as a server error, and the response is then lost: the side effects of
+// NewCredentialResponse, such as a stored deferred transaction or notification record, are not undone.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
 func (f *Fosite) WriteCredentialResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request, request CredentialRequester, response *CredentialResponse) {
 	if response == nil {
 		f.WriteCredentialError(ctx, rw, r, errorsx.WithStack(ErrServerError.WithDebug("The Credential Response could not be written as it is nil.")))
@@ -26,18 +33,64 @@ func (f *Fosite) WriteCredentialResponse(ctx context.Context, rw http.ResponseWr
 		return
 	}
 
-	var ar AccessRequester
+	var (
+		ar         AccessRequester
+		encryption *CredentialResponseEncryption
+		exposed    bool
+	)
 
 	if !reflection.IsNil(request) {
 		ar = request.GetAccessRequester()
+
+		var requester CredentialResponseEncryptionRequester
+
+		if requester, exposed = request.(CredentialResponseEncryptionRequester); exposed {
+			encryption = requester.GetResponseEncryption()
+		}
 	}
 
-	f.writeCredentialIssuerResponse(ctx, rw, ar, response)
+	// OpenID4VCI 1.0 Section 10: fail closed when the requested response encryption cannot be known.
+	if !exposed && f.credentialIssuerEncryptionConfigured(ctx) {
+		f.WriteCredentialError(ctx, rw, r, errorsx.WithStack(ErrServerError.WithDebug("The Credential Request does not expose its response encryption.")))
+
+		return
+	}
+
+	f.writeCredentialIssuerResponse(ctx, rw, r, ar, response, encryption)
 }
 
-func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.ResponseWriter, ar AccessRequester, response *CredentialResponse) {
+// credentialIssuerEncryptionConfigured reports whether the Credential Issuer configuration enables encryption.
+func (f *Fosite) credentialIssuerEncryptionConfigured(ctx context.Context) bool {
+	provider, ok := f.Config.(CredentialIssuerConfigProvider)
+	if !ok {
+		return false
+	}
+
+	config := provider.GetCredentialIssuerConfig(ctx)
+
+	return config != nil && config.Encryption != nil
+}
+
+func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request, ar AccessRequester, response *CredentialResponse, encryption *CredentialResponseEncryption) {
+	var (
+		body []byte
+		err  error
+	)
+
+	// OpenID4VCI 1.0 Section 10: the body of 200 and 202 responses is encrypted; errors never are.
+	switch {
+	case encryption == nil:
+	case response.encrypted != nil:
+		body = response.encrypted
+	default:
+		if body, err = encryptCredentialResponse(response, encryption); err != nil {
+			f.WriteCredentialError(ctx, rw, r, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The Credential Response could not be encrypted: %s.", err)))
+
+			return
+		}
+	}
+
 	setNoStoreHeaders(rw.Header())
-	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	if !reflection.IsNil(ar) {
 		f.writeDPoPNonceOnSuccess(ctx, rw, ar)
@@ -50,7 +103,17 @@ func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.Resp
 		status = http.StatusAccepted
 	}
 
-	f.writeJSON(ctx, rw, status, response)
+	if encryption == nil {
+		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
+
+		f.writeJSON(ctx, rw, status, response)
+
+		return
+	}
+
+	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJWT)
+	rw.WriteHeader(status)
+	_, _ = rw.Write(body)
 }
 
 // WriteCredentialError writes an error response for the Credential Endpoint with 'Cache-Control: no-store'. A rejected

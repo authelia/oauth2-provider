@@ -1,0 +1,339 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oauth2
+
+import (
+	"bytes"
+	"context"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+
+	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/reflection"
+	"authelia.com/provider/oauth2/token/x5c"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+// CredentialIssuerMetadataSigner signs the Credential Issuer metadata with a dedicated key, carrying its certificate
+// chain in the 'x5c' header. Build it with NewCredentialIssuerMetadataSigner.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-4.1
+type CredentialIssuerMetadataSigner struct {
+	key      any
+	alg      jose.SignatureAlgorithm
+	x5c      []string
+	lifespan time.Duration
+
+	notBefore time.Time
+	notAfter  time.Time
+}
+
+// NewCredentialIssuerMetadataSigner checks and returns a signer of the Credential Issuer metadata. The clock is
+// required, and should be the clock of the configuration. The key is any key jose signs with, such as a
+// [crypto.Signer], a [jose.OpaqueSigner] or a private [jose.JSONWebKey], and alg is its digital signature algorithm.
+// The chain is the certificate chain of the key, leaf first, without the trust anchor. When anchors is not nil the
+// chain must validate against its trust anchors for [x5c.PurposeCredentialIssuer] at the time of the clock, and the
+// validity period of the chain is checked again under the configured clock each time the metadata is signed. A
+// lifespan greater than 0 sets 'exp' that long after 'iat'. Errors wrap ErrServerError.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-4.1
+func NewCredentialIssuerMetadataSigner(ctx context.Context, clock clock.Clock, key any, alg jose.SignatureAlgorithm, chain []*x509.Certificate, anchors x5c.TrustAnchorProvider, lifespan time.Duration) (signer *CredentialIssuerMetadataSigner, err error) {
+	if err = checkCredentialIssuerMetadataSignerArguments(clock, key, alg, chain, lifespan); err != nil {
+		return nil, err
+	}
+
+	signer = &CredentialIssuerMetadataSigner{key: key, alg: alg, x5c: make([]string, len(chain)), lifespan: lifespan}
+
+	for i, certificate := range chain {
+		if certificate == nil {
+			return nil, errorsx.WithStack(ErrServerError.WithDebug("The signed metadata certificate chain has a nil certificate."))
+		}
+
+		// RFC 7515 Section 4.1.6.
+		signer.x5c[i] = base64.StdEncoding.EncodeToString(certificate.Raw)
+
+		if i == 0 || certificate.NotBefore.After(signer.notBefore) {
+			signer.notBefore = certificate.NotBefore
+		}
+
+		if i == 0 || certificate.NotAfter.Before(signer.notAfter) {
+			signer.notAfter = certificate.NotAfter
+		}
+	}
+
+	if err = checkCredentialIssuerMetadataChain(chain); err != nil {
+		return nil, err
+	}
+
+	if err = signer.checkKey(chain[0]); err != nil {
+		return nil, err
+	}
+
+	if anchors != nil {
+		// HAIP 1.0 Section 4.1.
+		if _, err = x5c.Verify(ctx, chain, &x5c.Policy{Anchors: anchors, Purpose: x5c.PurposeCredentialIssuer, Clock: clock}); err != nil {
+			return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The signed metadata certificate chain does not validate against the trust anchors."))
+		}
+	}
+
+	return signer, nil
+}
+
+// checkCredentialIssuerMetadataSignerArguments checks the arguments of NewCredentialIssuerMetadataSigner which need no
+// certificate parsing.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+func checkCredentialIssuerMetadataSignerArguments(clock clock.Clock, key any, alg jose.SignatureAlgorithm, chain []*x509.Certificate, lifespan time.Duration) (err error) {
+	// OpenID4VCI 1.0 Section 12.2.3.
+	switch alg {
+	case "", consts.JSONWebTokenAlgNone, jose.HS256, jose.HS384, jose.HS512:
+		return errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata algorithm '%s' is not a digital signature algorithm.", alg))
+	}
+
+	if reflection.IsNil(clock) {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata clock is nil."))
+	}
+
+	if key == nil {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata signing key is nil."))
+	}
+
+	if len(chain) == 0 {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata certificate chain is empty."))
+	}
+
+	if lifespan < 0 {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata lifespan must not be negative."))
+	}
+
+	return nil
+}
+
+// validateCredentialIssuerSignedMetadata refuses a signer not built with NewCredentialIssuerMetadataSigner.
+func validateCredentialIssuerSignedMetadata(config *CredentialIssuerConfig) error {
+	if config.SignedMetadata != nil && (config.SignedMetadata.key == nil || len(config.SignedMetadata.x5c) == 0) {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata signer must be built with NewCredentialIssuerMetadataSigner."))
+	}
+
+	return nil
+}
+
+// checkCredentialIssuerMetadataChain refuses a self-signed leaf and any self-signed certificate in the chain. HAIP 1.0
+// Section 4.1.
+func checkCredentialIssuerMetadataChain(chain []*x509.Certificate) error {
+	if x5c.IsSelfSigned(chain[0]) {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata leaf certificate is self-signed."))
+	}
+
+	for _, certificate := range chain[1:] {
+		if x5c.IsSelfSigned(certificate) {
+			return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata certificate chain has a self-signed certificate."))
+		}
+	}
+
+	return nil
+}
+
+// checkKey requires the key to sign with the algorithm and to match the leaf certificate, by signing a probe payload
+// and verifying it under the leaf public key. HAIP 1.0 Section 4.1.
+func (s *CredentialIssuerMetadataSigner) checkKey(leaf *x509.Certificate) error {
+	token, err := s.signPayload(credentialIssuerMetadataSignerProbe)
+	if err != nil {
+		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The signed metadata key cannot sign with the algorithm '%s'.", s.alg))
+	}
+
+	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{s.alg})
+	if err == nil {
+		_, err = jws.Verify(leaf.PublicKey)
+	}
+
+	if err != nil {
+		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The signed metadata signing key does not match the leaf certificate."))
+	}
+
+	return nil
+}
+
+// sign returns the signed metadata: every member as a top-level claim, 'iss' and 'sub' as the Credential Issuer
+// identifier, 'iat' as now, and 'exp' when the lifespan is greater than 0.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+func (s *CredentialIssuerMetadataSigner) sign(now time.Time, metadata *CredentialIssuerMetadata) (token string, err error) {
+	// HAIP 1.0 Section 4.1.
+	if now.Before(s.notBefore) || now.After(s.notAfter) {
+		return "", errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata certificate chain is not valid at '%s'; it is valid from '%s' to '%s'.", now.Format(time.RFC3339), s.notBefore.Format(time.RFC3339), s.notAfter.Format(time.RFC3339)))
+	}
+
+	var data []byte
+
+	if data, err = json.Marshal(metadata); err != nil {
+		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The Credential Issuer metadata could not be marshaled."))
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	var claims map[string]any
+
+	if err = decoder.Decode(&claims); err != nil {
+		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The Credential Issuer metadata could not be decoded."))
+	}
+
+	if err = checkCredentialIssuerMetadataClaims(claims); err != nil {
+		return "", err
+	}
+
+	claims[consts.ClaimIssuer] = metadata.CredentialIssuer
+	claims[consts.ClaimSubject] = metadata.CredentialIssuer
+	claims[consts.ClaimIssuedAt] = now.Unix()
+
+	if s.lifespan > 0 {
+		claims[consts.ClaimExpirationTime] = now.Add(s.lifespan).Unix()
+	}
+
+	if data, err = json.Marshal(claims); err != nil {
+		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The signed metadata claims could not be marshaled."))
+	}
+
+	if token, err = s.signPayload(data); err != nil {
+		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The signed metadata could not be signed."))
+	}
+
+	return token, nil
+}
+
+// signPayload signs the payload with the 'typ' and 'x5c' headers. OpenID4VCI 1.0 Section 12.2.3, HAIP 1.0 Section 4.1.
+func (s *CredentialIssuerMetadataSigner) signPayload(payload []byte) (token string, err error) {
+	opts := (&jose.SignerOptions{}).WithType(CredentialIssuerMetadataJWTType).WithHeader(vciHeaderX5C, s.x5c)
+
+	var signer jose.Signer
+
+	if signer, err = jose.NewSigner(jose.SigningKey{Algorithm: s.alg, Key: s.key}, opts); err != nil {
+		return "", err
+	}
+
+	var signed *jose.JSONWebSignature
+
+	if signed, err = signer.Sign(payload); err != nil {
+		return "", err
+	}
+
+	return signed.CompactSerialize()
+}
+
+// checkCredentialIssuerMetadataClaims refuses a metadata member which collides with a registered JWT claim.
+func checkCredentialIssuerMetadataClaims(claims map[string]any) error {
+	for _, name := range credentialIssuerMetadataReservedClaims {
+		if _, ok := claims[name]; ok {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer metadata member '%s' collides with a JWT claim.", name))
+		}
+	}
+
+	return nil
+}
+
+// credentialIssuerMetadataPrefersJWT reports whether the Accept header values give 'application/jwt' a weight strictly
+// greater than 'application/json', which '*/*' and 'application/*' also match, the most specific range taking
+// precedence. A range absent or of weight 0 is not acceptable, and a malformed header selects JSON. Elements are split
+// on every comma, so a quoted parameter value containing a comma leaves a malformed element and JSON is served.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9110#section-12.5.1
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.2
+func credentialIssuerMetadataPrefersJWT(values []string) bool {
+	var (
+		jwtWeight, jsonWeight float64
+		jsonPrecedence        int
+	)
+
+	for _, value := range values {
+		for element := range strings.SplitSeq(value, ",") {
+			if element = strings.TrimSpace(element); element == "" {
+				continue
+			}
+
+			mediaRange, weight, ok := parseMediaRange(element)
+			if !ok {
+				return false
+			}
+
+			precedence := 0
+
+			switch mediaRange {
+			case consts.ContentTypeApplicationJWT:
+				jwtWeight = max(jwtWeight, weight)
+
+				continue
+			case vciMediaRangeAny:
+				precedence = 1
+			case vciMediaRangeAnyApp:
+				precedence = 2
+			case consts.MediaTypeApplicationJSON:
+				precedence = 3
+			default:
+				continue
+			}
+
+			switch {
+			case precedence > jsonPrecedence:
+				jsonPrecedence, jsonWeight = precedence, weight
+			case precedence == jsonPrecedence:
+				jsonWeight = max(jsonWeight, weight)
+			}
+		}
+	}
+
+	return jwtWeight > jsonWeight
+}
+
+// parseMediaRange parses a media range of an Accept header into its lowercase type and subtype and its weight, which
+// defaults to 1. RFC 9110 Section 12.4.2, Section 12.5.1.
+func parseMediaRange(element string) (mediaRange string, weight float64, ok bool) {
+	parts := strings.Split(element, ";")
+
+	mediaRange = strings.ToLower(strings.TrimSpace(parts[0]))
+
+	kind, subtype, found := strings.Cut(mediaRange, "/")
+	if !found || kind == "" || subtype == "" || strings.ContainsAny(mediaRange, " \t") || (kind == "*" && subtype != "*") {
+		return "", 0, false
+	}
+
+	weight = 1
+
+	for _, parameter := range parts[1:] {
+		name, value, found := strings.Cut(strings.TrimSpace(parameter), "=")
+		if !found || strings.TrimSpace(name) == "" {
+			return "", 0, false
+		}
+
+		if !strings.EqualFold(strings.TrimSpace(name), vciMediaParameterWeight) {
+			continue
+		}
+
+		value = strings.TrimSpace(value)
+
+		if !regexMediaRangeWeight.MatchString(value) {
+			return "", 0, false
+		}
+
+		var err error
+
+		if weight, err = strconv.ParseFloat(value, 64); err != nil {
+			return "", 0, false
+		}
+
+		break
+	}
+
+	return mediaRange, weight, true
+}

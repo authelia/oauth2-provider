@@ -30,7 +30,7 @@ func Verify(ctx context.Context, chain []*x509.Certificate, policy *Policy) (res
 	leaf := chain[0]
 
 	// HAIP 1.0 Section 6.1.1.
-	if !policy.AllowSelfSignedLeaf && isSelfSigned(leaf) {
+	if !policy.AllowSelfSignedLeaf && IsSelfSigned(leaf) {
 		return nil, ErrSelfSignedLeaf
 	}
 
@@ -119,9 +119,9 @@ func ordered(chain []*x509.Certificate, candidates [][]*x509.Certificate, anchor
 	return nil
 }
 
-// isSelfSigned reports whether the certificate signature verifies under its own public key, whatever its basic
+// IsSelfSigned reports whether the certificate signature verifies under its own public key, whatever its basic
 // constraints.
-func isSelfSigned(certificate *x509.Certificate) bool {
+func IsSelfSigned(certificate *x509.Certificate) bool {
 	return certificate.CheckSignature(certificate.SignatureAlgorithm, certificate.RawTBSCertificate, certificate.Signature) == nil
 }
 

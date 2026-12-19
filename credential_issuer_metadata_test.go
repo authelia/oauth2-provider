@@ -213,7 +213,7 @@ func TestWriteCredentialIssuerMetadata(t *testing.T) {
 
 		rw := httptest.NewRecorder()
 
-		provider.WriteCredentialIssuerMetadata(t.Context(), rw, metadata)
+		provider.WriteCredentialIssuerMetadata(t.Context(), rw, httptest.NewRequest(http.MethodGet, "/", nil), metadata)
 
 		var actual map[string]any
 
@@ -228,7 +228,7 @@ func TestWriteCredentialIssuerMetadata(t *testing.T) {
 	t.Run("ShouldWriteServerErrorForNilMetadata", func(t *testing.T) {
 		rw := httptest.NewRecorder()
 
-		provider.WriteCredentialIssuerMetadata(t.Context(), rw, nil)
+		provider.WriteCredentialIssuerMetadata(t.Context(), rw, httptest.NewRequest(http.MethodGet, "/", nil), nil)
 
 		assert.Equal(t, http.StatusInternalServerError, rw.Code)
 		assert.Equal(t, consts.CacheControlNoStore, rw.Header().Get(consts.HeaderCacheControl))

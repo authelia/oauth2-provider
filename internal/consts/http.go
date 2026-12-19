@@ -26,6 +26,9 @@ const (
 	// HeaderAccept is the Accept HTTP header.
 	HeaderAccept = "Accept"
 
+	// HeaderVary is the Vary HTTP header.
+	HeaderVary = "Vary"
+
 	// HeaderAcceptLanguage is the Accept-Language HTTP header.
 	HeaderAcceptLanguage = "Accept-Language"
 

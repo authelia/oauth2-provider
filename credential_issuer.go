@@ -16,6 +16,8 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/claimspath"
 	"authelia.com/provider/oauth2/token/jwt"
+	"authelia.com/provider/oauth2/token/sdjwt"
+	"authelia.com/provider/oauth2/token/sdjwtvc"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -61,6 +63,45 @@ type CredentialIssuerConfig struct {
 	// Strategy issues and validates the 'c_nonce' values. Required when a configuration requires binding; see
 	// compose.NewOpenID4VCIStrategy.
 	Strategy CredentialIssuerStrategy
+
+	// Keys provides the key and certificate chain each credential is signed with. Required by the Credential
+	// Endpoint.
+	Keys sdjwtvc.IssuerKeyProvider
+
+	// Datasets provides the Credential Dataset of each credential. Required by the Credential Endpoint.
+	Datasets CredentialDatasetProvider
+}
+
+// CredentialDatasetProvider provides the Credential Dataset of each credential the Credential Endpoint issues.
+type CredentialDatasetProvider interface {
+	// GetCredentialDataset returns the Credential Dataset of the credential at index of the Credential Request,
+	// bound to holderKey, which is nil when the configuration does not require binding. It is called once for each
+	// credential, so each can carry its own status list index and expiry. An error which is not an *RFC6749Error is
+	// returned as ErrCredentialRequestDenied.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-3.3.2
+	// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-6.1
+	GetCredentialDataset(ctx context.Context, request CredentialRequester, configuration *CredentialConfiguration, holderKey *jose.JSONWebKey, index int) (dataset *CredentialDataset, err error)
+}
+
+// CredentialDataset is the content of one SD-JWT VC. The library sets 'vct', 'aka_vcts', 'cnf' and 'iat'.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3
+type CredentialDataset struct {
+	// Claims are the claims of the credential. They must not carry 'vct', 'aka_vcts' or 'cnf'; 'iat' is replaced.
+	Claims map[string]any
+
+	// Disclosable selects the selectively disclosable claims.
+	Disclosable []claimspath.Pointer
+
+	// Decoys is the decoy digest policy.
+	Decoys sdjwt.DecoyPolicy
+
+	// AlsoKnownAs is the 'aka_vcts' value. Nil omits the claim.
+	AlsoKnownAs []string
+
+	// AllowMissingStatusList permits a 'status' claim without 'status_list'. HAIP Section 6.1.
+	AllowMissingStatusList bool
 }
 
 // CredentialIssuerStrategy is the Credential Issuer strategy.

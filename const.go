@@ -337,6 +337,11 @@ const (
 	errUseDPoPNonceName                = "use_dpop_nonce"
 	errInvalidNonceName                = "invalid_nonce"
 	errInvalidProofName                = "invalid_proof"
+	errInvalidCredentialRequestName    = "invalid_credential_request" //nolint:gosec // G101: error code, not a credential.
+	errUnknownCredentialConfigName     = "unknown_credential_configuration"
+	errUnknownCredentialIdentifierName = "unknown_credential_identifier"
+	errInvalidEncryptionParametersName = "invalid_encryption_parameters"
+	errCredentialRequestDeniedName     = "credential_request_denied" //nolint:gosec // G101: error code, not a credential.
 	errInvalidClientMetadataName       = "invalid_client_metadata"
 	errInvalidRedirectURIName          = "invalid_redirect_uri"
 	errInvalidSoftwareStatementName    = "invalid_software_statement"
@@ -683,6 +688,16 @@ const (
 	vciParameterVCT                       = "vct"
 	vciParameterMetadata                  = "credential_metadata"
 	vciParameterClaimPath                 = "path"
+)
+
+const (
+	vciParameterCredentialIdentifier         = "credential_identifier" //nolint:gosec // G101: parameter name, not a credential.
+	vciParameterProofs                       = "proofs"
+	vciParameterCredentialResponseEncryption = "credential_response_encryption" //nolint:gosec // G101: parameter name, not a credential.
+	vciClaimIssuedAt                         = "iat"
+
+	// credentialRequestMaxBodySize is the largest Credential Request body read.
+	credentialRequestMaxBodySize = 1 << 20
 )
 
 const (
@@ -1283,6 +1298,52 @@ var (
 	ErrInvalidProof = &RFC6749Error{
 		ErrorField:       errInvalidProofName,
 		DescriptionField: "At least one of the key proofs is invalid.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidCredentialRequest is returned when a Credential Request is missing a required parameter, includes an
+	// unsupported parameter or parameter value, repeats a parameter, or is otherwise malformed (the
+	// 'invalid_credential_request' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
+	ErrInvalidCredentialRequest = &RFC6749Error{
+		ErrorField:       errInvalidCredentialRequestName,
+		DescriptionField: "The Credential Request is missing a required parameter, includes an unsupported parameter or parameter value, repeats the same parameter, or is otherwise malformed.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrUnknownCredentialConfiguration is returned when the requested credential configuration is unknown (the
+	// 'unknown_credential_configuration' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
+	ErrUnknownCredentialConfiguration = &RFC6749Error{
+		ErrorField:       errUnknownCredentialConfigName,
+		DescriptionField: "The requested Credential Configuration is unknown.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrUnknownCredentialIdentifier is returned when the requested credential identifier is unknown (the
+	// 'unknown_credential_identifier' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
+	ErrUnknownCredentialIdentifier = &RFC6749Error{
+		ErrorField:       errUnknownCredentialIdentifierName,
+		DescriptionField: "The requested Credential identifier is unknown.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidEncryptionParameters is returned when the encryption parameters of a Credential Request are invalid
+	// or missing (the 'invalid_encryption_parameters' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
+	ErrInvalidEncryptionParameters = &RFC6749Error{
+		ErrorField:       errInvalidEncryptionParametersName,
+		DescriptionField: "The encryption parameters in the Credential Request are either invalid or missing.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrCredentialRequestDenied is returned when the Credential Issuer does not accept the Credential Request (the
+	// 'credential_request_denied' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
+	ErrCredentialRequestDenied = &RFC6749Error{
+		ErrorField:       errCredentialRequestDeniedName,
+		DescriptionField: "The Credential Request has not been accepted by the Credential Issuer.",
 		CodeField:        http.StatusBadRequest,
 	}
 	// ErrTokenExpired is returned when the token has expired.

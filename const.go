@@ -730,6 +730,33 @@ const (
 )
 
 const (
+	// CredentialIssuerMetadataJWTType is the 'typ' header of signed Credential Issuer metadata.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+	CredentialIssuerMetadataJWTType = "openidvci-issuer-metadata+jwt" //nolint:gosec // G101: a media type, not a credential.
+
+	vciHeaderX5C            = "x5c"
+	vciMediaRangeAny        = "*/*"
+	vciMediaRangeAnyApp     = "application/*"
+	vciMediaParameterWeight = "q"
+)
+
+var (
+	// credentialIssuerMetadataReservedClaims are the JWT claims a Credential Issuer metadata member must not collide
+	// with in the signed metadata.
+	credentialIssuerMetadataReservedClaims = []string{
+		consts.ClaimIssuer, consts.ClaimSubject, consts.ClaimIssuedAt, consts.ClaimExpirationTime,
+		consts.ClaimNotBefore, consts.ClaimJWTID, consts.ClaimAudience,
+	}
+
+	// credentialIssuerMetadataSignerProbe is the payload signed when a metadata signer is built.
+	credentialIssuerMetadataSignerProbe = []byte(`{}`)
+
+	// regexMediaRangeWeight matches a qvalue. RFC 9110 Section 12.4.2.
+	regexMediaRangeWeight = regexp.MustCompile(`^(0(\.[0-9]{0,3})?|1(\.0{0,3})?)$`)
+)
+
+const (
 	vciParameterJWK = "jwk"
 	vciParameterEnc = "enc"
 	vciParameterZip = "zip"

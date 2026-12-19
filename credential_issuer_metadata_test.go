@@ -112,6 +112,25 @@ func TestNewCredentialIssuerMetadata(t *testing.T) {
 		assert.NotContains(t, configuration, "cryptographic_binding_methods_supported")
 	})
 
+	t.Run("ShouldAdvertiseTheDeferredCredentialEndpoint", func(t *testing.T) {
+		config := testCredentialIssuerConfig()
+		config.DeferredCredentialEndpoint = testCredentialIssuer + "/deferred_credential"
+
+		provider := &Fosite{Config: &Config{Issuer: testCredentialIssuer, CredentialIssuer: config}}
+
+		metadata, err := provider.NewCredentialIssuerMetadata(t.Context())
+		require.NoError(t, err)
+
+		data, err := json.Marshal(metadata)
+		require.NoError(t, err)
+
+		var actual map[string]any
+
+		require.NoError(t, json.Unmarshal(data, &actual))
+
+		assert.Equal(t, testCredentialIssuer+"/deferred_credential", actual["deferred_credential_endpoint"])
+	})
+
 	t.Run("ShouldFilterProofAlgorithmsBySecurityProfile", func(t *testing.T) {
 		config := testCredentialIssuerConfig()
 		config.Configurations[0].ProofSigningAlgValuesSupported = append(config.Configurations[0].ProofSigningAlgValuesSupported, "RS256")

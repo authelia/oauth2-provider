@@ -343,6 +343,7 @@ const (
 	errUnknownCredentialIdentifierName = "unknown_credential_identifier"
 	errInvalidEncryptionParametersName = "invalid_encryption_parameters"
 	errCredentialRequestDeniedName     = "credential_request_denied" //nolint:gosec // G101: error code, not a credential.
+	errInvalidTransactionIDName        = "invalid_transaction_id"
 	errInvalidClientMetadataName       = "invalid_client_metadata"
 	errInvalidRedirectURIName          = "invalid_redirect_uri"
 	errInvalidSoftwareStatementName    = "invalid_software_statement"
@@ -698,6 +699,7 @@ const (
 	vciParameterCredentialIdentifier         = "credential_identifier" //nolint:gosec // G101: parameter name, not a credential.
 	vciParameterProofs                       = "proofs"
 	vciParameterCredentialResponseEncryption = "credential_response_encryption" //nolint:gosec // G101: parameter name, not a credential.
+	vciParameterTransactionID                = "transaction_id"
 	vciClaimIssuedAt                         = "iat"
 
 	// credentialRequestMaxBodySize is the largest Credential Request body read.
@@ -740,6 +742,11 @@ const (
 
 	defaultCredentialOfferTxCodeLength      = 6
 	defaultCredentialOfferTxCodeMaxAttempts = 5
+)
+
+const (
+	defaultDeferredCredentialLifespan = 24 * time.Hour
+	defaultDeferredCredentialInterval = 5 * time.Second
 )
 
 const (
@@ -1096,6 +1103,12 @@ var (
 	// all been used.
 	ErrCredentialOfferTxCodeExhausted = errors.New("credential offer tx_code attempts have been exhausted")
 
+	// ErrCredentialIssuancePending is returned by a CredentialDatasetProvider or a DeferredCredentialDatasetProvider to
+	// defer the issuance of a credential. Return a CredentialIssuancePending to also set the polling interval.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+	ErrCredentialIssuancePending = errors.New("credential issuance is pending")
+
 	// ErrInvalidatedUserCode is an error indicating that a user code has been used previously.
 	ErrInvalidatedUserCode = errors.New("user code has been invalidated")
 
@@ -1394,6 +1407,16 @@ var (
 	ErrCredentialRequestDenied = &RFC6749Error{
 		ErrorField:       errCredentialRequestDeniedName,
 		DescriptionField: "The Credential Request has not been accepted by the Credential Issuer.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrInvalidTransactionID is returned when a Deferred Credential Request carries a 'transaction_id' which was not
+	// issued by the Credential Issuer, has expired, belongs to another grant, or was already used to obtain a Credential
+	// (the 'invalid_transaction_id' error).
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.3
+	ErrInvalidTransactionID = &RFC6749Error{
+		ErrorField:       errInvalidTransactionIDName,
+		DescriptionField: "The Deferred Credential Request contains an invalid 'transaction_id'.",
 		CodeField:        http.StatusBadRequest,
 	}
 	// ErrTokenExpired is returned when the token has expired.

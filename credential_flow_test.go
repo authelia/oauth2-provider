@@ -755,7 +755,7 @@ func (h *credentialHarness) dpopProof(htu string, claims map[string]any) string 
 		consts.ClaimJWTID:      h.nextJTI(),
 		consts.ClaimHTTPMethod: http.MethodPost,
 		consts.ClaimHTTPURI:    htu,
-		consts.ClaimIssuedAt:   time.Now().Unix(),
+		consts.ClaimIssuedAt:   h.now().Unix(),
 	}
 
 	for k, v := range claims {
@@ -766,6 +766,14 @@ func (h *credentialHarness) dpopProof(htu string, claims map[string]any) string 
 	require.NoError(h.t, err)
 
 	return proof
+}
+
+func (h *credentialHarness) now() time.Time {
+	if h.config.Clock != nil {
+		return h.config.Clock.Now()
+	}
+
+	return time.Now()
 }
 
 func (h *credentialHarness) tokenProof() string {
@@ -832,6 +840,12 @@ func (h *credentialHarness) bearerRequest(token, body string) *http.Request {
 func (h *credentialHarness) dpopRequest(token, body, nonce string) *http.Request {
 	h.t.Helper()
 
+	return h.dpopRequestAt(testCredentialEndpoint, token, body, nonce)
+}
+
+func (h *credentialHarness) dpopRequestAt(endpoint, token, body, nonce string) *http.Request {
+	h.t.Helper()
+
 	sum := sha256.Sum256([]byte(token))
 
 	claims := map[string]any{"ath": base64.RawURLEncoding.EncodeToString(sum[:])}
@@ -840,10 +854,10 @@ func (h *credentialHarness) dpopRequest(token, body, nonce string) *http.Request
 		claims[consts.ClaimNonce] = nonce
 	}
 
-	r := httptest.NewRequest(http.MethodPost, testCredentialEndpoint, strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodPost, endpoint, strings.NewReader(body))
 	r.Header.Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
 	r.Header.Set(consts.HeaderAuthorization, "DPoP "+token)
-	r.Header.Set(consts.HeaderDPoP, h.dpopProof(testCredentialEndpoint, claims))
+	r.Header.Set(consts.HeaderDPoP, h.dpopProof(endpoint, claims))
 
 	return r
 }

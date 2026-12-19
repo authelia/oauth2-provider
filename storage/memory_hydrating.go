@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/x/errorsx"
 )
 
 // HydratingMemoryStore is a MemoryStore which honors the documented session hydration contract: it marshals a
@@ -490,4 +491,70 @@ func (s *HydratingMemoryStore) GetCredentialOfferSessionByPreAuthorizedCode(ctx 
 
 func credentialOfferSessionKey(id string) string {
 	return "vco:" + id
+}
+
+// CreateDeferredCredentialSession marshals the transaction, holder keys as JWK JSON, under its signature and stores
+// it, so that mutating the transaction after it is stored does not change the stored copy.
+func (s *HydratingMemoryStore) CreateDeferredCredentialSession(ctx context.Context, transaction *oauth2.DeferredCredentialTransaction) (err error) {
+	if transaction == nil {
+		return fmt.Errorf("the deferred credential transaction has no signature")
+	}
+
+	var data []byte
+
+	if data, err = json.Marshal(transaction); err != nil {
+		return err
+	}
+
+	if err = s.MemoryStore.CreateDeferredCredentialSession(ctx, transaction); err != nil {
+		return err
+	}
+
+	s.sessionsMutex.Lock()
+	defer s.sessionsMutex.Unlock()
+
+	s.sessions[deferredCredentialSessionKey(transaction.Signature)] = data
+
+	return nil
+}
+
+// GetDeferredCredentialSession returns the transaction with the signature, unmarshaled from the stored copy.
+func (s *HydratingMemoryStore) GetDeferredCredentialSession(ctx context.Context, signature string) (transaction *oauth2.DeferredCredentialTransaction, err error) {
+	if _, err = s.MemoryStore.GetDeferredCredentialSession(ctx, signature); err != nil {
+		return nil, err
+	}
+
+	s.sessionsMutex.RLock()
+	data, ok := s.sessions[deferredCredentialSessionKey(signature)]
+	s.sessionsMutex.RUnlock()
+
+	if !ok {
+		return nil, errorsx.WithStack(oauth2.ErrNotFound)
+	}
+
+	transaction = &oauth2.DeferredCredentialTransaction{}
+
+	if err = json.Unmarshal(data, transaction); err != nil {
+		return nil, err
+	}
+
+	return transaction, nil
+}
+
+// DeleteDeferredCredentialSession deletes the transaction with the signature and its stored copy.
+func (s *HydratingMemoryStore) DeleteDeferredCredentialSession(ctx context.Context, signature string) (err error) {
+	if err = s.MemoryStore.DeleteDeferredCredentialSession(ctx, signature); err != nil {
+		return err
+	}
+
+	s.sessionsMutex.Lock()
+	defer s.sessionsMutex.Unlock()
+
+	delete(s.sessions, deferredCredentialSessionKey(signature))
+
+	return nil
+}
+
+func deferredCredentialSessionKey(signature string) string {
+	return "vcd:" + signature
 }

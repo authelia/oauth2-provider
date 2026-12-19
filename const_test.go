@@ -30,6 +30,7 @@ const (
 	testCredentialVCT           = "urn:eudi:pid:1"
 	testCredentialOfferEndpoint = testCredentialIssuer + "/credential-offer"
 	testDeferredEndpoint        = testCredentialIssuer + "/deferred_credential"
+	testNotificationEndpoint    = testCredentialIssuer + "/notification"
 )
 
 const (

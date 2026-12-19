@@ -600,6 +600,32 @@ type Provider interface {
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.3
 	WriteDeferredCredentialError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
 
+	// NewCredentialNotificationRequest authorizes and validates a Notification Request. The access token is validated
+	// as by NewCredentialRequest and must be from the grant the 'notification_id' is bound to; a malformed request is
+	// an ErrInvalidNotificationRequest, and an unknown, expired or foreign 'notification_id' is an
+	// ErrInvalidNotificationID.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.1
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.3
+	NewCredentialNotificationRequest(ctx context.Context, r *http.Request, session Session) (notification *CredentialNotification, err error)
+
+	// WriteCredentialNotificationResponse passes an event which differs from the last one recorded to the
+	// notification hook, records it, and writes 204 with 'Cache-Control: no-store'. An identical repeat is answered
+	// without calling the hook.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.2
+	WriteCredentialNotificationResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request, notification *CredentialNotification)
+
+	// WriteCredentialNotificationError writes an error response for the Notification Endpoint with 'Cache-Control:
+	// no-store'. Access token errors carry the bearer authorization challenge.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.3
+	WriteCredentialNotificationError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
+
 	// NewCredentialOffer validates, creates and stores a Credential Offer, and returns it with its Credential Offer
 	// URIs by value and, when CredentialIssuerConfig.CredentialOfferEndpoint is configured, by reference. Invalid
 	// parameters are an ErrInvalidRequest, and storage which does not implement CredentialOfferStorage is an

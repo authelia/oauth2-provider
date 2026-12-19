@@ -2288,7 +2288,8 @@ func (c *Config) GetGrantManagementConfig(ctx context.Context) (config *GrantMan
 // it is not configured. The endpoints default to the issuer with the paths '/credential' and '/nonce', the nonce and
 // offer lifespans to 5 minutes, the deferred issuance lifespan to 24 hours and its interval to 5 seconds, the 'tx_code'
 // length to 6 and its maximum attempts to 5, each format to 'dc+sd-jwt' and the proof signing algorithms of a
-// configuration which requires binding to ES256. The Deferred Credential Endpoint has no default.
+// configuration which requires binding to ES256, and the notification lifespan to 7 days. The Deferred Credential
+// Endpoint and the Notification Endpoint have no default.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
 func (c *Config) GetCredentialIssuerConfig(ctx context.Context) (config *CredentialIssuerConfig) {
@@ -2307,6 +2308,7 @@ func (c *Config) GetCredentialIssuerConfig(ctx context.Context) (config *Credent
 	config.OfferLifespan = positiveOr(config.OfferLifespan, defaultCredentialOfferLifespan)
 	config.DeferredLifespan = positiveOr(config.DeferredLifespan, defaultDeferredCredentialLifespan)
 	config.DeferredInterval = positiveOr(config.DeferredInterval, defaultDeferredCredentialInterval)
+	config.NotificationLifespan = positiveOr(config.NotificationLifespan, defaultCredentialNotificationLifespan)
 	config.TxCodeLength = positiveOr(config.TxCodeLength, defaultCredentialOfferTxCodeLength)
 	config.TxCodeMaxAttempts = positiveOr(config.TxCodeMaxAttempts, defaultCredentialOfferTxCodeMaxAttempts)
 

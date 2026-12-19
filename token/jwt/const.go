@@ -519,3 +519,11 @@ var (
 	// TimeFunc returns the current time when validating claims.
 	TimeFunc = time.Now
 )
+
+var (
+	errJWERecipientNil       = errors.New("the JWE recipient key is nil")
+	errJWERecipientAlgorithm = errors.New("the JWE recipient key has no 'alg'")
+	errJWECompression        = errors.New("the JWE uses compression which is not supported")
+	errJWEKeyIDMissing       = errors.New("the JWE has no 'kid'")
+	errJWEPlaintextNotObject = errors.New("the JWE plaintext is not a JSON object")
+)

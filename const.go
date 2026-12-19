@@ -730,6 +730,35 @@ const (
 )
 
 const (
+	vciParameterJWK = "jwk"
+	vciParameterEnc = "enc"
+	vciParameterZip = "zip"
+
+	// credentialEncryptionRSAMinimumBits is the smallest RSA modulus accepted for 'RSA-OAEP-256'.
+	credentialEncryptionRSAMinimumBits = 2048
+)
+
+var (
+	// credentialEncryptionKeyAlgorithms is the allowlist of JWE 'alg' values of the Credential Issuer. 'RSA1_5' is
+	// never permitted.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
+	credentialEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A256KW, jose.RSA_OAEP_256}
+
+	// credentialEncryptionContentEncryptions is the allowlist of JWE 'enc' values of the Credential Issuer.
+	credentialEncryptionContentEncryptions = []jose.ContentEncryption{jose.A128GCM, jose.A256GCM}
+
+	// defaultCredentialEncryptionKeyAlgorithms is the default JWE 'alg' values, after HAIP Section 5.1.
+	defaultCredentialEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.ECDH_ES}
+
+	// defaultCredentialEncryptionContentEncryptions is the default JWE 'enc' values, after HAIP Section 5.1.
+	defaultCredentialEncryptionContentEncryptions = []jose.ContentEncryption{jose.A128GCM, jose.A256GCM}
+
+	// credentialEncryptionPrivateJWKMembers is the JWK members which carry private or symmetric key material.
+	credentialEncryptionPrivateJWKMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
+)
+
+const (
 	// credentialOfferURIScheme is the scheme of a Credential Offer URI.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1

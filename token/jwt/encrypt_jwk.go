@@ -1,0 +1,96 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package jwt
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+
+	"authelia.com/provider/jose"
+)
+
+// EncryptCompactJWK encrypts the plaintext as a compact serialized JWE to the recipient key. The 'alg' header is the
+// 'alg' of the key, which is required, and the 'kid' header is the 'kid' of the key when it has one. No 'typ', 'cty'
+// or 'zip' header is set.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
+func EncryptCompactJWK(plaintext []byte, recipient *jose.JSONWebKey, enc jose.ContentEncryption) (token string, err error) {
+	switch {
+	case recipient == nil:
+		return "", errJWERecipientNil
+	case recipient.Algorithm == "":
+		return "", errJWERecipientAlgorithm
+	}
+
+	var encrypter jose.Encrypter
+
+	if encrypter, err = jose.NewEncrypter(enc, jose.Recipient{Algorithm: jose.KeyAlgorithm(recipient.Algorithm), Key: recipient.Key, KeyID: recipient.KeyID}, nil); err != nil {
+		return "", fmt.Errorf("the JWE encrypter could not be created: %w", err)
+	}
+
+	var object *jose.JSONWebEncryption
+
+	if object, err = encrypter.Encrypt(plaintext); err != nil {
+		return "", fmt.Errorf("the JWE could not be encrypted: %w", err)
+	}
+
+	return object.CompactSerialize()
+}
+
+// DecryptCompactJSON decrypts a compact serialized JWE whose plaintext is a JSON object, such as the claims of an
+// unsigned JWT. The 'alg' and 'enc' headers must be listed in algs and encs, the 'kid' header must name one of the
+// keys, and the 'alg' header must equal the 'alg' of that key. A JWE with a 'zip' header is refused, and so is a
+// plaintext which is not a JSON object, such as a nested JWS.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
+func DecryptCompactJSON(token string, keys []jose.JSONWebKey, algs []jose.KeyAlgorithm, encs []jose.ContentEncryption) (header jose.Header, plaintext []byte, err error) {
+	var object *jose.JSONWebEncryption
+
+	if object, err = jose.ParseEncryptedCompact(token, algs, encs); err != nil {
+		return jose.Header{}, nil, fmt.Errorf("the JWE could not be parsed: %w", err)
+	}
+
+	header = object.Header
+
+	// OpenID4VCI 1.0 Section 10: compression is not supported.
+	if _, ok := header.ExtraHeaders[jose.HeaderKey("zip")]; ok {
+		return header, nil, errJWECompression
+	}
+
+	if header.KeyID == "" {
+		return header, nil, errJWEKeyIDMissing
+	}
+
+	var key *jose.JSONWebKey
+
+	for i := range keys {
+		if keys[i].KeyID == header.KeyID {
+			key = &keys[i]
+
+			break
+		}
+	}
+
+	switch {
+	case key == nil:
+		return header, nil, fmt.Errorf("the JWE 'kid' '%s' matches no decryption key", header.KeyID)
+	case key.Algorithm != header.Algorithm:
+		// OpenID4VCI 1.0 Section 10.
+		return header, nil, fmt.Errorf("the JWE 'alg' '%s' is not the 'alg' '%s' of the decryption key '%s'", header.Algorithm, key.Algorithm, key.KeyID)
+	}
+
+	var decrypted []byte
+
+	if decrypted, err = object.Decrypt(key.Key); err != nil {
+		return header, nil, fmt.Errorf("the JWE could not be decrypted: %w", err)
+	}
+
+	if trimmed := bytes.TrimLeft(decrypted, " \t\r\n"); len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return header, nil, errJWEPlaintextNotObject
+	}
+
+	return header, decrypted, nil
+}

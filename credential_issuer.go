@@ -143,6 +143,12 @@ type CredentialIssuerConfig struct {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.6
 	TxCodeMaxAttempts int
 
+	// Encryption enables encrypted requests and responses at the Credential Endpoint and the Deferred Credential
+	// Endpoint. Has no default; nil refuses both.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
+	Encryption *CredentialEncryptionConfig
+
 	// Strategy issues and validates the 'c_nonce' values. Required when a configuration requires binding; see
 	// compose.NewOpenID4VCIStrategy.
 	Strategy CredentialIssuerStrategy
@@ -376,20 +382,16 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 		return errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no credential configurations."))
 	}
 
-	if err = validateCredentialIssuerEndpoints(config); err != nil {
-		return err
-	}
-
-	if err = validateCredentialIssuerDeferral(config); err != nil {
-		return err
-	}
-
-	if err = validateCredentialIssuerNotification(config); err != nil {
-		return err
-	}
-
-	if err = validateCredentialIssuerDisplay(config); err != nil {
-		return err
+	for _, validate := range []func(config *CredentialIssuerConfig) error{
+		validateCredentialIssuerEndpoints,
+		validateCredentialIssuerDeferral,
+		validateCredentialIssuerNotification,
+		validateCredentialIssuerEncryption,
+		validateCredentialIssuerDisplay,
+	} {
+		if err = validate(config); err != nil {
+			return err
+		}
 	}
 
 	ids := make(map[string]struct{}, len(config.Configurations))
@@ -663,6 +665,7 @@ func cloneCredentialIssuerConfig(config *CredentialIssuerConfig) *CredentialIssu
 	cfg := *config
 
 	cfg.Display = slices.Clone(cfg.Display)
+	cfg.Encryption = cloneCredentialEncryptionConfig(config.Encryption)
 	cfg.Configurations = make([]*CredentialConfiguration, len(config.Configurations))
 
 	for i, configuration := range config.Configurations {

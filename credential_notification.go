@@ -125,7 +125,8 @@ func (f *Fosite) NewCredentialNotificationRequest(ctx context.Context, r *http.R
 		ar   AccessRequester
 	)
 
-	if body, ar, _, err = f.authorizeCredentialIssuerRequest(ctx, r, session, config, config.NotificationEndpoint); err != nil {
+	// OpenID4VCI 1.0 Section 10: encryption covers only the Credential and Deferred Credential Endpoints.
+	if body, _, ar, _, err = f.authorizeCredentialIssuerRequest(ctx, r, session, config, config.NotificationEndpoint, nil); err != nil {
 		// OpenID4VCI 1.0 Section 11.3.
 		if errors.Is(err, ErrInvalidCredentialRequest) {
 			return nil, errorsx.WithStack(ErrInvalidNotificationRequest.WithHint("The Notification Request must be a JSON body with the media type 'application/json'.").WithWrap(err).WithDebug(ErrorToRFC6749Error(err).HintField))
@@ -277,22 +278,40 @@ func (f *Fosite) credentialNotificationStorage(config *CredentialIssuerConfig) (
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
 func (f *Fosite) newCredentialNotificationID(ctx context.Context, config *CredentialIssuerConfig, requestID, subject, configurationID string) (value string, err error) {
-	storage, ok := f.credentialNotificationStorage(config)
-	if !ok || requestID == "" {
-		return "", nil
+	var record *CredentialNotificationRecord
+
+	if value, record, err = f.newCredentialNotificationRecord(ctx, config, requestID, subject, configurationID); err != nil {
+		return "", err
+	}
+
+	if err = f.createCredentialNotificationRecord(ctx, config, record); err != nil {
+		return "", err
+	}
+
+	return value, nil
+}
+
+// newCredentialNotificationRecord returns a 'notification_id' bound to the request ID of the grant and its record
+// without storing it, or an empty value and a nil record when notifications are not enabled or the grant has no
+// request ID.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+func (f *Fosite) newCredentialNotificationRecord(ctx context.Context, config *CredentialIssuerConfig, requestID, subject, configurationID string) (value string, record *CredentialNotificationRecord, err error) {
+	if _, ok := f.credentialNotificationStorage(config); !ok || requestID == "" {
+		return "", nil, nil
 	}
 
 	if reflection.IsNil(config.Strategy) {
-		return "", errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no strategy."))
+		return "", nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no strategy."))
 	}
 
 	var signature string
 
 	if value, signature, err = config.Strategy.NewCredentialOfferHandle(ctx); err != nil {
-		return "", credentialStrategyError(err)
+		return "", nil, credentialStrategyError(err)
 	}
 
-	record := &CredentialNotificationRecord{
+	record = &CredentialNotificationRecord{
 		Signature:       signature,
 		RequestID:       requestID,
 		Subject:         subject,
@@ -300,11 +319,21 @@ func (f *Fosite) newCredentialNotificationID(ctx context.Context, config *Creden
 		ExpiresAt:       GetClock(ctx, f.Config).NowUTC().Add(positiveOr(config.NotificationLifespan, defaultCredentialNotificationLifespan)),
 	}
 
-	if err = storage.CreateCredentialNotificationSession(ctx, record); err != nil {
-		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
+	return value, record, nil
+}
+
+// createCredentialNotificationRecord stores the record, which is nil when notifications are not enabled.
+func (f *Fosite) createCredentialNotificationRecord(ctx context.Context, config *CredentialIssuerConfig, record *CredentialNotificationRecord) (err error) {
+	storage, ok := f.credentialNotificationStorage(config)
+	if !ok || record == nil {
+		return nil
 	}
 
-	return value, nil
+	if err = storage.CreateCredentialNotificationSession(ctx, record); err != nil {
+		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	return nil
 }
 
 func errInvalidNotificationID(cause error, debug string) error {

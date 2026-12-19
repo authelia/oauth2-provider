@@ -186,7 +186,7 @@ func validateCredentialProofIssuer(client oauth2.Client, claims map[string]any) 
 		return nil
 	}
 
-	if client == nil {
+	if client == nil || client.GetID() == "" {
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof must not contain the 'iss' claim when no client is authenticated."))
 	}
 

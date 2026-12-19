@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/asn1"
 	"html/template"
+	"math/big"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -552,6 +553,8 @@ const (
 	GrantTypeTokenExchange GrantType = consts.GrantTypeOAuthTokenExchange
 	// GrantTypeCIBA is the OpenID Connect CIBA grant type.
 	GrantTypeCIBA GrantType = consts.GrantTypeOpenIDCIBA
+	// GrantTypePreAuthorizedCode is the OpenID4VCI 1.0 pre-authorized code grant type.
+	GrantTypePreAuthorizedCode GrantType = consts.GrantTypeOAuthPreAuthorizedCode
 
 	// BearerAccessToken is the standard OAuth 2.0 Token type.
 	BearerAccessToken string = "bearer"
@@ -718,6 +721,20 @@ const (
 	credentialOfferTxCodeDescriptionMaxLength = 300
 
 	defaultCredentialOfferLifespan = 5 * time.Minute
+
+	// credentialOfferTxCodeInputModeNumeric is the input mode of the tx_code the library generates.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+	credentialOfferTxCodeInputModeNumeric = "numeric"
+
+	// credentialOfferTxCodeAlphabet is the characters a numeric tx_code is drawn from.
+	credentialOfferTxCodeAlphabet = "0123456789"
+
+	// credentialOfferTxCodeMinLength is the fewest digits of a tx_code.
+	credentialOfferTxCodeMinLength = 4
+
+	defaultCredentialOfferTxCodeLength      = 6
+	defaultCredentialOfferTxCodeMaxAttempts = 5
 )
 
 const (
@@ -1653,6 +1670,9 @@ var specialUsePrefixes = []netip.Prefix{
 }
 
 var guardedHTTPClients sync.Map
+
+// credentialOfferTxCodeAlphabetSize is the number of characters a numeric tx_code is drawn from.
+var credentialOfferTxCodeAlphabetSize = big.NewInt(int64(len(credentialOfferTxCodeAlphabet)))
 
 var xfccKeys = []string{"by", "hash", "cert", "chain", "subject", "uri", "dns", "issuer"}
 

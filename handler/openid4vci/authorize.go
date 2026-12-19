@@ -76,6 +76,20 @@ func (h *AuthorizeHandler) HandleAuthorizeEndpointRequest(ctx context.Context, r
 		return nil
 	}
 
+	request.SetGrantedAuthorizationDetails(withCredentialIdentifiers(config, details, granted, scoped))
+
+	return nil
+}
+
+// withCredentialIdentifiers returns the details with an 'openid_credential' detail added for each scoped configuration
+// which none of them grants, recording its scope in the oauth2.CredentialMemberDerivedFromScope member, and with the
+// 'credential_identifiers' of every 'openid_credential' detail set to its 'credential_configuration_id'. The member is
+// removed from the details given. The details are modified in place.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
+func withCredentialIdentifiers(config *oauth2.CredentialIssuerConfig, details oauth2.AuthorizationDetails, granted, scoped []string) oauth2.AuthorizationDetails {
 	// OpenID4VCI 1.0 Section 5.1.2: only a detail derived from a scope records the scope.
 	for _, detail := range details {
 		if detail.Type == oauth2.AuthorizationDetailsTypeOpenIDCredential {
@@ -98,9 +112,7 @@ func (h *AuthorizeHandler) HandleAuthorizeEndpointRequest(ctx context.Context, r
 		}
 	}
 
-	request.SetGrantedAuthorizationDetails(details)
-
-	return nil
+	return details
 }
 
 // newScopedCredentialDetail returns the 'openid_credential' detail granted for a configuration requested only by its

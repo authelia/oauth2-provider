@@ -38,6 +38,46 @@ func TestOpenID4VCIFactory(t *testing.T) {
 	})
 }
 
+func TestOpenID4VCIPreAuthorizedCodeFactory(t *testing.T) {
+	t.Run("ShouldCreateTheTokenHandler", func(t *testing.T) {
+		config := newOpenID4VCIConfig()
+		store := storage.NewMemoryStore()
+
+		handler, ok := OpenID4VCIPreAuthorizedCodeFactory(config, store, newTestCommonStrategy(config)).(*openid4vci.PreAuthorizedCodeHandler)
+
+		require.True(t, ok)
+		assert.Same(t, config, handler.Config)
+		assert.Same(t, store, handler.Storage)
+		assert.Same(t, store, handler.CoreStorage)
+		assert.Same(t, store, handler.TokenRevocationStorage)
+		assert.NotNil(t, handler.AccessTokenStrategy)
+		assert.NotNil(t, handler.RefreshTokenStrategy)
+	})
+
+	t.Run("ShouldRegisterWithTheTokenHandlersOnly", func(t *testing.T) {
+		config := newOpenID4VCIConfig()
+
+		_ = Compose(config, storage.NewMemoryStore(), newTestCommonStrategy(config), OpenID4VCIPreAuthorizedCodeFactory)
+
+		require.Len(t, config.TokenEndpointHandlers, 1)
+		assert.IsType(t, &openid4vci.PreAuthorizedCodeHandler{}, config.TokenEndpointHandlers[0])
+		assert.Empty(t, config.AuthorizeEndpointHandlers)
+		assert.Empty(t, config.TokenEndpointBindingHandlers)
+	})
+
+	t.Run("ShouldPanicWithoutTheCredentialIssuerConfigProvider", func(t *testing.T) {
+		assert.PanicsWithValue(t, "oauth2: OpenID4VCIPreAuthorizedCodeFactory requires a configuration implementing oauth2.CredentialIssuerConfigProvider", func() {
+			OpenID4VCIPreAuthorizedCodeFactory(openID4VCITestConfigurator{}, storage.NewMemoryStore(), nil)
+		})
+	})
+
+	t.Run("ShouldPanicWithoutTheCredentialOfferStorage", func(t *testing.T) {
+		assert.PanicsWithValue(t, "oauth2: OpenID4VCIPreAuthorizedCodeFactory requires a storage implementing oauth2.CredentialOfferStorage", func() {
+			OpenID4VCIPreAuthorizedCodeFactory(newOpenID4VCIConfig(), struct{}{}, nil)
+		})
+	})
+}
+
 func TestComposeOrderOpenID4VCI(t *testing.T) {
 	handler, explicit := &openid4vci.AuthorizeHandler{}, &hoauth2.AuthorizeExplicitGrantHandler{}
 

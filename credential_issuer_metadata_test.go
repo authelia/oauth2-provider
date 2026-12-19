@@ -131,6 +131,31 @@ func TestNewCredentialIssuerMetadata(t *testing.T) {
 		assert.Equal(t, testCredentialIssuer+"/deferred_credential", actual["deferred_credential_endpoint"])
 	})
 
+	t.Run("ShouldAdvertiseTheNotificationEndpointWhenNotificationsAreEnabled", func(t *testing.T) {
+		config := testCredentialIssuerConfig()
+		config.NotificationEndpoint = testCredentialIssuer + "/notification"
+
+		provider := &Fosite{Config: &Config{Issuer: testCredentialIssuer, CredentialIssuer: config}, Store: storage.NewMemoryStore()}
+
+		withoutHandler, err := provider.NewCredentialIssuerMetadata(t.Context())
+		require.NoError(t, err)
+
+		config.Notifications = &testCredentialNotificationHandler{}
+
+		enabled, err := provider.NewCredentialIssuerMetadata(t.Context())
+		require.NoError(t, err)
+
+		data, err := json.Marshal(enabled)
+		require.NoError(t, err)
+
+		var actual map[string]any
+
+		require.NoError(t, json.Unmarshal(data, &actual))
+
+		assert.Equal(t, "", withoutHandler.NotificationEndpoint)
+		assert.Equal(t, testCredentialIssuer+"/notification", actual["notification_endpoint"])
+	})
+
 	t.Run("ShouldFilterProofAlgorithmsBySecurityProfile", func(t *testing.T) {
 		config := testCredentialIssuerConfig()
 		config.Configurations[0].ProofSigningAlgValuesSupported = append(config.Configurations[0].ProofSigningAlgValuesSupported, "RS256")

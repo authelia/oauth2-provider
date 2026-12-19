@@ -215,7 +215,8 @@ func (f *Fosite) NewDeferredCredentialRequest(ctx context.Context, r *http.Reque
 }
 
 // NewDeferredCredentialResponse issues the credentials of a deferred transaction with the Credential Dataset of each
-// from DeferredCredentialDatasetProvider, or defers again. Issuance and denial delete the transaction.
+// from DeferredCredentialDatasetProvider, or defers again. Issuance and denial delete the transaction. When
+// notifications are enabled a response with credentials carries a 'notification_id' bound to the grant.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.2
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.3
@@ -269,6 +270,11 @@ func (f *Fosite) NewDeferredCredentialResponse(ctx context.Context, request *Def
 	response = &CredentialResponse{}
 
 	if response.Credentials, err = f.issueCredentials(ctx, config, configuration, keys, datasets); err != nil {
+		return nil, err
+	}
+
+	// OpenID4VCI 1.0 Section 9.2: the record is created before the transaction is deleted, so a failure keeps it.
+	if response.NotificationID, err = f.newCredentialNotificationID(ctx, config, transaction.RequestID, transaction.Subject, transaction.ConfigurationID); err != nil {
 		return nil, err
 	}
 

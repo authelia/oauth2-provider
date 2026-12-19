@@ -1,0 +1,223 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package sdjwtvc
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/token/jwt"
+	"authelia.com/provider/oauth2/token/sdjwt"
+	"authelia.com/provider/oauth2/token/x5c"
+)
+
+// Verifier verifies SD-JWT VCs.
+type Verifier struct {
+	// Anchors supplies the trust anchors for the x5c mechanism.
+	Anchors x5c.TrustAnchorProvider
+
+	// Resolver resolves the Issuer key when Policy.UseResolver selects it.
+	Resolver IssuerKeyResolver
+
+	// Binder optionally binds the Issuer identity, such as iss to the end-entity certificate.
+	Binder IssuerBinder
+
+	// Revocation optionally checks the x5c chain for revocation.
+	Revocation x5c.RevocationChecker
+
+	// Policy is the verifier policy.
+	Policy Policy
+
+	// Clock supplies the current time. Nil uses the system time.
+	Clock clock.Clock
+}
+
+// VerifiedCredential is a verified SD-JWT VC.
+type VerifiedCredential struct {
+	// Issuer is the Issuer as determined by the key discovery and validation mechanism.
+	Issuer *IssuerIdentity
+
+	// Type is the vct value.
+	Type string
+
+	// AlsoKnownAs is the aka_vcts value.
+	AlsoKnownAs []string
+
+	// Payload is the Processed SD-JWT Payload.
+	Payload map[string]any
+
+	// Status is the status claim, which the application should check. Section 2.4.
+	Status map[string]any
+
+	// HolderKey is the cnf key that verified the Key Binding JWT.
+	HolderKey *jose.JSONWebKey
+
+	// KeyBinding is the Key Binding JWT claims.
+	KeyBinding map[string]any
+}
+
+// IsType reports whether the credential is of the type vct, through its vct or aka_vcts claim. Section 2.2.2.2.
+func (c *VerifiedCredential) IsType(vct string) bool {
+	return vct != "" && (c.Type == vct || slices.Contains(c.AlsoKnownAs, vct))
+}
+
+// Verify verifies and processes an SD-JWT VC presentation. A nil kb expects an SD-JWT without Key Binding; otherwise
+// the Key Binding JWT is required and verified with the cnf key. Section 2.4 and RFC 9901 Section 7.
+func (v *Verifier) Verify(ctx context.Context, presentation string, kb *sdjwt.KeyBindingPolicy) (credential *VerifiedCredential, err error) {
+	if v == nil {
+		return nil, fmt.Errorf("%w: no verifier", ErrIssuerKey)
+	}
+
+	var (
+		identity   *IssuerIdentity
+		resolveErr error
+	)
+
+	opts := &sdjwt.VerifyOptions{
+		SignatureAlgorithms: v.Policy.SignatureAlgorithms,
+		HashAlgorithms:      v.Policy.HashAlgorithms,
+		IssuerKey: func(ctx context.Context, header, payload map[string]any) (any, error) {
+			if identity, resolveErr = v.resolve(ctx, header, payload); resolveErr != nil {
+				return nil, resolveErr
+			}
+
+			return identity.Key, nil
+		},
+		RequiredClaims: v.Policy.RequiredClaims,
+		Audience:       v.Policy.Audience,
+		Clock:          v.Clock,
+		ClockSkew:      v.Policy.ClockSkew,
+	}
+
+	// Section 2.4: the cnf claim must be used to verify the Key Binding JWT.
+	if kb != nil {
+		policy := *kb
+		policy.HolderKey = sdjwt.HolderKeyFromConfirmation
+		opts.KeyBinding = &policy
+	}
+
+	verified, err := sdjwt.Verify(ctx, presentation, opts)
+	if err != nil {
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+
+		return nil, err
+	}
+
+	if credential, err = v.credential(verified, identity); err != nil {
+		return nil, err
+	}
+
+	if v.Binder != nil {
+		if err = v.Binder.BindIssuer(ctx, identity, credential.Payload); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrIssuerBinding, err)
+		}
+	}
+
+	return credential, nil
+}
+
+// resolve determines and validates the Issuer key with the mechanism the policy selects. Section 2.5 and Section 7.3.
+func (v *Verifier) resolve(ctx context.Context, header, payload map[string]any) (identity *IssuerIdentity, err error) {
+	// Section 2.2.1.
+	if !jwt.IsTokenType(header[headerType], MediaType) {
+		return nil, fmt.Errorf("%w: %v", ErrType, header[headerType])
+	}
+
+	if v.Policy.UseResolver != nil && v.Policy.UseResolver(header, payload) {
+		if v.Resolver == nil {
+			return nil, fmt.Errorf("%w: the policy selects a resolver and none is configured", ErrIssuerKey)
+		}
+
+		if identity, err = v.Resolver.ResolveIssuerKey(ctx, header, payload); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrIssuerKey, err)
+		}
+
+		if identity == nil || identity.Key == nil {
+			return nil, fmt.Errorf("%w: the resolver returned no key", ErrIssuerKey)
+		}
+
+		return identity, nil
+	}
+
+	chain, err := x5c.ChainFromHeader(header)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrIssuerKey, err)
+	}
+
+	vct, _ := payload[ClaimVCT].(string)
+
+	result, err := x5c.Verify(ctx, chain, &x5c.Policy{
+		Anchors:             v.Anchors,
+		Purpose:             x5c.PurposeCredentialIssuer,
+		CredentialType:      vct,
+		KeyUsages:           v.Policy.KeyUsages,
+		Clock:               v.Clock,
+		AllowAnchorInChain:  v.Policy.AllowAnchorInChain,
+		AllowSelfSignedLeaf: v.Policy.AllowSelfSignedLeaf,
+		Revocation:          v.Revocation,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrIssuerKey, err)
+	}
+
+	return &IssuerIdentity{Mechanism: MechanismX5C, Certificate: result.Leaf, Chain: result.Chain, Key: result.Leaf.PublicKey}, nil
+}
+
+// credential applies the SD-JWT VC claim rules to the processed payload. Section 2.2.2 and HAIP Section 6.1.
+func (v *Verifier) credential(verified *sdjwt.Verified, identity *IssuerIdentity) (credential *VerifiedCredential, err error) {
+	// Section 2.2.2.3.
+	for _, disclosure := range verified.Disclosures {
+		if err = checkDisclosable(disclosure.Path); err != nil {
+			return nil, err
+		}
+	}
+
+	payload := verified.Payload
+
+	credential = &VerifiedCredential{
+		Issuer:     identity,
+		Payload:    payload,
+		HolderKey:  verified.HolderKey,
+		KeyBinding: verified.KeyBinding,
+	}
+
+	var ok bool
+
+	if credential.Type, ok = payload[ClaimVCT].(string); !ok || credential.Type == "" {
+		return nil, ErrMissingVCT
+	}
+
+	if raw, ok := payload[ClaimAKAVCTs]; ok {
+		if err = validateAlsoKnownAs(raw, credential.Type); err != nil {
+			return nil, err
+		}
+
+		for _, value := range raw.([]any) {
+			credential.AlsoKnownAs = append(credential.AlsoKnownAs, value.(string))
+		}
+	}
+
+	if raw, ok := payload[ClaimStatus]; ok {
+		if err = validateStatus(raw, v.Policy.AllowMissingStatusList); err != nil {
+			return nil, err
+		}
+
+		credential.Status = raw.(map[string]any)
+	}
+
+	if raw, ok := payload[claimIssuer]; ok {
+		if identity.ClaimedIssuer, ok = raw.(string); !ok {
+			return nil, fmt.Errorf("%w: iss is not a string", sdjwt.ErrClaimsInvalid)
+		}
+	}
+
+	return credential, nil
+}

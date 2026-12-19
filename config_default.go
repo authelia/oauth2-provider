@@ -2285,8 +2285,8 @@ func (c *Config) GetGrantManagementConfig(ctx context.Context) (config *GrantMan
 }
 
 // GetCredentialIssuerConfig returns a copy of the Credential Issuer configuration with the defaults applied, or nil if
-// it is not configured. The endpoints default to the issuer with the paths '/credential' and '/nonce', the nonce
-// lifespan to 5 minutes, each format to 'dc+sd-jwt' and the proof signing algorithms of a configuration which requires
+// it is not configured. The endpoints default to the issuer with the paths '/credential' and '/nonce', the nonce and
+// offer lifespans to 5 minutes, each format to 'dc+sd-jwt' and the proof signing algorithms of a configuration which requires
 // binding to ES256.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
@@ -2303,6 +2303,7 @@ func (c *Config) GetCredentialIssuerConfig(ctx context.Context) (config *Credent
 	}
 
 	config.NonceLifespan = positiveOr(config.NonceLifespan, 5*time.Minute)
+	config.OfferLifespan = positiveOr(config.OfferLifespan, defaultCredentialOfferLifespan)
 
 	for _, configuration := range config.Configurations {
 		if configuration == nil {

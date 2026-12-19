@@ -706,6 +706,26 @@ const (
 )
 
 const (
+	// credentialOfferURIScheme is the scheme of a Credential Offer URI.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1
+	credentialOfferURIScheme = "openid-credential-offer://" //nolint:gosec // G101: URI scheme, not a credential.
+
+	credentialOfferParameterValue     = "credential_offer"     //nolint:gosec // G101: parameter name, not a credential.
+	credentialOfferParameterReference = "credential_offer_uri" //nolint:gosec // G101: parameter name, not a credential.
+
+	// credentialOfferIDLength is the number of random bytes of a Credential Offer identifier.
+	credentialOfferIDLength = 32
+
+	// credentialOfferTxCodeDescriptionMaxLength is the most characters of a tx_code description.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+	credentialOfferTxCodeDescriptionMaxLength = 300
+
+	defaultCredentialOfferLifespan = 5 * time.Minute
+)
+
+const (
 	// ScopeSSFRead grants read access to the SSF stream management endpoints.
 	ScopeSSFRead = consts.ScopeSSFRead
 
@@ -1050,6 +1070,14 @@ var (
 
 	// ErrInvalidatedDeviceCode is an error indicating that a device code has been used previously.
 	ErrInvalidatedDeviceCode = errors.New("Device code has been invalidated")
+
+	// ErrCredentialOfferConsumed is an error indicating that the issuer_state or the pre-authorized code of a Credential
+	// Offer has been used previously.
+	ErrCredentialOfferConsumed = errors.New("credential offer handle has been consumed")
+
+	// ErrCredentialOfferTxCodeExhausted is an error indicating that the 'tx_code' attempts of a Credential Offer have
+	// all been used.
+	ErrCredentialOfferTxCodeExhausted = errors.New("credential offer tx_code attempts have been exhausted")
 
 	// ErrInvalidatedUserCode is an error indicating that a user code has been used previously.
 	ErrInvalidatedUserCode = errors.New("user code has been invalidated")
@@ -1697,6 +1725,9 @@ var singleValuedRequestParameters = append(append([]string{}, authorizeRedirectR
 	consts.FormParameterPostLogoutRedirectURI,
 	consts.FormParameterGrantManagementAction,
 	consts.FormParameterGrantID,
+	consts.FormParameterIssuerState,
+	consts.FormParameterPreAuthorizedCode,
+	consts.FormParameterTxCode,
 )
 
 var revocationResponseErrors = map[string]*RFC6749Error{

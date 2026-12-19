@@ -133,4 +133,10 @@ const (
 	FormParameterGrantID = valueGrantID
 	// FormParameterGrantManagementAction is the grant_management_action authorization request parameter from Grant Management for OAuth 2.0.
 	FormParameterGrantManagementAction = "grant_management_action"
+	// FormParameterPreAuthorizedCode is the pre-authorized_code token request parameter from OpenID for Verifiable Credential Issuance 1.0.
+	FormParameterPreAuthorizedCode = "pre-authorized_code"
+	// FormParameterTxCode is the tx_code token request parameter from OpenID for Verifiable Credential Issuance 1.0.
+	FormParameterTxCode = "tx_code"
+	// FormParameterIssuerState is the issuer_state authorization request parameter from OpenID for Verifiable Credential Issuance 1.0.
+	FormParameterIssuerState = "issuer_state"
 )

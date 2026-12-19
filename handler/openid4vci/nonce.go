@@ -103,11 +103,16 @@ func statelessNonceAuthentic(payload, tag []byte, secrets [][]byte) bool {
 }
 
 func statelessNonceKey(secret []byte) (key []byte, err error) {
+	return deriveKey(secret, statelessNonceKeyInfo)
+}
+
+// deriveKey derives the key for the purpose named by info from a global secret.
+func deriveKey(secret []byte, info string) (key []byte, err error) {
 	if len(secret) < statelessNonceSecretMinLength {
-		return nil, fmt.Errorf("the global secret must be at least %d bytes to derive the stateless c_nonce key but it is %d bytes", statelessNonceSecretMinLength, len(secret))
+		return nil, fmt.Errorf("the global secret must be at least %d bytes to derive the openid4vci keys but it is %d bytes", statelessNonceSecretMinLength, len(secret))
 	}
 
-	return hkdf.Key(sha256.New, secret, nil, statelessNonceKeyInfo, statelessNonceKeyLength)
+	return hkdf.Key(sha256.New, secret, nil, info, statelessNonceKeyLength)
 }
 
 func statelessNonceMAC(key, payload []byte) []byte {

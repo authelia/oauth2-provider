@@ -566,6 +566,44 @@ type Provider interface {
 	// The following specs must be considered in any implementation of this method:
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1
 	WriteCredentialError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
+
+	// NewCredentialOffer validates, creates and stores a Credential Offer, and returns it with its Credential Offer
+	// URIs by value and, when CredentialIssuerConfig.CredentialOfferEndpoint is configured, by reference. Invalid
+	// parameters are an ErrInvalidRequest, and storage which does not implement CredentialOfferStorage is an
+	// ErrServerError.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1
+	NewCredentialOffer(ctx context.Context, params *CredentialOfferParams) (result *CredentialOfferResult, err error)
+
+	// NewCredentialOfferResponse returns the stored Credential Offer with the identifier the caller routed from the
+	// 'credential_offer_uri'. A method other than GET is an ErrInvalidRequest with HTTP 405, and an unknown, expired
+	// or used offer is an ErrInvalidRequest with HTTP 404 wrapping ErrNotFound.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.3
+	NewCredentialOfferResponse(ctx context.Context, r *http.Request, id string) (offer *CredentialOffer, err error)
+
+	// WriteCredentialOfferResponse writes the Credential Offer as a 200 JSON response with 'Cache-Control: no-store'.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.3
+	WriteCredentialOfferResponse(ctx context.Context, rw http.ResponseWriter, offer *CredentialOffer)
+
+	// WriteCredentialOfferError writes an error response for the Credential Offer Endpoint as JSON with
+	// 'Cache-Control: no-store'.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.3
+	WriteCredentialOfferError(ctx context.Context, rw http.ResponseWriter, err error)
+
+	// CredentialOfferForAuthorizeRequest returns the Credential Offer named by the 'issuer_state' of an authorization
+	// request, for the consent page, or nil when the request carries none. The offer context must never be used as
+	// the identity of the end user.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.3
+	CredentialOfferForAuthorizeRequest(ctx context.Context, requester AuthorizeRequester) (state *CredentialOfferState, err error)
 }
 
 // GrantManagementProvider is the Grant Management API of OpenID Grant Management for OAuth 2.0. It is implemented by

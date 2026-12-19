@@ -546,7 +546,8 @@ type Provider interface {
 	NewCredentialRequest(ctx context.Context, r *http.Request, session Session) (requester CredentialRequester, err error)
 
 	// NewCredentialResponse issues one SD-JWT VC for each holder key of the request, with the Credential Dataset of
-	// each from CredentialIssuerConfig.Datasets. Any failure issues nothing.
+	// each from CredentialIssuerConfig.Datasets. Any failure issues nothing, and a pending dataset defers the whole
+	// request with a 'transaction_id' bound to the grant.
 	//
 	// The following specs must be considered in any implementation of this method:
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-3.3.2
@@ -554,7 +555,8 @@ type Provider interface {
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3
 	NewCredentialResponse(ctx context.Context, request CredentialRequester) (response *CredentialResponse, err error)
 
-	// WriteCredentialResponse writes the Credential Response as a 200 JSON response with 'Cache-Control: no-store'.
+	// WriteCredentialResponse writes the Credential Response as JSON with 'Cache-Control: no-store', 200 with the
+	// credentials or 202 with a 'transaction_id'.
 	//
 	// The following specs must be considered in any implementation of this method:
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
@@ -566,6 +568,37 @@ type Provider interface {
 	// The following specs must be considered in any implementation of this method:
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1
 	WriteCredentialError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
+
+	// NewDeferredCredentialRequest authorizes and validates a Deferred Credential Request. The access token is
+	// validated as by NewCredentialRequest and must be from the grant the transaction is bound to; an unknown, expired
+	// or foreign 'transaction_id' is an ErrInvalidTransactionID.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.1
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.3
+	NewDeferredCredentialRequest(ctx context.Context, r *http.Request, session Session) (request *DeferredCredentialRequest, err error)
+
+	// NewDeferredCredentialResponse issues the credentials of a deferred transaction, or defers again. Issuance and
+	// denial delete the transaction.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.2
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.3
+	NewDeferredCredentialResponse(ctx context.Context, request *DeferredCredentialRequest) (response *CredentialResponse, err error)
+
+	// WriteDeferredCredentialResponse writes the Deferred Credential Response as JSON with 'Cache-Control: no-store',
+	// 200 with the credentials or 202 when it defers again.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.2
+	WriteDeferredCredentialResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request, request *DeferredCredentialRequest, response *CredentialResponse)
+
+	// WriteDeferredCredentialError writes an error response for the Deferred Credential Endpoint with 'Cache-Control:
+	// no-store'. Access token errors carry the bearer authorization challenge.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.3
+	WriteDeferredCredentialError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
 
 	// NewCredentialOffer validates, creates and stores a Credential Offer, and returns it with its Credential Offer
 	// URIs by value and, when CredentialIssuerConfig.CredentialOfferEndpoint is configured, by reference. Invalid

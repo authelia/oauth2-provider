@@ -14,8 +14,9 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// WriteCredentialResponse writes the Credential Response as a 200 JSON response with 'Cache-Control: no-store', and a
-// 'DPoP-Nonce' header when DPoP nonces are required and the access token is DPoP-bound.
+// WriteCredentialResponse writes the Credential Response as JSON with 'Cache-Control: no-store': 200 with the
+// credentials, or 202 when it carries a 'transaction_id'. A 'DPoP-Nonce' header is written when DPoP nonces are
+// required and the access token is DPoP-bound.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
 func (f *Fosite) WriteCredentialResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request, request CredentialRequester, response *CredentialResponse) {
@@ -25,16 +26,31 @@ func (f *Fosite) WriteCredentialResponse(ctx context.Context, rw http.ResponseWr
 		return
 	}
 
+	var ar AccessRequester
+
+	if !reflection.IsNil(request) {
+		ar = request.GetAccessRequester()
+	}
+
+	f.writeCredentialIssuerResponse(ctx, rw, ar, response)
+}
+
+func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.ResponseWriter, ar AccessRequester, response *CredentialResponse) {
 	setNoStoreHeaders(rw.Header())
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
-	if !reflection.IsNil(request) {
-		if ar := request.GetAccessRequester(); !reflection.IsNil(ar) {
-			f.writeDPoPNonceOnSuccess(ctx, rw, ar)
-		}
+	if !reflection.IsNil(ar) {
+		f.writeDPoPNonceOnSuccess(ctx, rw, ar)
 	}
 
-	f.writeJSON(ctx, rw, http.StatusOK, response)
+	status := http.StatusOK
+
+	// OpenID4VCI 1.0 Section 8.3.
+	if response.TransactionID != "" {
+		status = http.StatusAccepted
+	}
+
+	f.writeJSON(ctx, rw, status, response)
 }
 
 // WriteCredentialError writes an error response for the Credential Endpoint with 'Cache-Control: no-store'. A rejected

@@ -307,6 +307,17 @@ func supportedScopes(ctx context.Context, config Configurator, capabilities *dis
 		scopes = append(scopes, consts.ScopeSSFRead, consts.ScopeSSFManage)
 	}
 
+	// OpenID4VCI 1.0 Section 12.2.4.
+	if provider, ok := config.(CredentialIssuerConfigProvider); ok {
+		if issuer := provider.GetCredentialIssuerConfig(ctx); issuer != nil {
+			for _, configuration := range issuer.Configurations {
+				if configuration != nil && configuration.Scope != "" {
+					scopes = append(scopes, configuration.Scope)
+				}
+			}
+		}
+	}
+
 	return sortedUnique(scopes)
 }
 

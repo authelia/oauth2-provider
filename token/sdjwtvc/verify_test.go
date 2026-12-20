@@ -12,6 +12,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,6 +21,7 @@ import (
 
 	"authelia.com/provider/oauth2/token/claimspath"
 	"authelia.com/provider/oauth2/token/sdjwt"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -523,7 +525,7 @@ func TestVerifyAnchorRequest(t *testing.T) {
 	pki := newTestPKI(t)
 	anchors := &testAnchors{anchors: []*x509.Certificate{pki.root}}
 
-	verifier := &Verifier{Anchors: anchors}
+	verifier := &Verifier{Anchors: anchors, Policy: Policy{AllowUncheckedStatus: true}}
 
 	_, err := verifier.Verify(t.Context(), issueTestCredential(t, pki).String(), nil)
 
@@ -605,6 +607,213 @@ func TestVerifyNilVerifier(t *testing.T) {
 
 func TestNonDisclosableClaims(t *testing.T) {
 	assert.Equal(t, []string{"iss", "nbf", "exp", "cnf", "vct", "vct#integrity", "aka_vcts", "status"}, NonDisclosableClaims)
+}
+
+func TestVerify_Status(t *testing.T) {
+	pki := newTestPKI(t)
+	issued := issueTestCredential(t, pki)
+
+	testCases := []struct {
+		name     string
+		status   uint8
+		accepted []uint8
+		err      error
+	}{
+		{name: "ShouldPassValid", status: 0x00},
+		{name: "ShouldFailInvalid", status: 0x01, err: ErrStatusNotAccepted},
+		{name: "ShouldFailSuspended", status: 0x02, err: ErrStatusNotAccepted},
+		{name: "ShouldPassAcceptedSuspended", status: 0x02, accepted: []uint8{0x00, 0x02}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			checker := &testStatusChecker{status: tc.status}
+
+			verifier := pki.statusVerifier(checker)
+			verifier.Policy.AcceptedStatuses = tc.accepted
+
+			actual, err := verifier.Verify(t.Context(), issued.String(), nil)
+
+			require.Len(t, checker.references, 1)
+			assert.Equal(t, &statuslist.Reference{URI: testStatusURI, Index: 7}, checker.references[0])
+
+			if tc.err != nil {
+				assert.ErrorIs(t, err, tc.err)
+				assert.ErrorIs(t, err, statuslist.ErrNotAccepted)
+				assert.Nil(t, actual)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.True(t, actual.StatusChecked)
+			assert.Equal(t, tc.status, actual.StatusValue)
+		})
+	}
+}
+
+func TestVerify_StatusUnchecked(t *testing.T) {
+	pki := newTestPKI(t)
+	issued := issueTestCredential(t, pki)
+
+	verifier := pki.statusVerifier(nil)
+
+	actual, err := verifier.Verify(t.Context(), issued.String(), nil)
+
+	assert.ErrorIs(t, err, ErrStatusUnchecked)
+	assert.Nil(t, actual)
+
+	verifier.Policy.AllowUncheckedStatus = true
+
+	actual, err = verifier.Verify(t.Context(), issued.String(), nil)
+
+	require.NoError(t, err)
+	assert.False(t, actual.StatusChecked)
+	assert.Zero(t, actual.StatusValue)
+	assert.Equal(t, map[string]any{"idx": json.Number("7"), "uri": testStatusURI}, actual.Status["status_list"])
+
+	verifier.Policy.AllowUncheckedStatus = false
+
+	without := issueTestRaw(t, pki.leafKey, jose.ES256, testHeader(pki.leaf, pki.intermediate), withoutStatus(pki.claims(t)))
+
+	actual, err = verifier.Verify(t.Context(), without.String(), nil)
+
+	require.NoError(t, err)
+	assert.False(t, actual.StatusChecked)
+	assert.Nil(t, actual.Status)
+}
+
+func TestVerify_StatusUnresolved(t *testing.T) {
+	pki := newTestPKI(t)
+	issued := issueTestCredential(t, pki)
+	errCause := errors.New("status provider unavailable")
+
+	testCases := []struct {
+		name            string
+		err             error
+		allowUnresolved bool
+		expected        []error
+	}{
+		{name: "ShouldFailCheckerError", err: errCause, expected: []error{ErrStatusUnresolved, errCause}},
+		{name: "ShouldPassAllowUnresolved", err: errCause, allowUnresolved: true},
+		{name: "ShouldFailOutOfBounds", err: statuslist.ErrIndexOutOfBounds, expected: []error{ErrStatusUnresolved, statuslist.ErrIndexOutOfBounds}},
+		{name: "ShouldFailOutOfBoundsAllowUnresolved", err: statuslist.ErrIndexOutOfBounds, allowUnresolved: true, expected: []error{ErrStatusUnresolved, statuslist.ErrIndexOutOfBounds}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			verifier := pki.statusVerifier(&testStatusChecker{err: tc.err})
+			verifier.Policy.AllowUnresolvedStatus = tc.allowUnresolved
+
+			actual, err := verifier.Verify(t.Context(), issued.String(), nil)
+
+			if len(tc.expected) != 0 {
+				for _, expected := range tc.expected {
+					assert.ErrorIs(t, err, expected)
+				}
+
+				assert.Nil(t, actual)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.False(t, actual.StatusChecked)
+			assert.Zero(t, actual.StatusValue)
+		})
+	}
+}
+
+func TestVerify_StatusReference(t *testing.T) {
+	pki := newTestPKI(t)
+
+	testCases := []struct {
+		name string
+		list map[string]any
+	}{
+		{name: "ShouldFailNegativeIndex", list: map[string]any{"idx": -1, "uri": testStatusURI}},
+		{name: "ShouldFailMissingURI", list: map[string]any{"idx": 1}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			claims := pki.claims(t)
+			claims["status"] = map[string]any{"status_list": tc.list}
+
+			presentation := issueTestRaw(t, pki.leafKey, jose.ES256, testHeader(pki.leaf, pki.intermediate), claims).String()
+
+			for _, checker := range []*testStatusChecker{nil, {}} {
+				verifier := pki.statusVerifier(nil)
+				verifier.Policy.AllowUncheckedStatus = true
+				verifier.Policy.AllowUnresolvedStatus = true
+
+				if checker != nil {
+					verifier.Status = checker
+				}
+
+				actual, err := verifier.Verify(t.Context(), presentation, nil)
+
+				assert.ErrorIs(t, err, ErrStatus)
+				assert.ErrorIs(t, err, statuslist.ErrInvalidReference)
+				assert.Nil(t, actual)
+
+				if checker != nil {
+					assert.Empty(t, checker.references)
+				}
+			}
+		})
+	}
+}
+
+func TestVerify_StatusOrder(t *testing.T) {
+	pki := newTestPKI(t)
+	issued := issueTestCredential(t, pki)
+
+	expired := pki.claims(t)
+	expired["exp"] = time.Now().Add(-time.Hour).Unix()
+
+	testCases := []struct {
+		name         string
+		presentation string
+		setup        func(verifier *Verifier)
+		calls        int
+	}{
+		{name: "ShouldNotCheckForged", presentation: tamperTestSignature(t, issued.String())},
+		{name: "ShouldNotCheckExpired", presentation: issueTestRaw(t, pki.leafKey, jose.ES256, testHeader(pki.leaf, pki.intermediate), expired).String()},
+		{name: "ShouldNotCheckRevoked", presentation: issued.String(), setup: func(verifier *Verifier) {
+			verifier.Revocation = testRevocation{err: errors.New("revoked")}
+		}},
+		{name: "ShouldNotCheckUnbound", presentation: issued.String(), setup: func(verifier *Verifier) {
+			verifier.Binder = &testBinder{err: errors.New("unbound")}
+		}},
+		{name: "ShouldCheckValid", presentation: issued.String(), calls: 1},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			checker := &testStatusChecker{}
+
+			verifier := pki.statusVerifier(checker)
+
+			if tc.setup != nil {
+				tc.setup(verifier)
+			}
+
+			actual, err := verifier.Verify(t.Context(), tc.presentation, nil)
+
+			assert.Len(t, checker.references, tc.calls)
+
+			if tc.calls == 0 {
+				assert.Error(t, err)
+				assert.Nil(t, actual)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.True(t, actual.StatusChecked)
+		})
+	}
 }
 
 type testCountingRevocation struct {

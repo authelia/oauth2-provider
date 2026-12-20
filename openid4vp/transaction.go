@@ -158,8 +158,15 @@ type Presentation struct {
 	// is stored.
 	Claims map[string]any `json:"claims"`
 
-	// Status is the status claim, which the application checks.
+	// Status is the status claim.
 	Status map[string]any `json:"status"`
+
+	// StatusChecked reports whether Config.Status determined and accepted the Status List entry. Token Status List
+	// Section 8.3.
+	StatusChecked bool `json:"status_checked"`
+
+	// StatusValue is the Status List entry value when StatusChecked is set. Token Status List Section 7.
+	StatusValue uint8 `json:"status_value"`
 
 	// IssuerMechanism is the mechanism which established the Issuer key.
 	IssuerMechanism string `json:"issuer_mechanism"`

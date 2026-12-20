@@ -17,7 +17,8 @@ type Fetcher interface {
 	FetchStatusListToken(ctx context.Context, uri string) (compact string, err error)
 }
 
-// Checker returns the status of a Referenced Token. Section 8.3.
+// Checker returns the status of a Referenced Token. An index outside the Status List must return an error matching
+// ErrIndexOutOfBounds, as Check never accepts that error with an opt-in. Section 8.3.
 type Checker interface {
 	CheckStatus(ctx context.Context, reference *Reference) (status uint8, err error)
 }

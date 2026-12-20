@@ -392,3 +392,15 @@ func issueTestTokenAt(t *testing.T, pki *testPKI, uri string, list *List, iat ti
 type testSigner struct {
 	crypto.Signer
 }
+
+type testChecker struct {
+	status     uint8
+	err        error
+	references []*Reference
+}
+
+func (c *testChecker) CheckStatus(_ context.Context, reference *Reference) (uint8, error) {
+	c.references = append(c.references, reference)
+
+	return c.status, c.err
+}

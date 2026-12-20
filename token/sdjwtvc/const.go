@@ -69,6 +69,18 @@ var (
 	// ErrStatus is returned when the status claim is invalid. HAIP Section 6.1.
 	ErrStatus = errors.New("sd-jwt vc status claim is invalid")
 
+	// ErrStatusUnchecked is returned when the credential references a Status List and no checker is configured.
+	// Token Status List Section 8.3.
+	ErrStatusUnchecked = errors.New("sd-jwt vc status is not checked")
+
+	// ErrStatusUnresolved is returned when the status of the credential cannot be determined. Token Status List
+	// Section 8.3.
+	ErrStatusUnresolved = errors.New("sd-jwt vc status could not be determined")
+
+	// ErrStatusNotAccepted is returned when the status of the credential is not an accepted value. Token Status List
+	// Section 7.
+	ErrStatusNotAccepted = errors.New("sd-jwt vc status is not accepted")
+
 	// ErrHolderBinding is returned when the Holder key for cnf is not a valid public key. Section 2.2.2.3 and HAIP
 	// Section 6.1.
 	ErrHolderBinding = errors.New("sd-jwt vc holder key is invalid")

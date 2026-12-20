@@ -6,6 +6,7 @@ package sdjwtvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -14,6 +15,7 @@ import (
 	"authelia.com/provider/oauth2/clock"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/token/sdjwt"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -30,6 +32,11 @@ type Verifier struct {
 
 	// Revocation optionally checks the x5c chain for revocation, after the Issuer signature verifies.
 	Revocation x5c.RevocationChecker
+
+	// Status checks the Status List entry a credential references, after every other check passes. A credential that
+	// references a Status List is rejected while it is nil unless Policy.AllowUncheckedStatus. Token Status List
+	// Section 8.3.
+	Status statuslist.Checker
 
 	// Policy is the verifier policy.
 	Policy Policy
@@ -52,8 +59,14 @@ type VerifiedCredential struct {
 	// Payload is the Processed SD-JWT Payload.
 	Payload map[string]any
 
-	// Status is the status claim, which the application should check. Section 2.4.
+	// Status is the status claim. Section 2.2.2.3.
 	Status map[string]any
+
+	// StatusChecked reports whether the Status List entry was determined and accepted.
+	StatusChecked bool
+
+	// StatusValue is the Status List entry value when StatusChecked is set. Token Status List Section 7.
+	StatusValue uint8
 
 	// HolderKey is the cnf key that verified the Key Binding JWT.
 	HolderKey *jose.JSONWebKey
@@ -132,7 +145,38 @@ func (v *Verifier) Verify(ctx context.Context, presentation string, kb *sdjwt.Ke
 		}
 	}
 
+	// Token Status List Section 8.3: the status is evaluated only once the token is otherwise valid.
+	if credential.StatusValue, credential.StatusChecked, err = v.checkStatus(ctx, credential.Status); err != nil {
+		return nil, err
+	}
+
 	return credential, nil
+}
+
+// checkStatus evaluates the Status List entry the status claim references. Token Status List Section 8.3.
+func (v *Verifier) checkStatus(ctx context.Context, status map[string]any) (value uint8, checked bool, err error) {
+	return CheckStatus(ctx, v.Status, status, v.Policy)
+}
+
+// CheckStatus evaluates the Status List entry the status claim of a credential references with checker under the
+// status options of policy, as Verifier.Verify does as its last step. A caller that verifies with a nil
+// Verifier.Status and Policy.AllowUncheckedStatus calls it once its own checks of the credential pass. The errors
+// wrap ErrStatusUnchecked, ErrStatusUnresolved, ErrStatusNotAccepted or ErrStatus. Token Status List Section 8.3.
+func CheckStatus(ctx context.Context, checker statuslist.Checker, status map[string]any, policy Policy) (value uint8, checked bool, err error) {
+	if value, checked, err = statuslist.Check(ctx, checker, status, policy.AllowUncheckedStatus, policy.AllowUnresolvedStatus, policy.AcceptedStatuses); err == nil {
+		return value, checked, nil
+	}
+
+	switch {
+	case errors.Is(err, statuslist.ErrUnchecked):
+		return 0, false, fmt.Errorf("%w: %w", ErrStatusUnchecked, err)
+	case errors.Is(err, statuslist.ErrUnresolved):
+		return 0, false, fmt.Errorf("%w: %w", ErrStatusUnresolved, err)
+	case errors.Is(err, statuslist.ErrNotAccepted):
+		return 0, false, fmt.Errorf("%w: %w", ErrStatusNotAccepted, err)
+	default:
+		return 0, false, fmt.Errorf("%w: %w", ErrStatus, err)
+	}
 }
 
 // resolve determines and validates the Issuer key with the mechanism the policy selects. Section 2.5 and Section 7.3.

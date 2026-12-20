@@ -31,6 +31,18 @@ type Policy struct {
 	// AllowMissingStatusList permits a status claim without status_list. HAIP Section 6.1.
 	AllowMissingStatusList bool
 
+	// AllowUncheckedStatus accepts a credential that references a Status List when Verifier.Status is nil. Token
+	// Status List Section 8.3.
+	AllowUncheckedStatus bool
+
+	// AllowUnresolvedStatus accepts a credential whose status cannot be determined. An index outside the Status List
+	// is never accepted. Token Status List Section 8.3.
+	AllowUnresolvedStatus bool
+
+	// AcceptedStatuses are the Status List entry values accepted. Empty accepts statuslist.StatusValid only. Token
+	// Status List Section 7.
+	AcceptedStatuses []uint8
+
 	// UseResolver selects the IssuerKeyResolver instead of x5c for a credential. Nil always selects x5c. The header
 	// and payload are unverified, so the choice must rest on verifier configuration and never on what the token states
 	// about itself. The header and payload must not be modified. Section 2.5.

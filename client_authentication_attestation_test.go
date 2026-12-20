@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -35,6 +36,7 @@ import (
 	. "authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -166,9 +168,6 @@ func TestClientAttestation_Rejects(t *testing.T) {
 		{"ShouldFailConfirmationMalformed", mutations{attestation: func(claims map[string]any) {
 			claims["cnf"] = map[string]any{"jwk": map[string]any{"kty": "EC", "crv": "P-256", "x": "abc"}}
 		}, contains: "'cnf'"}},
-		{"ShouldFailStatusList", mutations{attestation: func(claims map[string]any) {
-			claims["status"] = map[string]any{"status_list": map[string]any{"idx": 1, "uri": "https://status.example/1"}}
-		}, contains: "status"}},
 		{"ShouldFailPoPTypeWrong", mutations{popHeader: func(header map[string]any) { header["typ"] = "JWT" }, contains: "'typ'"}},
 		{"ShouldFailPoPAlgorithmHS256", mutations{popHeader: func(header map[string]any) { header["alg"] = "HS256" }, contains: "proof of possession"}},
 		{"ShouldFailPoPSignedByAnotherKey", mutations{popKey: otherKey, contains: "signature"}},
@@ -834,6 +833,114 @@ func TestClientAttestation_Hooks(t *testing.T) {
 	})
 }
 
+func TestClientAttestation_Status(t *testing.T) {
+	reference := map[string]any{"status_list": map[string]any{"idx": 5, "uri": attestationTestStatusURI}}
+
+	testCases := []struct {
+		name            string
+		checker         *attestationTestStatusChecker
+		status          map[string]any
+		allowUnchecked  bool
+		allowUnresolved bool
+		forged          bool
+		calls           int
+		contains        string
+	}{
+		{name: "ShouldPassValid", checker: &attestationTestStatusChecker{}, status: reference, calls: 1},
+		{name: "ShouldFailInvalid", checker: &attestationTestStatusChecker{status: 0x01}, status: reference, calls: 1, contains: "status is not accepted"},
+		{name: "ShouldFailSuspended", checker: &attestationTestStatusChecker{status: 0x02}, status: reference, calls: 1, contains: "status is not accepted"},
+		{name: "ShouldFailUnchecked", status: reference, contains: "status list reference is not checked"},
+		{name: "ShouldPassUncheckedWithOptIn", status: reference, allowUnchecked: true},
+		{name: "ShouldFailUnresolved", checker: &attestationTestStatusChecker{err: errors.New("status provider unavailable")}, status: reference, calls: 1, contains: "status provider unavailable"},
+		{name: "ShouldPassUnresolvedWithOptIn", checker: &attestationTestStatusChecker{err: errors.New("status provider unavailable")}, status: reference, allowUnresolved: true, calls: 1},
+		{name: "ShouldFailOutOfBoundsWithOptIn", checker: &attestationTestStatusChecker{err: statuslist.ErrIndexOutOfBounds}, status: reference, allowUnchecked: true, allowUnresolved: true, calls: 1, contains: "out of bounds"},
+		{name: "ShouldFailInvalidReferenceWithOptIn", checker: &attestationTestStatusChecker{}, status: map[string]any{"status_list": map[string]any{"idx": -1, "uri": attestationTestStatusURI}}, allowUnchecked: true, allowUnresolved: true, contains: "reference is invalid"},
+		{name: "ShouldIgnoreStatusWithoutStatusList", checker: &attestationTestStatusChecker{status: 0x01}, status: map[string]any{"other": map[string]any{"idx": 5}}},
+		{name: "ShouldNotCheckForged", checker: &attestationTestStatusChecker{}, status: reference, forged: true, contains: "signature"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAttestationTestFixture(t, nil, ClientAttestationDraft12)
+
+			if tc.checker != nil {
+				f.config.attestation.Status = tc.checker
+			}
+
+			f.config.attestation.AllowUncheckedStatus = tc.allowUnchecked
+			f.config.attestation.AllowUnresolvedStatus = tc.allowUnresolved
+
+			key := f.attesterKey
+			if tc.forged {
+				key = newAttestationTestKey(t)
+			}
+
+			attestation := f.attestationWithKey(key, func(claims map[string]any) { claims["status"] = tc.status }, nil)
+
+			_, method, err := f.authenticate(f.request(attestation, f.pop(nil, nil, nil), f.form()))
+
+			if tc.checker != nil {
+				require.Len(t, tc.checker.references, tc.calls)
+
+				if tc.calls != 0 {
+					assert.Equal(t, &statuslist.Reference{URI: attestationTestStatusURI, Index: 5}, tc.checker.references[0])
+				}
+			}
+
+			if tc.contains != "" {
+				assertAttestationError(t, err, "invalid_client", tc.contains)
+				assert.NotContains(t, ErrorToRFC6749Error(err).GetDescription(), attestationTestStatusURI)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, consts.ClientAuthMethodAttestJWTClientAuth, method)
+		})
+	}
+}
+
+func TestClientAttestation_StatusNotAnObject(t *testing.T) {
+	for _, status := range []any{"https://status.example/list", []any{map[string]any{"status_list": map[string]any{"idx": 5, "uri": attestationTestStatusURI}}}, 1, nil} {
+		t.Run(fmt.Sprintf("%T", status), func(t *testing.T) {
+			f := newAttestationTestFixture(t, nil, ClientAttestationDraft12)
+
+			checker := &attestationTestStatusChecker{}
+
+			f.config.attestation.Status = checker
+
+			attestation := f.attestation(func(claims map[string]any) { claims["status"] = status }, nil)
+
+			_, _, err := f.authenticate(f.request(attestation, f.pop(nil, nil, nil), f.form()))
+
+			assertAttestationError(t, err, "invalid_client", "'status'")
+			assert.Empty(t, checker.references)
+		})
+	}
+}
+
+func TestClientAttestation_StatusFetchFailure(t *testing.T) {
+	f := newAttestationTestFixture(t, nil, ClientAttestationDraft12)
+
+	f.config.attestation.Status = &attestationTestStatusChecker{err: fmt.Errorf("%w: connection refused", statuslist.ErrFetch)}
+
+	attestation := f.attestation(func(claims map[string]any) {
+		claims["status"] = map[string]any{"status_list": map[string]any{"idx": 5, "uri": attestationTestStatusURI}}
+	}, nil)
+
+	_, _, err := f.authenticate(f.request(attestation, f.pop(nil, nil, nil), f.form()))
+
+	assertAttestationError(t, err, "server_error", "connection refused")
+	assert.NotContains(t, ErrorToRFC6749Error(err).GetDescription(), attestationTestStatusURI)
+
+	f.config.attestation.AllowUnresolvedStatus = true
+
+	_, method, err := f.authenticate(f.request(attestation, f.pop(nil, nil, nil), f.form()))
+
+	require.NoError(t, err)
+	assert.Equal(t, consts.ClientAuthMethodAttestJWTClientAuth, method)
+}
+
 func TestClientAttestation_Endpoints(t *testing.T) {
 	f := newAttestationTestFixture(t, nil, ClientAttestationDraft12)
 
@@ -1000,6 +1107,18 @@ func (p *attestationTestPolicy) CheckClientAttestation(_ context.Context, _ Clie
 	p.seen = append(p.seen, attestation)
 
 	return p.err
+}
+
+type attestationTestStatusChecker struct {
+	status     uint8
+	err        error
+	references []*statuslist.Reference
+}
+
+func (c *attestationTestStatusChecker) CheckStatus(_ context.Context, reference *statuslist.Reference) (uint8, error) {
+	c.references = append(c.references, reference)
+
+	return c.status, c.err
 }
 
 type attestationTestRevocation struct {

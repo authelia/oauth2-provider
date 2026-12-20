@@ -19,6 +19,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"testing"
@@ -31,6 +32,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/token/jwt"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -205,13 +207,6 @@ func TestKeyAttestation_Rejects(t *testing.T) {
 			name:   "ShouldFailWithANumericNonce",
 			claims: func(claims map[string]any) { claims["nonce"] = 1 },
 			hint:   "'nonce'",
-		},
-		{
-			name: "ShouldFailWithAStatusList",
-			claims: func(claims map[string]any) {
-				claims["status"] = map[string]any{"status_list": map[string]any{"idx": 0, "uri": "https://status.example.com/1"}}
-			},
-			hint: "status list",
 		},
 		{
 			name: "ShouldFailWhenThePolicyRefuses",
@@ -414,6 +409,91 @@ func TestKeyAttestation_Required(t *testing.T) {
 	}
 }
 
+func TestKeyAttestation_Status(t *testing.T) {
+	reference := map[string]any{"status_list": map[string]any{"idx": 9, "uri": testKeyAttestationStatusURI}}
+
+	testCases := []struct {
+		name            string
+		checker         *testStatusChecker
+		status          map[string]any
+		allowUnchecked  bool
+		allowUnresolved bool
+		forged          bool
+		calls           int
+		fails           bool
+		serverError     bool
+	}{
+		{name: "ShouldPassValid", checker: &testStatusChecker{}, status: reference, calls: 1},
+		{name: "ShouldFailInvalid", checker: &testStatusChecker{status: 0x01}, status: reference, calls: 1, fails: true},
+		{name: "ShouldFailSuspended", checker: &testStatusChecker{status: 0x02}, status: reference, calls: 1, fails: true},
+		{name: "ShouldFailUnchecked", status: reference, fails: true},
+		{name: "ShouldPassUncheckedWithOptIn", status: reference, allowUnchecked: true},
+		{name: "ShouldFailUnresolved", checker: &testStatusChecker{err: errors.New("status provider unavailable")}, status: reference, calls: 1, fails: true},
+		{name: "ShouldFailFetchAsServerError", checker: &testStatusChecker{err: fmt.Errorf("%w: status provider timed out", statuslist.ErrFetch)}, status: reference, calls: 1, fails: true, serverError: true},
+		{name: "ShouldPassUnresolvedWithOptIn", checker: &testStatusChecker{err: errors.New("status provider unavailable")}, status: reference, allowUnresolved: true, calls: 1},
+		{name: "ShouldFailOutOfBoundsWithOptIn", checker: &testStatusChecker{err: statuslist.ErrIndexOutOfBounds}, status: reference, allowUnchecked: true, allowUnresolved: true, calls: 1, fails: true},
+		{name: "ShouldFailInvalidReferenceWithOptIn", checker: &testStatusChecker{}, status: map[string]any{"status_list": map[string]any{"idx": -1, "uri": testKeyAttestationStatusURI}}, allowUnchecked: true, allowUnresolved: true, fails: true},
+		{name: "ShouldIgnoreStatusWithoutStatusList", checker: &testStatusChecker{status: 0x01}, status: map[string]any{"other": map[string]any{"idx": 9}}},
+		{name: "ShouldNotCheckForged", checker: &testStatusChecker{}, status: reference, forged: true, fails: true},
+	}
+
+	for _, conveyance := range []string{oauth2.CredentialProofTypeJWT, oauth2.CredentialProofTypeAttestation} {
+		for _, tc := range testCases {
+			t.Run(conveyance+"/"+tc.name, func(t *testing.T) {
+				h := newTestKeyAttestationHarness(t)
+
+				var checker *testStatusChecker
+
+				if tc.checker != nil {
+					checker = &testStatusChecker{status: tc.checker.status, err: tc.checker.err}
+					h.config.CredentialIssuer.KeyAttestations.Status = checker
+				}
+
+				h.config.CredentialIssuer.KeyAttestations.AllowUncheckedStatus = tc.allowUnchecked
+				h.config.CredentialIssuer.KeyAttestations.AllowUnresolvedStatus = tc.allowUnresolved
+
+				key := h.pki.leafKey
+				if tc.forged {
+					key = newTestProofKey(t, elliptic.P256())
+				}
+
+				token := h.attestationWith(key, nil, h.claims(func(claims map[string]any) { claims["status"] = tc.status }))
+
+				result, err := h.validate(conveyance, token)
+
+				if checker != nil {
+					require.Len(t, checker.references, tc.calls)
+
+					if tc.calls != 0 {
+						assert.Equal(t, &statuslist.Reference{URI: testKeyAttestationStatusURI, Index: 9}, checker.references[0])
+					}
+				}
+
+				if tc.serverError {
+					assert.Nil(t, result)
+					assert.ErrorIs(t, err, oauth2.ErrServerError)
+					assert.ErrorIs(t, err, statuslist.ErrFetch)
+					assert.NotContains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), testKeyAttestationStatusURI)
+
+					return
+				}
+
+				if tc.fails {
+					assert.Nil(t, result)
+					assert.ErrorIs(t, err, oauth2.ErrInvalidProof)
+					assert.NotContains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), testKeyAttestationStatusURI)
+
+					return
+				}
+
+				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+				require.Len(t, result.Attestations, 1)
+				assert.Len(t, result.Attestations[0].Status, len(tc.status))
+			})
+		}
+	}
+}
+
 type testKeyAttestationHarness struct {
 	t        *testing.T
 	clock    *testClock
@@ -455,6 +535,18 @@ type testKeyAttestationResolver struct {
 
 func (r *testKeyAttestationResolver) ResolveKeyAttestationKey(_ context.Context, _ oauth2.Client, _, _ map[string]any) (any, error) {
 	return r.key, nil
+}
+
+type testStatusChecker struct {
+	status     uint8
+	err        error
+	references []*statuslist.Reference
+}
+
+func (c *testStatusChecker) CheckStatus(_ context.Context, reference *statuslist.Reference) (uint8, error) {
+	c.references = append(c.references, reference)
+
+	return c.status, c.err
 }
 
 type testRevocationChecker struct {

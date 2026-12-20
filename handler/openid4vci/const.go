@@ -41,7 +41,6 @@ const (
 	keyAttestationClaimUserAuthentication = "user_authentication"
 	keyAttestationClaimCertification      = "certification"
 	keyAttestationClaimStatus             = "status"
-	keyAttestationClaimStatusList         = "status_list"
 )
 
 // credentialProofRefusedHeaders is the key proof headers refused because only 'jwk' identifies the holder key, also

@@ -638,6 +638,33 @@ type Provider interface {
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.3
 	WriteCredentialNotificationError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error)
 
+	// SetCredentialStatus writes status to every Status List entry the Credential Endpoint allocated for statusID. An
+	// unknown statusID is ErrNotFound, and a status which does not fit the bits of a list is
+	// ErrCredentialStatusValue.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-7
+	SetCredentialStatus(ctx context.Context, statusID string, status uint8) (err error)
+
+	// GetCredentialStatus returns every Status List entry the Credential Endpoint allocated for statusID. An unknown
+	// statusID is ErrNotFound.
+	GetCredentialStatus(ctx context.Context, statusID string) (entries []*CredentialStatusEntry, err error)
+
+	// WriteStatusListResponse answers a GET to the Status List endpoint with the Status List Token of the list named
+	// by the last path segment.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-8.1
+	// * https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-8.2
+	WriteStatusListResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request)
+
+	// WriteStatusListAggregationResponse answers a GET to the Status List Aggregation endpoint with the URI of every
+	// Status List.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-9.3
+	WriteStatusListAggregationResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request)
+
 	// NewCredentialOffer validates, creates and stores a Credential Offer, and returns it with its Credential Offer
 	// URIs by value and, when CredentialIssuerConfig.CredentialOfferEndpoint is configured, by reference. Invalid
 	// parameters are an ErrInvalidRequest, and storage which does not implement CredentialOfferStorage is an

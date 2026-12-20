@@ -19,6 +19,7 @@ import (
 	"authelia.com/provider/oauth2/internal/reflection"
 	"authelia.com/provider/oauth2/token/sdjwt"
 	"authelia.com/provider/oauth2/token/sdjwtvc"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -182,13 +183,21 @@ func collectCredentialDatasets(keys []*jose.JSONWebKey, get func(key *jose.JSONW
 	return datasets, nil
 }
 
-// issueCredentials issues one SD-JWT VC for each Credential Dataset, bound to the holder key at the same index.
+// issueCredentials issues one SD-JWT VC for each Credential Dataset, bound to the holder key at the same index. A
+// dataset which sets StatusID is given its own Status List entry before it is signed.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-6.1
 func (f *Fosite) issueCredentials(ctx context.Context, config *CredentialIssuerConfig, configuration *CredentialConfiguration, keys []*jose.JSONWebKey, datasets []*CredentialDataset) (items []CredentialResponseItem, err error) {
 	signer := &credentialSigningKeys{keys: config.Keys, algs: configuration.CredentialSigningAlgValuesSupported}
 	c := GetClock(ctx, f.Config)
 	now := c.NowUTC().Unix()
+
+	var storage CredentialStatusStorage
+
+	if storage, err = f.credentialStatusStorage(config, datasets); err != nil {
+		return nil, err
+	}
 
 	items = make([]CredentialResponseItem, len(datasets))
 
@@ -199,6 +208,17 @@ func (f *Fosite) issueCredentials(ctx context.Context, config *CredentialIssuerC
 		}
 
 		claims[vciClaimIssuedAt] = now
+
+		if dataset.StatusID != "" {
+			var reference *statuslist.Reference
+
+			if reference, err = f.allocateCredentialStatus(ctx, config.Status, storage, dataset.StatusID); err != nil {
+				return nil, err
+			}
+
+			// Token Status List Section 6.2.
+			claims[sdjwtvc.ClaimStatus] = reference.Claim()
+		}
 
 		var issued *sdjwt.SDJWT
 

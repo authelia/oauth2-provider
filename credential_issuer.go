@@ -19,6 +19,7 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/token/sdjwt"
 	"authelia.com/provider/oauth2/token/sdjwtvc"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -163,6 +164,12 @@ type CredentialIssuerConfig struct {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-D
 	KeyAttestations *CredentialKeyAttestationConfig
 
+	// Status enables library-managed Status Lists for the credentials whose dataset sets StatusID. Has no default;
+	// nil leaves the 'status' claim to the dataset.
+	//
+	// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-6.1
+	Status *CredentialStatusConfig
+
 	// Strategy issues and validates the 'c_nonce' values. Required when a configuration requires binding; see
 	// compose.NewOpenID4VCIStrategy.
 	Strategy CredentialIssuerStrategy
@@ -207,6 +214,13 @@ type CredentialDataset struct {
 
 	// AllowMissingStatusList permits a 'status' claim without 'status_list'. HAIP Section 6.1.
 	AllowMissingStatusList bool
+
+	// StatusID, when not empty, allocates a Status List entry for this credential under the application's identifier
+	// and sets the 'status' claim, which Claims must then not carry. Requires CredentialIssuerConfig.Status. One
+	// identifier may hold several entries, such as those of a batch.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-6.2
+	StatusID string
 }
 
 // CredentialIssuerStrategy is the Credential Issuer strategy.
@@ -420,6 +434,7 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 		validateCredentialIssuerSignedMetadata,
 		validateCredentialIssuerDisplay,
 		validateCredentialIssuerKeyAttestations,
+		validateCredentialIssuerStatus,
 	} {
 		if err = validate(config); err != nil {
 			return err
@@ -613,6 +628,50 @@ func validateCredentialIssuerKeyAttestations(config *CredentialIssuerConfig) (er
 	return nil
 }
 
+func validateCredentialIssuerStatus(config *CredentialIssuerConfig) (err error) {
+	status := config.Status
+
+	switch {
+	case status == nil:
+		return nil
+	case !isCredentialIssuerURL(status.Endpoint, false):
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Status List endpoint '%s' must be an absolute 'https' URL without a query or fragment component.", status.Endpoint))
+	case status.AggregationEndpoint != "" && !isCredentialIssuerURL(status.AggregationEndpoint, true):
+		// Token Status List Section 9.1.
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Status List Aggregation endpoint '%s' must be an absolute 'https' URL without a fragment component.", status.AggregationEndpoint))
+	case reflection.IsNil(status.Keys):
+		return errorsx.WithStack(ErrServerError.WithDebug("The status list configuration has no signing key provider."))
+	case status.TokenLifespan <= 0:
+		return errorsx.WithStack(ErrServerError.WithDebug("The Status List Token lifespan must be positive."))
+	case status.TokenTTL <= 0 || status.TokenTTL%time.Second != 0 || status.TokenTTL >= status.TokenLifespan:
+		// Token Status List Section 5.1.
+		return errorsx.WithStack(ErrServerError.WithDebug("The Status List Token 'ttl' must be a positive whole number of seconds less than the token lifespan."))
+	default:
+		return validateCredentialStatusList(status)
+	}
+}
+
+func validateCredentialStatusList(status *CredentialStatusConfig) (err error) {
+	// Token Status List Section 4.1.
+	if status.Bits != 1 && status.Bits != 2 && status.Bits != 4 && status.Bits != 8 {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The status list bits %d must be 1, 2, 4 or 8.", status.Bits))
+	}
+
+	perByte := uint64(8 / status.Bits)
+
+	switch {
+	case status.Size == 0 || status.Size%perByte != 0:
+		return errorsx.WithStack(ErrServerError.WithDebugf("The status list size %d must be a positive whole number of bytes at %d bits.", status.Size, status.Bits))
+	case status.Size/perByte > statuslist.DefaultMaxListBytes:
+		// Token Status List Section 11.1.
+		return errorsx.WithStack(ErrServerError.WithDebugf("The status list size %d must not exceed %d bytes uncompressed.", status.Size, statuslist.DefaultMaxListBytes))
+	case status.FillPercent < 1 || status.FillPercent > 100:
+		return errorsx.WithStack(ErrServerError.WithDebugf("The status list fill percentage %d must be between 1 and 100.", status.FillPercent))
+	default:
+		return nil
+	}
+}
+
 func validateCredentialConfigurationKeyAttestations(config *CredentialIssuerConfig, configuration *CredentialConfiguration) (err error) {
 	if configuration.KeyAttestationsRequired == nil && len(configuration.AttestationProofSigningAlgValuesSupported) == 0 {
 		return nil
@@ -776,6 +835,11 @@ func cloneCredentialIssuerConfig(config *CredentialIssuerConfig) *CredentialIssu
 	if config.KeyAttestations != nil {
 		attestations := *config.KeyAttestations
 		cfg.KeyAttestations = &attestations
+	}
+
+	if config.Status != nil {
+		status := *config.Status
+		cfg.Status = &status
 	}
 
 	cfg.Configurations = make([]*CredentialConfiguration, len(config.Configurations))

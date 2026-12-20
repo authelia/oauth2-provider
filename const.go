@@ -870,6 +870,26 @@ const (
 const defaultCredentialNotificationLifespan = 7 * 24 * time.Hour
 
 const (
+	defaultCredentialStatusBits     = 1
+	defaultCredentialStatusSize     = 131072
+	defaultCredentialStatusFill     = 50
+	defaultCredentialStatusLifespan = 24 * time.Hour
+	defaultCredentialStatusTTL      = time.Hour
+
+	// credentialStatusListIDBytes is the number of random bytes of a Status List identifier.
+	credentialStatusListIDBytes = 16
+
+	// credentialStatusMaxDraws is the most index draws on one list before a server error.
+	credentialStatusMaxDraws = 32
+
+	// credentialStatusMaxListAttempts is the most lists tried for one entry before a server error.
+	credentialStatusMaxListAttempts = 8
+
+	// statusListParameterTime is the historical resolution query parameter. Token Status List Section 8.4.
+	statusListParameterTime = "time"
+)
+
+const (
 	// ScopeSSFRead grants read access to the SSF stream management endpoints.
 	ScopeSSFRead = consts.ScopeSSFRead
 
@@ -1228,6 +1248,27 @@ var (
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
 	ErrCredentialIssuancePending = errors.New("credential issuance is pending")
+
+	// ErrCredentialStatusListConflict is returned by CredentialStatusStorage when a Status List identifier is already
+	// stored.
+	ErrCredentialStatusListConflict = errors.New("credential status list already exists")
+
+	// ErrCredentialStatusIndexTaken is returned by CredentialStatusStorage when a Status List index is already
+	// reserved.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-13.3
+	ErrCredentialStatusIndexTaken = errors.New("credential status index is already allocated")
+
+	// ErrCredentialStatusListClosed is returned by CredentialStatusStorage when a Status List takes no more entries.
+	ErrCredentialStatusListClosed = errors.New("credential status list is closed")
+
+	// ErrCredentialStatusValue is returned when a status value does not fit the bits of a Status List.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-4.1
+	ErrCredentialStatusValue = errors.New("credential status value does not fit the status list bits")
+
+	// errCredentialStatusDrawsExhausted is returned when credentialStatusMaxDraws draws on one list found no free index.
+	errCredentialStatusDrawsExhausted = errors.New("no free status list index was drawn")
 
 	// ErrInvalidatedUserCode is an error indicating that a user code has been used previously.
 	ErrInvalidatedUserCode = errors.New("user code has been invalidated")

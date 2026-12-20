@@ -35,6 +35,10 @@ type HydratingMemoryStore struct {
 
 	vpTransactionsMutex sync.Mutex
 	vpTransactions      map[string][]byte
+
+	credentialStatusMutex   sync.Mutex
+	credentialStatusLists   map[string][]byte
+	credentialStatusEntries map[string][]byte
 }
 
 // NewHydratingMemoryStore returns a new *HydratingMemoryStore.
@@ -612,5 +616,53 @@ func (s *HydratingMemoryStore) vpTransactionTable() *vpTransactionTable[[]byte] 
 		encode:  func(record *openid4vp.Transaction) ([]byte, error) { return json.Marshal(record) },
 		decode:  decodeVPTransaction,
 		view:    decodeVPTransaction,
+	}
+}
+
+// CreateCredentialStatusList implements oauth2.CredentialStatusStorage, holding the records as JSON.
+func (s *HydratingMemoryStore) CreateCredentialStatusList(_ context.Context, list *oauth2.CredentialStatusList) (err error) {
+	return s.credentialStatusTable().create(list)
+}
+
+// GetCredentialStatusList implements oauth2.CredentialStatusStorage.
+func (s *HydratingMemoryStore) GetCredentialStatusList(_ context.Context, id string) (list *oauth2.CredentialStatusList, err error) {
+	return s.credentialStatusTable().get(id)
+}
+
+// GetOpenCredentialStatusLists implements oauth2.CredentialStatusStorage.
+func (s *HydratingMemoryStore) GetOpenCredentialStatusLists(_ context.Context, bits int) (lists []*oauth2.CredentialStatusList, err error) {
+	return s.credentialStatusTable().open(bits)
+}
+
+// GetCredentialStatusLists implements oauth2.CredentialStatusStorage.
+func (s *HydratingMemoryStore) GetCredentialStatusLists(_ context.Context) (ids []string, err error) {
+	return s.credentialStatusTable().ids(), nil
+}
+
+// AllocateCredentialStatus implements oauth2.CredentialStatusStorage.
+func (s *HydratingMemoryStore) AllocateCredentialStatus(_ context.Context, listID string, index uint64, statusID string, limit uint64, at time.Time) (err error) {
+	return s.credentialStatusTable().allocate(listID, index, statusID, limit, at)
+}
+
+// GetCredentialStatus implements oauth2.CredentialStatusStorage.
+func (s *HydratingMemoryStore) GetCredentialStatus(_ context.Context, statusID string) (entries []*oauth2.CredentialStatusEntry, err error) {
+	return s.credentialStatusTable().status(statusID)
+}
+
+// SetCredentialStatus implements oauth2.CredentialStatusStorage.
+func (s *HydratingMemoryStore) SetCredentialStatus(_ context.Context, statusID string, status uint8, at time.Time) (err error) {
+	return s.credentialStatusTable().set(statusID, status, at)
+}
+
+func (s *HydratingMemoryStore) credentialStatusTable() *credentialStatusTable[[]byte, []byte] {
+	return &credentialStatusTable[[]byte, []byte]{
+		mutex:         &s.credentialStatusMutex,
+		lists:         &s.credentialStatusLists,
+		entries:       &s.credentialStatusEntries,
+		encodeList:    encodeCredentialStatusList,
+		decodeList:    decodeCredentialStatusList,
+		viewList:      decodeCredentialStatusList,
+		encodeEntries: encodeCredentialStatusEntries,
+		decodeEntries: decodeCredentialStatusEntries,
 	}
 }

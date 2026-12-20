@@ -6,6 +6,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -23,6 +24,7 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/clone"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/openid4vp"
 	"authelia.com/provider/oauth2/ssfreceiver"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -219,6 +221,7 @@ type MemoryStore struct {
 	ClientRegistrationCounts  map[string]int64
 	ClientIDMetadataDocuments map[string]StoreClientIDMetadataDocument
 	Grants                    map[string]oauth2.Grant
+	VPTransactions            map[string]*openid4vp.Transaction
 
 	CredentialOffers            map[string]*oauth2.CredentialOfferState
 	CredentialOfferIssuerStates map[string]string
@@ -260,6 +263,7 @@ type MemoryStore struct {
 	credentialOffersMutex         sync.RWMutex
 	deferredCredentialsMutex      sync.RWMutex
 	credentialNotificationsMutex  sync.RWMutex
+	vpTransactionsMutex           sync.Mutex
 
 	clientIDMetadataDocumentsMutex sync.RWMutex
 
@@ -328,6 +332,7 @@ func NewMemoryStore() *MemoryStore {
 		SSFReceiverTokens:        make(map[SSFReceiverTokenMarker]time.Time),
 		SSFRelayMarkers:          make(map[SSFRelayMarker]SSFRelayMark),
 		Grants:                   make(map[string]oauth2.Grant),
+		VPTransactions:           make(map[string]*openid4vp.Transaction),
 
 		CredentialOffers:            make(map[string]*oauth2.CredentialOfferState),
 		CredentialOfferIssuerStates: make(map[string]string),
@@ -2338,7 +2343,270 @@ func (s *MemoryStore) MarkSSFRelayedEvent(_ context.Context, txn string, eventTy
 	return nil
 }
 
+// CreateVPTransaction implements openid4vp.Storage.
+func (s *MemoryStore) CreateVPTransaction(_ context.Context, record *openid4vp.Transaction) (err error) {
+	return s.vpTransactions().create(record)
+}
+
+// GetVPTransaction implements openid4vp.Storage.
+func (s *MemoryStore) GetVPTransaction(_ context.Context, idSignature string) (record *openid4vp.Transaction, err error) {
+	return s.vpTransactions().get(idSignature)
+}
+
+// GetVPTransactionByRequestHandle implements openid4vp.Storage.
+func (s *MemoryStore) GetVPTransactionByRequestHandle(_ context.Context, handle string) (record *openid4vp.Transaction, err error) {
+	return s.vpTransactions().getBy(func(stored *openid4vp.Transaction) bool { return stored.RequestHandle == handle }, handle)
+}
+
+// GetVPTransactionByState implements openid4vp.Storage.
+func (s *MemoryStore) GetVPTransactionByState(_ context.Context, state string) (record *openid4vp.Transaction, err error) {
+	return s.vpTransactions().getBy(func(stored *openid4vp.Transaction) bool { return stored.State == state }, state)
+}
+
+// SetVPTransactionRequested implements openid4vp.Storage.
+func (s *MemoryStore) SetVPTransactionRequested(_ context.Context, idSignature, walletNonce string, at time.Time) (err error) {
+	return s.vpTransactions().setRequested(idSignature, walletNonce, at)
+}
+
+// SetVPTransactionOutcome implements openid4vp.Storage.
+func (s *MemoryStore) SetVPTransactionOutcome(_ context.Context, idSignature string, outcome *openid4vp.Outcome, responseCodeSignature string, at time.Time) (err error) {
+	return s.vpTransactions().setOutcome(idSignature, outcome, responseCodeSignature, at)
+}
+
+// ConsumeVPTransaction implements openid4vp.Storage.
+func (s *MemoryStore) ConsumeVPTransaction(_ context.Context, idSignature, responseCodeSignature string) (record *openid4vp.Transaction, err error) {
+	return s.vpTransactions().consume(idSignature, responseCodeSignature)
+}
+
+// DeleteVPTransaction implements openid4vp.Storage.
+func (s *MemoryStore) DeleteVPTransaction(_ context.Context, idSignature string) (err error) {
+	return s.vpTransactions().delete(idSignature)
+}
+
+func (s *MemoryStore) vpTransactions() *vpTransactionTable[*openid4vp.Transaction] {
+	return &vpTransactionTable[*openid4vp.Transaction]{
+		mutex:   &s.vpTransactionsMutex,
+		records: &s.VPTransactions,
+		now:     s.now,
+		encode:  cloneVPTransaction,
+		decode:  cloneVPTransaction,
+		view:    func(stored *openid4vp.Transaction) (*openid4vp.Transaction, error) { return stored, nil },
+	}
+}
+
+// vpTransactionTable holds the presentation transactions of a store. Every record passes through encode on write and
+// decode on read, and view reads a stored record without copying while the lock is held.
+type vpTransactionTable[T any] struct {
+	mutex   *sync.Mutex
+	records *map[string]T
+	now     func() time.Time
+	encode  func(record *openid4vp.Transaction) (T, error)
+	decode  func(stored T) (*openid4vp.Transaction, error)
+	view    func(stored T) (*openid4vp.Transaction, error)
+}
+
+func (t *vpTransactionTable[T]) create(record *openid4vp.Transaction) (err error) {
+	if record == nil || record.IDSignature == "" || record.State == "" {
+		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The transaction record, its ID signature and its state are required."))
+	}
+
+	encoded, err := t.encode(record)
+	if err != nil {
+		return errorsx.WithStack(err)
+	}
+
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	if *t.records == nil {
+		*t.records = make(map[string]T)
+	}
+
+	now := t.now()
+
+	for key, stored := range *t.records {
+		var viewed *openid4vp.Transaction
+
+		if viewed, err = t.view(stored); err != nil {
+			return errorsx.WithStack(err)
+		}
+
+		if !now.Before(viewed.ExpiresAt) {
+			delete(*t.records, key)
+
+			continue
+		}
+
+		// A transaction for an unsigned request has no request handle.
+		if key == record.IDSignature || viewed.State == record.State || (record.RequestHandle != "" && viewed.RequestHandle == record.RequestHandle) {
+			return errorsx.WithStack(openid4vp.ErrTransactionConflict)
+		}
+	}
+
+	(*t.records)[record.IDSignature] = encoded
+
+	return nil
+}
+
+func (t *vpTransactionTable[T]) get(idSignature string) (record *openid4vp.Transaction, err error) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	return t.load(idSignature)
+}
+
+func (t *vpTransactionTable[T]) getBy(match func(stored *openid4vp.Transaction) bool, value string) (record *openid4vp.Transaction, err error) {
+	if value == "" {
+		return nil, errorsx.WithStack(openid4vp.ErrTransactionNotFound)
+	}
+
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	for key, stored := range *t.records {
+		var viewed *openid4vp.Transaction
+
+		if viewed, err = t.view(stored); err != nil {
+			return nil, errorsx.WithStack(err)
+		}
+
+		if match(viewed) {
+			return t.load(key)
+		}
+	}
+
+	return nil, errorsx.WithStack(openid4vp.ErrTransactionNotFound)
+}
+
+func (t *vpTransactionTable[T]) setRequested(idSignature, walletNonce string, at time.Time) (err error) {
+	return t.update(idSignature, func(record *openid4vp.Transaction) error {
+		if record.Status != openid4vp.StatusCreated {
+			return errorsx.WithStack(openid4vp.ErrTransactionState)
+		}
+
+		record.Status, record.WalletNonce, record.RequestedAt = openid4vp.StatusRequested, walletNonce, at
+
+		return nil
+	})
+}
+
+func (t *vpTransactionTable[T]) setOutcome(idSignature string, outcome *openid4vp.Outcome, responseCodeSignature string, at time.Time) (err error) {
+	return t.update(idSignature, func(record *openid4vp.Transaction) error {
+		if record.Status != openid4vp.StatusRequested {
+			return errorsx.WithStack(openid4vp.ErrTransactionState)
+		}
+
+		record.Status, record.Outcome, record.ResponseCodeSignature, record.RespondedAt = openid4vp.StatusResponded, outcome, responseCodeSignature, at
+		record.DecryptionKey = nil
+
+		return nil
+	})
+}
+
+func (t *vpTransactionTable[T]) consume(idSignature, responseCodeSignature string) (record *openid4vp.Transaction, err error) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	if record, err = t.load(idSignature); err != nil {
+		return nil, err
+	}
+
+	if record.Status != openid4vp.StatusResponded {
+		return nil, errorsx.WithStack(openid4vp.ErrTransactionState)
+	}
+
+	if record.ResponseCodeSignature != "" && subtle.ConstantTimeCompare([]byte(record.ResponseCodeSignature), []byte(responseCodeSignature)) != 1 {
+		return nil, errorsx.WithStack(openid4vp.ErrResponseCode)
+	}
+
+	delete(*t.records, idSignature)
+
+	return record, nil
+}
+
+func (t *vpTransactionTable[T]) delete(idSignature string) (err error) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	if _, err = t.load(idSignature); err != nil {
+		return err
+	}
+
+	delete(*t.records, idSignature)
+
+	return nil
+}
+
+// update applies fn to a copy of the record and stores the result, under the lock. A failing fn stores nothing.
+func (t *vpTransactionTable[T]) update(idSignature string, fn func(record *openid4vp.Transaction) error) (err error) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	record, err := t.load(idSignature)
+	if err != nil {
+		return err
+	}
+
+	if err = fn(record); err != nil {
+		return err
+	}
+
+	encoded, err := t.encode(record)
+	if err != nil {
+		return errorsx.WithStack(err)
+	}
+
+	(*t.records)[idSignature] = encoded
+
+	return nil
+}
+
+// load returns a copy of an unexpired record and deletes an expired one. The caller holds the lock.
+func (t *vpTransactionTable[T]) load(idSignature string) (record *openid4vp.Transaction, err error) {
+	stored, ok := (*t.records)[idSignature]
+	if !ok {
+		return nil, errorsx.WithStack(openid4vp.ErrTransactionNotFound)
+	}
+
+	if record, err = t.decode(stored); err != nil {
+		return nil, errorsx.WithStack(err)
+	}
+
+	if !t.now().Before(record.ExpiresAt) {
+		delete(*t.records, idSignature)
+
+		return nil, errorsx.WithStack(openid4vp.ErrTransactionNotFound)
+	}
+
+	return record, nil
+}
+
+// cloneVPTransaction copies a record through JSON, so that a field which would not survive persistence fails a test.
+func cloneVPTransaction(record *openid4vp.Transaction) (clone *openid4vp.Transaction, err error) {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return nil, err
+	}
+
+	return decodeVPTransaction(data)
+}
+
+// decodeVPTransaction decodes a record keeping numbers as [json.Number], as claims and DCQL values require.
+func decodeVPTransaction(data []byte) (record *openid4vp.Transaction, err error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	if err = decoder.Decode(&record); err != nil {
+		return nil, err
+	}
+
+	return record, nil
+}
+
 var (
+	_ openid4vp.Storage = (*MemoryStore)(nil)
+	_ openid4vp.Storage = (*HydratingMemoryStore)(nil)
+
 	_ oauth2.ClientRegistrationCounterStorage = (*MemoryStore)(nil)
 	_ oauth2.SSFStreamStorage                 = (*MemoryStore)(nil)
 	_ oauth2.GrantManagementStorage           = (*MemoryStore)(nil)

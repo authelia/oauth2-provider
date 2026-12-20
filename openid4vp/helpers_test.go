@@ -5,12 +5,14 @@
 package openid4vp_test
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"testing"
 	"time"
@@ -19,8 +21,87 @@ import (
 
 	"authelia.com/provider/jose"
 
+	"authelia.com/provider/oauth2/clock"
 	"authelia.com/provider/oauth2/openid4vp"
+	"authelia.com/provider/oauth2/storage"
+	"authelia.com/provider/oauth2/token/x5c"
 )
+
+type testClock struct{}
+
+func (testClock) Now() time.Time {
+	return testNow
+}
+
+func (testClock) NowUTC() time.Time {
+	return testNow
+}
+
+func (testClock) GetClock(_ context.Context) clock.Clock {
+	return testClock{}
+}
+
+type testIdentityProvider struct {
+	identity *openid4vp.ClientIdentity
+}
+
+func (p testIdentityProvider) GetVerifierIdentity(_ context.Context) (*openid4vp.ClientIdentity, error) {
+	if p.identity == nil {
+		return nil, errors.New("no identity")
+	}
+
+	return p.identity, nil
+}
+
+type testAnchors struct {
+	anchors []*x509.Certificate
+}
+
+func (a testAnchors) GetTrustAnchors(_ context.Context, _ *x5c.AnchorRequest) ([]*x509.Certificate, error) {
+	return a.anchors, nil
+}
+
+type testPolicy struct {
+	err error
+}
+
+func (p testPolicy) CheckPresentation(_ context.Context, _ *openid4vp.Transaction, _ *openid4vp.Presentation) error {
+	return p.err
+}
+
+func testStores() map[string]openid4vp.Storage {
+	memory := storage.NewMemoryStore()
+	memory.Clock = func() time.Time { return testNow }
+
+	hydrating := storage.NewHydratingMemoryStore()
+	hydrating.Clock = func() time.Time { return testNow }
+
+	return map[string]openid4vp.Storage{
+		"MemoryStore":          memory,
+		"HydratingMemoryStore": hydrating,
+	}
+}
+
+func newTestConfig(identity *openid4vp.ClientIdentity) openid4vp.Config {
+	return openid4vp.Config{
+		Identity:    testIdentityProvider{identity: identity},
+		Anchors:     testAnchors{},
+		Policy:      testPolicy{},
+		Clock:       testClock{},
+		RequestURI:  "https://rp.example/request",
+		ResponseURI: "https://rp.example/response",
+	}
+}
+
+func algorithms(values []jose.SignatureAlgorithm) []string {
+	out := make([]string, len(values))
+
+	for i, value := range values {
+		out[i] = string(value)
+	}
+
+	return out
+}
 
 type testCertificate struct {
 	Name         string

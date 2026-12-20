@@ -1,0 +1,427 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package openid4vp
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/openid4vp/dcql"
+	"authelia.com/provider/oauth2/token/claimspath"
+	"authelia.com/provider/oauth2/token/sdjwtvc"
+)
+
+// Flow is the flow of a transaction: FlowSameDevice or FlowCrossDevice.
+type Flow string
+
+// Status is the state of a transaction: StatusCreated, StatusRequested or StatusResponded.
+type Status string
+
+// TransactionParams are the parameters of a new transaction.
+type TransactionParams struct {
+	// Query is the DCQL query of the request. Required.
+	Query *dcql.Query
+
+	// Flow is FlowSameDevice (default) or FlowCrossDevice, which requires Config.AllowCrossDevice.
+	Flow Flow
+
+	// ResponseMode is ResponseModeDirectPostJWT (default) or ResponseModeDirectPost, which requires
+	// Config.AllowUnencryptedResponse.
+	ResponseMode string
+
+	// RedirectURI is the https URL of the frontend the Wallet returns the End-User to in the same-device flow, where
+	// it is required. The response code is added to it as the response_code query parameter. It must be empty in the
+	// cross-device flow. OpenID4VP 1.0 Section 8.2.
+	RedirectURI string
+
+	// Context is opaque application data kept with the transaction.
+	Context json.RawMessage
+}
+
+// TransactionHandle is what the application receives for a new transaction.
+type TransactionHandle struct {
+	// TransactionID is the secret which identifies the transaction. Keep it in the End-User's session and nowhere
+	// else; only its digest is stored. OpenID4VP 1.0 Section 13.3 and Section 14.3.3.
+	TransactionID string
+
+	// AuthorizationURI is the link which carries the request to the Wallet.
+	AuthorizationURI string
+
+	// ExpiresAt is when the transaction expires.
+	ExpiresAt time.Time
+}
+
+// Transaction is the stored state of one presentation request. It must survive a JSON round trip.
+type Transaction struct {
+	// IDSignature is the Signature of the transaction ID; the ID itself is never stored.
+	IDSignature string `json:"id_signature"`
+
+	// RequestHandle is the path segment of the request_uri, empty for an unsigned request.
+	RequestHandle string `json:"request_handle"`
+
+	// State is the state value of the request and the kid of DecryptionKey.
+	State string `json:"state"`
+
+	// Nonce is the nonce value of the request.
+	Nonce string `json:"nonce"`
+
+	// WalletNonce is the wallet_nonce received when the Request Object was fetched.
+	WalletNonce string `json:"wallet_nonce"`
+
+	// ClientID is the full Client Identifier of the request.
+	ClientID string `json:"client_id"`
+
+	// Flow is the flow of the transaction.
+	Flow Flow `json:"flow"`
+
+	// ResponseMode is the response mode of the request.
+	ResponseMode string `json:"response_mode"`
+
+	// RedirectURI is the frontend URL of the same-device flow.
+	RedirectURI string `json:"redirect_uri"`
+
+	// Query is the DCQL query of the request.
+	Query *dcql.Query `json:"query"`
+
+	// DecryptionKey is the ephemeral private key of the response encryption; nil for ResponseModeDirectPost and once
+	// a response is stored.
+	DecryptionKey *jose.JSONWebKey `json:"decryption_key"`
+
+	// Status is the state of the transaction.
+	Status Status `json:"status"`
+
+	// Outcome is the result of the response, set with StatusResponded.
+	Outcome *Outcome `json:"outcome"`
+
+	// ResponseCodeSignature is the Signature of the response code issued with the outcome, empty when none was issued.
+	ResponseCodeSignature string `json:"response_code_signature"`
+
+	// Context is the opaque application data of TransactionParams.
+	Context json.RawMessage `json:"context,omitempty"`
+
+	CreatedAt   time.Time `json:"created_at"`
+	RequestedAt time.Time `json:"requested_at"`
+	RespondedAt time.Time `json:"responded_at"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// Outcome is the result of a response: the accepted presentations and the discarded ones, the Wallet's error, or the
+// reason the Verifier rejected the response.
+type Outcome struct {
+	// Presentations are the accepted presentations by Credential Query id.
+	Presentations map[string][]*Presentation `json:"presentations"`
+
+	// Discarded are the presentations which failed validation or the policy. OpenID4VP 1.0 Section 8.6.
+	Discarded []*Discarded `json:"discarded"`
+
+	// WalletError is the error response of the Wallet. OpenID4VP 1.0 Section 8.5.
+	WalletError *WalletError `json:"wallet_error"`
+
+	// Rejected is the reason the Verifier rejected the response, empty when it was not rejected.
+	Rejected string `json:"rejected"`
+}
+
+// Presentation is a verified presentation in a serializable form. Certificates are DER and the holder key is public.
+//
+// The identity of the Issuer is the leaf of IssuerCertificates when IssuerMechanism is x5c. ClaimedIssuer identifies
+// the Issuer only when IssuerBound is set, since no mechanism authenticates iss by itself (SD-JWT VC Section 2.5,
+// OpenID4VP 1.0 Section 14.4).
+type Presentation struct {
+	// QueryID is the id of the Credential Query the presentation answers.
+	QueryID string `json:"query_id"`
+
+	// Format is the Credential Format Identifier.
+	Format string `json:"format"`
+
+	// Type is the vct value.
+	Type string `json:"type"`
+
+	// AlsoKnownAs is the aka_vcts value.
+	AlsoKnownAs []string `json:"also_known_as"`
+
+	// Claims is the processed payload of the credential. It is the map the outcome stores, so mutating it changes what
+	// is stored.
+	Claims map[string]any `json:"claims"`
+
+	// Status is the status claim, which the application checks.
+	Status map[string]any `json:"status"`
+
+	// IssuerMechanism is the mechanism which established the Issuer key.
+	IssuerMechanism string `json:"issuer_mechanism"`
+
+	// IssuerCertificates is the validated Issuer chain as DER, leaf first.
+	IssuerCertificates [][]byte `json:"issuer_certificates"`
+
+	// ClaimedIssuer is the iss claim of the credential. It is not authenticated unless IssuerBound is set.
+	ClaimedIssuer string `json:"claimed_issuer"`
+
+	// IssuerBound reports whether ClaimedIssuer is authenticated: it is set and Config.Binder accepted the credential,
+	// for either mechanism. A Config.Resolver alone never sets it. SD-JWT VC Section 2.5, OpenID4VP 1.0 Section 14.4.
+	IssuerBound bool `json:"issuer_bound"`
+
+	// HolderKey is the public cnf key which verified the Key Binding JWT.
+	HolderKey *jose.JSONWebKey `json:"holder_key"`
+
+	// HolderBound reports whether Cryptographic Holder Binding was verified.
+	HolderBound bool `json:"holder_bound"`
+
+	// Match is the result of matching the Credential Query.
+	Match *dcql.Match `json:"match"`
+
+	// Unrequested are the disclosed claims the query did not request.
+	Unrequested []claimspath.Pointer `json:"unrequested"`
+
+	// Credential is the verified credential, set only while PresentationPolicy.CheckPresentation runs.
+	Credential *sdjwtvc.VerifiedCredential `json:"-"`
+}
+
+// IssuerChain parses IssuerCertificates.
+func (p *Presentation) IssuerChain() (chain []*x509.Certificate, err error) {
+	chain = make([]*x509.Certificate, 0, len(p.IssuerCertificates))
+
+	for _, der := range p.IssuerCertificates {
+		var certificate *x509.Certificate
+
+		if certificate, err = x509.ParseCertificate(der); err != nil {
+			return nil, err
+		}
+
+		chain = append(chain, certificate)
+	}
+
+	return chain, nil
+}
+
+// Discarded is a presentation removed from the result. OpenID4VP 1.0 Section 8.6.
+type Discarded struct {
+	// QueryID is the id of the Credential Query.
+	QueryID string `json:"query_id"`
+
+	// Index is the position of the presentation in the VP Token array of QueryID.
+	Index int `json:"index"`
+
+	// Reason is the cause of the discard.
+	Reason string `json:"reason"`
+}
+
+// WalletError is an error response of the Wallet. OpenID4VP 1.0 Section 8.5.
+type WalletError struct {
+	Code        string `json:"code"`
+	Description string `json:"description"`
+}
+
+// Error implements error.
+func (e *WalletError) Error() string {
+	return "openid4vp wallet returned the error " + e.Code
+}
+
+// NewTransaction creates and stores a transaction for one presentation request. OpenID4VP 1.0 Section 13.3.
+func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams) (handle *TransactionHandle, err error) {
+	config := v.Config
+
+	if err = config.Validate(); err != nil {
+		return nil, err
+	}
+
+	if v.Store == nil {
+		return nil, fmt.Errorf("%w: the store is missing", ErrInvalidConfig)
+	}
+
+	if params, err = config.validateParams(params); err != nil {
+		return nil, err
+	}
+
+	now := clock.GetClock(ctx, config.Clock).NowUTC()
+
+	var (
+		clientID string
+		signed   bool
+	)
+
+	if clientID, signed, err = config.clientID(ctx, now); err != nil {
+		return nil, err
+	}
+
+	record := &Transaction{
+		ClientID:     clientID,
+		Flow:         params.Flow,
+		ResponseMode: params.ResponseMode,
+		RedirectURI:  params.RedirectURI,
+		Query:        params.Query,
+		Status:       StatusCreated,
+		Context:      slices.Clone(params.Context),
+		CreatedAt:    now,
+		ExpiresAt:    now.Add(config.TransactionLifespan),
+	}
+
+	var id string
+
+	values := []*string{&id, &record.Nonce, &record.State}
+
+	// An unsigned request carries its parameters in the link, so it has no request handle and no Request Object can
+	// be served for it. OpenID4VP 1.0 Section 5.9.3.
+	if signed {
+		values = append(values, &record.RequestHandle)
+	}
+
+	for _, value := range values {
+		if *value, err = randomValue(); err != nil {
+			return nil, err
+		}
+	}
+
+	record.IDSignature = Signature(id)
+
+	// OpenID4VP 1.0 Section 5.1 and Section 8.3, HAIP 1.0 Section 5.
+	if record.ResponseMode == ResponseModeDirectPostJWT {
+		var key *ecdsa.PrivateKey
+
+		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
+			return nil, err
+		}
+
+		record.DecryptionKey = &jose.JSONWebKey{Key: key, KeyID: record.State, Algorithm: keyAlgorithmECDH, Use: keyUseEncryption}
+	}
+
+	if !signed {
+		record.Status, record.RequestedAt = StatusRequested, now
+	}
+
+	if err = v.Store.CreateVPTransaction(ctx, record); err != nil {
+		return nil, err
+	}
+
+	return &TransactionHandle{TransactionID: id, ExpiresAt: record.ExpiresAt}, nil
+}
+
+func (c *Config) validateParams(params *TransactionParams) (validated *TransactionParams, err error) {
+	if params == nil {
+		return nil, fmt.Errorf("%w: the parameters are missing", ErrInvalidParams)
+	}
+
+	if params.Query == nil {
+		return nil, fmt.Errorf("%w: the query is missing", ErrInvalidParams)
+	}
+
+	if err = params.Query.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidParams, err)
+	}
+
+	if len(params.Context) != 0 && !json.Valid(params.Context) {
+		return nil, fmt.Errorf("%w: the context is not valid json", ErrInvalidParams)
+	}
+
+	validated = new(*params)
+
+	if err = c.validateFlow(validated); err != nil {
+		return nil, err
+	}
+
+	switch validated.ResponseMode {
+	case "":
+		validated.ResponseMode = ResponseModeDirectPostJWT
+	case ResponseModeDirectPostJWT:
+	case ResponseModeDirectPost:
+		if !c.AllowUnencryptedResponse {
+			return nil, fmt.Errorf("%w: the unencrypted response mode is not allowed", ErrInvalidParams)
+		}
+	default:
+		return nil, fmt.Errorf("%w: the response mode is not supported", ErrInvalidParams)
+	}
+
+	return validated, nil
+}
+
+func (c *Config) validateFlow(params *TransactionParams) (err error) {
+	switch params.Flow {
+	case "":
+		params.Flow = FlowSameDevice
+	case FlowSameDevice:
+	case FlowCrossDevice:
+		// OpenID4VP 1.0 Section 14.2.
+		if !c.AllowCrossDevice {
+			return fmt.Errorf("%w: the cross-device flow is not allowed", ErrInvalidParams)
+		}
+	default:
+		return fmt.Errorf("%w: the flow is not supported", ErrInvalidParams)
+	}
+
+	if params.Flow == FlowCrossDevice {
+		if params.RedirectURI != "" {
+			return fmt.Errorf("%w: the cross-device flow has no redirect uri", ErrInvalidParams)
+		}
+
+		return nil
+	}
+
+	// OpenID4VP 1.0 Section 8.2.
+	if !isHTTPSURL(params.RedirectURI) {
+		return fmt.Errorf("%w: the redirect uri must be an absolute https url without userinfo or a fragment", ErrInvalidParams)
+	}
+
+	// The response code is added to the redirect uri. OpenID4VP 1.0 Section 13.3.
+	if parsed, perr := url.Parse(params.RedirectURI); perr != nil || parsed.Query().Has(parameterResponseCode) {
+		return fmt.Errorf("%w: the redirect uri already carries a response_code parameter", ErrInvalidParams)
+	}
+
+	return nil
+}
+
+func (c *Config) clientID(ctx context.Context, now time.Time) (clientID string, signed bool, err error) {
+	var identity *ClientIdentity
+
+	if identity, err = c.Identity.GetVerifierIdentity(ctx); err != nil {
+		return "", false, fmt.Errorf("%w: %w", ErrClientIdentity, err)
+	}
+
+	if identity == nil {
+		return "", false, fmt.Errorf("%w: the client identity is missing", ErrClientIdentity)
+	}
+
+	switch identity.Prefix {
+	case PrefixRedirectURI:
+		if !c.AllowUnsignedRequest {
+			return "", false, fmt.Errorf("%w: the redirect_uri client identifier prefix is not allowed", ErrInvalidConfig)
+		}
+	case PrefixX509SANDNS:
+		if !c.AllowX509SANDNS {
+			return "", false, fmt.Errorf("%w: the x509_san_dns client identifier prefix is not allowed", ErrInvalidConfig)
+		}
+	}
+
+	if err = identity.validate(now); err != nil {
+		return "", false, err
+	}
+
+	// HAIP 1.0 Section 7.
+	if identity.Signed() && !slices.Contains(c.RequestObjectSigningAlgs, jose.SignatureAlgorithm(identity.Key.Algorithm)) {
+		return "", false, fmt.Errorf("%w: the signing key algorithm is not a request object signing algorithm", ErrClientIdentity)
+	}
+
+	if clientID, err = identity.ClientID(c.ResponseURI); err != nil {
+		return "", false, err
+	}
+
+	return clientID, identity.Signed(), nil
+}
+
+// isHTTPSURL reports whether value is an absolute https URL with a host and without userinfo or a fragment.
+func isHTTPSURL(value string) bool {
+	parsed, err := url.Parse(value)
+
+	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil && !strings.Contains(value, "#")
+}

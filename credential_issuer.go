@@ -14,6 +14,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/reflection"
 	"authelia.com/provider/oauth2/token/claimspath"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/token/sdjwt"
@@ -156,6 +157,12 @@ type CredentialIssuerConfig struct {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
 	SignedMetadata *CredentialIssuerMetadataSigner
 
+	// KeyAttestations enables key attestations in the 'key_attestation' header of a 'jwt' key proof and as the
+	// 'attestation' proof type. Has no default; nil refuses both.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-D
+	KeyAttestations *CredentialKeyAttestationConfig
+
 	// Strategy issues and validates the 'c_nonce' values. Required when a configuration requires binding; see
 	// compose.NewOpenID4VCIStrategy.
 	Strategy CredentialIssuerStrategy
@@ -172,8 +179,8 @@ type CredentialIssuerConfig struct {
 // CredentialDatasetProvider provides the Credential Dataset of each credential the Credential Endpoint issues.
 type CredentialDatasetProvider interface {
 	// GetCredentialDataset returns the Credential Dataset of the credential at index of the Credential Request,
-	// bound to holderKey, which is nil when the configuration does not require binding. It is called once for each
-	// credential, so each can carry its own status list index and expiry. ErrCredentialIssuancePending, or a
+	// bound to holderKey, which is nil when the configuration does not require binding. The key attestation of
+	// holderKey, if any, is request.GetKeyAttestations()[index]. It is called once for each credential, so each can carry its own status list index and expiry. ErrCredentialIssuancePending, or a
 	// CredentialIssuancePending, defers the whole request; any other error which is not an *RFC6749Error is returned as
 	// ErrCredentialRequestDenied.
 	//
@@ -215,12 +222,15 @@ type CredentialIssuerStrategy interface {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.2
 	ValidateCredentialNonce(ctx context.Context, nonce string) (err error)
 
-	// ValidateCredentialProofs validates the 'jwt' key proofs of a Credential Request for the configuration and the
-	// authenticated client, which is nil when there is none, and returns their holder keys in proof order. It returns
-	// an error wrapping ErrInvalidProof for an invalid proof and ErrInvalidNonce for an invalid 'c_nonce'.
+	// ValidateCredentialProofs validates the key proofs of a Credential Request for the configuration and the
+	// authenticated client, which is nil when there is none, and returns the holder keys with their key attestations.
+	// It returns an error wrapping ErrInvalidProof for an invalid proof or key attestation and ErrInvalidNonce for an
+	// invalid 'c_nonce'. The result has one Attestations entry for each key; when the configuration has
+	// KeyAttestationsRequired every key must have one, or the Credential Request fails with a server error. Keys past
+	// the batch size are dropped.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.4
-	ValidateCredentialProofs(ctx context.Context, client Client, configuration *CredentialConfiguration, proofs []string) (keys []*jose.JSONWebKey, err error)
+	ValidateCredentialProofs(ctx context.Context, client Client, configuration *CredentialConfiguration, proofs *CredentialProofs) (result *CredentialProofResult, err error)
 
 	// NewCredentialOfferHandle returns a new random Credential Offer handle, such as an 'issuer_state' value, a
 	// deferred 'transaction_id' or a 'notification_id', and its signature, which is the only part stored. Every handle
@@ -304,6 +314,19 @@ type CredentialConfiguration struct {
 	// ProofSigningAlgValuesSupported is the algorithms of the 'jwt' key proof. Defaults to ES256 when binding is
 	// required.
 	ProofSigningAlgValuesSupported []jose.SignatureAlgorithm
+
+	// KeyAttestationsRequired requires a key attestation with every key proof and is published as
+	// 'key_attestations_required' on each proof type. Nil does not require one. Requires
+	// CredentialIssuerConfig.KeyAttestations.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+	KeyAttestationsRequired *KeyAttestationRequirement
+
+	// AttestationProofSigningAlgValuesSupported is the algorithms of the 'attestation' proof type. Non-empty enables
+	// the proof type; requires CredentialIssuerConfig.KeyAttestations.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.3
+	AttestationProofSigningAlgValuesSupported []jose.SignatureAlgorithm
 
 	// Display is the display properties of the credential, advertised in 'credential_metadata'.
 	Display []CredentialDisplay
@@ -396,6 +419,7 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 		validateCredentialIssuerEncryption,
 		validateCredentialIssuerSignedMetadata,
 		validateCredentialIssuerDisplay,
+		validateCredentialIssuerKeyAttestations,
 	} {
 		if err = validate(config); err != nil {
 			return err
@@ -437,6 +461,10 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 		scopes[configuration.Scope] = struct{}{}
 
 		if err = validateCredentialConfiguration(configuration); err != nil {
+			return err
+		}
+
+		if err = validateCredentialConfigurationKeyAttestations(config, configuration); err != nil {
 			return err
 		}
 	}
@@ -577,6 +605,46 @@ func validateCredentialConfigurationBinding(configuration *CredentialConfigurati
 	return nil
 }
 
+func validateCredentialIssuerKeyAttestations(config *CredentialIssuerConfig) (err error) {
+	if config.KeyAttestations != nil && reflection.IsNil(config.KeyAttestations.Anchors) {
+		return errorsx.WithStack(ErrServerError.WithDebug("The key attestation configuration has no trust anchors."))
+	}
+
+	return nil
+}
+
+func validateCredentialConfigurationKeyAttestations(config *CredentialIssuerConfig, configuration *CredentialConfiguration) (err error) {
+	if configuration.KeyAttestationsRequired == nil && len(configuration.AttestationProofSigningAlgValuesSupported) == 0 {
+		return nil
+	}
+
+	if config.KeyAttestations == nil {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' uses key attestations but the Credential Issuer has no key attestation configuration.", configuration.ID))
+	}
+
+	// OpenID4VCI 1.0 Section 12.2.4: 'proof_types_supported' is present if and only if binding is required.
+	if !configuration.RequiresBinding() {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' uses key attestations but does not require cryptographic binding.", configuration.ID))
+	}
+
+	// OpenID4VCI 1.0 Appendix D.1.
+	for _, alg := range configuration.AttestationProofSigningAlgValuesSupported {
+		if string(alg) == jwt.JSONWebTokenAlgNone || jwt.IsSignedJWTClientSecretAlgStr(string(alg)) {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the attestation proof signing algorithm '%s' which is not an asymmetric algorithm.", configuration.ID, alg))
+		}
+
+		if !slices.Contains(jwt.SignatureAlgorithms, alg) {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the attestation proof signing algorithm '%s' which is not a supported JWS algorithm.", configuration.ID, alg))
+		}
+	}
+
+	if requirement := configuration.KeyAttestationsRequired; requirement != nil && (slices.Contains(requirement.KeyStorage, "") || slices.Contains(requirement.UserAuthentication, "")) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' key attestation requirement has an empty value.", configuration.ID))
+	}
+
+	return nil
+}
+
 func validateCredentialConfigurationDisplay(configuration *CredentialConfiguration) (err error) {
 	if locale, ok := duplicateLocale(configuration.Display, func(display CredentialDisplay) string { return display.Locale }); ok {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' display has more than one object for the locale '%s'.", configuration.ID, locale))
@@ -704,6 +772,12 @@ func cloneCredentialIssuerConfig(config *CredentialIssuerConfig) *CredentialIssu
 
 	cfg.Display = slices.Clone(cfg.Display)
 	cfg.Encryption = cloneCredentialEncryptionConfig(config.Encryption)
+
+	if config.KeyAttestations != nil {
+		attestations := *config.KeyAttestations
+		cfg.KeyAttestations = &attestations
+	}
+
 	cfg.Configurations = make([]*CredentialConfiguration, len(config.Configurations))
 
 	for i, configuration := range config.Configurations {
@@ -716,6 +790,12 @@ func cloneCredentialIssuerConfig(config *CredentialIssuerConfig) *CredentialIssu
 		c.CredentialSigningAlgValuesSupported = slices.Clone(c.CredentialSigningAlgValuesSupported)
 		c.CryptographicBindingMethodsSupported = slices.Clone(c.CryptographicBindingMethodsSupported)
 		c.ProofSigningAlgValuesSupported = slices.Clone(c.ProofSigningAlgValuesSupported)
+		c.AttestationProofSigningAlgValuesSupported = slices.Clone(c.AttestationProofSigningAlgValuesSupported)
+
+		if requirement := configuration.KeyAttestationsRequired; requirement != nil {
+			c.KeyAttestationsRequired = &KeyAttestationRequirement{KeyStorage: slices.Clone(requirement.KeyStorage), UserAuthentication: slices.Clone(requirement.UserAuthentication)}
+		}
+
 		c.Display = slices.Clone(c.Display)
 		c.Claims = slices.Clone(c.Claims)
 

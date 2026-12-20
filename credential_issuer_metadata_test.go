@@ -203,6 +203,58 @@ func TestNewCredentialIssuerMetadata(t *testing.T) {
 	})
 }
 
+func TestNewCredentialIssuerMetadata_KeyAttestations(t *testing.T) {
+	proofTypes := func(t *testing.T, mutate func(config *CredentialIssuerConfig)) string {
+		config := testCredentialIssuerConfig()
+		config.KeyAttestations = &CredentialKeyAttestationConfig{Anchors: &testMetadataAnchors{}}
+
+		mutate(config)
+
+		provider := &Fosite{Config: &Config{Issuer: testCredentialIssuer, CredentialIssuer: config}}
+
+		metadata, err := provider.NewCredentialIssuerMetadata(t.Context())
+
+		require.NoError(t, ErrorToDebugRFC6749Error(err))
+
+		data, err := json.Marshal(metadata.CredentialConfigurationsSupported["IdentityCredential"].ProofTypesSupported)
+
+		require.NoError(t, err)
+
+		return string(data)
+	}
+
+	t.Run("ShouldPublishTheRequirementOnTheJWTProofType", func(t *testing.T) {
+		actual := proofTypes(t, func(config *CredentialIssuerConfig) {
+			config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{KeyStorage: []string{"iso_18045_moderate"}, UserAuthentication: []string{"iso_18045_moderate"}}
+		})
+
+		assert.JSONEq(t, `{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{"key_storage":["iso_18045_moderate"],"user_authentication":["iso_18045_moderate"]}}}`, actual)
+	})
+
+	t.Run("ShouldPublishAnEmptyRequirement", func(t *testing.T) {
+		actual := proofTypes(t, func(config *CredentialIssuerConfig) {
+			config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{}
+		})
+
+		assert.JSONEq(t, `{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{}}}`, actual)
+	})
+
+	t.Run("ShouldPublishTheAttestationProofType", func(t *testing.T) {
+		actual := proofTypes(t, func(config *CredentialIssuerConfig) {
+			config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{KeyStorage: []string{"iso_18045_high"}}
+			config.Configurations[0].AttestationProofSigningAlgValuesSupported = []jose.SignatureAlgorithm{jose.ES384}
+		})
+
+		assert.JSONEq(t, `{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{"key_storage":["iso_18045_high"]}},"attestation":{"proof_signing_alg_values_supported":["ES384"],"key_attestations_required":{"key_storage":["iso_18045_high"]}}}`, actual)
+	})
+
+	t.Run("ShouldNotChangeTheOutputWithoutEither", func(t *testing.T) {
+		actual := proofTypes(t, func(config *CredentialIssuerConfig) {})
+
+		assert.Equal(t, `{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}`, actual)
+	})
+}
+
 func TestWriteCredentialIssuerMetadata(t *testing.T) {
 	provider := &Fosite{Config: &Config{Issuer: testCredentialIssuer, CredentialIssuer: testCredentialIssuerConfig()}}
 

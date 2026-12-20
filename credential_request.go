@@ -32,6 +32,10 @@ type CredentialRequester interface {
 	// GetHolderKeys returns the validated public keys of the key proofs, in proof order, or nil when the
 	// configuration does not require binding.
 	GetHolderKeys() (keys []*jose.JSONWebKey)
+
+	// GetKeyAttestations returns the key attestation of each holder key, with the length of GetHolderKeys: the entry
+	// at an index is nil when that key is not attested.
+	GetKeyAttestations() (attestations []*KeyAttestation)
 }
 
 // CredentialRequest is the default CredentialRequester.
@@ -42,6 +46,7 @@ type CredentialRequest struct {
 	CredentialIdentifier string
 	RequestedClaims      []any
 	HolderKeys           []*jose.JSONWebKey
+	KeyAttestations      []*KeyAttestation
 	ResponseEncryption   *CredentialResponseEncryption
 }
 
@@ -68,6 +73,11 @@ func (r *CredentialRequest) GetRequestedClaims() (claims []any) { return r.Reque
 
 // GetHolderKeys implements CredentialRequester.
 func (r *CredentialRequest) GetHolderKeys() (keys []*jose.JSONWebKey) { return r.HolderKeys }
+
+// GetKeyAttestations implements CredentialRequester.
+func (r *CredentialRequest) GetKeyAttestations() (attestations []*KeyAttestation) {
+	return r.KeyAttestations
+}
 
 // GetResponseEncryption implements CredentialResponseEncryptionRequester.
 func (r *CredentialRequest) GetResponseEncryption() (encryption *CredentialResponseEncryption) {

@@ -12,6 +12,10 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/openid4vp/dcql"
+	"authelia.com/provider/oauth2/token/sdjwt"
+	"authelia.com/provider/oauth2/token/sdjwtvc"
+	"authelia.com/provider/oauth2/token/x5c"
 )
 
 const (
@@ -113,6 +117,11 @@ const (
 	parameterWalletMetadata   = "wallet_metadata"
 	parameterWalletNonce      = "wallet_nonce"
 
+	claimConfirmation = "cnf"
+	claimNonce        = "nonce"
+	compactJWSParts   = 3
+	reasonUnknown     = "openid4vp presentation failed validation"
+
 	headerX5C          = "x5c"
 	headerCacheControl = "Cache-Control"
 	headerContentType  = "Content-Type"
@@ -127,6 +136,22 @@ var (
 
 	// responseEncryptionValues are the JWE enc values of the response, always both. HAIP 1.0 Section 5.
 	responseEncryptionValues = []string{string(jose.A128GCM), string(jose.A256GCM)}
+
+	// discardReasons are the sentinels whose text makes up Discarded.Reason, so that no presentation content is kept.
+	discardReasons = []error{
+		ErrPresentationTooLarge, ErrUnboundPresentation, ErrPolicy,
+		sdjwtvc.ErrType, sdjwtvc.ErrMissingVCT, sdjwtvc.ErrInvalidAKAVCTs, sdjwtvc.ErrDisclosedProtectedClaim,
+		sdjwtvc.ErrReservedClaim, sdjwtvc.ErrIssuerKey, sdjwtvc.ErrIssuerBinding, sdjwtvc.ErrStatus,
+		sdjwtvc.ErrHolderBinding,
+		sdjwt.ErrMalformed, sdjwt.ErrInvalidDisclosure, sdjwt.ErrDuplicateDigest, sdjwt.ErrUnreferencedDisclosure,
+		sdjwt.ErrClaimNameConflict, sdjwt.ErrReservedClaimName, sdjwt.ErrHashAlgorithm, sdjwt.ErrSignature,
+		sdjwt.ErrIssuerKey, sdjwt.ErrType, sdjwt.ErrClaimsInvalid, sdjwt.ErrRequiredClaim, sdjwt.ErrKeyBindingRequired,
+		sdjwt.ErrKeyBindingUnexpected, sdjwt.ErrKeyBindingInvalid, sdjwt.ErrHolderKey,
+		x5c.ErrMissingChain, x5c.ErrMalformedChain, x5c.ErrNoAnchors, x5c.ErrChainInvalid, x5c.ErrChainOrder,
+		x5c.ErrAnchorInChain, x5c.ErrSelfSignedLeaf, x5c.ErrKeyUsage, x5c.ErrRevoked,
+		dcql.ErrInvalidQuery, dcql.ErrFormatMismatch, dcql.ErrTypeMismatch, dcql.ErrAuthorityMismatch,
+		dcql.ErrClaimMissing, dcql.ErrClaimValueMismatch, dcql.ErrClaimSetsUnsatisfied, dcql.ErrHolderBindingRequired,
+	}
 
 	// forbiddenWalletSchemes are schemes a browser would execute or read locally instead of handing to a Wallet.
 	forbiddenWalletSchemes = []string{"javascript", "data", "vbscript", "file"}
@@ -160,6 +185,25 @@ var (
 	// ErrWalletCapabilities is returned by HandleRequestObject when the posted wallet_metadata rules out the request.
 	// OpenID4VP 1.0 Section 5.10.
 	ErrWalletCapabilities = errors.New("openid4vp wallet capabilities do not support the request")
+
+	// ErrVPTokenFormat rejects a VP Token which is not a JSON object of non-empty arrays of strings keyed by Credential
+	// Query ids, holds more than one presentation for a Credential Query without multiple, or exceeds
+	// Config.MaxPresentations. OpenID4VP 1.0 Section 8.1 and Section 8.6 step 1.
+	ErrVPTokenFormat = errors.New("openid4vp vp token is malformed")
+
+	// ErrNonceMismatch rejects a response in which a Key Binding JWT carries a nonce other than the transaction's.
+	// OpenID4VP 1.0 Section 14.1.2.
+	ErrNonceMismatch = errors.New("openid4vp presentation is not bound to the transaction nonce")
+
+	// ErrPresentationTooLarge discards a presentation longer than Config.MaxPresentationBytes.
+	ErrPresentationTooLarge = errors.New("openid4vp presentation exceeds the size limit")
+
+	// ErrUnboundPresentation discards a presentation of a credential carrying cnf without a Key Binding JWT. HAIP 1.0
+	// Section 6.1.1.1.
+	ErrUnboundPresentation = errors.New("openid4vp presentation of a holder-bound credential has no key binding")
+
+	// ErrPolicy discards a presentation the PresentationPolicy refused. OpenID4VP 1.0 Section 8.6 step 2.e.
+	ErrPolicy = errors.New("openid4vp presentation was refused by the presentation policy")
 
 	// ErrResponseCode is returned when the response code of a same-device transaction is missing or wrong. OpenID4VP
 	// 1.0 Section 8.2.

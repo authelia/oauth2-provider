@@ -12,8 +12,12 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"math/big"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,4 +213,145 @@ func newTestCertificate(t *testing.T, key crypto.Signer, options testCertificate
 	require.NoError(t, err)
 
 	return certificate
+}
+
+type failingStore struct {
+	openid4vp.Storage
+
+	lookup    error
+	set       error
+	get       error
+	getStatus openid4vp.Status
+}
+
+func (s *failingStore) GetVPTransaction(ctx context.Context, idSignature string) (*openid4vp.Transaction, error) {
+	if s.get != nil {
+		return nil, s.get
+	}
+
+	record, err := s.Storage.GetVPTransaction(ctx, idSignature)
+	if err == nil && s.getStatus != "" {
+		record.Status = s.getStatus
+	}
+
+	return record, err
+}
+
+func (s *failingStore) GetVPTransactionByRequestHandle(ctx context.Context, handle string) (*openid4vp.Transaction, error) {
+	if s.lookup != nil {
+		return nil, s.lookup
+	}
+
+	return s.Storage.GetVPTransactionByRequestHandle(ctx, handle)
+}
+
+func (s *failingStore) SetVPTransactionRequested(ctx context.Context, idSignature, walletNonce string, at time.Time) error {
+	if s.set != nil {
+		return s.set
+	}
+
+	return s.Storage.SetVPTransactionRequested(ctx, idSignature, walletNonce, at)
+}
+
+type offsetClock struct {
+	offset time.Duration
+}
+
+func (c offsetClock) Now() time.Time {
+	return testNow.Add(c.offset)
+}
+
+func (c offsetClock) NowUTC() time.Time {
+	return testNow.Add(c.offset)
+}
+
+func (c offsetClock) GetClock(_ context.Context) clock.Clock {
+	return c
+}
+
+type requestFixture struct {
+	PKI              *testPKI
+	Identity         *openid4vp.ClientIdentity
+	Verifier         *openid4vp.Verifier
+	IDSignature      string
+	Handle           string
+	OriginalHandle   string
+	AuthorizationURI string
+	LastErr          error
+}
+
+func newRequestFixture(t *testing.T, store openid4vp.Storage, mutateConfig func(config *openid4vp.Config), mutateParams func(params *openid4vp.TransactionParams)) *requestFixture {
+	t.Helper()
+
+	pki := newTestPKI(t)
+	identity := pki.Identity(openid4vp.PrefixX509Hash)
+	config := newTestConfig(identity)
+	params := newTestParams()
+
+	if mutateParams != nil {
+		mutateParams(params)
+	}
+
+	if mutateConfig != nil {
+		mutateConfig(&config)
+	}
+
+	verifier := &openid4vp.Verifier{Config: config, Store: store}
+
+	handle, err := verifier.NewTransaction(t.Context(), params)
+	require.NoError(t, err)
+
+	record, err := store.GetVPTransaction(t.Context(), openid4vp.Signature(handle.TransactionID))
+	require.NoError(t, err)
+
+	return &requestFixture{
+		PKI:              pki,
+		Identity:         identity,
+		Verifier:         verifier,
+		IDSignature:      record.IDSignature,
+		Handle:           record.RequestHandle,
+		OriginalHandle:   record.RequestHandle,
+		AuthorizationURI: handle.AuthorizationURI,
+	}
+}
+
+func (f *requestFixture) Fetch(t *testing.T, method, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	request := httptest.NewRequestWithContext(t.Context(), method, "https://rp.example/request/"+f.Handle, strings.NewReader(body))
+
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+
+	recorder := httptest.NewRecorder()
+
+	f.LastErr = f.Verifier.HandleRequestObject(recorder, request)
+
+	return recorder
+}
+
+func (f *requestFixture) Decode(t *testing.T, token string) (header, claims map[string]any) {
+	t.Helper()
+
+	signature, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.ES256})
+	require.NoError(t, err)
+
+	payload, err := signature.Verify(f.PKI.LeafKey.Public())
+	require.NoError(t, err)
+
+	segments := strings.Split(token, ".")
+	require.Len(t, segments, 3)
+
+	rawHeader, err := base64.RawURLEncoding.DecodeString(segments[0])
+	require.NoError(t, err)
+
+	require.NoError(t, json.Unmarshal(rawHeader, &header))
+
+	decoder := json.NewDecoder(strings.NewReader(string(payload)))
+	decoder.UseNumber()
+
+	require.NoError(t, decoder.Decode(&claims))
+
+	return header, claims
 }

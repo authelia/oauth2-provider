@@ -34,8 +34,9 @@ type ClientIdentity struct {
 	// Prefix is the Client Identifier Prefix: PrefixX509Hash, PrefixX509SANDNS or PrefixRedirectURI.
 	Prefix ClientIDPrefix
 
-	// Key is the private key which signs the Request Object, matching the public key of the leaf certificate. It is
-	// unused, and may be nil, only for PrefixRedirectURI.
+	// Key is the private key which signs the Request Object, matching the public key of the leaf certificate. Its
+	// Algorithm is the signing algorithm and must be one of Config.RequestObjectSigningAlgs; its KeyID, when set, is
+	// sent as kid. It is unused, and may be nil, only for PrefixRedirectURI.
 	Key *jose.JSONWebKey
 
 	// Chain is the certificate chain sent in the x5c header, leaf first, without the trust anchor (HAIP 1.0 Section 5).

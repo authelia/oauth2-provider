@@ -127,3 +127,45 @@ func TestCarrySessionBindingGrantManagementAsOneState(t *testing.T) {
 		assert.Equal(t, &oauth2.DefaultSession{Subject: "alice"}, session)
 	})
 }
+
+func TestCarrySessionBindingClientAttestation(t *testing.T) {
+	for _, store := range []struct {
+		name  string
+		store interface {
+			CreateAccessTokenSession(ctx context.Context, signature string, request oauth2.Requester) (err error)
+			GetAccessTokenSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error)
+		}
+	}{
+		{name: "MemoryStore", store: storage.NewMemoryStore()},
+		{name: "HydratingMemoryStore", store: storage.NewHydratingMemoryStore()},
+	} {
+		t.Run(store.name, func(t *testing.T) {
+			request := oauth2.NewRequest()
+			request.ID = "request-1"
+			request.Client = &oauth2.DefaultClient{ID: "client-1"}
+			request.Session = &oauth2.DefaultSession{Subject: "alice", ClientAttestationJWKThumbprint: "jkt-1"}
+
+			require.NoError(t, store.store.CreateAccessTokenSession(t.Context(), "signature", request))
+
+			restored, err := store.store.GetAccessTokenSession(t.Context(), "signature", &oauth2.DefaultSession{})
+			require.NoError(t, err)
+
+			session := &oauth2.DefaultSession{Subject: "alice"}
+
+			require.NoError(t, oauth2.ValidateSessionBindingCarryForTest(restored.GetSession(), session))
+
+			oauth2.CarrySessionBindingForTest(restored.GetSession(), session)
+
+			assert.Equal(t, "jkt-1", session.GetClientAttestationJWKThumbprint())
+
+			err = oauth2.ValidateSessionBindingCarryForTest(restored.GetSession(), &carrySessionBindingPlainSession{Session: &oauth2.DefaultSession{}})
+
+			require.Error(t, err)
+			assert.Equal(t, "server_error", oauth2.ErrorToRFC6749Error(err).ErrorField)
+		})
+	}
+}
+
+type carrySessionBindingPlainSession struct {
+	oauth2.Session
+}

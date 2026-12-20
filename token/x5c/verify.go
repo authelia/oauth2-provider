@@ -90,8 +90,8 @@ func trustAnchors(ctx context.Context, policy *Policy) (anchors []*x509.Certific
 		return nil, ErrNoAnchors
 	}
 
-	if anchors, err = policy.Anchors.GetTrustAnchors(ctx, &AnchorRequest{Purpose: policy.Purpose, CredentialType: policy.CredentialType}); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNoAnchors, err)
+	if anchors, err = policy.Anchors.GetTrustAnchors(ctx, &AnchorRequest{Purpose: policy.Purpose, CredentialType: policy.CredentialType, Subject: policy.Subject}); err != nil {
+		return nil, fmt.Errorf("%w: %w: %w", ErrNoAnchors, ErrAnchorProvider, err)
 	}
 
 	if len(anchors) == 0 {

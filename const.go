@@ -225,6 +225,29 @@ const (
 )
 
 const (
+	defaultClientAttestationPoPMaxAge         = 5 * time.Minute
+	defaultClientAttestationChallengeLifespan = 5 * time.Minute
+
+	// clientAttestationHeaderMaxLength limits each attestation header value; neither draft sets a limit.
+	clientAttestationHeaderMaxLength = 16384
+
+	clientAttestationChallengeKeyInfo      = "authelia.com/provider/oauth2 client attestation challenge"
+	clientAttestationChallengeVersion      = byte(1)
+	clientAttestationChallengeTimeLength   = 8
+	clientAttestationChallengeLength       = 1 + clientAttestationChallengeTimeLength + 32
+	clientAttestationChallengeKeyLength    = 32
+	clientAttestationChallengeSecretLength = 32
+
+	claimClientAttestationStatus     = "status"
+	claimClientAttestationStatusList = "status_list"
+	claimClientAttestationWalletName = "wallet_name"
+	claimClientAttestationWalletLink = "wallet_link"
+	claimClientAttestationChallenge  = "challenge"
+
+	clientAttestationChallengeResponseMember = "attestation_challenge"
+)
+
+const (
 	// RequestContextKey is the context key for the [http.Request].
 	RequestContextKey = ContextKey("request")
 	// AccessRequestContextKey is the context key for the AccessRequester.
@@ -241,6 +264,8 @@ const (
 	DPoPProofContextKey = ContextKey("dpopProof")
 	// DPoPProofClientContextKey is the context key for the Client a DPoP proof is validated for.
 	DPoPProofClientContextKey = ContextKey("dpopProofClient")
+	// ClientAttestationContextKey is the context key for the ClientAttestationHolder.
+	ClientAttestationContextKey = ContextKey("clientAttestation")
 	// SkipStatelessIntrospectionContextKey is the context key which, when set to true, makes the stateless JWT Profile
 	// access token introspector decline every token so it is resolved from storage instead.
 	SkipStatelessIntrospectionContextKey = ContextKey("skipStatelessIntrospection")
@@ -336,6 +361,8 @@ const (
 
 	errInvalidDPoPProofName            = "invalid_dpop_proof"
 	errUseDPoPNonceName                = "use_dpop_nonce"
+	errUseAttestationChallengeName     = "use_attestation_challenge"
+	errUseFreshAttestationName         = "use_fresh_attestation"
 	errInvalidNonceName                = "invalid_nonce"
 	errInvalidProofName                = "invalid_proof"
 	errInvalidCredentialRequestName    = "invalid_credential_request" //nolint:gosec // G101: error code, not a credential.
@@ -1427,6 +1454,27 @@ var (
 		HintField:        "Retry the request including a 'nonce' claim in the DPoP proof using the value from the most recent 'DPoP-Nonce' response header.",
 		CodeField:        http.StatusBadRequest,
 	}
+	// ErrUseAttestationChallenge is returned when the Client Attestation PoP JWT does not carry an expected
+	// server-provided challenge (the 'use_attestation_challenge' error). The written response carries a fresh
+	// challenge in the OAuth-Client-Attestation-Challenge header.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-attestation-based-client-auth-12#section-7.4
+	ErrUseAttestationChallenge = &RFC6749Error{
+		ErrorField:       errUseAttestationChallengeName,
+		DescriptionField: "Authorization server requires a fresh challenge in the client attestation proof of possession.",
+		HintField:        "Retry the request including a 'challenge' claim in the client attestation proof of possession using the value from the 'OAuth-Client-Attestation-Challenge' response header.",
+		CodeField:        http.StatusBadRequest,
+	}
+	// ErrUseFreshAttestation is returned when the Client Attestation JWT is not fresh enough (the
+	// 'use_fresh_attestation' error).
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-attestation-based-client-auth-12#section-7.4
+	ErrUseFreshAttestation = &RFC6749Error{
+		ErrorField:       errUseFreshAttestationName,
+		DescriptionField: "The client attestation is not fresh enough.",
+		HintField:        "Retry the request with a newly issued client attestation.",
+		CodeField:        http.StatusBadRequest,
+	}
 	// ErrInvalidNonce is returned when a key proof in a Credential Request has an invalid 'c_nonce' (the
 	// 'invalid_nonce' error).
 	//
@@ -1883,6 +1931,13 @@ var revocationResponseErrors = map[string]*RFC6749Error{
 	errUnsupportedTokenTypeName:   ErrUnsupportedTokenType,
 	errTemporarilyUnavailableName: ErrTemporarilyUnavailable,
 	errTooManyRequestsName:        ErrTooManyRequests,
+}
+
+// clientAttestationResponseErrors are the client authentication errors of Attestation-Based Client Authentication
+// draft 12 Section 7.4 answered as they are at every endpoint which authenticates clients.
+var clientAttestationResponseErrors = map[string]*RFC6749Error{
+	errUseAttestationChallengeName: ErrUseAttestationChallenge,
+	errUseFreshAttestationName:     ErrUseFreshAttestation,
 }
 
 // DefaultCheckSessionIFrameTemplate is the HTML template of the OpenID Connect Session Management 1.0 OP iframe

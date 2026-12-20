@@ -174,6 +174,7 @@ func (f *Fosite) newOAuth2AuthorizationServerMetadata(ctx context.Context, capab
 	metadata.RFC9207AuthorizationServerIssuerIdentificationMetadata = f.rfc9207Metadata(ctx)
 	metadata.RFC9396RichAuthorizationRequestsMetadata = f.rfc9396Metadata(ctx)
 	metadata.RFC9449DPoPMetadata = f.rfc9449Metadata(ctx)
+	metadata.DraftAttestationBasedClientAuthMetadata = f.attestationBasedClientAuthMetadata(ctx)
 	metadata.RFC9701JWTIntrospectionResponseMetadata = f.rfc9701Metadata(ctx)
 	metadata.RFC9728ProtectedResourceMetadata = f.rfc9728Metadata(ctx)
 	metadata.OpenIDConnectJARMMetadata = f.jarmMetadata(ctx)
@@ -652,6 +653,26 @@ func (f *Fosite) rfc9449Metadata(ctx context.Context) *RFC9449DPoPMetadata {
 	return &RFC9449DPoPMetadata{
 		DPoPSigningAlgValuesSupported: slices.Clone(f.Config.GetDPoPAllowedJWSAlgorithms(ctx)),
 	}
+}
+
+// attestationBasedClientAuthMetadata advertises the algorithms a security profile permits and the challenge endpoint.
+// The DPoP combined mode is never supported, so 'client_attestation_pop_methods_supported' is omitted. Draft 12
+// Section 10.1.
+func (f *Fosite) attestationBasedClientAuthMetadata(ctx context.Context) *DraftAttestationBasedClientAuthMetadata {
+	config := getClientAttestationConfig(ctx, f.Config)
+	if config == nil {
+		return nil
+	}
+
+	return &DraftAttestationBasedClientAuthMetadata{
+		ChallengeEndpoint:                             config.ChallengeEndpoint,
+		ClientAttestationSigningAlgValuesSupported:    f.attestationSigningAlgValues(ctx, config.getSigningAlgs()),
+		ClientAttestationPoPSigningAlgValuesSupported: f.attestationSigningAlgValues(ctx, config.getPoPSigningAlgs()),
+	}
+}
+
+func (f *Fosite) attestationSigningAlgValues(ctx context.Context, algs []jose.SignatureAlgorithm) []string {
+	return (&DefaultClientAuthenticationStrategy{Config: f.Config}).clientAttestationSigningAlgValues(ctx, nil, algs)
 }
 
 func (f *Fosite) rfc9701Metadata(ctx context.Context) *RFC9701JWTIntrospectionResponseMetadata {

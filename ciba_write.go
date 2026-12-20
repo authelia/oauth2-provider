@@ -64,6 +64,8 @@ func (f *Fosite) WriteBackChannelAuthenticationError(ctx context.Context, rw htt
 
 	rfc = withClientAuthenticationStatus(rw, rfc)
 
+	setClientAttestationChallengeHeader(rw, rfc)
+
 	rfc = rfc.WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx))
 
 	data, merr := marshalSanitizedErrorJSON(rfc)

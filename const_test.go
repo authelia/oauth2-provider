@@ -7,6 +7,7 @@ package oauth2_test
 import (
 	"errors"
 	"flag"
+	"time"
 
 	. "authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/gen"
@@ -69,6 +70,14 @@ const (
 	testRARHintClientCredentials    = "The 'authorization_details' parameter is not supported for grant type 'client_credentials'."
 )
 
+const (
+	attestationTestIssuer         = "https://as.example"
+	attestationTestClientID       = "https://wallet.example"
+	attestationTestOtherClientID  = "https://other-wallet.example"
+	attestationTestSecretClientID = "https://secret-client.example"
+	attestationTestMTLSClientID   = "https://mtls-client.example"
+)
+
 const testPBES2RequestObjectSecret = "foobarfoobarfoobarfoobarfoobarfoobar"
 
 const bclTestIssuer = "https://op.example/"
@@ -78,6 +87,8 @@ const introspectionCredentialURL = "https://as.example.com/introspect"
 const testClientSecretKeyIDSecret = "foobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoobarfoob"
 
 const logoutTestIssuer = "https://issuer.example/"
+
+var attestationTestNow = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 
 var bclTestKey = gen.MustRSAKey()
 

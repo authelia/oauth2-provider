@@ -27,6 +27,10 @@ const (
 
 const (
 	headerX5C = "x5c"
+	headerTyp = "typ"
+
+	// compactSegments is the number of segments of a JWS in the compact serialization. RFC 7515 Section 7.1.
+	compactSegments = 3
 
 	// maxChainLength matches the certificate chain limit of the jose module.
 	maxChainLength = 10
@@ -42,6 +46,9 @@ var (
 
 	// ErrNoAnchors is returned when no trust anchor is configured for the purpose.
 	ErrNoAnchors = errors.New("x5c certificate chain has no trust anchors configured")
+
+	// ErrAnchorProvider is returned, with ErrNoAnchors, when the TrustAnchorProvider returns an error.
+	ErrAnchorProvider = errors.New("x5c trust anchor provider failed")
 
 	// ErrChainInvalid is returned when certification path validation fails. RFC 5280 Section 6.1.
 	ErrChainInvalid = errors.New("x5c certificate chain is invalid")
@@ -62,4 +69,14 @@ var (
 
 	// ErrRevoked is returned when the revocation checker rejects the chain. RFC 5280 Section 6.1.3.
 	ErrRevoked = errors.New("x5c certificate chain failed the revocation check")
+
+	// ErrType is returned when the 'typ' header parameter of a JWS is not the required type. RFC 8725 Section 3.11.
+	ErrType = errors.New("jws type is not the required type")
+
+	// ErrAlgorithm is returned when the 'alg' header parameter of a JWS is not a permitted asymmetric algorithm. RFC
+	// 8725 Section 3.1.
+	ErrAlgorithm = errors.New("jws algorithm is not permitted")
+
+	// ErrSignature is returned when the signature of a JWS does not verify. RFC 7515 Section 5.2.
+	ErrSignature = errors.New("jws signature is invalid")
 )

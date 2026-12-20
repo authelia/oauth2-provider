@@ -13,4 +13,5 @@ const (
 	ClientAuthMethodNone                    = valueNone
 	ClientAuthMethodTLSClientAuth           = "tls_client_auth"
 	ClientAuthMethodSelfSignedTLSClientAuth = "self_signed_tls_client_auth"
+	ClientAuthMethodAttestJWTClientAuth     = "attest_jwt_client_auth"
 )

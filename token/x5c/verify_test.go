@@ -197,6 +197,18 @@ func TestVerifyAnchorRequest(t *testing.T) {
 	assert.Equal(t, Purpose("verifier_client_id"), PurposeVerifierClientID)
 }
 
+func TestVerify_Subject(t *testing.T) {
+	pki := newTestPKI(t)
+
+	anchors := &testAnchors{anchors: []*x509.Certificate{pki.root}}
+
+	_, err := Verify(t.Context(), []*x509.Certificate{pki.leaf, pki.intermediate}, &Policy{Anchors: anchors, Purpose: PurposeWalletAttestation, Subject: "https://wallet.example"})
+
+	require.NoError(t, err)
+	require.Len(t, anchors.requests, 1)
+	assert.Equal(t, &AnchorRequest{Purpose: PurposeWalletAttestation, Subject: "https://wallet.example"}, anchors.requests[0])
+}
+
 func TestVerify_NilCertificate(t *testing.T) {
 	pki := newTestPKI(t)
 

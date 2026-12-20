@@ -163,6 +163,7 @@ func TestDefaultSessionClone(t *testing.T) {
 				Subject:                              "peter",
 				JWKThumbprint:                        "jkt",
 				ClientCertificateThumbprint:          "x5t",
+				ClientAttestationJWKThumbprint:       "attestation-jkt",
 				PublicKeyJWK:                         []byte(`{"kty":"EC"}`),
 				RequestedJWKThumbprint:               "requested-jkt",
 				KeyBindingGranted:                    true,

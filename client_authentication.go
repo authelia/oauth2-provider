@@ -90,12 +90,17 @@ func (f *Fosite) checkEndpointAuthMethod(ctx context.Context, client Client, met
 
 // clientAuthenticationEndpointError answers an error authenticating the client at the introspection, pushed
 // authorization request, device authorization and backchannel authentication endpoints as RFC 6749 Section 5.2 does. An 'invalid_client' or 'invalid_request' error is answered as it is, and so
-// is a failure of the server, with an error which is not an RFC6749Error answered as 'server_error'. Any other error is
+// are the 'use_attestation_challenge' and 'use_fresh_attestation' errors and a failure of the server, with an error which is not an RFC6749Error answered as 'server_error'. Any other error is
 // answered as 'invalid_client', with a 'WWW-Authenticate' challenge when the client used the Authorization header.
 //
 // See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
 func (f *Fosite) clientAuthenticationEndpointError(ctx context.Context, r *http.Request, err error) error {
 	if errors.Is(err, ErrInvalidClient) {
+		return err
+	}
+
+	// Attestation-Based Client Authentication draft 12 Section 7.4.
+	if rfc, ok := AsRFC6749Error(err); ok && clientAttestationResponseErrors[rfc.ErrorField] != nil {
 		return err
 	}
 

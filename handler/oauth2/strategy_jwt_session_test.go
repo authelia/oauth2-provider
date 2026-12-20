@@ -119,23 +119,24 @@ func TestJWTSessionClone(t *testing.T) {
 						Extra:      map[string]any{"act": map[string]any{"sub": "bob"}},
 						ScopeField: jwt.JWTScopeFieldList,
 					},
-					JWTHeader:                   &jwt.Headers{Extra: map[string]any{"typ": "at+jwt"}},
-					ExpiresAt:                   map[oauth2.TokenType]time.Time{oauth2.AccessToken: now.Add(time.Hour)},
-					Username:                    "alice@example",
-					Subject:                     "alice",
-					JWKThumbprint:               "jkt",
-					ClientCertificateThumbprint: "x5t",
-					RequestedJWKThumbprint:      "requested-jkt",
-					PublicKeyJWK:                []byte(`{"kty":"EC"}`),
-					KeyBindingGranted:           true,
-					ExpiryDeadline:              time.Unix(1700003600, 0).UTC(),
-					RefreshTokenMode:            oauth2.RefreshTokenModeOnline,
-					AccessTokenDigest:           "digest",
-					UserCodeBindingSubject:      "peter",
-					GrantID:                     "grant-1",
-					GrantManagementAction:       oauth2.GrantManagementActionMerge,
-					GrantGeneration:             3,
-					GrantApprovedAt:             time.Unix(1700000000, 0).UTC(),
+					JWTHeader:                      &jwt.Headers{Extra: map[string]any{"typ": "at+jwt"}},
+					ExpiresAt:                      map[oauth2.TokenType]time.Time{oauth2.AccessToken: now.Add(time.Hour)},
+					Username:                       "alice@example",
+					Subject:                        "alice",
+					JWKThumbprint:                  "jkt",
+					ClientCertificateThumbprint:    "x5t",
+					ClientAttestationJWKThumbprint: "attestation-jkt",
+					RequestedJWKThumbprint:         "requested-jkt",
+					PublicKeyJWK:                   []byte(`{"kty":"EC"}`),
+					KeyBindingGranted:              true,
+					ExpiryDeadline:                 time.Unix(1700003600, 0).UTC(),
+					RefreshTokenMode:               oauth2.RefreshTokenModeOnline,
+					AccessTokenDigest:              "digest",
+					UserCodeBindingSubject:         "peter",
+					GrantID:                        "grant-1",
+					GrantManagementAction:          oauth2.GrantManagementActionMerge,
+					GrantGeneration:                3,
+					GrantApprovedAt:                time.Unix(1700000000, 0).UTC(),
 					GrantPermissions: &oauth2.GrantPermissions{
 						Scopes: []oauth2.GrantScope{{Scope: "read", Resource: []string{"https://rs1"}, Audience: []string{"https://rs1"}}},
 						Claims: []string{"email"},
@@ -212,7 +213,7 @@ func TestJWTSessionGetJWTHeader(t *testing.T) {
 }
 
 func TestJWTSessionOmitsEmptyBindingFields(t *testing.T) {
-	bindings := []string{"JWKThumbprint", "ClientCertificateThumbprint", "RequestedJWKThumbprint", "PublicKeyJWK", "KeyBindingGranted"}
+	bindings := []string{"JWKThumbprint", "ClientCertificateThumbprint", "ClientAttestationJWKThumbprint", "RequestedJWKThumbprint", "PublicKeyJWK", "KeyBindingGranted"}
 
 	t.Run("ShouldOmitWhenUnbound", func(t *testing.T) {
 		data, err := json.Marshal(&JWTSession{Subject: "peter"})
@@ -229,11 +230,12 @@ func TestJWTSessionOmitsEmptyBindingFields(t *testing.T) {
 
 	t.Run("ShouldKeepTheFieldNamesWhenBound", func(t *testing.T) {
 		data, err := json.Marshal(&JWTSession{
-			JWKThumbprint:               "jkt",
-			ClientCertificateThumbprint: "x5t",
-			RequestedJWKThumbprint:      "dpop_jkt",
-			PublicKeyJWK:                []byte(`{"kty":"EC"}`),
-			KeyBindingGranted:           true,
+			JWKThumbprint:                  "jkt",
+			ClientCertificateThumbprint:    "x5t",
+			ClientAttestationJWKThumbprint: "attestation-jkt",
+			RequestedJWKThumbprint:         "dpop_jkt",
+			PublicKeyJWK:                   []byte(`{"kty":"EC"}`),
+			KeyBindingGranted:              true,
 		})
 		require.NoError(t, err)
 

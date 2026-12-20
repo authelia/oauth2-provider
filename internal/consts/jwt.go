@@ -92,6 +92,16 @@ const (
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8417.html#section-2.3
 	JSONWebTokenTypeSecurityEventToken = "secevent+jwt"
+
+	// JSONWebTokenTypeClientAttestation represents the JWT type value for a Client Attestation JWT.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-attestation-based-client-auth-12#section-4
+	JSONWebTokenTypeClientAttestation = "oauth-client-attestation+jwt"
+
+	// JSONWebTokenTypeClientAttestationPoP represents the JWT type value for a Client Attestation PoP JWT.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-attestation-based-client-auth-12#section-5.1
+	JSONWebTokenTypeClientAttestationPoP = "oauth-client-attestation-pop+jwt"
 )
 
 const (

@@ -43,6 +43,18 @@ const (
 
 	// HeaderDPoPNonce is the DPoP-Nonce HTTP header from RFC 9449.
 	HeaderDPoPNonce = "DPoP-Nonce"
+
+	// HeaderOAuthClientAttestation is the OAuth-Client-Attestation HTTP header from OAuth 2.0 Attestation-Based
+	// Client Authentication.
+	HeaderOAuthClientAttestation = "OAuth-Client-Attestation"
+
+	// HeaderOAuthClientAttestationPoP is the OAuth-Client-Attestation-PoP HTTP header from OAuth 2.0
+	// Attestation-Based Client Authentication.
+	HeaderOAuthClientAttestationPoP = "OAuth-Client-Attestation-PoP"
+
+	// HeaderOAuthClientAttestationChallenge is the OAuth-Client-Attestation-Challenge HTTP header from OAuth 2.0
+	// Attestation-Based Client Authentication.
+	HeaderOAuthClientAttestationChallenge = "OAuth-Client-Attestation-Challenge"
 )
 
 const (

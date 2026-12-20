@@ -69,5 +69,7 @@ func (f *Fosite) WritePushedAuthorizeError(ctx context.Context, rw http.Response
 
 	rfcerr = withClientAuthenticationStatus(rw, rfcerr)
 
+	setClientAttestationChallengeHeader(rw, rfcerr)
+
 	f.writeJSON(ctx, rw, rfcerr.CodeField, rfcerr)
 }

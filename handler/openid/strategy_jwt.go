@@ -60,6 +60,7 @@ type DefaultSession struct {
 	Subject                              string                         `json:"subject,omitempty"`
 	JWKThumbprint                        string                         `json:"jwk_thumbprint,omitempty"`
 	ClientCertificateThumbprint          string                         `json:"client_certificate_thumbprint,omitempty"`
+	ClientAttestationJWKThumbprint       string                         `json:"client_attestation_jwk_thumbprint,omitempty"`
 	PublicKeyJWK                         []byte                         `json:"public_key_jwk,omitempty"`
 	RequestedJWKThumbprint               string                         `json:"requested_jwk_thumbprint,omitempty"`
 	KeyBindingGranted                    bool                           `json:"key_binding_granted,omitempty"`
@@ -215,6 +216,20 @@ func (s *DefaultSession) GetClientCertificateSHA256Thumbprint() string {
 	}
 
 	return s.ClientCertificateThumbprint
+}
+
+// SetClientAttestationJWKThumbprint implements oauth2.ClientAttestationBoundSession for DefaultSession.
+func (s *DefaultSession) SetClientAttestationJWKThumbprint(jkt string) {
+	s.ClientAttestationJWKThumbprint = jkt
+}
+
+// GetClientAttestationJWKThumbprint implements oauth2.ClientAttestationBoundSession for DefaultSession.
+func (s *DefaultSession) GetClientAttestationJWKThumbprint() (jkt string) {
+	if s == nil {
+		return ""
+	}
+
+	return s.ClientAttestationJWKThumbprint
 }
 
 // SetDPoPPublicKeyJWK implements oauth2.DPoPBoundSession for DefaultSession.
@@ -648,6 +663,7 @@ func (s *DefaultSession) GetGrantApprovedAt() (at time.Time) {
 var (
 	_ oauth2.DPoPBoundSession              = (*DefaultSession)(nil)
 	_ oauth2.MTLSBoundSession              = (*DefaultSession)(nil)
+	_ oauth2.ClientAttestationBoundSession = (*DefaultSession)(nil)
 	_ oauth2.RFC8628UserCodeBindingSession = (*DefaultSession)(nil)
 	_ oauth2.GrantManagementSession        = (*DefaultSession)(nil)
 	_ hoauth2.EncryptedAccessTokenSession  = (*DefaultSession)(nil)

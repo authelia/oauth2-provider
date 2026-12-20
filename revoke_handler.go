@@ -61,7 +61,8 @@ func (f *Fosite) NewRevocationRequest(ctx context.Context, r *http.Request) erro
 // WriteRevocationResponse writes a token revocation response. The outermost RFC6749Error of the error decides the
 // answer. The RFC 6749 Section 5.2 errors, the RFC 7009 Section 2.2.1 unsupported_token_type error,
 // temporarily_unavailable with the status 503, and too_many_requests with the status 429 are answered as they are, the
-// last being for an error raised ahead of the revocation handlers, such as by client authentication. Any other
+// last being for an error raised ahead of the revocation handlers, such as by client authentication, as are the
+// use_attestation_challenge and use_fresh_attestation errors of client authentication. Any other
 // RFC6749Error is answered as invalid_request when its status is below 500 and as server_error otherwise, as is an
 // error which is not an RFC6749Error or has no error name of its own.
 //
@@ -87,6 +88,14 @@ func (f *Fosite) WriteRevocationResponse(ctx context.Context, rw http.ResponseWr
 		answer.challenge = rfc.challenge
 
 		f.writeRevocationResponseError(ctx, rw, withClientAuthenticationStatus(rw, &answer))
+	case clientAttestationResponseErrors[rfc.ErrorField] != nil:
+		// Attestation-Based Client Authentication draft 12 Section 6.1 and Section 7.4.
+		answer := *clientAttestationResponseErrors[rfc.ErrorField]
+		answer.attestationChallenge = rfc.attestationChallenge
+
+		setClientAttestationChallengeHeader(rw, &answer)
+
+		f.writeRevocationResponseError(ctx, rw, &answer)
 	case revocationResponseErrors[rfc.ErrorField] != nil:
 		f.writeRevocationResponseError(ctx, rw, revocationResponseErrors[rfc.ErrorField])
 	case rfc.StatusCode() < http.StatusInternalServerError:

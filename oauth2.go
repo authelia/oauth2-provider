@@ -533,6 +533,14 @@ type Provider interface {
 	// * https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7.2
 	WriteCredentialNonceResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request, response *CredentialNonceResponse)
 
+	// WriteClientAttestationChallengeResponse answers a request to the challenge endpoint of Attestation-Based Client
+	// Authentication with a fresh challenge. It is not found unless the challenge endpoint is configured and accepts
+	// only POST.
+	//
+	// The following specs must be considered in any implementation of this method:
+	// * https://datatracker.ietf.org/doc/html/draft-ietf-oauth-attestation-based-client-auth-12#section-6.3
+	WriteClientAttestationChallengeResponse(ctx context.Context, rw http.ResponseWriter, r *http.Request)
+
 	// WriteCredentialNonceError writes an error response for the Nonce Endpoint as JSON with 'Cache-Control:
 	// no-store'.
 	//

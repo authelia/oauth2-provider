@@ -178,6 +178,54 @@ func TestVerify_KeyBindingNonce(t *testing.T) {
 	}
 }
 
+func TestVerify_KeyBindingAudiences(t *testing.T) {
+	keys := newTestKeys(t)
+
+	now := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	bound := signTestSDJWT(t, keys.issuer, map[string]any{"iss": "https://issuer.example.com", "cnf": map[string]any{"jwk": keys.holderJWK}})
+
+	origins := []string{"origin:https://rp.example", "origin:https://rp.example/"}
+
+	testCases := []struct {
+		name      string
+		aud       any
+		audience  string
+		audiences []string
+		err       error
+	}{
+		{"ShouldPassOrigin", "origin:https://rp.example", "", origins, nil},
+		{"ShouldPassOriginTrailingSlash", "origin:https://rp.example/", "", origins, nil},
+		{"ShouldFailOriginDoubleSlash", "origin:https://rp.example//", "", origins, ErrKeyBindingInvalid},
+		{"ShouldFailOtherOrigin", "origin:https://other.example", "", origins, ErrKeyBindingInvalid},
+		{"ShouldFailArray", []any{"origin:https://rp.example"}, "", origins, ErrKeyBindingInvalid},
+		{"ShouldPassCombinedAudience", "x509_hash:abc", "x509_hash:abc", origins, nil},
+		{"ShouldPassCombinedAudiences", "origin:https://rp.example/", "x509_hash:abc", origins, nil},
+		{"ShouldFailCombinedOther", "x509_hash:def", "x509_hash:abc", origins, ErrKeyBindingInvalid},
+		{"ShouldFailBothEmpty", "", "", nil, ErrKeyBindingInvalid},
+		{"ShouldFailEmptyEntry", "", "", []string{""}, ErrKeyBindingInvalid},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := &KeyBindingPolicy{Audience: tc.audience, Audiences: tc.audiences, Nonce: "n-1"}
+
+			presentation := testKeyBinding(t, keys.holder, nil, bound, map[string]any{"iat": now.Unix(), "aud": tc.aud, "nonce": "n-1"})
+
+			actual, err := Verify(t.Context(), presentation, &VerifyOptions{IssuerKey: keys.issuerKeyFn, KeyBinding: policy, Clock: testClock{now: now}})
+
+			if tc.err != nil {
+				assert.ErrorIs(t, err, tc.err)
+				assert.Nil(t, actual)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.aud, actual.KeyBinding["aud"])
+		})
+	}
+}
+
 func TestHolderKeyFromConfirmation(t *testing.T) {
 	keys := newTestKeys(t)
 

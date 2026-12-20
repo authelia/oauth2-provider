@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,7 +107,7 @@ func HolderKeyFromConfirmation(_ context.Context, payload map[string]any) (key *
 
 // verifyKeyBinding validates the Key Binding JWT of an SD-JWT+KB. RFC 9901 Section 7.3 step 5.
 func verifyKeyBinding(ctx context.Context, sdjwt *SDJWT, payload map[string]any, hashAlgorithm string, policy *KeyBindingPolicy, t time.Time, skew time.Duration) (key *jose.JSONWebKey, claims map[string]any, err error) {
-	if policy.Audience == "" || policy.Nonce == "" {
+	if len(policy.audiences()) == 0 || policy.Nonce == "" {
 		return nil, nil, fmt.Errorf("%w: the policy requires an audience and a nonce", ErrKeyBindingInvalid)
 	}
 
@@ -172,8 +173,8 @@ func validateKeyBindingClaims(sdjwt *SDJWT, claims map[string]any, hashAlgorithm
 		return fmt.Errorf("iat is older than %s", maxAge)
 	}
 
-	if audience, ok := claims[claimAudience].(string); !ok || audience != policy.Audience {
-		return fmt.Errorf("aud is not the single string %q", policy.Audience)
+	if audience, ok := claims[claimAudience].(string); !ok || !slices.Contains(policy.audiences(), audience) {
+		return fmt.Errorf("aud is not a single accepted string")
 	}
 
 	expected, err := Digest(hashAlgorithm, sdjwt.Compact())
@@ -186,4 +187,15 @@ func validateKeyBindingClaims(sdjwt *SDJWT, claims map[string]any, hashAlgorithm
 	}
 
 	return validateTimes(claims, t, skew)
+}
+
+// audiences is the accepted aud set: Audience when not empty, and the non-empty values of Audiences.
+func (p *KeyBindingPolicy) audiences() (values []string) {
+	for _, value := range append([]string{p.Audience}, p.Audiences...) {
+		if value != "" {
+			values = append(values, value)
+		}
+	}
+
+	return values
 }

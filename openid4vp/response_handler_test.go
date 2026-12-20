@@ -573,6 +573,41 @@ func TestHandleResponse_StoreErrors(t *testing.T) {
 	}
 }
 
+func TestHandleResponse_DCAPITransaction(t *testing.T) {
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			fixture := newDCAPIFixture(t, store, nil, nil)
+
+			var data map[string]string
+
+			require.NoError(t, json.Unmarshal(fixture.ValidData(t), &data))
+
+			encrypted, eerr := fixture.PostResponse(t, url.Values{"response": {data["response"]}})
+			walletError, werr := fixture.PostResponse(t, url.Values{"state": {fixture.Transaction.State}, "error": {"access_denied"}})
+
+			pending, perr := fixture.Verifier.Complete(t.Context(), fixture.Handle.TransactionID, "")
+
+			record := fixture.Record(t)
+
+			result, cerr := fixture.Complete(t, fixture.ValidData(t))
+
+			assert.Equal(t, http.StatusBadRequest, encrypted.Code)
+			assert.JSONEq(t, invalidRequestBody, encrypted.Body.String())
+			assert.ErrorIs(t, eerr, openid4vp.ErrResponse)
+			assert.ErrorIs(t, eerr, openid4vp.ErrTransactionNotFound)
+			assert.Equal(t, http.StatusBadRequest, walletError.Code)
+			assert.JSONEq(t, invalidRequestBody, walletError.Body.String())
+			assert.ErrorIs(t, werr, openid4vp.ErrTransactionNotFound)
+			assert.Nil(t, pending)
+			assert.ErrorIs(t, perr, openid4vp.ErrTransactionState)
+			assert.Equal(t, openid4vp.StatusRequested, record.Status)
+			assert.Nil(t, record.Outcome)
+			assert.NoError(t, cerr)
+			assert.Len(t, result.Presentations["pid"], 1)
+		})
+	}
+}
+
 type responseFixture struct {
 	Request     *requestFixture
 	Wallet      *testWallet

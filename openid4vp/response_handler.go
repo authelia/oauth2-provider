@@ -34,9 +34,9 @@ import (
 //
 // A transaction accepts one response, and only once its request was delivered. A refused response which located its
 // transaction is stored as the rejected outcome, so the transaction is consumed and Complete reports the rejection.
-// An accepted response of the same-device flow, including a Wallet error, answers 200 with a redirect_uri which is the
-// transaction's RedirectURI with a fresh response_code query parameter; the cross-device flow answers 200 with an
-// empty object (OpenID4VP 1.0 Section 14.2).
+// A FlowDCAPI transaction is answered as an unknown one and is not consumed. An accepted response of the same-device
+// flow, including a Wallet error, answers 200 with a redirect_uri which is the transaction's RedirectURI with a fresh
+// response_code query parameter; the cross-device flow answers 200 with an empty object (OpenID4VP 1.0 Section 14.2).
 //
 // A refused response answers 400 with {"error":"invalid_request"}, another method 405, a body over
 // Config.MaxResponseBytes 413, another content type 415, and a storage or configuration failure 500 with an empty
@@ -86,6 +86,10 @@ func (v *Verifier) response(w http.ResponseWriter, r *http.Request) (answer *res
 	config := v.Config
 
 	if err = config.Validate(); err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+
+	if err = config.validateRedirect(); err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
 
@@ -163,7 +167,8 @@ func readResponseForm(w http.ResponseWriter, r *http.Request, limit int64) (form
 }
 
 // respondingTransaction locates the transaction by the kid of an encrypted response or the state of an unencrypted
-// one, and refuses one which is expired or does not await a response. OpenID4VP 1.0 Section 8.3 and Section 14.3.2.
+// one, and refuses one which is expired, of FlowDCAPI, or does not await a response. OpenID4VP 1.0 Section 8.3 and
+// Section 14.3.2.
 func (v *Verifier) respondingTransaction(ctx context.Context, form url.Values, now time.Time) (record *Transaction, status int, err error) {
 	var key string
 
@@ -188,7 +193,9 @@ func (v *Verifier) respondingTransaction(ctx context.Context, form url.Values, n
 		return nil, http.StatusInternalServerError, err
 	}
 
-	if !now.Before(record.ExpiresAt) {
+	// A Digital Credentials API response is returned through the browser, never to the Response URI. OpenID4VP 1.0
+	// Appendix A.4.
+	if record.Flow == FlowDCAPI || !now.Before(record.ExpiresAt) {
 		return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, ErrTransactionNotFound)
 	}
 

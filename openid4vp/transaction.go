@@ -25,7 +25,7 @@ import (
 	"authelia.com/provider/oauth2/token/sdjwtvc"
 )
 
-// Flow is the flow of a transaction: FlowSameDevice or FlowCrossDevice.
+// Flow is the flow of a transaction: FlowSameDevice, FlowCrossDevice or FlowDCAPI.
 type Flow string
 
 // Status is the state of a transaction: StatusCreated, StatusRequested or StatusResponded.
@@ -71,10 +71,11 @@ type Transaction struct {
 	// IDSignature is the Signature of the transaction ID; the ID itself is never stored.
 	IDSignature string `json:"id_signature"`
 
-	// RequestHandle is the path segment of the request_uri, empty for an unsigned request.
+	// RequestHandle is the path segment of the request_uri, empty for an unsigned request and for FlowDCAPI.
 	RequestHandle string `json:"request_handle"`
 
-	// State is the state value of the request and the kid of DecryptionKey.
+	// State is the state value of the request and the kid of DecryptionKey. FlowDCAPI sends no state and uses it only
+	// as the kid. OpenID4VP 1.0 Appendix A.2.
 	State string `json:"state"`
 
 	// Nonce is the nonce value of the request.
@@ -83,11 +84,17 @@ type Transaction struct {
 	// WalletNonce is the wallet_nonce received when the Request Object was fetched.
 	WalletNonce string `json:"wallet_nonce"`
 
-	// ClientID is the full Client Identifier of the request.
+	// ClientID is the full Client Identifier of the request, empty for an unsigned FlowDCAPI request.
 	ClientID string `json:"client_id"`
 
 	// Flow is the flow of the transaction.
 	Flow Flow `json:"flow"`
+
+	// Origin is the origin of the page which started a FlowDCAPI transaction, empty for the other flows.
+	Origin string `json:"origin"`
+
+	// Protocol is the Digital Credentials API protocol of a FlowDCAPI transaction, empty for the other flows.
+	Protocol string `json:"protocol"`
 
 	// ResponseMode is the response mode of the request.
 	ResponseMode string `json:"response_mode"`
@@ -98,8 +105,8 @@ type Transaction struct {
 	// Query is the DCQL query of the request.
 	Query *dcql.Query `json:"query"`
 
-	// DecryptionKey is the ephemeral private key of the response encryption; nil for ResponseModeDirectPost and once
-	// a response is stored.
+	// DecryptionKey is the ephemeral private key of the response encryption; nil for ResponseModeDirectPost and
+	// ResponseModeDCAPI, and once a response is stored.
 	DecryptionKey *jose.JSONWebKey `json:"decryption_key"`
 
 	// Status is the state of the transaction.
@@ -111,7 +118,7 @@ type Transaction struct {
 	// ResponseCodeSignature is the Signature of the response code issued with the outcome, empty when none was issued.
 	ResponseCodeSignature string `json:"response_code_signature"`
 
-	// Context is the opaque application data of TransactionParams.
+	// Context is the opaque application data of TransactionParams or DCAPIParams.
 	Context json.RawMessage `json:"context,omitempty"`
 
 	CreatedAt   time.Time `json:"created_at"`
@@ -245,6 +252,10 @@ func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams
 		return nil, err
 	}
 
+	if err = config.validateRedirect(); err != nil {
+		return nil, err
+	}
+
 	if v.Store == nil {
 		return nil, fmt.Errorf("%w: the store is missing", ErrInvalidConfig)
 	}
@@ -278,31 +289,10 @@ func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams
 
 	var id string
 
-	values := []*string{&id, &record.Nonce, &record.State}
-
 	// An unsigned request carries its parameters in the link, so it has no request handle and no Request Object can
 	// be served for it. OpenID4VP 1.0 Section 5.9.3.
-	if signed {
-		values = append(values, &record.RequestHandle)
-	}
-
-	for _, value := range values {
-		if *value, err = randomValue(); err != nil {
-			return nil, err
-		}
-	}
-
-	record.IDSignature = Signature(id)
-
-	// OpenID4VP 1.0 Section 5.1 and Section 8.3, HAIP 1.0 Section 5.
-	if record.ResponseMode == ResponseModeDirectPostJWT {
-		var key *ecdsa.PrivateKey
-
-		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
-			return nil, err
-		}
-
-		record.DecryptionKey = &jose.JSONWebKey{Key: key, KeyID: record.State, Algorithm: keyAlgorithmECDH, Use: keyUseEncryption}
+	if id, err = initializeRecord(record, signed); err != nil {
+		return nil, err
 	}
 
 	if !signed {
@@ -322,21 +312,49 @@ func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams
 	return &TransactionHandle{TransactionID: id, AuthorizationURI: uri, ExpiresAt: record.ExpiresAt}, nil
 }
 
+// initializeRecord sets the random values of a new record, with a request handle when handle is set, its IDSignature,
+// and for an encrypted response mode the ephemeral key, and returns the transaction ID.
+func initializeRecord(record *Transaction, handle bool) (id string, err error) {
+	values := []*string{&id, &record.Nonce, &record.State}
+
+	if handle {
+		values = append(values, &record.RequestHandle)
+	}
+
+	for _, value := range values {
+		if *value, err = randomValue(); err != nil {
+			return "", err
+		}
+	}
+
+	record.IDSignature = Signature(id)
+
+	// OpenID4VP 1.0 Section 5.1, Section 8.3 and Appendix A.2, HAIP 1.0 Section 5.
+	if record.encrypted() {
+		var key *ecdsa.PrivateKey
+
+		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
+			return "", err
+		}
+
+		record.DecryptionKey = &jose.JSONWebKey{Key: key, KeyID: record.State, Algorithm: keyAlgorithmECDH, Use: keyUseEncryption}
+	}
+
+	return id, nil
+}
+
+// encrypted reports whether the response mode of the transaction is encrypted.
+func (t *Transaction) encrypted() bool {
+	return t.ResponseMode == ResponseModeDirectPostJWT || t.ResponseMode == ResponseModeDCAPIJWT
+}
+
 func (c *Config) validateParams(params *TransactionParams) (validated *TransactionParams, err error) {
 	if params == nil {
 		return nil, fmt.Errorf("%w: the parameters are missing", ErrInvalidParams)
 	}
 
-	if params.Query == nil {
-		return nil, fmt.Errorf("%w: the query is missing", ErrInvalidParams)
-	}
-
-	if err = params.Query.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidParams, err)
-	}
-
-	if len(params.Context) != 0 && !json.Valid(params.Context) {
-		return nil, fmt.Errorf("%w: the context is not valid json", ErrInvalidParams)
+	if err = validateQueryContext(params.Query, params.Context); err != nil {
+		return nil, err
 	}
 
 	validated = new(*params)
@@ -358,6 +376,23 @@ func (c *Config) validateParams(params *TransactionParams) (validated *Transacti
 	}
 
 	return validated, nil
+}
+
+// validateQueryContext checks the query and the application context of new transaction parameters.
+func validateQueryContext(query *dcql.Query, appContext json.RawMessage) (err error) {
+	if query == nil {
+		return fmt.Errorf("%w: the query is missing", ErrInvalidParams)
+	}
+
+	if err = query.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidParams, err)
+	}
+
+	if len(appContext) != 0 && !json.Valid(appContext) {
+		return fmt.Errorf("%w: the context is not valid json", ErrInvalidParams)
+	}
+
+	return nil
 }
 
 func (c *Config) validateFlow(params *TransactionParams) (err error) {
@@ -395,15 +430,24 @@ func (c *Config) validateFlow(params *TransactionParams) (err error) {
 	return nil
 }
 
-func (c *Config) clientID(ctx context.Context, now time.Time) (clientID string, signed bool, err error) {
-	var identity *ClientIdentity
-
+// identity fetches the Verifier's Client Identity.
+func (c *Config) identity(ctx context.Context) (identity *ClientIdentity, err error) {
 	if identity, err = c.Identity.GetVerifierIdentity(ctx); err != nil {
-		return "", false, fmt.Errorf("%w: %w", ErrClientIdentity, err)
+		return nil, fmt.Errorf("%w: %w", ErrClientIdentity, err)
 	}
 
 	if identity == nil {
-		return "", false, fmt.Errorf("%w: the client identity is missing", ErrClientIdentity)
+		return nil, fmt.Errorf("%w: the client identity is missing", ErrClientIdentity)
+	}
+
+	return identity, nil
+}
+
+func (c *Config) clientID(ctx context.Context, now time.Time) (clientID string, signed bool, err error) {
+	var identity *ClientIdentity
+
+	if identity, err = c.identity(ctx); err != nil {
+		return "", false, err
 	}
 
 	switch identity.Prefix {
@@ -417,25 +461,30 @@ func (c *Config) clientID(ctx context.Context, now time.Time) (clientID string, 
 		}
 	}
 
-	if err = identity.validate(now); err != nil {
-		return "", false, err
-	}
-
-	// HAIP 1.0 Section 7.
-	if identity.Signed() && !slices.Contains(c.RequestObjectSigningAlgs, jose.SignatureAlgorithm(identity.Key.Algorithm)) {
-		return "", false, fmt.Errorf("%w: the signing key algorithm is not a request object signing algorithm", ErrClientIdentity)
-	}
-
-	if clientID, err = identity.ClientID(c.ResponseURI); err != nil {
+	if clientID, err = c.validatedClientID(identity, now); err != nil {
 		return "", false, err
 	}
 
 	return clientID, identity.Signed(), nil
 }
 
+// validatedClientID validates the identity and returns its Client Identifier.
+func (c *Config) validatedClientID(identity *ClientIdentity, now time.Time) (clientID string, err error) {
+	if err = identity.validate(now); err != nil {
+		return "", err
+	}
+
+	// HAIP 1.0 Section 7.
+	if identity.Signed() && !slices.Contains(c.RequestObjectSigningAlgs, jose.SignatureAlgorithm(identity.Key.Algorithm)) {
+		return "", fmt.Errorf("%w: the signing key algorithm is not a request object signing algorithm", ErrClientIdentity)
+	}
+
+	return identity.ClientID(c.ResponseURI)
+}
+
 // isHTTPSURL reports whether value is an absolute https URL with a host and without userinfo or a fragment.
 func isHTTPSURL(value string) bool {
 	parsed, err := url.Parse(value)
 
-	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil && !strings.Contains(value, "#")
+	return err == nil && parsed.Scheme == schemeHTTPS && parsed.Hostname() != "" && parsed.User == nil && !strings.Contains(value, "#")
 }

@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+var (
+	ErrResponseDecryptionForTest = errResponseDecryption
+	ErrResponseMalformedForTest  = errResponseMalformed
+)
+
 func (i *ClientIdentity) ValidateForTest(now time.Time) error {
 	return i.validate(now)
 }

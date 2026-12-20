@@ -64,6 +64,10 @@ func (v *Verifier) requestObject(w http.ResponseWriter, r *http.Request) (token 
 		return "", http.StatusInternalServerError, err
 	}
 
+	if err = config.validateRedirect(); err != nil {
+		return "", http.StatusInternalServerError, err
+	}
+
 	if v.Store == nil {
 		return "", http.StatusInternalServerError, fmt.Errorf("%w: the store is missing", ErrInvalidConfig)
 	}
@@ -181,6 +185,11 @@ func (v *Verifier) requestableTransaction(ctx context.Context, config *Config, p
 		}
 
 		return nil, http.StatusInternalServerError, err
+	}
+
+	// A Digital Credentials API request has no Request URI. OpenID4VP 1.0 Appendix A.3.
+	if record.Flow == FlowDCAPI {
+		return nil, http.StatusNotFound, ErrTransactionNotFound
 	}
 
 	// OpenID4VP 1.0 Section 5.9.3.

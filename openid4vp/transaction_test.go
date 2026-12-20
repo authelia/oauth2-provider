@@ -23,6 +23,7 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/openid4vp"
 	"authelia.com/provider/oauth2/openid4vp/dcql"
+	"authelia.com/provider/oauth2/storage"
 )
 
 func TestConfig_Validate(t *testing.T) {
@@ -33,14 +34,6 @@ func TestConfig_Validate(t *testing.T) {
 		{"ShouldRejectMissingIdentity", func(config *openid4vp.Config) { config.Identity = nil }},
 		{"ShouldRejectMissingAnchors", func(config *openid4vp.Config) { config.Anchors = nil }},
 		{"ShouldRejectMissingPolicy", func(config *openid4vp.Config) { config.Policy = nil }},
-		{"ShouldRejectEmptyRequestURI", func(config *openid4vp.Config) { config.RequestURI = "" }},
-		{"ShouldRejectHTTPRequestURI", func(config *openid4vp.Config) { config.RequestURI = "http://rp.example/request" }},
-		{"ShouldRejectRequestURIWithFragment", func(config *openid4vp.Config) { config.RequestURI = "https://rp.example/request#frag" }},
-		{"ShouldRejectRelativeRequestURI", func(config *openid4vp.Config) { config.RequestURI = "/request" }},
-		{"ShouldRejectEmptyResponseURI", func(config *openid4vp.Config) { config.ResponseURI = "" }},
-		{"ShouldRejectHTTPResponseURI", func(config *openid4vp.Config) { config.ResponseURI = "http://rp.example/response" }},
-		{"ShouldRejectResponseURIWithFragment", func(config *openid4vp.Config) { config.ResponseURI = "https://rp.example/response#frag" }},
-		{"ShouldRejectResponseURIWithoutHost", func(config *openid4vp.Config) { config.ResponseURI = "https:///response" }},
 		{"ShouldRejectNegativeLifespan", func(config *openid4vp.Config) { config.TransactionLifespan = -time.Minute }},
 		{"ShouldRejectNegativeKeyBindingMaxAge", func(config *openid4vp.Config) { config.KeyBindingMaxAge = -time.Minute }},
 		{"ShouldRejectNegativeMaxResponseBytes", func(config *openid4vp.Config) { config.MaxResponseBytes = -1 }},
@@ -54,8 +47,6 @@ func TestConfig_Validate(t *testing.T) {
 		{"ShouldRejectFileWalletScheme", func(config *openid4vp.Config) { config.WalletScheme = "file:///etc/passwd" }},
 		{"ShouldRejectWalletSchemeWithFragment", func(config *openid4vp.Config) { config.WalletScheme = "https://wallet.example/authorize#x" }},
 		{"ShouldRejectWalletSchemeWithEmptyFragment", func(config *openid4vp.Config) { config.WalletScheme = "haip-vp://#" }},
-		{"ShouldRejectRequestURIWithUserinfo", func(config *openid4vp.Config) { config.RequestURI = "https://user@rp.example/request" }},
-		{"ShouldRejectResponseURIWithUserinfo", func(config *openid4vp.Config) { config.ResponseURI = "https://user:pass@rp.example/response" }},
 	}
 
 	for _, tc := range testCases {
@@ -65,6 +56,39 @@ func TestConfig_Validate(t *testing.T) {
 
 			err := config.Validate()
 
+			assert.ErrorIs(t, err, openid4vp.ErrInvalidConfig)
+		})
+	}
+
+	redirectCases := []struct {
+		name   string
+		mutate func(config *openid4vp.Config)
+	}{
+		{"ShouldRejectEmptyRequestURI", func(config *openid4vp.Config) { config.RequestURI = "" }},
+		{"ShouldRejectHTTPRequestURI", func(config *openid4vp.Config) { config.RequestURI = "http://rp.example/request" }},
+		{"ShouldRejectRequestURIWithFragment", func(config *openid4vp.Config) { config.RequestURI = "https://rp.example/request#frag" }},
+		{"ShouldRejectRelativeRequestURI", func(config *openid4vp.Config) { config.RequestURI = "/request" }},
+		{"ShouldRejectEmptyResponseURI", func(config *openid4vp.Config) { config.ResponseURI = "" }},
+		{"ShouldRejectHTTPResponseURI", func(config *openid4vp.Config) { config.ResponseURI = "http://rp.example/response" }},
+		{"ShouldRejectResponseURIWithFragment", func(config *openid4vp.Config) { config.ResponseURI = "https://rp.example/response#frag" }},
+		{"ShouldRejectResponseURIWithoutHost", func(config *openid4vp.Config) { config.ResponseURI = "https:///response" }},
+		{"ShouldRejectRequestURIWithUserinfo", func(config *openid4vp.Config) { config.RequestURI = "https://user@rp.example/request" }},
+		{"ShouldRejectResponseURIWithUserinfo", func(config *openid4vp.Config) { config.ResponseURI = "https://user:pass@rp.example/response" }},
+	}
+
+	for _, tc := range redirectCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newTestConfig(newTestPKI(t).Identity(openid4vp.PrefixX509Hash))
+			tc.mutate(&config)
+
+			verr := config.Validate()
+
+			verifier := &openid4vp.Verifier{Config: config, Store: storage.NewMemoryStore()}
+
+			handle, err := verifier.NewTransaction(t.Context(), newTestParams())
+
+			assert.NoError(t, verr)
+			assert.Nil(t, handle)
 			assert.ErrorIs(t, err, openid4vp.ErrInvalidConfig)
 		})
 	}

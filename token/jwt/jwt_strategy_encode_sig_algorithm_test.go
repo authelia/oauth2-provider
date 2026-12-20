@@ -73,6 +73,15 @@ func TestDefaultStrategyEncodeWithSigAlgorithm(t *testing.T) {
 			err:  "an unsigned JWT is not permitted",
 		},
 		{
+			name: "ShouldRefuseAnEncryptedUnsignedTokenWhenUnsignedRefused",
+			opts: []StrategyOpt{WithClient(&testClient{id: "client", alg: JSONWebTokenAlgNone, encKID: encKID(jose.RSA_OAEP_256, ""), encAlg: string(jose.RSA_OAEP_256), enc: string(jose.A128GCM), jwks: f.clientKeys}), WithAllowUnsignedEncrypted(), WithRefuseUnsigned()},
+			err:  "an unsigned JWT is not permitted",
+		},
+		{
+			name: "ShouldSignWithAnyAlgorithmWhenUnsignedRefused",
+			opts: []StrategyOpt{WithClient(f.client(jose.RS256, "", "", "")), WithRefuseUnsigned()},
+		},
+		{
 			name: "ShouldEncryptAnAllowedUnsignedTokenWithoutTheOption",
 			opts: []StrategyOpt{WithClient(&testClient{id: "client", alg: JSONWebTokenAlgNone, encKID: encKID(jose.RSA_OAEP_256, ""), encAlg: string(jose.RSA_OAEP_256), enc: string(jose.A128GCM), jwks: f.clientKeys}), WithAllowUnsignedEncrypted()},
 		},

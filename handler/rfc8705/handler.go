@@ -149,6 +149,11 @@ func (h *Handler) rebindable(ctx context.Context, request oauth2.AccessRequester
 }
 
 func (h *Handler) requiredInsteadOfDPoP(ctx context.Context, client oauth2.Client, grantType oauth2.GrantType, r *http.Request) bool {
+	// HAIP 1.0 Section 4: DPoP is the only binding.
+	if oauth2.IsHAIPProfileClient(client) {
+		return false
+	}
+
 	provider, _ := h.Config.(oauth2.EnforceSenderConstrainedAccessTokensProvider)
 	crossDevice, _ := h.Config.(oauth2.CrossDeviceSenderConstrainedAccessTokensProvider)
 

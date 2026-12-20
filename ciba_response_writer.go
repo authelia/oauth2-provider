@@ -44,7 +44,12 @@ func (f *Fosite) NewBackChannelAuthenticationResponse(ctx context.Context, reque
 	if request.GetDeliveryMode() == consts.CIBAModePush {
 		enforced := IsSenderConstrainedAccessTokenEnforced(ctx, f.Config, request.GetClient()) || IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx, f.Config, request.GetClient(), GrantTypeCIBA)
 
-		if enforced && !isSenderConstrained(ctx, f.Config, request.GetSession()) {
+		if enforced && !f.isSenderConstrainedBySession(ctx, request.GetClient(), request.GetSession()) {
+			// HAIP 1.0 Section 4.
+			if IsHAIPProfileClient(request.GetClient()) {
+				return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The push mode requires key material at the backchannel authentication endpoint, being a DPoP proof or a 'dpop_jkt' parameter, to bind the DPoP-bound tokens to."))
+			}
+
 			return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The push mode requires key material at the backchannel authentication endpoint, being a DPoP proof, a 'dpop_jkt' parameter, or a mutual-TLS client certificate, to bind the sender-constrained tokens to."))
 		}
 	}

@@ -68,9 +68,12 @@ func (f *Fosite) AuthenticateClientWithAuthHandler(ctx context.Context, r *http.
 }
 
 func (f *Fosite) checkEndpointAuthMethod(ctx context.Context, client Client, method string, strategy EndpointClientAuthStrategy) (err error) {
-	// FAPI 2.0 Security Profile Section 5.3.2.1: private_key_jwt or mutual-TLS client authentication.
-	if IsFAPI2SecurityProfileClient(client) && !slices.Contains(FAPI2SecurityProfileClientAuthMethods, method) {
-		return errorsx.WithStack(ErrInvalidClient.WithHint(fmt.Sprintf("The client authentication method '%s' is not permitted for this client.", method)).WithDebugf("The client with id '%s' is held to the FAPI 2.0 Security Profile, which permits only the client authentication methods '%s'.", client.GetID(), strings.Join(FAPI2SecurityProfileClientAuthMethods, "', '")))
+	// FAPI 2.0 Security Profile Section 5.3.2.1: private_key_jwt or mutual-TLS client authentication. HAIP 1.0
+	// Section 4: Wallet Attestation as well.
+	if IsFAPI2SecurityProfileClient(client) {
+		if permitted, profile := endpointAuthMethodsForProfile(client); !slices.Contains(permitted, method) {
+			return errorsx.WithStack(ErrInvalidClient.WithHint(fmt.Sprintf("The client authentication method '%s' is not permitted for this client.", method)).WithDebugf("The client with id '%s' is held to %s, which permits only the client authentication methods '%s'.", client.GetID(), profile, strings.Join(permitted, "', '")))
+		}
 	}
 
 	// FAPI 1.0 Baseline Section 5.2.2 and FAPI 1.0 Advanced Section 5.2.2.

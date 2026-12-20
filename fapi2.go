@@ -48,8 +48,19 @@ func IsFAPI2SecurityProfile(ctx context.Context, config any) (enabled bool) {
 	return ok && p.GetFAPI2SecurityProfile(ctx)
 }
 
-// IsFAPI2SecurityProfileClient returns true if the client is a FAPI2SecurityProfileClient held to the profile.
+// IsFAPI2SecurityProfileClient returns true if the client is a FAPI2SecurityProfileClient held to the profile, or a
+// HAIPProfileClient held to HAIP 1.0, which HAIP 1.0 Section 4 holds to the FAPI 2.0 Security Profile.
 func IsFAPI2SecurityProfileClient(client Client) (enabled bool) {
+	if IsHAIPProfileClient(client) {
+		return true
+	}
+
+	return isFAPI2SecurityProfileMarkedClient(client)
+}
+
+// isFAPI2SecurityProfileMarkedClient returns true if the client is a FAPI2SecurityProfileClient held to the profile,
+// whether or not it is a HAIPProfileClient.
+func isFAPI2SecurityProfileMarkedClient(client Client) (enabled bool) {
 	c, ok := client.(FAPI2SecurityProfileClient)
 
 	return ok && c.GetFAPI2SecurityProfile()

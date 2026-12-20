@@ -429,6 +429,11 @@ const (
 const fapi1SecurityProfileContextKey = ContextKey("fapi1SecurityProfile")
 
 const (
+	profileNameFAPI2 = "the FAPI 2.0 Security Profile"
+	profileNameHAIP  = "HAIP 1.0"
+)
+
+const (
 	// FAPI2SecurityProfileMaximumAuthorizeCodeLifespan is the longest lifetime the FAPI 2.0 Security Profile permits
 	// for an authorization code.
 	//
@@ -1799,6 +1804,12 @@ var (
 	//
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 	FAPI2SecurityProfileClientAuthMethods = []string{consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth}
+
+	// HAIPProfileClientAuthMethods are the client authentication methods permitted to a HAIPProfileClient: those of the
+	// FAPI 2.0 Security Profile and Wallet Attestation.
+	//
+	// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-4
+	HAIPProfileClientAuthMethods = []string{consts.ClientAuthMethodAttestJWTClientAuth, consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth}
 )
 
 var scopesWithoutTarget = Arguments{consts.ScopeOpenID, consts.ScopeBoundKey, consts.ScopeOfflineAccess, consts.ScopeOffline}

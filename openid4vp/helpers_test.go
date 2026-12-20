@@ -221,7 +221,25 @@ type failingStore struct {
 	lookup    error
 	set       error
 	get       error
+	byState   error
+	outcome   error
 	getStatus openid4vp.Status
+}
+
+func (s *failingStore) GetVPTransactionByState(ctx context.Context, state string) (*openid4vp.Transaction, error) {
+	if s.byState != nil {
+		return nil, s.byState
+	}
+
+	return s.Storage.GetVPTransactionByState(ctx, state)
+}
+
+func (s *failingStore) SetVPTransactionOutcome(ctx context.Context, idSignature string, outcome *openid4vp.Outcome, responseCodeSignature string, at time.Time) error {
+	if s.outcome != nil {
+		return s.outcome
+	}
+
+	return s.Storage.SetVPTransactionOutcome(ctx, idSignature, outcome, responseCodeSignature, at)
 }
 
 func (s *failingStore) GetVPTransaction(ctx context.Context, idSignature string) (*openid4vp.Transaction, error) {
@@ -273,6 +291,7 @@ type requestFixture struct {
 	PKI              *testPKI
 	Identity         *openid4vp.ClientIdentity
 	Verifier         *openid4vp.Verifier
+	TransactionID    string
 	IDSignature      string
 	Handle           string
 	OriginalHandle   string
@@ -308,6 +327,7 @@ func newRequestFixture(t *testing.T, store openid4vp.Storage, mutateConfig func(
 		PKI:              pki,
 		Identity:         identity,
 		Verifier:         verifier,
+		TransactionID:    handle.TransactionID,
 		IDSignature:      record.IDSignature,
 		Handle:           record.RequestHandle,
 		OriginalHandle:   record.RequestHandle,

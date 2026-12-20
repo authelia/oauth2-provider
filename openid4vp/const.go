@@ -94,6 +94,37 @@ const (
 )
 
 const (
+	// WalletErrorInvalidScope is the invalid_scope error of the Wallet. OpenID4VP 1.0 Section 8.5.
+	WalletErrorInvalidScope = "invalid_scope"
+
+	// WalletErrorInvalidRequest is the invalid_request error of the Wallet. OpenID4VP 1.0 Section 8.5.
+	WalletErrorInvalidRequest = "invalid_request"
+
+	// WalletErrorInvalidClient is the invalid_client error of the Wallet. OpenID4VP 1.0 Section 8.5.
+	WalletErrorInvalidClient = "invalid_client"
+
+	// WalletErrorAccessDenied is the access_denied error of the Wallet. OpenID4VP 1.0 Section 8.5.
+	WalletErrorAccessDenied = "access_denied"
+
+	// WalletErrorVPFormatsNotSupported is the vp_formats_not_supported error of the Wallet. OpenID4VP 1.0 Section 8.5.
+	WalletErrorVPFormatsNotSupported = "vp_formats_not_supported"
+
+	// WalletErrorInvalidRequestURIMethod is the invalid_request_uri_method error of the Wallet. OpenID4VP 1.0 Section
+	// 8.5.
+	WalletErrorInvalidRequestURIMethod = "invalid_request_uri_method"
+
+	// WalletErrorInvalidTransactionData is the invalid_transaction_data error of the Wallet. OpenID4VP 1.0 Section 8.5.
+	WalletErrorInvalidTransactionData = "invalid_transaction_data"
+
+	// WalletErrorWalletUnavailable is the wallet_unavailable error of the Wallet. OpenID4VP 1.0 Section 8.5.
+	WalletErrorWalletUnavailable = "wallet_unavailable"
+
+	// WalletErrorUnknown replaces an error code outside the RFC 6749 Section 4.1.2.1 character set or longer than 64
+	// bytes.
+	WalletErrorUnknown = "unknown_error"
+)
+
+const (
 	clientIDSeparator     = ":"
 	parameterResponseCode = "response_code"
 	randomBytes           = 32
@@ -116,6 +147,16 @@ const (
 	parameterState            = "state"
 	parameterWalletMetadata   = "wallet_metadata"
 	parameterWalletNonce      = "wallet_nonce"
+	parameterResponse         = "response"
+	parameterVPToken          = "vp_token"
+	parameterError            = "error"
+	parameterErrorDescription = "error_description"
+
+	maxKeyIDBytes                  = 128
+	maxWalletErrorCodeBytes        = 64
+	maxWalletErrorDescriptionBytes = 512
+	maxCauseBytes                  = 256
+	compactJWESegments             = 5
 
 	claimConfirmation = "cnf"
 	claimNonce        = "nonce"
@@ -129,6 +170,10 @@ const (
 	valueNoStore       = "no-store"
 	valueAllow         = "GET, POST"
 	contentTypeForm    = "application/x-www-form-urlencoded"
+	valueAllowPost     = "POST"
+	contentTypeJSON    = "application/json"
+
+	errorCodeInvalidRequest = "invalid_request"
 )
 
 var (
@@ -205,7 +250,28 @@ var (
 	// ErrPolicy discards a presentation the PresentationPolicy refused. OpenID4VP 1.0 Section 8.6 step 2.e.
 	ErrPolicy = errors.New("openid4vp presentation was refused by the presentation policy")
 
+	// ErrResponse is returned by HandleResponse when a response is refused. OpenID4VP 1.0 Section 8.2.
+	ErrResponse = errors.New("openid4vp response is invalid")
+
+	// ErrTransactionPending is returned by Complete before the response of the transaction has arrived.
+	ErrTransactionPending = errors.New("openid4vp transaction has no response yet")
+
 	// ErrResponseCode is returned when the response code of a same-device transaction is missing or wrong. OpenID4VP
 	// 1.0 Section 8.2.
 	ErrResponseCode = errors.New("openid4vp response code is invalid")
 )
+
+var (
+	// The reasons a response is refused. Their text is stored as Outcome.Rejected, so none carries a request value.
+	errResponseRequest    = fmt.Errorf("%w: the http request is refused", ErrResponse)
+	errResponseMalformed  = fmt.Errorf("%w: the response is malformed", ErrResponse)
+	errResponseNotFound   = fmt.Errorf("%w: the response matches no transaction", ErrResponse)
+	errResponseStatus     = fmt.Errorf("%w: the transaction does not await a response", ErrResponse)
+	errResponseMode       = fmt.Errorf("%w: the response does not use the response mode of the transaction", ErrResponse)
+	errResponseDecryption = fmt.Errorf("%w: the response could not be decrypted", ErrResponse)
+	errResponseState      = fmt.Errorf("%w: the state is missing or does not match", ErrResponse)
+	errResponseStored     = fmt.Errorf("%w: another response was stored first", ErrResponse)
+)
+
+// responseMembers are the response parameters of a decrypted payload, each allowed at most once. RFC 6749 Section 3.1.
+var responseMembers = []string{parameterVPToken, parameterState, parameterError, parameterErrorDescription}

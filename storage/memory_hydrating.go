@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/openid4vp"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -30,6 +32,9 @@ type HydratingMemoryStore struct {
 
 	sessionsMutex sync.RWMutex
 	sessions      map[string][]byte
+
+	vpTransactionsMutex sync.Mutex
+	vpTransactions      map[string][]byte
 }
 
 // NewHydratingMemoryStore returns a new *HydratingMemoryStore.
@@ -557,4 +562,55 @@ func (s *HydratingMemoryStore) DeleteDeferredCredentialSession(ctx context.Conte
 
 func deferredCredentialSessionKey(signature string) string {
 	return "vcd:" + signature
+}
+
+// CreateVPTransaction implements openid4vp.Storage, holding the record as JSON.
+func (s *HydratingMemoryStore) CreateVPTransaction(_ context.Context, record *openid4vp.Transaction) (err error) {
+	return s.vpTransactionTable().create(record)
+}
+
+// GetVPTransaction implements openid4vp.Storage.
+func (s *HydratingMemoryStore) GetVPTransaction(_ context.Context, idSignature string) (record *openid4vp.Transaction, err error) {
+	return s.vpTransactionTable().get(idSignature)
+}
+
+// GetVPTransactionByRequestHandle implements openid4vp.Storage.
+func (s *HydratingMemoryStore) GetVPTransactionByRequestHandle(_ context.Context, handle string) (record *openid4vp.Transaction, err error) {
+	return s.vpTransactionTable().getBy(func(stored *openid4vp.Transaction) bool { return stored.RequestHandle == handle }, handle)
+}
+
+// GetVPTransactionByState implements openid4vp.Storage.
+func (s *HydratingMemoryStore) GetVPTransactionByState(_ context.Context, state string) (record *openid4vp.Transaction, err error) {
+	return s.vpTransactionTable().getBy(func(stored *openid4vp.Transaction) bool { return stored.State == state }, state)
+}
+
+// SetVPTransactionRequested implements openid4vp.Storage.
+func (s *HydratingMemoryStore) SetVPTransactionRequested(_ context.Context, idSignature, walletNonce string, at time.Time) (err error) {
+	return s.vpTransactionTable().setRequested(idSignature, walletNonce, at)
+}
+
+// SetVPTransactionOutcome implements openid4vp.Storage.
+func (s *HydratingMemoryStore) SetVPTransactionOutcome(_ context.Context, idSignature string, outcome *openid4vp.Outcome, responseCodeSignature string, at time.Time) (err error) {
+	return s.vpTransactionTable().setOutcome(idSignature, outcome, responseCodeSignature, at)
+}
+
+// ConsumeVPTransaction implements openid4vp.Storage.
+func (s *HydratingMemoryStore) ConsumeVPTransaction(_ context.Context, idSignature, responseCodeSignature string) (record *openid4vp.Transaction, err error) {
+	return s.vpTransactionTable().consume(idSignature, responseCodeSignature)
+}
+
+// DeleteVPTransaction implements openid4vp.Storage.
+func (s *HydratingMemoryStore) DeleteVPTransaction(_ context.Context, idSignature string) (err error) {
+	return s.vpTransactionTable().delete(idSignature)
+}
+
+func (s *HydratingMemoryStore) vpTransactionTable() *vpTransactionTable[[]byte] {
+	return &vpTransactionTable[[]byte]{
+		mutex:   &s.vpTransactionsMutex,
+		records: &s.vpTransactions,
+		now:     s.now,
+		encode:  func(record *openid4vp.Transaction) ([]byte, error) { return json.Marshal(record) },
+		decode:  decodeVPTransaction,
+		view:    decodeVPTransaction,
+	}
 }

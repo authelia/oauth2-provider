@@ -1,0 +1,192 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package openid4vp
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/openid4vp/dcql"
+	"authelia.com/provider/oauth2/token/sdjwtvc"
+	"authelia.com/provider/oauth2/token/x5c"
+)
+
+// Verifier is the OpenID4VP Verifier.
+type Verifier struct {
+	Config Config
+	Store  Storage
+}
+
+// Config configures the Verifier. The zero value of every option follows HAIP; each non-HAIP behavior is an opt-in.
+type Config struct {
+	// Identity supplies the Verifier's key, certificate chain and Client Identifier Prefix. Required.
+	Identity ClientIdentityProvider
+
+	// Anchors supplies the trust anchors of Credential Issuers. Required.
+	Anchors x5c.TrustAnchorProvider
+
+	// Revocation checks the revocation status of Issuer chains. Optional.
+	Revocation x5c.RevocationChecker
+
+	// Resolver resolves Issuer keys through a mechanism other than x5c. Optional and outside HAIP.
+	Resolver sdjwtvc.IssuerKeyResolver
+
+	// Binder binds the Issuer identity to the credential. Optional.
+	Binder sdjwtvc.IssuerBinder
+
+	// Policy is the application's decision on each cryptographically valid presentation. Required. OpenID4VP 1.0
+	// Section 8.6.
+	Policy PresentationPolicy
+
+	// Credential is the SD-JWT VC verification policy; the zero value is HAIP.
+	Credential sdjwtvc.Policy
+
+	// Authorities matches trusted_authorities types other than aki. A credential whose query names a type without a
+	// matcher is discarded. OpenID4VP 1.0 Section 6.1.1.
+	Authorities map[string]dcql.AuthorityMatcher
+
+	// Types decides type matches beyond vct and aka_vcts. Optional. OpenID4VP 1.0 Appendix B.3.5.
+	Types dcql.TypeResolver
+
+	// Clock is the clock of every time comparison; nil uses the system clock.
+	Clock clock.Provider
+
+	// RequestURI is the base https URL of the Request URI endpoint; the request handle is appended as a path
+	// segment. Required. OpenID4VP 1.0 Section 5.10.
+	RequestURI string
+
+	// ResponseURI is the https URL of the response endpoint. Required. OpenID4VP 1.0 Section 8.2.
+	ResponseURI string
+
+	// WalletScheme is the Wallet authorization endpoint the request link targets: WalletSchemeOpenID4VP (default),
+	// WalletSchemeHAIP, or another absolute URI. The javascript, data, vbscript and file schemes are refused, since a
+	// browser would execute or read them locally instead of handing the request to a Wallet. HAIP 1.0 Section 5.1.
+	WalletScheme string
+
+	// WalletIssuer is the issuer of a Wallet using dynamic discovery; empty selects static discovery. OpenID4VP 1.0
+	// Section 5.8.
+	WalletIssuer string
+
+	// RequestObjectSigningAlgs are the Request Object signing algorithms; default ES256. HAIP 1.0 Section 7.
+	RequestObjectSigningAlgs []jose.SignatureAlgorithm
+
+	// KeyBindingAlgs are the Key Binding JWT algorithms accepted and published as kb-jwt_alg_values; default ES256.
+	// OpenID4VP 1.0 Appendix B.3.4.
+	KeyBindingAlgs []jose.SignatureAlgorithm
+
+	// TransactionLifespan is the lifespan of a transaction and the exp of its Request Object; default 5 minutes.
+	TransactionLifespan time.Duration
+
+	// KeyBindingMaxAge is the maximum age of a Key Binding JWT iat; default TransactionLifespan.
+	KeyBindingMaxAge time.Duration
+
+	// MaxResponseBytes limits the body of a response; default 1 MiB.
+	MaxResponseBytes int64
+
+	// MaxPresentationBytes limits each presentation before it is parsed; default 256 KiB.
+	MaxPresentationBytes int
+
+	// MaxPresentations limits the presentations of one VP Token; default 16.
+	MaxPresentations int
+
+	// AllowUnencryptedResponse permits ResponseModeDirectPost. Outside HAIP 1.0 Section 5.
+	AllowUnencryptedResponse bool
+
+	// AllowUnsignedRequest permits the unsigned redirect_uri Client Identifier Prefix. Outside HAIP 1.0 Section 5.
+	AllowUnsignedRequest bool
+
+	// AllowX509SANDNS permits the x509_san_dns Client Identifier Prefix. Outside HAIP 1.0 Section 5.
+	AllowX509SANDNS bool
+
+	// AllowCrossDevice permits FlowCrossDevice, whose response is not bound to the End-User's browser session.
+	// OpenID4VP 1.0 Section 14.2.
+	AllowCrossDevice bool
+
+	// AllowUnboundPresentation accepts a credential carrying cnf without a Key Binding JWT when the query does not
+	// require Cryptographic Holder Binding. HAIP 1.0 Section 6.1.1.1.
+	AllowUnboundPresentation bool
+
+	// AllowRequestObjectRefetch permits fetching a Request Object more than once.
+	AllowRequestObjectRefetch bool
+}
+
+// PresentationPolicy is the application's decision on one cryptographically valid presentation. An error discards
+// the presentation. Trust in the Issuer, status and revocation beyond the x5c hook belong here. OpenID4VP 1.0 Section
+// 8.6.
+type PresentationPolicy interface {
+	CheckPresentation(ctx context.Context, transaction *Transaction, presentation *Presentation) (err error)
+}
+
+// Validate checks the configuration and applies the defaults.
+func (c *Config) Validate() (err error) {
+	switch {
+	case c.Identity == nil:
+		return fmt.Errorf("%w: the identity provider is missing", ErrInvalidConfig)
+	case c.Anchors == nil:
+		return fmt.Errorf("%w: the trust anchor provider is missing", ErrInvalidConfig)
+	case c.Policy == nil:
+		return fmt.Errorf("%w: the presentation policy is missing", ErrInvalidConfig)
+	case !isHTTPSURL(c.RequestURI):
+		return fmt.Errorf("%w: the request uri must be an absolute https url without userinfo or a fragment", ErrInvalidConfig)
+	case !isHTTPSURL(c.ResponseURI):
+		return fmt.Errorf("%w: the response uri must be an absolute https url without userinfo or a fragment", ErrInvalidConfig)
+	case c.TransactionLifespan < 0, c.KeyBindingMaxAge < 0, c.MaxResponseBytes < 0, c.MaxPresentationBytes < 0, c.MaxPresentations < 0:
+		return fmt.Errorf("%w: a lifespan or limit is negative", ErrInvalidConfig)
+	}
+
+	if c.WalletScheme == "" {
+		c.WalletScheme = WalletSchemeOpenID4VP
+	}
+
+	if parsed, perr := url.Parse(c.WalletScheme); perr != nil || parsed.Scheme == "" || slices.Contains(forbiddenWalletSchemes, strings.ToLower(parsed.Scheme)) {
+		return fmt.Errorf("%w: the wallet scheme must be an absolute uri of a scheme a wallet can handle", ErrInvalidConfig)
+	}
+
+	// The authorization endpoint must not include a fragment. RFC 6749 Section 3.1.
+	if strings.Contains(c.WalletScheme, "#") {
+		return fmt.Errorf("%w: the wallet scheme must not include a fragment", ErrInvalidConfig)
+	}
+
+	c.applyDefaults()
+
+	return nil
+}
+
+func (c *Config) applyDefaults() {
+	if len(c.RequestObjectSigningAlgs) == 0 {
+		c.RequestObjectSigningAlgs = slices.Clone(defaultAlgorithms)
+	}
+
+	if len(c.KeyBindingAlgs) == 0 {
+		c.KeyBindingAlgs = slices.Clone(defaultAlgorithms)
+	}
+
+	if c.TransactionLifespan == 0 {
+		c.TransactionLifespan = DefaultTransactionLifespan
+	}
+
+	if c.KeyBindingMaxAge == 0 {
+		c.KeyBindingMaxAge = c.TransactionLifespan
+	}
+
+	if c.MaxResponseBytes == 0 {
+		c.MaxResponseBytes = DefaultMaxResponseBytes
+	}
+
+	if c.MaxPresentationBytes == 0 {
+		c.MaxPresentationBytes = DefaultMaxPresentationBytes
+	}
+
+	if c.MaxPresentations == 0 {
+		c.MaxPresentations = DefaultMaxPresentations
+	}
+}

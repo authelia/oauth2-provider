@@ -35,14 +35,17 @@ type Result struct {
 	Context json.RawMessage
 }
 
-// RejectedError is returned by Complete when the Verifier rejected the response. Reason is fixed text naming the
-// cause and carries no response value.
+// RejectedError is returned by Complete and CompleteDCAPI when the Verifier rejected the response. Reason is fixed
+// text naming the cause and carries no response value. From CompleteDCAPI it also wraps the cause, for the application
+// to log; the cause is never stored.
 type RejectedError struct {
 	Reason string
 
 	// Discarded are the presentations which failed validation or the policy, when they caused the rejection.
 	// OpenID4VP 1.0 Section 8.6.
 	Discarded []*Discarded
+
+	cause error
 }
 
 // Error implements error.
@@ -50,9 +53,13 @@ func (e *RejectedError) Error() string {
 	return "openid4vp response was rejected: " + strings.TrimPrefix(e.Reason, "openid4vp ")
 }
 
-// Unwrap returns ErrResponse.
-func (e *RejectedError) Unwrap() error {
-	return ErrResponse
+// Unwrap returns ErrResponse and the cause, when there is one.
+func (e *RejectedError) Unwrap() []error {
+	if e.cause == nil {
+		return []error{ErrResponse}
+	}
+
+	return []error{ErrResponse, e.cause}
 }
 
 // Status returns the status of the transaction identified by transactionID. An unknown or expired transaction, or
@@ -76,15 +83,21 @@ func (v *Verifier) Status(ctx context.Context, transactionID string) (status Sta
 // The cross-device flow issues no response code and Complete accepts it without one, so its response is not bound
 // to the browser session and session fixation is not prevented (OpenID4VP 1.0 Section 14.2).
 //
-// Complete gives ErrTransactionNotFound for an unknown, expired or completed transaction, ErrTransactionPending
-// before the response, and ErrResponseCode for a missing or wrong response code, in which case the response stays
-// for the right caller until expiry. It returns the Wallet's error response as *WalletError and a rejected response
+// Complete gives ErrTransactionNotFound for an unknown, expired or completed transaction, ErrTransactionState for a
+// FlowDCAPI transaction, which only CompleteDCAPI completes, ErrTransactionPending before the response, and
+// ErrResponseCode for a missing or wrong response code, in which case the response stays for the right caller until
+// expiry. It returns the Wallet's error response as *WalletError and a rejected response
 // as *RejectedError, with the discards which caused it.
 func (v *Verifier) Complete(ctx context.Context, transactionID, responseCode string) (result *Result, err error) {
 	var record *Transaction
 
 	if record, err = v.transaction(ctx, transactionID); err != nil {
 		return nil, err
+	}
+
+	// OpenID4VP 1.0 Appendix A.4.
+	if record.Flow == FlowDCAPI {
+		return nil, fmt.Errorf("%w: a digital credentials api transaction is completed by CompleteDCAPI", ErrTransactionState)
 	}
 
 	if record.Status != StatusResponded {

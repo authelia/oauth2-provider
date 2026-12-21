@@ -28,9 +28,10 @@ import (
 // 8.6.
 //
 // Entries are processed in query order. Each presentation is verified as an SD-JWT VC, its Key Binding JWT is bound
-// to the transaction nonce and the full Client Identifier, it is matched against its Credential Query and then passed
-// to the PresentationPolicy. A presentation which fails is discarded with a Reason made of fixed sentinel text; the
-// accepted ones must still satisfy the query.
+// to the transaction nonce and to the full Client Identifier, or for FlowDCAPI to the transaction Origin prefixed with
+// origin:, with or without one trailing slash (OpenID4VP 1.0 Appendix A.4), it is matched against its Credential
+// Query and then passed to the PresentationPolicy. A presentation which fails is discarded with a Reason made of
+// fixed sentinel text; the accepted ones must still satisfy the query.
 //
 // A returned error means the VP Token is rejected and wraps ErrVPTokenFormat, ErrNonceMismatch or dcql.ErrNotSatisfied.
 // The outcome returned with it has no presentations, Rejected set to the text of that sentinel, and for
@@ -44,6 +45,10 @@ func (v *Verifier) ValidateVPToken(ctx context.Context, transaction *Transaction
 
 	if transaction == nil || transaction.Query == nil {
 		return nil, fmt.Errorf("%w: the transaction or its query is missing", ErrInvalidParams)
+	}
+
+	if transaction.Flow == FlowDCAPI && transaction.Origin == "" {
+		return nil, fmt.Errorf("%w: the digital credentials api transaction has no origin", ErrInvalidParams)
 	}
 
 	var entries map[string][]string
@@ -170,10 +175,16 @@ func (p *presentationValidator) validate(ctx context.Context, query *dcql.Creden
 
 	// OpenID4VP 1.0 Section 5.9.1, Section 14.1.2 and Appendix B.3.6.
 	kb := &sdjwt.KeyBindingPolicy{
-		Audience:            p.transaction.ClientID,
 		Nonce:               p.transaction.Nonce,
 		SignatureAlgorithms: p.config.KeyBindingAlgs,
 		MaxAge:              p.config.KeyBindingMaxAge,
+	}
+
+	// OpenID4VP 1.0 Appendix A.4.
+	if p.transaction.Flow == FlowDCAPI {
+		kb.Audiences = []string{audiencePrefixOrigin + p.transaction.Origin, audiencePrefixOrigin + p.transaction.Origin + "/"}
+	} else {
+		kb.Audience = p.transaction.ClientID
 	}
 
 	// A Key Binding JWT is required unless the query waives Cryptographic Holder Binding, and is always verified when

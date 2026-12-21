@@ -9,11 +9,11 @@
 //
 // The defaults follow HAIP and every non-HAIP behavior is an opt-in. Signed requests use the x509_hash Client
 // Identifier Prefix (HAIP 1.0 Section 5); x509_san_dns and the unsigned redirect_uri prefix are available for
-// deployments outside the profile. Before a request is built the Verifier checks its own identity for what a Wallet
-// must refuse: a signing key that does not match the leaf certificate, a self-signed certificate such as a root in the
-// chain, a chain out of order, a certificate outside its validity period, or a leaf whose key usage does not permit
-// digital signatures. A trust anchor that is not self-signed cannot be told apart from an intermediate, so keeping it
-// out of the chain stays with the application.
+// deployments outside the profile over the redirect flows. Before a request is built the Verifier checks its own
+// identity for what a Wallet must refuse: a signing key that does not match the leaf certificate, a self-signed
+// certificate such as a root in the chain, a chain out of order, a certificate outside its validity period, or a leaf
+// whose key usage does not permit digital signatures. A trust anchor that is not self-signed cannot be told apart from
+// an intermediate, so keeping it out of the chain stays with the application.
 //
 // The package validates; it does not decide trust in the End-User. The application keeps the following duties.
 //
@@ -43,6 +43,27 @@
 // prevented (OpenID4VP 1.0 Section 14.2). Use it only where the Verifier does not rely on session binding.
 //
 // Every handler returns the cause of a failure for the application to log; no response echoes a request value.
+//
+// # Digital Credentials API
+//
+// The Verifier's page can instead invoke the Wallet through the Digital Credentials API (OpenID4VP 1.0 Appendix A,
+// HAIP 1.0 Section 5.2). Config.Origins lists the origins of the pages allowed to do so; Config.RequestURI and
+// Config.ResponseURI are then not needed.
+//
+//  1. NewDCAPITransaction stores a FlowDCAPI transaction for the origin of the calling page and returns its
+//     TransactionID, the protocol and the data of the request. Keep the TransactionID in the End-User's session and
+//     nowhere else, and pass the protocol and data to navigator.credentials.get on that page.
+//  2. Send the data member of the returned DigitalCredential from the page to the backend, and call CompleteDCAPI
+//     with it and the TransactionID from the session. Call it only with the TransactionID of the End-User's own
+//     session: the browser returns the response to the page which made the request, and that page's session is the
+//     only binding the response has.
+//
+// The response is encrypted unless ResponseModeDCAPI is opted into, and the Key Binding JWT must name the origin
+// prefixed with origin:, never the Client Identifier, so a presentation made for another origin is refused. A signed
+// request requires the x509_hash Client Identifier Prefix (HAIP 1.0 Section 5) and names the origin in expected_origins
+// for the Wallet to compare with the origin the platform reports; the Verifier cannot observe whether the Wallet made
+// that check (OpenID4VP 1.0 Appendix A.2). The redirect endpoints refuse a FlowDCAPI transaction and CompleteDCAPI
+// refuses a redirect one, without consuming either.
 //
 // # Keys and certificates
 //

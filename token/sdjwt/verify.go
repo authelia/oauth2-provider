@@ -56,8 +56,11 @@ type VerifyOptions struct {
 
 // KeyBindingPolicy configures Key Binding JWT verification. RFC 9901 Section 7.3 step 5.
 type KeyBindingPolicy struct {
-	// Audience is the required aud value. It must not be empty.
+	// Audience is an accepted aud value. Audience and Audiences together must name at least one value.
 	Audience string
+
+	// Audiences are further accepted aud values; aud must equal one of them or Audience.
+	Audiences []string
 
 	// Nonce is the required nonce value. It must not be empty.
 	Nonce string

@@ -41,6 +41,10 @@ const (
 	// response cannot be bound to the End-User's browser session, so session fixation is not prevented. OpenID4VP 1.0
 	// Section 14.2.
 	FlowCrossDevice Flow = "cross_device"
+
+	// FlowDCAPI is the flow where the Verifier's page invokes the Wallet through the Digital Credentials API and receives
+	// the response from the browser. OpenID4VP 1.0 Appendix A, HAIP 1.0 Section 5.2.
+	FlowDCAPI Flow = "dc_api"
 )
 
 const (
@@ -61,6 +65,22 @@ const (
 	// ResponseModeDirectPostJWT is the encrypted response mode and the default. OpenID4VP 1.0 Section 8.3.1, HAIP 1.0
 	// Section 5.
 	ResponseModeDirectPostJWT = "direct_post.jwt"
+
+	// ResponseModeDCAPI is the unencrypted response mode of the Digital Credentials API. OpenID4VP 1.0 Appendix A.2.
+	ResponseModeDCAPI = "dc_api"
+
+	// ResponseModeDCAPIJWT is the encrypted response mode of the Digital Credentials API and its default. OpenID4VP 1.0
+	// Appendix A.2, HAIP 1.0 Section 5.2.
+	ResponseModeDCAPIJWT = "dc_api.jwt"
+)
+
+const (
+	// ProtocolUnsigned is the Digital Credentials API protocol of an unsigned request. OpenID4VP 1.0 Appendix A.1.
+	ProtocolUnsigned = "openid4vp-v1-unsigned"
+
+	// ProtocolSigned is the Digital Credentials API protocol of a signed request in JWS Compact Serialization.
+	// OpenID4VP 1.0 Appendix A.1.
+	ProtocolSigned = "openid4vp-v1-signed"
 )
 
 const (
@@ -151,6 +171,12 @@ const (
 	parameterVPToken          = "vp_token"
 	parameterError            = "error"
 	parameterErrorDescription = "error_description"
+	parameterExpectedOrigins  = "expected_origins"
+	parameterRequest          = "request"
+
+	audiencePrefixOrigin = "origin:"
+	schemeHTTPS          = "https"
+	portHTTPS            = "443"
 
 	maxKeyIDBytes                  = 128
 	maxWalletErrorCodeBytes        = 64

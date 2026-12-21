@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"authelia.com/provider/jose"
 
@@ -78,11 +80,16 @@ type Config struct {
 	Clock clock.Provider
 
 	// RequestURI is the base https URL of the Request URI endpoint; the request handle is appended as a path
-	// segment. Required. OpenID4VP 1.0 Section 5.10.
+	// segment. Required by the redirect flows. OpenID4VP 1.0 Section 5.10.
 	RequestURI string
 
-	// ResponseURI is the https URL of the response endpoint. Required. OpenID4VP 1.0 Section 8.2.
+	// ResponseURI is the https URL of the response endpoint. Required by the redirect flows. OpenID4VP 1.0 Section 8.2.
 	ResponseURI string
+
+	// Origins are the web origins of the Verifier's own pages that may start a Digital Credentials API request, each
+	// in its serialized form: https, a lowercase host, a port only when it is not 443, and nothing else. Required by
+	// the Digital Credentials API flow. OpenID4VP 1.0 Appendix A.2 and Appendix A.4.
+	Origins []string
 
 	// WalletScheme is the Wallet authorization endpoint the request link targets: WalletSchemeOpenID4VP (default),
 	// WalletSchemeHAIP, or another absolute URI. The javascript, data, vbscript and file schemes are refused, since a
@@ -136,7 +143,8 @@ type Config struct {
 	AllowRequestObjectRefetch bool
 }
 
-// Validate checks the configuration and applies the defaults.
+// Validate checks the configuration common to both transports and applies the defaults. The redirect entry points
+// also check RequestURI and ResponseURI, and the Digital Credentials API entry points Origins.
 func (c *Config) Validate() (err error) {
 	switch {
 	case c.Identity == nil:
@@ -145,10 +153,6 @@ func (c *Config) Validate() (err error) {
 		return fmt.Errorf("%w: the trust anchor provider is missing", ErrInvalidConfig)
 	case c.Policy == nil:
 		return fmt.Errorf("%w: the presentation policy is missing", ErrInvalidConfig)
-	case !isHTTPSURL(c.RequestURI):
-		return fmt.Errorf("%w: the request uri must be an absolute https url without userinfo or a fragment", ErrInvalidConfig)
-	case !isHTTPSURL(c.ResponseURI):
-		return fmt.Errorf("%w: the response uri must be an absolute https url without userinfo or a fragment", ErrInvalidConfig)
 	case c.TransactionLifespan < 0, c.KeyBindingMaxAge < 0, c.MaxResponseBytes < 0, c.MaxPresentationBytes < 0, c.MaxPresentations < 0:
 		return fmt.Errorf("%w: a lifespan or limit is negative", ErrInvalidConfig)
 	}
@@ -169,6 +173,60 @@ func (c *Config) Validate() (err error) {
 	c.applyDefaults()
 
 	return nil
+}
+
+// validateRedirect checks the endpoints of the redirect flows. OpenID4VP 1.0 Section 5.10 and Section 8.2.
+func (c *Config) validateRedirect() (err error) {
+	switch {
+	case !isHTTPSURL(c.RequestURI):
+		return fmt.Errorf("%w: the request uri must be an absolute https url without userinfo or a fragment", ErrInvalidConfig)
+	case !isHTTPSURL(c.ResponseURI):
+		return fmt.Errorf("%w: the response uri must be an absolute https url without userinfo or a fragment", ErrInvalidConfig)
+	}
+
+	return nil
+}
+
+// validateDCAPI checks the origins of the Digital Credentials API flow. OpenID4VP 1.0 Appendix A.2.
+func (c *Config) validateDCAPI() (err error) {
+	if len(c.Origins) == 0 {
+		return fmt.Errorf("%w: the origins are missing", ErrInvalidConfig)
+	}
+
+	for _, origin := range c.Origins {
+		if !isSerializedOrigin(origin) {
+			return fmt.Errorf("%w: an origin is not the serialized form of an https origin", ErrInvalidConfig)
+		}
+	}
+
+	return nil
+}
+
+// isSerializedOrigin reports whether value is the ASCII serialization of an https origin: the scheme, a lowercase ASCII
+// host and a port other than 443, with no other component. RFC 6454 Section 6.2.
+func isSerializedOrigin(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Scheme != schemeHTTPS || parsed.Hostname() == "" || parsed.Host != strings.ToLower(parsed.Host) {
+		return false
+	}
+
+	if port := parsed.Port(); port != "" {
+		number, perr := strconv.Atoi(port)
+
+		if perr != nil || port == portHTTPS || strconv.Itoa(number) != port || number < 1 || number > 65535 {
+			return false
+		}
+	} else if strings.HasSuffix(parsed.Host, ":") {
+		return false
+	}
+
+	return schemeHTTPS+"://"+parsed.Host == value
 }
 
 func (c *Config) applyDefaults() {

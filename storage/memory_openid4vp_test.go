@@ -196,6 +196,7 @@ func TestStore_JSONRoundTrip(t *testing.T) {
 			ctx := t.Context()
 			store := newStore(new(vpTestNow))
 			record := newVPTestTransaction(t, "a")
+			record.Origin, record.Protocol, record.Flow = "https://rp.example", openid4vp.ProtocolSigned, openid4vp.FlowDCAPI
 
 			require.NoError(t, store.CreateVPTransaction(ctx, record))
 
@@ -203,6 +204,9 @@ func TestStore_JSONRoundTrip(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.JSONEq(t, vpJSON(t, record), vpJSON(t, actual))
+			assert.Equal(t, "https://rp.example", actual.Origin)
+			assert.Equal(t, "openid4vp-v1-signed", actual.Protocol)
+			assert.Equal(t, openid4vp.Flow("dc_api"), actual.Flow)
 			assert.Equal(t, json.Number("9007199254740993"), actual.Outcome.Presentations["pid"][0].Claims["serial"])
 			assert.Equal(t, []any{json.Number("9007199254740993")}, actual.Query.Credentials[0].Claims[1].Values)
 			assert.True(t, actual.DecryptionKey.Valid())

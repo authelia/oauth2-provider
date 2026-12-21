@@ -53,7 +53,7 @@ func (c *Config) clientMetadata(record *Transaction, keys bool) (metadata json.R
 		},
 	}
 
-	if record.ResponseMode != ResponseModeDirectPostJWT {
+	if !record.encrypted() {
 		return json.Marshal(value)
 	}
 
@@ -76,8 +76,10 @@ func (c *Config) clientMetadata(record *Transaction, keys bool) (metadata json.R
 	return json.Marshal(value)
 }
 
-// requestParameters are the Authorization Request parameters shared by the signed and unsigned requests, with
-// dcql_query and client_metadata as JSON. OpenID4VP 1.0 Section 5.1 and Section 5.2.
+// requestParameters are the Authorization Request parameters of the transport of the record, with dcql_query and
+// client_metadata as JSON. The redirect flows add client_id, response_uri and state (OpenID4VP 1.0 Section 5.1 and
+// Section 5.2). FlowDCAPI sends no response_uri and no state, and adds client_id and expected_origins only to a signed
+// request (OpenID4VP 1.0 Appendix A.2 and Appendix A.3).
 func (c *Config) requestParameters(record *Transaction) (parameters map[string]any, err error) {
 	var query, metadata json.RawMessage
 
@@ -89,16 +91,25 @@ func (c *Config) requestParameters(record *Transaction) (parameters map[string]a
 		return nil, err
 	}
 
-	return map[string]any{
-		parameterClientID:       record.ClientID,
+	parameters = map[string]any{
 		parameterResponseType:   responseTypeVPToken,
 		parameterResponseMode:   record.ResponseMode,
-		parameterResponseURI:    c.ResponseURI,
 		parameterNonce:          record.Nonce,
-		parameterState:          record.State,
 		parameterDCQLQuery:      query,
 		parameterClientMetadata: metadata,
-	}, nil
+	}
+
+	switch {
+	case record.Flow != FlowDCAPI:
+		parameters[parameterClientID] = record.ClientID
+		parameters[parameterResponseURI] = c.ResponseURI
+		parameters[parameterState] = record.State
+	case record.Protocol == ProtocolSigned:
+		parameters[parameterClientID] = record.ClientID
+		parameters[parameterExpectedOrigins] = []string{record.Origin}
+	}
+
+	return parameters, nil
 }
 
 // requestClaims are the claims of the Request Object. No iss is sent (OpenID4VP 1.0 Section 5) and no redirect_uri

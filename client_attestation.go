@@ -12,6 +12,7 @@ import (
 
 	"authelia.com/provider/jose"
 
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -64,6 +65,11 @@ type ClientAttestationConfig struct {
 	// Revocation checks the attester chain after the PoP and replay checks. Nil skips it.
 	Revocation x5c.RevocationChecker
 
+	// Status checks the Status List entry a Client Attestation references, after the revocation check. Only
+	// statuslist.StatusValid is accepted; a 'status' claim without 'status_list' is ignored. Token Status List
+	// Section 8.3.
+	Status statuslist.Checker
+
 	// Resolver returns the attester key of a Client Attestation without an x5c header parameter. Nil refuses such an
 	// attestation, as HAIP 1.0 Section 4.4.1 requires.
 	Resolver ClientAttestationKeyResolver
@@ -112,6 +118,14 @@ type ClientAttestationConfig struct {
 
 	// AllowSelfSignedLeaf permits a self-signed attester certificate, outside HAIP 1.0.
 	AllowSelfSignedLeaf bool
+
+	// AllowUncheckedStatus accepts a Client Attestation that references a Status List when Status is nil. Token
+	// Status List Section 8.3.
+	AllowUncheckedStatus bool
+
+	// AllowUnresolvedStatus accepts a Client Attestation whose status cannot be determined. An index outside the
+	// Status List is never accepted. Token Status List Section 8.3.
+	AllowUnresolvedStatus bool
 }
 
 func (c *ClientAttestationConfig) getSigningAlgs() []jose.SignatureAlgorithm {

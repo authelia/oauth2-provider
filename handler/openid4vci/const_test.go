@@ -14,7 +14,8 @@ var (
 )
 
 const (
-	testTxCode                 = "123456"
-	testPreAuthorizedGrantType = "urn:ietf:params:oauth:grant-type:pre-authorized_code"
-	testPreAuthorizedRequestID = "pre-authorized-request"
+	testTxCode                  = "123456"
+	testKeyAttestationStatusURI = "https://status.example.com/statuslists/1"
+	testPreAuthorizedGrantType  = "urn:ietf:params:oauth:grant-type:pre-authorized_code"
+	testPreAuthorizedRequestID  = "pre-authorized-request"
 )

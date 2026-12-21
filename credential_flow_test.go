@@ -898,7 +898,7 @@ func (h *credentialHarness) verify(credential string, holder *ecdsa.PrivateKey) 
 	})
 	require.NoError(h.t, err)
 
-	verified, err := (&sdjwtvc.Verifier{Anchors: h.pki}).Verify(h.ctx, credential+kb, &sdjwt.KeyBindingPolicy{Audience: "https://verifier.example.com", Nonce: "verifier-nonce"})
+	verified, err := (&sdjwtvc.Verifier{Anchors: h.pki, Policy: sdjwtvc.Policy{AllowUncheckedStatus: true}}).Verify(h.ctx, credential+kb, &sdjwt.KeyBindingPolicy{Audience: "https://verifier.example.com", Nonce: "verifier-nonce"})
 	require.NoError(h.t, err)
 
 	return verified

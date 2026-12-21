@@ -25,6 +25,7 @@ import (
 
 	"authelia.com/provider/oauth2/token/claimspath"
 	"authelia.com/provider/oauth2/token/sdjwt"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -78,6 +79,18 @@ func (r *testResolver) ResolveIssuerKey(_ context.Context, _, _ map[string]any) 
 	r.calls++
 
 	return r.identity, r.err
+}
+
+type testStatusChecker struct {
+	status     uint8
+	err        error
+	references []*statuslist.Reference
+}
+
+func (c *testStatusChecker) CheckStatus(_ context.Context, reference *statuslist.Reference) (uint8, error) {
+	c.references = append(c.references, reference)
+
+	return c.status, c.err
 }
 
 type testBinder struct {
@@ -161,7 +174,17 @@ func (p *testPKI) provider() *testKeyProvider {
 }
 
 func (p *testPKI) verifier() *Verifier {
-	return &Verifier{Anchors: &testAnchors{anchors: []*x509.Certificate{p.root}}}
+	return &Verifier{Anchors: &testAnchors{anchors: []*x509.Certificate{p.root}}, Policy: Policy{AllowUncheckedStatus: true}}
+}
+
+func (p *testPKI) statusVerifier(checker *testStatusChecker) *Verifier {
+	verifier := &Verifier{Anchors: &testAnchors{anchors: []*x509.Certificate{p.root}}}
+
+	if checker != nil {
+		verifier.Status = checker
+	}
+
+	return verifier
 }
 
 func (p *testPKI) holderJWK() *jose.JSONWebKey {
@@ -338,6 +361,12 @@ func otherHolderKey(pki *testPKI) func(context.Context, map[string]any) (*jose.J
 	return func(context.Context, map[string]any) (*jose.JSONWebKey, error) {
 		return &jose.JSONWebKey{Key: &pki.other.PublicKey}, nil
 	}
+}
+
+func withoutStatus(claims map[string]any) map[string]any {
+	delete(claims, "status")
+
+	return claims
 }
 
 func withoutCNF(claims map[string]any) map[string]any {

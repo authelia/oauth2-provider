@@ -11,6 +11,7 @@ import (
 
 	"authelia.com/provider/jose"
 
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -28,6 +29,11 @@ type CredentialKeyAttestationConfig struct {
 	// Revocation checks the attester chain after the signature verifies. Nil skips it.
 	Revocation x5c.RevocationChecker
 
+	// Status checks the Status List entry a key attestation references, after every other check and before the
+	// Policy. Only statuslist.StatusValid is accepted; a 'status' claim without 'status_list' is ignored. Token Status
+	// List Section 8.3.
+	Status statuslist.Checker
+
 	// Resolver returns the attester key of a key attestation without an x5c header parameter. Nil refuses such an
 	// attestation, as HAIP 1.0 Section 4.5.1 requires.
 	Resolver KeyAttestationKeyResolver
@@ -40,6 +46,14 @@ type CredentialKeyAttestationConfig struct {
 
 	// AllowSelfSignedLeaf permits a self-signed attester certificate, outside HAIP 1.0 Section 4.5.1.
 	AllowSelfSignedLeaf bool
+
+	// AllowUncheckedStatus accepts a key attestation that references a Status List when Status is nil. Token Status
+	// List Section 8.3.
+	AllowUncheckedStatus bool
+
+	// AllowUnresolvedStatus accepts a key attestation whose status cannot be determined. An index outside the Status
+	// List is never accepted. Token Status List Section 8.3.
+	AllowUnresolvedStatus bool
 }
 
 // KeyAttestationPolicy decides whether a verified key attestation is acceptable for the client and the credential

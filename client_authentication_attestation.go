@@ -23,6 +23,7 @@ import (
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -530,8 +531,7 @@ func (s *DefaultClientAuthenticationStrategy) validClientAttestationPoPDeadline(
 	return nil
 }
 
-// checkClientAttestationHooks runs the revocation checker, refuses a status list reference until status checking
-// exists, and runs the policy.
+// checkClientAttestationHooks runs the revocation checker, checks the status, and runs the policy.
 func checkClientAttestationHooks(ctx context.Context, config *ClientAttestationConfig, client Client, attestation *ClientAttestation) (err error) {
 	if config.Revocation != nil && attestation.Chain != nil {
 		if err = config.Revocation.CheckRevocation(ctx, attestation.Chain); err != nil {
@@ -539,9 +539,11 @@ func checkClientAttestationHooks(ctx context.Context, config *ClientAttestationC
 		}
 	}
 
-	// Token Status List Section 8.3: a status which cannot be determined is not accepted.
-	if _, ok := attestation.Status[claimClientAttestationStatusList]; ok {
-		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client attestation references a status list, which the authorization server cannot check."))
+	// Token Status List Section 8.3.
+	if err = CheckAttestationStatus(ctx, config.Status, attestation.Status, config.AllowUncheckedStatus, config.AllowUnresolvedStatus); errors.Is(err, statuslist.ErrFetch) {
+		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The client attestation status could not be fetched: %s.", err.Error()))
+	} else if err != nil {
+		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithWrap(err).WithDebugf("The client attestation status was not accepted: %s.", err.Error()))
 	}
 
 	if config.Policy != nil {

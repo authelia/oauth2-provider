@@ -76,6 +76,7 @@ const (
 	attestationTestOtherClientID  = "https://other-wallet.example"
 	attestationTestSecretClientID = "https://secret-client.example"
 	attestationTestMTLSClientID   = "https://mtls-client.example"
+	attestationTestStatusURI      = "https://status.example/statuslists/1"
 )
 
 const testPBES2RequestObjectSecret = "foobarfoobarfoobarfoobarfoobarfoobar"

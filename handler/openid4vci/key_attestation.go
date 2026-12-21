@@ -19,6 +19,7 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/reflection"
 	"authelia.com/provider/oauth2/token/jwt"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -62,8 +63,8 @@ func (s *DefaultStrategy) validateAttestationProof(ctx context.Context, config *
 }
 
 // validateKeyAttestation validates a key attestation conveyed with a proof type whose permitted algorithms are
-// algorithms: the JWT, its signer, its claims, the requirement of the configuration, then the policy. The 'exp' claim
-// is required when requireExp is true.
+// algorithms: the JWT, its signer, its claims, the requirement of the configuration, the status, then the policy. The
+// 'exp' claim is required when requireExp is true.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-D.1
 // See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-4.5.1
@@ -126,6 +127,13 @@ func (s *DefaultStrategy) validateKeyAttestation(ctx context.Context, config *oa
 		return nil, err
 	}
 
+	// Token Status List Section 8.3.
+	if err = oauth2.CheckAttestationStatus(ctx, settings.Status, attestation.Status, settings.AllowUncheckedStatus, settings.AllowUnresolvedStatus); errors.Is(err, statuslist.ErrFetch) {
+		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("The key attestation status could not be fetched: %s.", err))
+	} else if err != nil {
+		return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation status was not accepted.").WithWrap(err).WithDebugf("The key attestation status was not accepted: %s.", err))
+	}
+
 	if !reflection.IsNil(settings.Policy) {
 		if err = settings.Policy.CheckKeyAttestation(ctx, client, configuration, attestation); err != nil {
 			return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation was refused by policy.").WithWrap(err).WithDebugf("The key attestation was refused by policy: %s.", err))
@@ -136,8 +144,6 @@ func (s *DefaultStrategy) validateKeyAttestation(ctx context.Context, config *oa
 }
 
 // validateKeyAttestationClaims applies the claim rules of OpenID4VCI 1.0 Appendix D.1 in its order.
-//
-//nolint:gocyclo
 func (s *DefaultStrategy) validateKeyAttestationClaims(ctx context.Context, client oauth2.Client, attestation *oauth2.KeyAttestation, requireExp bool) (err error) {
 	claims := attestation.Claims
 
@@ -191,11 +197,6 @@ func (s *DefaultStrategy) validateKeyAttestationClaims(ctx context.Context, clie
 	if raw, present := claims[keyAttestationClaimStatus]; present {
 		if attestation.Status, ok = raw.(map[string]any); !ok {
 			return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation has an invalid 'status' claim."))
-		}
-
-		// Token Status List Section 8.3: a status which cannot be determined is not accepted.
-		if _, ok = attestation.Status[keyAttestationClaimStatusList]; ok {
-			return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation references a status list, which the Credential Issuer cannot check."))
 		}
 	}
 

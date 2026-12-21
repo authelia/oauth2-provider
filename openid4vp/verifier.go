@@ -16,6 +16,7 @@ import (
 	"authelia.com/provider/oauth2/clock"
 	"authelia.com/provider/oauth2/openid4vp/dcql"
 	"authelia.com/provider/oauth2/token/sdjwtvc"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -27,10 +28,10 @@ type Verifier struct {
 
 // Config configures the Verifier. The zero value of every option follows HAIP; each non-HAIP behavior is an opt-in.
 //
-// The Anchors, Revocation, Resolver, Binder and Policy hooks run when the response is received. An error from any of
-// them discards the presentation as a failed validation does, and an infrastructure failure such as an unreachable
-// revocation service is not told apart: when the remaining presentations do not satisfy the query the response is
-// rejected, the Wallet receives 400 and Complete returns *RejectedError. OpenID4VP 1.0 Section 8.6.
+// The Anchors, Revocation, Resolver, Binder, Status and Policy hooks run when the response is received. An error from
+// any of them discards the presentation as a failed validation does, and an infrastructure failure such as an
+// unreachable revocation service is not told apart: when the remaining presentations do not satisfy the query the
+// response is rejected, the Wallet receives 400 and Complete returns *RejectedError. OpenID4VP 1.0 Section 8.6.
 type Config struct {
 	// Identity supplies the Verifier's key, certificate chain and Client Identifier Prefix. Required.
 	Identity ClientIdentityProvider
@@ -51,6 +52,13 @@ type Config struct {
 	// a configured mapping, or JWT VC Issuer Metadata keyed by iss, and sets Presentation.IssuerBound when iss is
 	// present. SD-JWT VC Section 2.5.
 	Binder sdjwtvc.IssuerBinder
+
+	// Status checks the Status List entry each credential references, once the credential is otherwise valid and
+	// matches its Credential Query, and before the Policy. A status that is not accepted, or that cannot be
+	// determined, discards the presentation; nil discards every credential that references a Status List unless
+	// Credential.AllowUncheckedStatus, and Credential sets the other status opt-ins. Fetching a Status List Token tells
+	// the status provider which list is being checked. Token Status List Section 8.3 and Section 12.3.
+	Status statuslist.Checker
 
 	// Policy is the application's decision on each cryptographically valid presentation. Required. An error discards
 	// the presentation. OpenID4VP 1.0 Section 8.6.

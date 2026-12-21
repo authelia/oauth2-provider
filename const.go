@@ -239,7 +239,6 @@ const (
 	clientAttestationChallengeSecretLength = 32
 
 	claimClientAttestationStatus     = "status"
-	claimClientAttestationStatusList = "status_list"
 	claimClientAttestationWalletName = "wallet_name"
 	claimClientAttestationWalletLink = "wallet_link"
 	claimClientAttestationChallenge  = "challenge"
@@ -884,6 +883,9 @@ const (
 
 	// credentialStatusMaxListAttempts is the most lists tried for one entry before a server error.
 	credentialStatusMaxListAttempts = 8
+
+	// statusListFetchTimeout is the timeout of a Status List Token request of NewStatusListHTTPFetcher.
+	statusListFetchTimeout = 10 * time.Second
 
 	// statusListParameterTime is the historical resolution query parameter. Token Status List Section 8.4.
 	statusListParameterTime = "time"

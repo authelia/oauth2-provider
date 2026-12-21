@@ -187,7 +187,7 @@ var (
 		ErrPresentationTooLarge, ErrUnboundPresentation, ErrPolicy,
 		sdjwtvc.ErrType, sdjwtvc.ErrMissingVCT, sdjwtvc.ErrInvalidAKAVCTs, sdjwtvc.ErrDisclosedProtectedClaim,
 		sdjwtvc.ErrReservedClaim, sdjwtvc.ErrIssuerKey, sdjwtvc.ErrIssuerBinding, sdjwtvc.ErrStatus,
-		sdjwtvc.ErrHolderBinding,
+		sdjwtvc.ErrStatusUnchecked, sdjwtvc.ErrStatusUnresolved, sdjwtvc.ErrStatusNotAccepted, sdjwtvc.ErrHolderBinding,
 		sdjwt.ErrMalformed, sdjwt.ErrInvalidDisclosure, sdjwt.ErrDuplicateDigest, sdjwt.ErrUnreferencedDisclosure,
 		sdjwt.ErrClaimNameConflict, sdjwt.ErrReservedClaimName, sdjwt.ErrHashAlgorithm, sdjwt.ErrSignature,
 		sdjwt.ErrIssuerKey, sdjwt.ErrType, sdjwt.ErrClaimsInvalid, sdjwt.ErrRequiredClaim, sdjwt.ErrKeyBindingRequired,

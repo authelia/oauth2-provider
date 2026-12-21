@@ -116,6 +116,16 @@ var (
 	// ErrFetch is returned when the Status List Token cannot be retrieved. Section 8.1 and Section 8.2.
 	ErrFetch = errors.New("status list token could not be fetched")
 
+	// ErrUnchecked is returned by Check when a Referenced Token names a Status List and no checker is configured.
+	// Section 8.3.
+	ErrUnchecked = errors.New("status list reference is not checked")
+
+	// ErrUnresolved is returned by Check when the status of a Referenced Token cannot be determined. Section 8.3.
+	ErrUnresolved = errors.New("status could not be determined")
+
+	// ErrNotAccepted is returned by Check when the status of a Referenced Token is not an accepted value. Section 7.
+	ErrNotAccepted = errors.New("status is not accepted")
+
 	// ErrSigningKey is returned when the Status List Token signing key or chain fails the issuer checks. HAIP 1.0
 	// Section 6.1.
 	ErrSigningKey = errors.New("status list token signing key is invalid")

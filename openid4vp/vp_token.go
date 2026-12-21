@@ -118,6 +118,10 @@ func newPresentationValidator(ctx context.Context, config *Config, transaction *
 	policyView := new(*transaction)
 	policyView.DecryptionKey = nil
 
+	// The status is checked by validate once the credential matched its query. Token Status List Section 8.3.
+	credential := config.Credential
+	credential.AllowUncheckedStatus = true
+
 	return &presentationValidator{
 		config:      config,
 		transaction: transaction,
@@ -127,7 +131,7 @@ func newPresentationValidator(ctx context.Context, config *Config, transaction *
 			Resolver:   config.Resolver,
 			Binder:     config.Binder,
 			Revocation: config.Revocation,
-			Policy:     config.Credential,
+			Policy:     credential,
 			Clock:      clock.GetClock(ctx, config.Clock),
 		},
 		options: &dcql.MatchOptions{
@@ -191,7 +195,19 @@ func (p *presentationValidator) validate(ctx context.Context, query *dcql.Creden
 		return result
 	}
 
-	result.presentation, result.err = p.view(ctx, query, parsed, result.credential)
+	if result.presentation, result.err = p.view(ctx, query, parsed, result.credential); result.err != nil {
+		return result
+	}
+
+	// Token Status List Section 8.3: the status is checked only for a credential found valid and matching its query.
+	if result.credential.StatusValue, result.credential.StatusChecked, result.err = sdjwtvc.CheckStatus(ctx, p.config.Status, result.credential.Status, p.config.Credential); result.err != nil {
+		result.presentation = nil
+
+		return result
+	}
+
+	result.presentation.StatusChecked = result.credential.StatusChecked
+	result.presentation.StatusValue = result.credential.StatusValue
 
 	return result
 }

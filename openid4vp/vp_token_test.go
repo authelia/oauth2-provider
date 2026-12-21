@@ -22,6 +22,7 @@ import (
 	"authelia.com/provider/oauth2/token/claimspath"
 	"authelia.com/provider/oauth2/token/sdjwt"
 	"authelia.com/provider/oauth2/token/sdjwtvc"
+	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -645,10 +646,152 @@ func TestValidateVPToken_ClaimValues(t *testing.T) {
 	}
 }
 
+func TestValidateVPToken_Status(t *testing.T) {
+	errCause := errors.New("lookup https://status.example.com/statuslists/1: unreachable")
+
+	testCases := []struct {
+		name    string
+		checker *testStatusChecker
+		config  func(config *openid4vp.Config)
+		reason  error
+		value   uint8
+		checked bool
+	}{
+		{name: "ShouldDiscardInvalid", checker: &testStatusChecker{status: 0x01}, reason: sdjwtvc.ErrStatusNotAccepted},
+		{name: "ShouldAcceptValid", checker: &testStatusChecker{}, checked: true},
+		{name: "ShouldDiscardUnchecked", reason: sdjwtvc.ErrStatusUnchecked},
+		{name: "ShouldAcceptUncheckedWithOptIn", config: func(config *openid4vp.Config) { config.Credential.AllowUncheckedStatus = true }},
+		{name: "ShouldDiscardUnresolved", checker: &testStatusChecker{err: errCause}, reason: sdjwtvc.ErrStatusUnresolved},
+	}
+
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					var checker *testStatusChecker
+
+					if tc.checker != nil {
+						checker = &testStatusChecker{status: tc.checker.status, err: tc.checker.err}
+					}
+
+					fixture := newTokenFixture(t, store, func(config *openid4vp.Config) {
+						if checker != nil {
+							config.Status = checker
+						}
+
+						if tc.config != nil {
+							tc.config(config)
+						}
+					}, newPIDQuery())
+
+					credential := fixture.Wallet.PID()
+					credential.Claims["status"] = map[string]any{"status_list": map[string]any{"idx": 3, "uri": testStatusURI}}
+
+					presentation := fixture.Wallet.Present(t, fixture.Wallet.Issue(t, credential), []string{"given_name", "address", "country"}, fixture.Wallet.KeyBinding(fixture.Transaction))
+
+					outcome, err := fixture.Validate(t, map[string][]string{"pid": {presentation}})
+
+					if checker != nil {
+						require.Len(t, checker.references, 1)
+						assert.Equal(t, &statuslist.Reference{URI: testStatusURI, Index: 3}, checker.references[0])
+					}
+
+					if tc.reason != nil {
+						require.ErrorIs(t, err, dcql.ErrNotSatisfied)
+						require.NotNil(t, outcome)
+						require.Len(t, outcome.Discarded, 1)
+						assert.Nil(t, outcome.Presentations)
+						assert.Equal(t, tc.reason.Error(), outcome.Discarded[0].Reason)
+						assert.NotContains(t, outcome.Discarded[0].Reason, "status.example.com")
+
+						return
+					}
+
+					require.NoError(t, err)
+					require.Len(t, outcome.Presentations["pid"], 1)
+
+					accepted := outcome.Presentations["pid"][0]
+
+					assert.Equal(t, tc.checked, accepted.StatusChecked)
+					assert.Equal(t, tc.value, accepted.StatusValue)
+					assert.Equal(t, map[string]any{"idx": json.Number("3"), "uri": testStatusURI}, accepted.Status["status_list"])
+				})
+			}
+		})
+	}
+}
+
+func TestValidateVPToken_StatusAfterQuery(t *testing.T) {
+	testCases := []struct {
+		name     string
+		vct      string
+		disclose []string
+		calls    int
+	}{
+		{name: "ShouldNotCheckACredentialOfAnotherType", vct: "urn:other:1", disclose: []string{"given_name", "address", "country"}},
+		{name: "ShouldNotCheckACredentialMissingAClaim", disclose: []string{"given_name"}},
+		{name: "ShouldCheckAMatchingCredential", disclose: []string{"given_name", "address", "country"}, calls: 1},
+	}
+
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					checker := &testStatusChecker{}
+					policy := &recordingPolicy{}
+
+					fixture := newTokenFixture(t, store, func(config *openid4vp.Config) {
+						config.Status = checker
+						config.Policy = policy
+					}, newPIDQuery())
+
+					credential := fixture.Wallet.PID()
+					credential.Claims["status"] = map[string]any{"status_list": map[string]any{"idx": 3, "uri": testStatusURI}}
+
+					if tc.vct != "" {
+						credential.Type = tc.vct
+					}
+
+					presentation := fixture.Wallet.Present(t, fixture.Wallet.Issue(t, credential), tc.disclose, fixture.Wallet.KeyBinding(fixture.Transaction))
+
+					outcome, err := fixture.Validate(t, map[string][]string{"pid": {presentation}})
+
+					assert.Len(t, checker.references, tc.calls)
+
+					if tc.calls == 0 {
+						require.ErrorIs(t, err, dcql.ErrNotSatisfied)
+						assert.Empty(t, policy.credentials)
+
+						return
+					}
+
+					require.NoError(t, err)
+					require.Len(t, policy.credentials, 1)
+					assert.True(t, policy.credentials[0].StatusChecked)
+					require.Len(t, outcome.Presentations["pid"], 1)
+					assert.True(t, outcome.Presentations["pid"][0].StatusChecked)
+				})
+			}
+		})
+	}
+}
+
 type recordingPolicy struct {
 	err          error
 	credentials  []*sdjwtvc.VerifiedCredential
 	transactions []*openid4vp.Transaction
+}
+
+type testStatusChecker struct {
+	status     uint8
+	err        error
+	references []*statuslist.Reference
+}
+
+func (c *testStatusChecker) CheckStatus(_ context.Context, reference *statuslist.Reference) (uint8, error) {
+	c.references = append(c.references, reference)
+
+	return c.status, c.err
 }
 
 type testBinder struct{}

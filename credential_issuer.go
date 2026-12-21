@@ -1,0 +1,490 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oauth2
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/token/claimspath"
+	"authelia.com/provider/oauth2/token/jwt"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+// CredentialIssuerConfigProvider is the configuration provider for the OpenID4VCI Credential Issuer. It is not part of
+// the Configurator; a Configurator which does not implement it disables the Credential Issuer.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2
+type CredentialIssuerConfigProvider interface {
+	// GetCredentialIssuerConfig returns the Credential Issuer configuration. Has no default; nil disables the
+	// Credential Issuer.
+	GetCredentialIssuerConfig(ctx context.Context) (config *CredentialIssuerConfig)
+}
+
+// CredentialIssuerConfig is the configuration of the Credential Issuer, which is co-located with the authorization
+// server and identified by its issuer identifier.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialIssuerConfig struct {
+	// Configurations is the supported credential configurations, advertised as
+	// 'credential_configurations_supported'.
+	Configurations []*CredentialConfiguration
+
+	// Display is the display properties of the Credential Issuer, advertised as 'display'.
+	Display []CredentialIssuerDisplay
+
+	// BatchSize is the maximum number of proofs in a Credential Request, advertised as 'batch_credential_issuance'.
+	// Zero disables batch issuance; otherwise it must be 2 or greater.
+	BatchSize int
+
+	// CredentialEndpoint is the URL of the Credential Endpoint. Defaults to the issuer with the path '/credential'.
+	CredentialEndpoint string
+
+	// NonceEndpoint is the URL of the Nonce Endpoint, advertised when a configuration requires binding. Defaults to
+	// the issuer with the path '/nonce'.
+	NonceEndpoint string
+
+	// NonceLifespan is the lifespan of a 'c_nonce'. Defaults to 5 minutes.
+	NonceLifespan time.Duration
+
+	// AllowBearerAccessTokens permits access tokens which are not sender-constrained at the Credential Endpoint. Such a
+	// token is refused with 'invalid_token' unless its lifetime, from the time it was requested to its expiry, is 5
+	// minutes or less. OpenID4VCI 1.0 Section 13.10.
+	AllowBearerAccessTokens bool
+}
+
+// Configuration returns the credential configuration with the identifier, or nil.
+func (c *CredentialIssuerConfig) Configuration(id string) *CredentialConfiguration {
+	if c == nil {
+		return nil
+	}
+
+	for _, configuration := range c.Configurations {
+		if configuration != nil && configuration.ID == id {
+			return configuration
+		}
+	}
+
+	return nil
+}
+
+// ConfigurationByScope returns the credential configuration with the scope, or nil.
+func (c *CredentialIssuerConfig) ConfigurationByScope(scope string) *CredentialConfiguration {
+	if c == nil || scope == "" {
+		return nil
+	}
+
+	for _, configuration := range c.Configurations {
+		if configuration != nil && configuration.Scope == scope {
+			return configuration
+		}
+	}
+
+	return nil
+}
+
+// CredentialConfiguration is a credential configuration supported by the Credential Issuer.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3.2
+type CredentialConfiguration struct {
+	// ID is the credential configuration identifier, the key in 'credential_configurations_supported'.
+	ID string
+
+	// Format is the Credential Format. Defaults to 'dc+sd-jwt', the only supported format.
+	Format string
+
+	// Scope is the scope value requesting this credential. Required by HAIP Section 4.1 and unique per configuration.
+	Scope string
+
+	// VCT is the SD-JWT VC type.
+	VCT string
+
+	// CredentialSigningAlgValuesSupported is the algorithms the Credential Issuer signs the credential with.
+	CredentialSigningAlgValuesSupported []string
+
+	// CryptographicBindingMethodsSupported is the binding methods; non-empty requires cryptographic key binding.
+	// Only 'jwk' is supported.
+	CryptographicBindingMethodsSupported []string
+
+	// ProofSigningAlgValuesSupported is the algorithms of the 'jwt' key proof. Defaults to ES256 when binding is
+	// required.
+	ProofSigningAlgValuesSupported []jose.SignatureAlgorithm
+
+	// Display is the display properties of the credential, advertised in 'credential_metadata'.
+	Display []CredentialDisplay
+
+	// Claims is the claims descriptions of the credential, advertised in 'credential_metadata'.
+	Claims []CredentialClaimDescription
+
+	// Extra is the additional parameters of the credential configuration. A key naming a parameter this type defines
+	// is an error.
+	Extra map[string]any
+}
+
+// RequiresBinding returns true if the credential requires cryptographic key binding.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+func (c *CredentialConfiguration) RequiresBinding() bool {
+	return c != nil && len(c.CryptographicBindingMethodsSupported) != 0
+}
+
+// CredentialIssuerDisplay is the display properties of the Credential Issuer for a language.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialIssuerDisplay struct {
+	Name   string          `json:"name,omitempty"`
+	Locale string          `json:"locale,omitempty"`
+	Logo   *CredentialLogo `json:"logo,omitempty"`
+}
+
+// CredentialDisplay is the display properties of a credential for a language.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialDisplay struct {
+	Name            string          `json:"name"`
+	Locale          string          `json:"locale,omitempty"`
+	Logo            *CredentialLogo `json:"logo,omitempty"`
+	Description     string          `json:"description,omitempty"`
+	BackgroundColor string          `json:"background_color,omitempty"`
+	BackgroundImage *CredentialLogo `json:"background_image,omitempty"`
+	TextColor       string          `json:"text_color,omitempty"`
+}
+
+// CredentialLogo is a logo or background image.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialLogo struct {
+	URI     string `json:"uri"`
+	AltText string `json:"alt_text,omitempty"`
+}
+
+// CredentialClaimDescription is a claims description object.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-B.2
+type CredentialClaimDescription struct {
+	Path      claimspath.Pointer       `json:"path"`
+	Mandatory bool                     `json:"mandatory,omitempty"`
+	Display   []CredentialClaimDisplay `json:"display,omitempty"`
+}
+
+// CredentialClaimDisplay is the display properties of a claim for a language.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-B.2
+type CredentialClaimDisplay struct {
+	Name   string `json:"name,omitempty"`
+	Locale string `json:"locale,omitempty"`
+}
+
+// ValidateCredentialIssuerConfig returns an error wrapping ErrServerError for a Credential Issuer configuration that
+// must not be published or used.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-4.1
+func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfig) (err error) {
+	if config == nil {
+		return errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer is not configured."))
+	}
+
+	// OpenID4VCI 1.0 Section 12.2.1.
+	if !isCredentialIssuerURL(issuer, false) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer identifier '%s' must be an absolute 'https' URL without a query or fragment component.", issuer))
+	}
+
+	if len(config.Configurations) == 0 {
+		return errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no credential configurations."))
+	}
+
+	if err = validateCredentialIssuerEndpoints(config); err != nil {
+		return err
+	}
+
+	if err = validateCredentialIssuerDisplay(config); err != nil {
+		return err
+	}
+
+	ids := make(map[string]struct{}, len(config.Configurations))
+	scopes := make(map[string]struct{}, len(config.Configurations))
+
+	for i, configuration := range config.Configurations {
+		if configuration == nil {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration at index %d is nil.", i))
+		}
+
+		if configuration.ID == "" {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration at index %d has no identifier.", i))
+		}
+
+		if _, ok := ids[configuration.ID]; ok {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' is defined more than once.", configuration.ID))
+		}
+
+		ids[configuration.ID] = struct{}{}
+
+		// HAIP Section 4.1.
+		if configuration.Scope == "" {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has no scope.", configuration.ID))
+		}
+
+		// RFC 6749 Section 3.3.
+		if !isCredentialScopeToken(configuration.Scope) {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the scope '%s' which is not a single scope token.", configuration.ID, configuration.Scope))
+		}
+
+		if _, ok := scopes[configuration.Scope]; ok {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the scope '%s' of another credential configuration.", configuration.ID, configuration.Scope))
+		}
+
+		scopes[configuration.Scope] = struct{}{}
+
+		if err = validateCredentialConfiguration(configuration); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateCredentialIssuerEndpoints(config *CredentialIssuerConfig) (err error) {
+	// OpenID4VCI 1.0 Section 12.2.4.
+	if !isCredentialIssuerURL(config.CredentialEndpoint, true) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.CredentialEndpoint))
+	}
+
+	// HAIP Section 4.1.
+	if (config.NonceEndpoint != "" || slices.ContainsFunc(config.Configurations, (*CredentialConfiguration).RequiresBinding)) && !isCredentialIssuerURL(config.NonceEndpoint, true) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Nonce Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.NonceEndpoint))
+	}
+
+	if config.BatchSize != 0 && config.BatchSize < 2 {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer batch size %d must be 2 or greater.", config.BatchSize))
+	}
+
+	return nil
+}
+
+func validateCredentialIssuerDisplay(config *CredentialIssuerConfig) (err error) {
+	if locale, ok := duplicateLocale(config.Display, func(display CredentialIssuerDisplay) string { return display.Locale }); ok {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer display has more than one object for the locale '%s'.", locale))
+	}
+
+	for _, display := range config.Display {
+		if display.Logo != nil && display.Logo.URI == "" {
+			return errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer display logo has no URI."))
+		}
+	}
+
+	return nil
+}
+
+func validateCredentialConfiguration(configuration *CredentialConfiguration) (err error) {
+	if configuration.Format != FormatSDJWTVC {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the unsupported format '%s'.", configuration.ID, configuration.Format))
+	}
+
+	// OpenID4VCI 1.0 Appendix A.3.2.
+	if configuration.VCT == "" {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has no 'vct'.", configuration.ID))
+	}
+
+	if err = validateCredentialConfigurationBinding(configuration); err != nil {
+		return err
+	}
+
+	if err = validateCredentialConfigurationDisplay(configuration); err != nil {
+		return err
+	}
+
+	if err = validateCredentialClaimDescriptions(configuration); err != nil {
+		return err
+	}
+
+	for name := range configuration.Extra {
+		if isCredentialConfigurationMetadataParameter(name) {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' extra parameter '%s' collides with a defined parameter.", configuration.ID, name))
+		}
+	}
+
+	return nil
+}
+
+func validateCredentialConfigurationBinding(configuration *CredentialConfiguration) (err error) {
+	for _, method := range configuration.CryptographicBindingMethodsSupported {
+		if method != CredentialBindingMethodJWK {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the unsupported cryptographic binding method '%s'.", configuration.ID, method))
+		}
+	}
+
+	// OpenID4VCI 1.0 Section 12.2.4.
+	if configuration.RequiresBinding() != (len(configuration.ProofSigningAlgValuesSupported) != 0) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' must have proof signing algorithms if and only if it has cryptographic binding methods.", configuration.ID))
+	}
+
+	// OpenID4VCI 1.0 Appendix F.1.
+	for _, alg := range configuration.ProofSigningAlgValuesSupported {
+		if string(alg) == jwt.JSONWebTokenAlgNone || jwt.IsSignedJWTClientSecretAlgStr(string(alg)) {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the proof signing algorithm '%s' which is not an asymmetric algorithm.", configuration.ID, alg))
+		}
+
+		if !slices.Contains(jwt.SignatureAlgorithms, alg) {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the proof signing algorithm '%s' which is not a supported signature algorithm.", configuration.ID, alg))
+		}
+	}
+
+	return nil
+}
+
+func validateCredentialConfigurationDisplay(configuration *CredentialConfiguration) (err error) {
+	if locale, ok := duplicateLocale(configuration.Display, func(display CredentialDisplay) string { return display.Locale }); ok {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' display has more than one object for the locale '%s'.", configuration.ID, locale))
+	}
+
+	for _, display := range configuration.Display {
+		switch {
+		case display.Name == "":
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' display has no name.", configuration.ID))
+		case display.Logo != nil && display.Logo.URI == "":
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' display logo has no URI.", configuration.ID))
+		case display.BackgroundImage != nil && display.BackgroundImage.URI == "":
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' display background image has no URI.", configuration.ID))
+		}
+	}
+
+	return nil
+}
+
+// validateCredentialClaimDescriptions applies OpenID4VCI 1.0 Appendix B.2 and B.3.
+func validateCredentialClaimDescriptions(configuration *CredentialConfiguration) (err error) {
+	for i, claim := range configuration.Claims {
+		if err = claim.Path.Validate(); err != nil {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' claim at index %d has an invalid path: %s.", configuration.ID, i, err))
+		}
+
+		if locale, ok := duplicateLocale(claim.Display, func(display CredentialClaimDisplay) string { return display.Locale }); ok {
+			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' claim at index %d display has more than one object for the locale '%s'.", configuration.ID, i, locale))
+		}
+
+		for j := range i {
+			if isContradictoryClaimsPath(configuration.Claims[j].Path, claim.Path) {
+				return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' claims at index %d and %d are repeated or contradictory.", configuration.ID, j, i))
+			}
+		}
+	}
+
+	return nil
+}
+
+// isContradictoryClaimsPath returns true if the pointers address the same claim, or address the same claim as both an
+// array and an object, or address the same array with both null and an index.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-B.3
+func isContradictoryClaimsPath(a, b claimspath.Pointer) bool {
+	n := min(len(a), len(b))
+
+	for i := range n {
+		x, y := a[i], b[i]
+
+		switch {
+		case x.IsKey() && y.IsKey():
+			if x.KeyName() != y.KeyName() {
+				return false
+			}
+		case x.IsIndex() && y.IsIndex():
+			if x.IndexValue() != y.IndexValue() {
+				return false
+			}
+		case x.IsWildcard() && y.IsWildcard():
+			continue
+		default:
+			return true
+		}
+	}
+
+	return len(a) == len(b)
+}
+
+// duplicateLocale returns the first repeated locale, compared case-insensitively.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc5646#section-2.1.1
+func duplicateLocale[T any](displays []T, locale func(display T) string) (duplicate string, ok bool) {
+	seen := make(map[string]struct{}, len(displays))
+
+	for _, display := range displays {
+		value := locale(display)
+		key := strings.ToLower(value)
+
+		if _, ok = seen[key]; ok {
+			return value, true
+		}
+
+		seen[key] = struct{}{}
+	}
+
+	return "", false
+}
+
+// isCredentialScopeToken returns true if the value is one scope-token.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.3
+func isCredentialScopeToken(value string) bool {
+	if value == "" {
+		return false
+	}
+
+	for i := range len(value) {
+		if c := value[i]; c < 0x21 || c > 0x7e || c == '"' || c == '\\' {
+			return false
+		}
+	}
+
+	return true
+}
+
+func isCredentialIssuerURL(value string, query bool) bool {
+	u, err := url.Parse(value)
+	if err != nil {
+		return false
+	}
+
+	switch {
+	case u.Scheme != consts.SchemeHTTPS, u.Host == "", u.User != nil, strings.Contains(value, "#"):
+		return false
+	case !query && (u.RawQuery != "" || u.ForceQuery):
+		return false
+	default:
+		return true
+	}
+}
+
+func cloneCredentialIssuerConfig(config *CredentialIssuerConfig) *CredentialIssuerConfig {
+	cfg := *config
+
+	cfg.Display = slices.Clone(cfg.Display)
+	cfg.Configurations = make([]*CredentialConfiguration, len(config.Configurations))
+
+	for i, configuration := range config.Configurations {
+		if configuration == nil {
+			continue
+		}
+
+		c := *configuration
+
+		c.CredentialSigningAlgValuesSupported = slices.Clone(c.CredentialSigningAlgValuesSupported)
+		c.CryptographicBindingMethodsSupported = slices.Clone(c.CryptographicBindingMethodsSupported)
+		c.ProofSigningAlgValuesSupported = slices.Clone(c.ProofSigningAlgValuesSupported)
+		c.Display = slices.Clone(c.Display)
+		c.Claims = slices.Clone(c.Claims)
+
+		cfg.Configurations[i] = &c
+	}
+
+	return &cfg
+}

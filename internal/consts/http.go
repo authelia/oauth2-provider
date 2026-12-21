@@ -89,6 +89,11 @@ const (
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc9728#section-3
 	WellKnownOAuthProtectedResourceSuffix = "oauth-protected-resource"
+
+	// WellKnownOpenIDCredentialIssuerSuffix is the OpenID4VCI well-known URI suffix of the Credential Issuer metadata.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.2
+	WellKnownOpenIDCredentialIssuerSuffix = "openid-credential-issuer"
 )
 
 const (

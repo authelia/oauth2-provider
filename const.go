@@ -268,6 +268,11 @@ const (
 	//
 	// See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationRequest
 	WellKnownOpenIDConfigurationSuffix = consts.WellKnownOpenIDConfigurationSuffix
+
+	// WellKnownOpenIDCredentialIssuer is the well-known URI suffix of the Credential Issuer metadata.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.2
+	WellKnownOpenIDCredentialIssuer = consts.WellKnownOpenIDCredentialIssuerSuffix
 )
 
 // DPoPJWKThumbprintLength is the length of a well-formed 'dpop_jkt' value, being the number of characters a 32 byte
@@ -622,6 +627,33 @@ const (
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9728#section-3
 const WellKnownOAuthProtectedResourceSuffix = consts.WellKnownOAuthProtectedResourceSuffix
+
+const (
+	// FormatSDJWTVC is the Credential Format identifier of IETF SD-JWT VC.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3
+	FormatSDJWTVC = "dc+sd-jwt"
+
+	// CredentialBindingMethodJWK is the cryptographic binding method of a key in JWK format.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+	CredentialBindingMethodJWK = "jwk"
+
+	// CredentialProofTypeJWT is the 'jwt' key proof type.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.1
+	CredentialProofTypeJWT = "jwt"
+)
+
+const (
+	vciParameterFormat                    = "format"
+	vciParameterScope                     = "scope"
+	vciParameterSigningAlgValuesSupported = "credential_signing_alg_values_supported"
+	vciParameterBindingMethodsSupported   = "cryptographic_binding_methods_supported"
+	vciParameterProofTypesSupported       = "proof_types_supported"
+	vciParameterVCT                       = "vct"
+	vciParameterMetadata                  = "credential_metadata"
+)
 
 const (
 	// ScopeSSFRead grants read access to the SSF stream management endpoints.

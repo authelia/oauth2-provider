@@ -20,6 +20,8 @@ import (
 
 	"github.com/hashicorp/go-retryablehttp"
 
+	"authelia.com/provider/jose"
+
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -778,6 +780,12 @@ type Config struct {
 	//
 	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-7.1
 	GrantManagement *GrantManagementConfig
+
+	// CredentialIssuer is the OpenID4VCI Credential Issuer configuration. Has no default; nil disables the Credential
+	// Issuer.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2
+	CredentialIssuer *CredentialIssuerConfig
 
 	// ClientAssertionSigningAlgValues is the JWS algorithms accepted for a client assertion. Defaults to every
 	// supported signature algorithm except 'none'.
@@ -2276,6 +2284,41 @@ func (c *Config) GetGrantManagementConfig(ctx context.Context) (config *GrantMan
 	return &cfg
 }
 
+// GetCredentialIssuerConfig returns a copy of the Credential Issuer configuration with the defaults applied, or nil if
+// it is not configured. The endpoints default to the issuer with the paths '/credential' and '/nonce', the nonce
+// lifespan to 5 minutes, each format to 'dc+sd-jwt' and the proof signing algorithms of a configuration which requires
+// binding to ES256.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+func (c *Config) GetCredentialIssuerConfig(ctx context.Context) (config *CredentialIssuerConfig) {
+	if c.CredentialIssuer == nil {
+		return nil
+	}
+
+	config = cloneCredentialIssuerConfig(c.CredentialIssuer)
+
+	if issuer := strings.TrimSuffix(c.GetIssuer(ctx), "/"); issuer != "" {
+		config.CredentialEndpoint = cmp.Or(config.CredentialEndpoint, issuer+"/credential")
+		config.NonceEndpoint = cmp.Or(config.NonceEndpoint, issuer+"/nonce")
+	}
+
+	config.NonceLifespan = positiveOr(config.NonceLifespan, 5*time.Minute)
+
+	for _, configuration := range config.Configurations {
+		if configuration == nil {
+			continue
+		}
+
+		configuration.Format = cmp.Or(configuration.Format, FormatSDJWTVC)
+
+		if configuration.RequiresBinding() && len(configuration.ProofSigningAlgValuesSupported) == 0 {
+			configuration.ProofSigningAlgValuesSupported = []jose.SignatureAlgorithm{jose.ES256}
+		}
+	}
+
+	return config
+}
+
 // GetProtectedResources returns the resource identifiers of the protected resources that can be used with this
 // authorization server.
 //
@@ -2885,6 +2928,7 @@ var (
 	_ RevocationEndpointClientAuthStrategyProvider             = (*Config)(nil)
 	_ SSFConfigProvider                                        = (*Config)(nil)
 	_ GrantManagementConfigProvider                            = (*Config)(nil)
+	_ CredentialIssuerConfigProvider                           = (*Config)(nil)
 	_ DPoPConfigProvider                                       = (*Config)(nil)
 	_ ClientAssertionAlgorithmsProvider                        = (*Config)(nil)
 	_ DiscoveryInformationProvider                             = (*Config)(nil)

@@ -25,6 +25,7 @@ type CredentialIssuerMetadata struct {
 	CredentialEndpoint                string                                     `json:"credential_endpoint"`
 	NonceEndpoint                     string                                     `json:"nonce_endpoint,omitempty"`
 	DeferredCredentialEndpoint        string                                     `json:"deferred_credential_endpoint,omitempty"`
+	NotificationEndpoint              string                                     `json:"notification_endpoint,omitempty"`
 	BatchCredentialIssuance           *CredentialBatchIssuanceMetadata           `json:"batch_credential_issuance,omitempty"`
 	Display                           []CredentialIssuerDisplay                  `json:"display,omitempty"`
 	CredentialConfigurationsSupported map[string]CredentialConfigurationMetadata `json:"credential_configurations_supported"`
@@ -100,7 +101,8 @@ type CredentialConfigurationDisplayMetadata struct {
 
 // NewCredentialIssuerMetadata validates the Credential Issuer configuration and returns its unsigned metadata, with
 // the authorization server issuer identifier as the Credential Issuer identifier. The 'nonce_endpoint' is present if
-// and only if a credential configuration requires cryptographic key binding.
+// and only if a credential configuration requires cryptographic key binding, and the 'notification_endpoint' if and
+// only if notifications are enabled.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
 // See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-4.1
@@ -123,6 +125,11 @@ func (f *Fosite) NewCredentialIssuerMetadata(ctx context.Context) (metadata *Cre
 		DeferredCredentialEndpoint:        config.DeferredCredentialEndpoint,
 		Display:                           slices.Clone(config.Display),
 		CredentialConfigurationsSupported: make(map[string]CredentialConfigurationMetadata, len(config.Configurations)),
+	}
+
+	// OpenID4VCI 1.0 Section 12.2.4.
+	if _, ok := f.credentialNotificationStorage(config); ok {
+		metadata.NotificationEndpoint = config.NotificationEndpoint
 	}
 
 	if config.BatchSize != 0 {

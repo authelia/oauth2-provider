@@ -57,9 +57,9 @@ type CredentialIssuerConfig struct {
 	// NonceLifespan is the lifespan of a 'c_nonce'. Defaults to 5 minutes.
 	NonceLifespan time.Duration
 
-	// AllowBearerAccessTokens permits access tokens which are not sender-constrained at the Credential Endpoint and
-	// the Deferred Credential Endpoint. Such a token is refused with 'invalid_token' unless its lifetime, from the time
-	// it was requested to its expiry, is 5 minutes or less. OpenID4VCI 1.0 Section 13.10.
+	// AllowBearerAccessTokens permits access tokens which are not sender-constrained at the Credential Endpoint, the
+	// Deferred Credential Endpoint and the Notification Endpoint. Such a token is refused with 'invalid_token' unless
+	// its lifetime, from the time it was requested to its expiry, is 5 minutes or less. OpenID4VCI 1.0 Section 13.10.
 	AllowBearerAccessTokens bool
 
 	// DeferredCredentialEndpoint is the URL of the Deferred Credential Endpoint, advertised as
@@ -79,6 +79,24 @@ type CredentialIssuerConfig struct {
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
 	DeferredInterval time.Duration
+
+	// NotificationEndpoint is the URL of the Notification Endpoint. Has no default; empty disables notifications. Each
+	// Credential Response and Deferred Credential Response with credentials carries a 'notification_id', and the
+	// endpoint is advertised as 'notification_endpoint', only when this, Notifications, and storage implementing
+	// CredentialNotificationStorage are all present.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11
+	NotificationEndpoint string
+
+	// NotificationLifespan is the lifespan of a 'notification_id'. Defaults to 7 days.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11
+	NotificationLifespan time.Duration
+
+	// Notifications receives each distinct event of a Notification Request. Required for notifications.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11
+	Notifications CredentialNotificationHandler
 
 	// CredentialOfferEndpoint is the base URL Credential Offers are served from by reference, as the
 	// 'credential_offer_uri' of an offer is this URL with the path segment of the offer identifier appended. Has no
@@ -192,15 +210,16 @@ type CredentialIssuerStrategy interface {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.4
 	ValidateCredentialProofs(ctx context.Context, client Client, configuration *CredentialConfiguration, proofs []string) (keys []*jose.JSONWebKey, err error)
 
-	// NewCredentialOfferHandle returns a new random Credential Offer handle, such as an 'issuer_state' value or a
-	// deferred 'transaction_id', and its signature, which is the only part stored. Every handle kind shares this
-	// strategy, so storage must keep each kind in its own key space.
+	// NewCredentialOfferHandle returns a new random Credential Offer handle, such as an 'issuer_state' value, a
+	// deferred 'transaction_id' or a 'notification_id', and its signature, which is the only part stored. Every handle
+	// kind shares this strategy, so storage must keep each kind in its own key space.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
 	NewCredentialOfferHandle(ctx context.Context) (value, signature string, err error)
 
 	// CredentialOfferHandleSignature returns the signature of a handle issued by NewCredentialOfferHandle, an offer
-	// handle or a 'transaction_id' alike, or an error wrapping ErrNotFound when the value was not issued by it.
+	// handle, a 'transaction_id' or a 'notification_id' alike, or an error wrapping ErrNotFound when the value was not
+	// issued by it.
 	CredentialOfferHandleSignature(ctx context.Context, value string) (signature string, err error)
 }
 
@@ -366,6 +385,10 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 		return err
 	}
 
+	if err = validateCredentialIssuerNotification(config); err != nil {
+		return err
+	}
+
 	if err = validateCredentialIssuerDisplay(config); err != nil {
 		return err
 	}
@@ -456,6 +479,19 @@ func validateCredentialIssuerDeferral(config *CredentialIssuerConfig) (err error
 
 	if config.DeferredLifespan < 0 || config.DeferredInterval < 0 {
 		return errorsx.WithStack(ErrServerError.WithDebug("The deferred issuance lifespan and interval must not be negative."))
+	}
+
+	return nil
+}
+
+func validateCredentialIssuerNotification(config *CredentialIssuerConfig) (err error) {
+	// OpenID4VCI 1.0 Section 12.2.4.
+	if config.NotificationEndpoint != "" && !isCredentialIssuerURL(config.NotificationEndpoint, true) {
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Notification Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.NotificationEndpoint))
+	}
+
+	if config.NotificationLifespan < 0 {
+		return errorsx.WithStack(ErrServerError.WithDebug("The notification lifespan must not be negative."))
 	}
 
 	return nil

@@ -288,6 +288,7 @@ func TestWriteUserinfoResponse(t *testing.T) {
 	testCases := []struct {
 		name        string
 		client      func(c *DefaultRegisteredClient)
+		haip        bool
 		claims      *UserinfoClaims
 		code        int
 		contentType string
@@ -394,6 +395,29 @@ func TestWriteUserinfoResponse(t *testing.T) {
 			contentType: consts.ContentTypeApplicationJSON,
 		},
 		{
+			name: "ShouldNotWriteEncryptedOnlyJWTForAHAIPClient",
+			client: func(c *DefaultRegisteredClient) {
+				c.UserinfoSignedResponseAlg = consts.JSONWebTokenAlgNone
+				c.UserinfoEncryptedResponseAlg = string(jose.RSA_OAEP_256)
+				c.JSONWebKeys = userinfoEncryptionJWKS(encryptionKey)
+			},
+			haip:        true,
+			claims:      claims,
+			code:        http.StatusInternalServerError,
+			contentType: consts.ContentTypeApplicationJSON,
+		},
+		{
+			name:        "ShouldWriteSignedJWTWithRS256ForAHAIPClient",
+			client:      func(c *DefaultRegisteredClient) { c.UserinfoSignedResponseAlg = string(jose.RS256) },
+			haip:        true,
+			claims:      claims,
+			code:        http.StatusOK,
+			contentType: "application/jwt",
+			verify: func(t *testing.T, body string) {
+				assertUserinfoJWTClaims(t, verifyUserinfoJWS(t, body, signingKey))
+			},
+		},
+		{
 			name: "ShouldWriteEncryptedOnlyJWT",
 			client: func(c *DefaultRegisteredClient) {
 				c.UserinfoEncryptedResponseAlg = string(jose.RSA_OAEP_256)
@@ -495,9 +519,15 @@ func TestWriteUserinfoResponse(t *testing.T) {
 				tc.client(registered)
 			}
 
+			var client Client = registered
+
+			if tc.haip {
+				client = &cibaTestHAIPClient{DefaultRegisteredClient: registered}
+			}
+
 			requester := &UserinfoRequest{
-				AccessRequester: &AccessRequest{Client: registered, Session: &DefaultSession{}},
-				Client:          registered,
+				AccessRequester: &AccessRequest{Client: client, Session: &DefaultSession{}},
+				Client:          client,
 			}
 
 			rw := httptest.NewRecorder()

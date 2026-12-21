@@ -26,6 +26,7 @@ type StrategyOpts struct {
 
 	allowUnverified        bool
 	allowUnsignedEncrypted bool
+	refuseUnsigned         bool
 	idTokenHint            bool
 	issuerSigningAlg       string
 	issuerSigningKeyID     string
@@ -58,6 +59,18 @@ func WithAllowUnverified() StrategyOpt {
 func WithAllowUnsignedEncrypted() StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
 		opts.allowUnsignedEncrypted = true
+
+		return nil
+	}
+}
+
+// WithRefuseUnsigned makes Encode refuse to produce an unsigned JWT, including one WithAllowUnsignedEncrypted permits,
+// without restricting the signature algorithms.
+//
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
+func WithRefuseUnsigned() StrategyOpt {
+	return func(opts *StrategyOpts) (err error) {
+		opts.refuseUnsigned = true
 
 		return nil
 	}

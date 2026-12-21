@@ -11,6 +11,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -172,6 +173,91 @@ func TestClientAttestationRequiresBoundSession(t *testing.T) {
 	}
 }
 
+func TestHAIPProfileClient_AttestationProfiles(t *testing.T) {
+	testCases := []struct {
+		name    string
+		profile oauth2.ClientAttestationProfile
+		shape   oauth2.ClientAttestationProfile
+		err     string
+	}{
+		{"ShouldAuthenticateDraft12UnderDraft12", oauth2.ClientAttestationDraft12, oauth2.ClientAttestationDraft12, ""},
+		{"ShouldAuthenticateDraft07UnderDraft07", oauth2.ClientAttestationDraft07, oauth2.ClientAttestationDraft07, ""},
+		{"ShouldRefuseDraft07UnderDraft12", oauth2.ClientAttestationDraft12, oauth2.ClientAttestationDraft07, "invalid_client"},
+		{"ShouldRefuseDraft12UnderDraft07", oauth2.ClientAttestationDraft07, oauth2.ClientAttestationDraft12, "invalid_client"},
+	}
+
+	for _, store := range newAttestationComposeStores() {
+		for _, tc := range testCases {
+			t.Run(fmt.Sprintf("%T/%s", store.store, tc.name), func(t *testing.T) {
+				f := newHAIPComposeFixture(t, store)
+				f.config.attestation.Profile = tc.profile
+
+				dpop := newAttestationComposeKey(t)
+
+				response, err := f.haipToken(newAttestationComposeKey(t), tc.shape, dpop, nil)
+
+				if tc.err != "" {
+					require.Error(t, err)
+					assert.Equal(t, tc.err, oauth2.ErrorToRFC6749Error(err).ErrorField)
+
+					return
+				}
+
+				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+				assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
+			})
+		}
+	}
+}
+
+func TestHAIPProfileClient_TokenBinding(t *testing.T) {
+	testCases := []struct {
+		name string
+		cert bool
+		dpop bool
+		err  string
+	}{
+		{name: "ShouldBindTheDPoPProof", dpop: true},
+		{name: "ShouldBindTheDPoPProofWithAnIncidentalCertificate", cert: true, dpop: true},
+		{name: "ShouldRefuseACertificateBinding", cert: true, err: "The request requires a DPoP-bound access token, but no DPoP proof was presented to bind it to."},
+		{name: "ShouldRefuseABearerToken", err: "The request requires a DPoP-bound access token, but no DPoP proof was presented to bind it to."},
+	}
+
+	for _, store := range newAttestationComposeStores() {
+		for _, tc := range testCases {
+			t.Run(fmt.Sprintf("%T/%s", store.store, tc.name), func(t *testing.T) {
+				f := newHAIPComposeFixture(t, store)
+
+				var (
+					dpop *ecdsa.PrivateKey
+					cert *x509.Certificate
+				)
+
+				if tc.dpop {
+					dpop = newAttestationComposeKey(t)
+				}
+
+				if tc.cert {
+					cert = gen.MustCertificate(gen.CertificateOptions{})
+				}
+
+				response, err := f.haipToken(newAttestationComposeKey(t), oauth2.ClientAttestationDraft12, dpop, cert)
+
+				if tc.err != "" {
+					require.Error(t, err)
+					assert.Equal(t, "invalid_request", oauth2.ErrorToRFC6749Error(err).ErrorField)
+					assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), tc.err)
+
+					return
+				}
+
+				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+				assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
+			})
+		}
+	}
+}
+
 type attestationComposeSession struct {
 	oauth2.Session
 }
@@ -328,6 +414,99 @@ func (f *attestationComposeFixture) token(form url.Values, instance *ecdsa.Priva
 	}
 
 	requester, err := f.provider.NewAccessRequest(f.t.Context(), r, session)
+	if err != nil {
+		return nil, err
+	}
+
+	return f.provider.NewAccessResponse(f.t.Context(), requester)
+}
+
+type haipComposeClient struct {
+	*oauth2.DefaultJARClient
+}
+
+func (haipComposeClient) GetHAIPProfile() bool {
+	return true
+}
+
+type haipComposeFixture struct {
+	*attestationComposeFixture
+
+	config *attestationComposeConfig
+}
+
+func newHAIPComposeFixture(t *testing.T, store attestationComposeStore) *haipComposeFixture {
+	t.Helper()
+
+	f := &haipComposeFixture{attestationComposeFixture: newAttestationComposeFixture(t, store.store, store.memory)}
+	f.config = f.provider.Config.(*attestationComposeConfig)
+	f.config.DPoPEnabled = true
+	f.config.MTLSEnabled = true
+
+	store.memory.Clients[attestationClientID] = haipComposeClient{DefaultJARClient: f.client}
+
+	return f
+}
+
+func (f *haipComposeFixture) haipToken(instance *ecdsa.PrivateKey, shape oauth2.ClientAttestationProfile, dpop *ecdsa.PrivateKey, cert *x509.Certificate) (oauth2.AccessResponder, error) {
+	f.t.Helper()
+
+	f.jti++
+
+	attestation := map[string]any{
+		"sub": attestationClientID,
+		"exp": attestationNow.Add(time.Hour).Unix(),
+		"cnf": map[string]any{"jwk": publicAttestationComposeJWK(f.t, instance)},
+	}
+
+	pop := map[string]any{
+		"aud": attestationIssuer,
+		"jti": fmt.Sprintf("pop-%d", f.jti),
+		"iat": attestationNow.Unix(),
+	}
+
+	if shape == oauth2.ClientAttestationDraft07 {
+		attestation["iss"] = "https://attester.example"
+		pop["iss"] = attestationClientID
+	} else {
+		attestation["iat"] = attestationNow.Unix()
+	}
+
+	form := url.Values{
+		consts.FormParameterGrantType: {consts.GrantTypeClientCredentials},
+		consts.FormParameterClientID:  {attestationClientID},
+	}
+
+	r := httptest.NewRequest(http.MethodPost, testTokenEndpoint, strings.NewReader(form.Encode()))
+	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	r.Header.Set(consts.HeaderOAuthClientAttestation, signAttestationComposeJWT(f.t, f.attesterKey, map[string]any{
+		"alg": "ES256",
+		"typ": consts.JSONWebTokenTypeClientAttestation,
+		"x5c": []string{base64.StdEncoding.EncodeToString(f.leaf.Raw)},
+	}, attestation))
+	r.Header.Set(consts.HeaderOAuthClientAttestationPoP, signAttestationComposeJWT(f.t, instance, map[string]any{
+		"alg": "ES256",
+		"typ": consts.JSONWebTokenTypeClientAttestationPoP,
+	}, pop))
+
+	if dpop != nil {
+		r.Header.Set(consts.HeaderDPoP, signAttestationComposeJWT(f.t, dpop, map[string]any{
+			"alg": "ES256",
+			"typ": consts.JSONWebTokenTypeDPoP,
+			"jwk": publicAttestationComposeJWK(f.t, dpop),
+		}, map[string]any{
+			"jti": thumbprintOfAttestationKey(f.t, dpop),
+			"htm": http.MethodPost,
+			"htu": testTokenEndpoint,
+			"iat": attestationNow.Unix(),
+		}))
+	}
+
+	if cert != nil {
+		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
+	}
+
+	requester, err := f.provider.NewAccessRequest(f.t.Context(), r, &oauth2.DefaultSession{})
 	if err != nil {
 		return nil, err
 	}

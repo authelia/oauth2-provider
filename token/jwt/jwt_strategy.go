@@ -242,11 +242,11 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 		}
 	}
 
-	if len(o.sigAlgorithm) != 0 {
-		if keySig == nil {
-			return "", "", errorsx.WithStack(errors.New("failed to sign the JWT: an unsigned JWT is not permitted"))
-		}
+	if keySig == nil && (o.refuseUnsigned || len(o.sigAlgorithm) != 0) {
+		return "", "", errorsx.WithStack(errors.New("failed to sign the JWT: an unsigned JWT is not permitted"))
+	}
 
+	if len(o.sigAlgorithm) != 0 {
 		if !slices.Contains(o.sigAlgorithm, jose.SignatureAlgorithm(keySig.Algorithm)) {
 			return "", "", errorsx.WithStack(fmt.Errorf("failed to sign the JWT: the signing algorithm '%s' is not permitted", keySig.Algorithm))
 		}

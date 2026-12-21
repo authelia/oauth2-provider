@@ -92,29 +92,8 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 		return requester, err
 	}
 
-	// FAPI 2.0 Security Profile Section 5.3.2.1: only sender-constrained access tokens may be issued, and the request
-	// must prove possession of the key or certificate the session is bound to. An internally issued request presents
-	// no proof, so the binding recorded on the session when the grant was requested stands in for it.
-	//
-	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3
-	//
-	// RFC 10027 Section 6.1.12: the same is required of a cross-device grant when the configuration or the client
-	// requires it.
-	//
-	// See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.12
-	if f.isSenderConstraintEnforced(ctx, requester) {
-		var constrained bool
-
-		if IsInternalIssuance(ctx) {
-			constrained = f.isSenderConstrainedBySession(ctx, requester.GetSession())
-		} else {
-			constrained = f.isSenderConstrainedByRequest(ctx, r, requester.GetSession())
-		}
-
-		if !constrained {
-			return requester, errorsx.WithStack(ErrInvalidRequest.WithHint("The request requires a sender-constrained access token, but neither a DPoP proof nor a mutual-TLS client certificate was presented to bind it to."))
-		}
+	if err = f.enforceSenderConstraint(ctx, r, requester); err != nil {
+		return requester, err
 	}
 
 	return requester, commitAccessRequest(ctx, handlers, requester)
@@ -161,11 +140,55 @@ func accessRequestClientID(requester AccessRequester) (id string) {
 	return id
 }
 
-func (f *Fosite) isSenderConstrainedByRequest(ctx context.Context, r *http.Request, session Session) bool {
+// enforceSenderConstraint requires the request to prove possession of the binding of its session when the access token
+// must be sender-constrained.
+//
+// FAPI 2.0 Security Profile Section 5.3.2.1: only sender-constrained access tokens may be issued, and the request
+// must prove possession of the key or certificate the session is bound to. An internally issued request presents
+// no proof, so the binding recorded on the session when the grant was requested stands in for it.
+//
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3
+//
+// RFC 10027 Section 6.1.12: the same is required of a cross-device grant when the configuration or the client
+// requires it.
+//
+// See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.12
+func (f *Fosite) enforceSenderConstraint(ctx context.Context, r *http.Request, requester AccessRequester) (err error) {
+	if !f.isSenderConstraintEnforced(ctx, requester) {
+		return nil
+	}
+
+	var constrained bool
+
+	client := requester.GetClient()
+
+	if IsInternalIssuance(ctx) {
+		constrained = f.isSenderConstrainedBySession(ctx, client, requester.GetSession())
+	} else {
+		constrained = f.isSenderConstrainedByRequest(ctx, r, client, requester.GetSession())
+	}
+
+	switch {
+	case constrained:
+		return nil
+	case IsHAIPProfileClient(client):
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("The request requires a DPoP-bound access token, but no DPoP proof was presented to bind it to."))
+	default:
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("The request requires a sender-constrained access token, but neither a DPoP proof nor a mutual-TLS client certificate was presented to bind it to."))
+	}
+}
+
+func (f *Fosite) isSenderConstrainedByRequest(ctx context.Context, r *http.Request, client Client, session Session) bool {
 	if s, ok := session.(DPoPBoundSession); ok && s.GetDPoPJWKThumbprint() != "" && f.Config.GetDPoPEnabled(ctx) {
 		if proof := GetDPoPProof(ctx); proof != nil && subtle.ConstantTimeCompare([]byte(proof.Thumbprint), []byte(s.GetDPoPJWKThumbprint())) == 1 {
 			return true
 		}
+	}
+
+	// HAIP 1.0 Section 4.
+	if IsHAIPProfileClient(client) {
+		return false
 	}
 
 	if s, ok := session.(MTLSBoundSession); ok && s.GetClientCertificateSHA256Thumbprint() != "" && f.Config.GetMTLSEnabled(ctx) {
@@ -192,8 +215,15 @@ func (f *Fosite) isSenderConstraintEnforced(ctx context.Context, requester Acces
 }
 
 // isSenderConstrainedBySession returns true when the session carries a DPoP JWK thumbprint or an mTLS certificate
-// thumbprint whose mechanism is enabled.
-func (f *Fosite) isSenderConstrainedBySession(ctx context.Context, session Session) bool {
+// thumbprint whose mechanism is enabled, only the former for a HAIPProfileClient.
+func (f *Fosite) isSenderConstrainedBySession(ctx context.Context, client Client, session Session) bool {
+	// HAIP 1.0 Section 4.
+	if IsHAIPProfileClient(client) {
+		s, ok := session.(DPoPBoundSession)
+
+		return ok && s.GetDPoPJWKThumbprint() != "" && f.Config.GetDPoPEnabled(ctx)
+	}
+
 	return isSenderConstrained(ctx, f.Config, session)
 }
 

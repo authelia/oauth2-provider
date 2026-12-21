@@ -9,18 +9,22 @@ import (
 	"slices"
 	"time"
 
+	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
 // SecurityProfileSigningAlgValues returns the JWS algorithms the security profiles which hold the authorization server
 // or the client permit, or nil when neither is held to a profile which restricts them. The FAPI 2.0 Security Profile
 // permits those of FAPI2SecurityProfileSigningAlgValues and FAPI 1.0 Advanced those of FAPI1AdvancedSigningAlgValues,
-// so a server or client held to both is permitted only those in both.
+// so a server or client held to both is permitted only those in both. A HAIPProfileClient is not restricted by the
+// FAPI 2.0 Security Profile unless it is also a FAPI2SecurityProfileClient or the authorization server is held to it,
+// as HAIP 1.0 Section 7 replaces FAPI 2.0 Security Profile Section 5.4.1 clause 1 (HAIP 1.0 Section 4).
 //
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
 // See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-7
 func SecurityProfileSigningAlgValues(ctx context.Context, config any, client Client) (permitted []string) {
-	fapi2 := IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client)
+	fapi2 := IsFAPI2SecurityProfile(ctx, config) || isFAPI2SecurityProfileMarkedClient(client)
 	fapi1 := GetFAPI1SecurityProfile(ctx, config, client) == FAPI1SecurityProfileAdvanced
 
 	switch {
@@ -42,13 +46,19 @@ func IsSecurityProfileRestrictingSigningAlgValues(ctx context.Context, config an
 }
 
 // FilterSecurityProfileSigningAlgValues returns the algs which SecurityProfileSigningAlgValues permits for the
-// authorization server and the client, and the algs unchanged when no profile restricts them.
+// authorization server and the client, and the algs unchanged when no profile restricts them, except that 'none' is
+// removed for a HAIPProfileClient.
 //
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
 // See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-4
 func FilterSecurityProfileSigningAlgValues(ctx context.Context, config any, client Client, algs []string) (permitted []string) {
 	allowed := SecurityProfileSigningAlgValues(ctx, config, client)
 	if allowed == nil {
+		if IsHAIPProfileClient(client) && slices.Contains(algs, consts.JSONWebTokenAlgNone) {
+			return slices.DeleteFunc(slices.Clone(algs), func(alg string) bool { return alg == consts.JSONWebTokenAlgNone })
+		}
+
 		return algs
 	}
 
@@ -57,13 +67,18 @@ func FilterSecurityProfileSigningAlgValues(ctx context.Context, config any, clie
 
 // SecurityProfileEncodeOptions returns the jwt.Strategy options which make Encode refuse to issue a JWT that is unsigned
 // or signed with an algorithm SecurityProfileSigningAlgValues does not permit for the authorization server and the
-// client, and nil when no profile restricts them.
+// client, the option which refuses only an unsigned JWT for a HAIPProfileClient no profile restricts, and nil otherwise.
 //
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
 // See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-4
 func SecurityProfileEncodeOptions(ctx context.Context, config any, client Client) (opts []jwt.StrategyOpt) {
 	allowed := SecurityProfileSigningAlgValues(ctx, config, client)
 	if allowed == nil {
+		if IsHAIPProfileClient(client) {
+			return []jwt.StrategyOpt{jwt.WithRefuseUnsigned()}
+		}
+
 		return nil
 	}
 
@@ -109,7 +124,7 @@ func IsSecurityProfileHeld(ctx context.Context, config any, clients ...Client) (
 // the strictest FAPI 1.0 profile held, or returns an empty value when none is held.
 func heldSecurityProfileName(ctx context.Context, config any, clients ...Client) (name string) {
 	if IsFAPI2SecurityProfile(ctx, config) || slices.ContainsFunc(clients, IsFAPI2SecurityProfileClient) {
-		return "the FAPI 2.0 Security Profile"
+		return profileNameFAPI2
 	}
 
 	profile := GetFAPI1SecurityProfile(ctx, config, nil)

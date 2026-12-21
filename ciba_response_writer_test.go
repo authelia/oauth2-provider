@@ -47,6 +47,8 @@ func TestPushRequiresKeyMaterialWhenEnforced(t *testing.T) {
 		{name: "ShouldAcceptPushWhenEnforcedForTheDeviceGrantOnly", mode: consts.CIBAModePush, device: true},
 		{name: "ShouldAcceptPushWhenTheClientEnforcesForTheDeviceGrantOnly", mode: consts.CIBAModePush, client: &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "client"}, RFC8628EnforceSenderConstrainedAccessTokens: true}},
 		{name: "ShouldAcceptPollWithoutKeyMaterialWhenEnforcedForCIBA", mode: consts.CIBAModePoll, ciba: true},
+		{name: "ShouldRejectPushWithACertificateThumbprintForAHAIPClient", mode: consts.CIBAModePush, client: &cibaTestHAIPClient{DefaultRegisteredClient: &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "client"}}}, bind: func(s *oauth2.DefaultSession) { s.SetClientCertificateSHA256Thumbprint(x5t) }, err: true},
+		{name: "ShouldAcceptPushWithADPoPThumbprintForAHAIPClient", mode: consts.CIBAModePush, client: &cibaTestHAIPClient{DefaultRegisteredClient: &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "client"}}}, bind: func(s *oauth2.DefaultSession) { s.SetDPoPJWKThumbprint(jkt) }},
 	}
 
 	for _, sc := range cibaDecisionTestStores {
@@ -199,3 +201,13 @@ type cibaTestNonceStrategy struct {
 func (s *cibaTestNonceStrategy) NewDPoPNonce(context.Context) (string, error) {
 	return cibaTestNonce, nil
 }
+
+type cibaTestHAIPClient struct {
+	*oauth2.DefaultRegisteredClient
+}
+
+func (c *cibaTestHAIPClient) GetHAIPProfile() bool {
+	return true
+}
+
+var _ oauth2.HAIPProfileClient = (*cibaTestHAIPClient)(nil)

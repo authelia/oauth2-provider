@@ -377,6 +377,58 @@ func TestClientAttestation_MaxAge(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestClientAttestation_HAIPCryptography(t *testing.T) {
+	testCases := []struct {
+		name  string
+		haip  bool
+		fapi2 bool
+		err   bool
+	}{
+		{name: "ShouldPermitConfiguredAlgorithmsForAHAIPClient", haip: true},
+		{name: "ShouldFilterAFAPI2Client", fapi2: true, err: true},
+		{name: "ShouldFilterAHAIPClientHeldToFAPI2", haip: true, fapi2: true, err: true},
+		{name: "ShouldPermitConfiguredAlgorithmsForAPlainClient"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAttestationTestFixture(t, nil, ClientAttestationDraft12)
+			f.config.attestation.PoPSigningAlgs = []jose.SignatureAlgorithm{jose.ES256, jose.ES384}
+			f.memory.Clients[attestationTestClientID] = &testHAIPAttestationClient{DefaultJARClient: f.client.DefaultJARClient, haip: tc.haip, fapi2: tc.fapi2}
+
+			instance, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+			require.NoError(t, err)
+
+			attestation := f.attestation(func(claims map[string]any) {
+				claims["cnf"] = map[string]any{"jwk": attestationTestPublicJWK(t, instance)}
+			}, nil)
+
+			signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES384, Key: instance}, (&jose.SignerOptions{}).WithType(consts.JSONWebTokenTypeClientAttestationPoP))
+			require.NoError(t, err)
+
+			payload, err := json.Marshal(map[string]any{"aud": attestationTestIssuer, "jti": attestationTestJTI(t), "iat": attestationTestNow.Unix()})
+			require.NoError(t, err)
+
+			jws, err := signer.Sign(payload)
+			require.NoError(t, err)
+
+			pop, err := jws.CompactSerialize()
+			require.NoError(t, err)
+
+			_, method, err := f.authenticate(f.request(attestation, pop, f.form()))
+
+			if tc.err {
+				assertAttestationError(t, err, "invalid_client", "algorithm")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, consts.ClientAuthMethodAttestJWTClientAuth, method)
+		})
+	}
+}
+
 func TestClientAttestation_Replay(t *testing.T) {
 	for _, store := range newAttestationTestStores() {
 		t.Run(store.name, func(t *testing.T) {
@@ -879,6 +931,21 @@ func TestClientAttestation_Disabled(t *testing.T) {
 
 		assert.Contains(t, strategy.AuthMethodsSupported(t.Context()), consts.ClientAuthMethodAttestJWTClientAuth)
 	})
+}
+
+type testHAIPAttestationClient struct {
+	*DefaultJARClient
+
+	haip  bool
+	fapi2 bool
+}
+
+func (c *testHAIPAttestationClient) GetHAIPProfile() bool {
+	return c.haip
+}
+
+func (c *testHAIPAttestationClient) GetFAPI2SecurityProfile() bool {
+	return c.fapi2
 }
 
 type attestationTestClock struct {

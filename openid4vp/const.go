@@ -68,6 +68,14 @@ const (
 )
 
 const (
+	// AudienceSelfIssuedV2 is the aud of a Request Object under static discovery. OpenID4VP 1.0 Section 5.8.
+	AudienceSelfIssuedV2 = "https://self-issued.me/v2"
+
+	// ContentTypeRequestObject is the content type of the Request URI response. OpenID4VP 1.0 Section 5.10.1.
+	ContentTypeRequestObject = "application/oauth-authz-req+jwt"
+)
+
+const (
 	// DefaultTransactionLifespan is the default lifespan of a transaction.
 	DefaultTransactionLifespan = 5 * time.Minute
 
@@ -87,10 +95,38 @@ const (
 	randomBytes           = 32
 	keyAlgorithmECDH      = "ECDH-ES"
 	keyUseEncryption      = "enc"
+	responseTypeVPToken   = "vp_token"
+	requestURIMethodPost  = "post"
+	maxRequestBodyBytes   = 65536
+	maxWalletNonceBytes   = 256
+
+	parameterClientID         = "client_id"
+	parameterClientMetadata   = "client_metadata"
+	parameterDCQLQuery        = "dcql_query"
+	parameterNonce            = "nonce"
+	parameterRequestURI       = "request_uri"
+	parameterRequestURIMethod = "request_uri_method"
+	parameterResponseMode     = "response_mode"
+	parameterResponseType     = "response_type"
+	parameterResponseURI      = "response_uri"
+	parameterState            = "state"
+	parameterWalletMetadata   = "wallet_metadata"
+	parameterWalletNonce      = "wallet_nonce"
+
+	headerX5C          = "x5c"
+	headerCacheControl = "Cache-Control"
+	headerContentType  = "Content-Type"
+	headerAllow        = "Allow"
+	valueNoStore       = "no-store"
+	valueAllow         = "GET, POST"
+	contentTypeForm    = "application/x-www-form-urlencoded"
 )
 
 var (
 	defaultAlgorithms = []jose.SignatureAlgorithm{jose.ES256}
+
+	// responseEncryptionValues are the JWE enc values of the response, always both. HAIP 1.0 Section 5.
+	responseEncryptionValues = []string{string(jose.A128GCM), string(jose.A256GCM)}
 
 	// forbiddenWalletSchemes are schemes a browser would execute or read locally instead of handing to a Wallet.
 	forbiddenWalletSchemes = []string{"javascript", "data", "vbscript", "file"}
@@ -116,6 +152,14 @@ var (
 
 	// ErrTransactionNotFound is returned when a transaction is unknown or expired.
 	ErrTransactionNotFound = fmt.Errorf("openid4vp transaction is not found: %w", *oauth2.ErrNotFound)
+
+	// ErrRequestObject is returned by HandleRequestObject when the request to the Request URI endpoint is refused.
+	// OpenID4VP 1.0 Section 5.10.
+	ErrRequestObject = errors.New("openid4vp request object request is invalid")
+
+	// ErrWalletCapabilities is returned by HandleRequestObject when the posted wallet_metadata rules out the request.
+	// OpenID4VP 1.0 Section 5.10.
+	ErrWalletCapabilities = errors.New("openid4vp wallet capabilities do not support the request")
 
 	// ErrResponseCode is returned when the response code of a same-device transaction is missing or wrong. OpenID4VP
 	// 1.0 Section 8.2.

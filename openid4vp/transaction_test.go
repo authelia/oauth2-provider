@@ -154,7 +154,7 @@ func TestNewTransaction(t *testing.T) {
 			assert.Equal(t, testNow.Add(5*time.Minute), record.ExpiresAt)
 			assert.Equal(t, testNow.Add(5*time.Minute), handle.ExpiresAt)
 			assert.Equal(t, openid4vp.Signature(handle.TransactionID), record.IDSignature)
-			assert.Empty(t, handle.AuthorizationURI)
+			assert.NotEmpty(t, handle.AuthorizationURI)
 			assert.Empty(t, record.WalletNonce)
 			assert.Nil(t, record.Outcome)
 			assert.False(t, strings.Contains(string(encoded), handle.TransactionID))

@@ -58,7 +58,8 @@ type TransactionHandle struct {
 	// else; only its digest is stored. OpenID4VP 1.0 Section 13.3 and Section 14.3.3.
 	TransactionID string
 
-	// AuthorizationURI is the link which carries the request to the Wallet.
+	// AuthorizationURI is the link which carries the request to the Wallet: client_id, client_metadata, request_uri
+	// and request_uri_method post for a signed request, every parameter by value for an unsigned one.
 	AuthorizationURI string
 
 	// ExpiresAt is when the transaction expires.
@@ -301,11 +302,17 @@ func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams
 		record.Status, record.RequestedAt = StatusRequested, now
 	}
 
+	var uri string
+
+	if uri, err = config.authorizationURI(record, signed); err != nil {
+		return nil, err
+	}
+
 	if err = v.Store.CreateVPTransaction(ctx, record); err != nil {
 		return nil, err
 	}
 
-	return &TransactionHandle{TransactionID: id, ExpiresAt: record.ExpiresAt}, nil
+	return &TransactionHandle{TransactionID: id, AuthorizationURI: uri, ExpiresAt: record.ExpiresAt}, nil
 }
 
 func (c *Config) validateParams(params *TransactionParams) (validated *TransactionParams, err error) {

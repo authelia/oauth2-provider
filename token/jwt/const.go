@@ -192,6 +192,11 @@ const (
 	// See: https://openid.net/specs/openid-connect-key-binding-1_0.html#section-4
 	JSONWebTokenTypeDPoPIDToken = consts.JSONWebTokenTypeDPoPIDToken
 
+	// JSONWebTokenTypeOpenID4VCIProof represents the JWT type value for an OpenID4VCI jwt key proof.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.1
+	JSONWebTokenTypeOpenID4VCIProof = consts.JSONWebTokenTypeOpenID4VCIProof
+
 	// JSONWebTokenTypeSecurityEventToken represents the JWT type value for a Security Event Token.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8417.html#section-2.3

@@ -1,0 +1,479 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package openid4vp
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/token/jwt"
+)
+
+// HandleResponse receives the Authorization Response of a transaction at the Response URI, by POST of an
+// application/x-www-form-urlencoded body (OpenID4VP 1.0 Section 8.2). An encrypted response (OpenID4VP 1.0 Section
+// 8.3.1) is located by the kid of its JWE, which is the state of the transaction, and decrypted with the transaction's
+// key; an unencrypted response or Wallet error response (OpenID4VP 1.0 Section 8.5) is located by its state. The
+// response is validated when it arrives and its outcome stored with the same write that erases the decryption key.
+//
+// A transaction accepts one response, and only once its request was delivered. A refused response which located its
+// transaction is stored as the rejected outcome, so the transaction is consumed and Complete reports the rejection.
+// An accepted response of the same-device flow, including a Wallet error, answers 200 with a redirect_uri which is the
+// transaction's RedirectURI with a fresh response_code query parameter; the cross-device flow answers 200 with an
+// empty object (OpenID4VP 1.0 Section 14.2).
+//
+// A refused response answers 400 with {"error":"invalid_request"}, another method 405, a body over
+// Config.MaxResponseBytes 413, another content type 415, and a storage or configuration failure 500 with an empty
+// body. No response echoes a request value. The returned error is the cause for the application to log and wraps
+// ErrResponse for a refused response; the text of a decryption failure is cut at 256 bytes.
+func (v *Verifier) HandleResponse(w http.ResponseWriter, r *http.Request) (err error) {
+	w.Header().Set(headerCacheControl, valueNoStore)
+
+	answer, status, err := v.response(w, r)
+
+	switch {
+	case err == nil:
+		return writeResponseJSON(w, http.StatusOK, answer)
+	case status == http.StatusBadRequest:
+		if werr := writeResponseJSON(w, status, &responseError{Error: errorCodeInvalidRequest}); werr != nil {
+			return errors.Join(err, werr)
+		}
+
+		return err
+	default:
+		w.WriteHeader(status)
+
+		return err
+	}
+}
+
+// responseAnswer is the body of a successful response. OpenID4VP 1.0 Section 8.2.
+type responseAnswer struct {
+	RedirectURI string `json:"redirect_uri,omitempty"`
+}
+
+type responseError struct {
+	Error string `json:"error"`
+}
+
+// responseParameters are the Authorization Response parameters of a form post or of a decrypted payload.
+type responseParameters struct {
+	vpToken          []byte
+	state            string
+	errorCode        string
+	errorDescription string
+	hasVPToken       bool
+	hasError         bool
+}
+
+func (v *Verifier) response(w http.ResponseWriter, r *http.Request) (answer *responseAnswer, status int, err error) {
+	config := v.Config
+
+	if err = config.Validate(); err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+
+	if v.Store == nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("%w: the store is missing", ErrInvalidConfig)
+	}
+
+	var form url.Values
+
+	if form, status, err = readResponseForm(w, r, config.MaxResponseBytes); err != nil {
+		return nil, status, err
+	}
+
+	ctx := r.Context()
+	now := clock.GetClock(ctx, config.Clock).NowUTC()
+
+	var record *Transaction
+
+	if record, status, err = v.respondingTransaction(ctx, form, now); err != nil {
+		return nil, status, err
+	}
+
+	params, reason, err := responseParametersOf(record, form)
+	if err != nil {
+		return v.reject(ctx, record, &Outcome{Rejected: reason.Error()}, err, now)
+	}
+
+	var outcome *Outcome
+
+	if params.hasError {
+		outcome = &Outcome{WalletError: newWalletError(params.errorCode, params.errorDescription)}
+	} else if outcome, err = v.ValidateVPToken(ctx, record, params.vpToken); err != nil {
+		if outcome == nil {
+			return nil, http.StatusInternalServerError, err
+		}
+
+		return v.reject(ctx, record, outcome, fmt.Errorf("%w: %w", ErrResponse, err), now)
+	}
+
+	return v.accept(ctx, record, outcome, now)
+}
+
+// readResponseForm reads the method, the content type and the form body within limit. OpenID4VP 1.0 Section 8.2.
+func readResponseForm(w http.ResponseWriter, r *http.Request, limit int64) (form url.Values, status int, err error) {
+	if r.Method != http.MethodPost {
+		w.Header().Set(headerAllow, valueAllowPost)
+
+		return nil, http.StatusMethodNotAllowed, fmt.Errorf("%w: the method is not allowed", errResponseRequest)
+	}
+
+	if mediaType, _, perr := mime.ParseMediaType(r.Header.Get(headerContentType)); perr != nil || mediaType != contentTypeForm {
+		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("%w: the content type is not form encoded", errResponseRequest)
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+
+	if err = r.ParseForm(); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("%w: the body is too large", errResponseRequest)
+		}
+
+		return nil, http.StatusBadRequest, fmt.Errorf("%w: the body is malformed", errResponseMalformed)
+	}
+
+	for _, name := range []string{parameterResponse, parameterVPToken, parameterState, parameterError, parameterErrorDescription} {
+		values := r.PostForm[name]
+
+		// RFC 6749 Section 3.1, OpenID4VP 1.0 Section 8.2.
+		if len(values) > 1 || (len(values) == 1 && !utf8.ValidString(values[0])) {
+			return nil, http.StatusBadRequest, fmt.Errorf("%w: a parameter is repeated or not utf-8", errResponseMalformed)
+		}
+	}
+
+	return r.PostForm, http.StatusOK, nil
+}
+
+// respondingTransaction locates the transaction by the kid of an encrypted response or the state of an unencrypted
+// one, and refuses one which is expired or does not await a response. OpenID4VP 1.0 Section 8.3 and Section 14.3.2.
+func (v *Verifier) respondingTransaction(ctx context.Context, form url.Values, now time.Time) (record *Transaction, status int, err error) {
+	var key string
+
+	if form.Has(parameterResponse) {
+		// OpenID4VP 1.0 Section 8.3.1.
+		if form.Has(parameterVPToken) || form.Has(parameterError) {
+			return nil, http.StatusBadRequest, fmt.Errorf("%w: an encrypted response carries other response parameters", errResponseMalformed)
+		}
+
+		if key, err = protectedKeyID(form.Get(parameterResponse)); err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+	} else if key = form.Get(parameterState); key == "" {
+		return nil, http.StatusBadRequest, fmt.Errorf("%w: the state is missing", errResponseMalformed)
+	}
+
+	if record, err = v.Store.GetVPTransactionByState(ctx, key); err != nil {
+		if errors.Is(err, ErrTransactionNotFound) {
+			return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, err)
+		}
+
+		return nil, http.StatusInternalServerError, err
+	}
+
+	if !now.Before(record.ExpiresAt) {
+		return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, ErrTransactionNotFound)
+	}
+
+	// The request must have been delivered, and one response is accepted. OpenID4VP 1.0 Section 5.10.
+	if record.Status != StatusRequested {
+		return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseStatus, ErrTransactionState)
+	}
+
+	return record, http.StatusOK, nil
+}
+
+// protectedKeyID reads the kid of the protected header of a compact JWE without trusting it beyond the lookup.
+func protectedKeyID(token string) (kid string, err error) {
+	segments := strings.Split(token, ".")
+
+	if len(segments) != compactJWESegments {
+		return "", fmt.Errorf("%w: the response is not a compact jwe", errResponseMalformed)
+	}
+
+	decoded, err := base64.RawURLEncoding.DecodeString(segments[0])
+	if err != nil {
+		return "", fmt.Errorf("%w: the jwe protected header is not base64url", errResponseMalformed)
+	}
+
+	var header struct {
+		KeyID string `json:"kid"`
+	}
+
+	if err = json.Unmarshal(decoded, &header); err != nil {
+		return "", fmt.Errorf("%w: the jwe protected header is not a json object", errResponseMalformed)
+	}
+
+	// OpenID4VP 1.0 Section 8.3.
+	if header.KeyID == "" || len(header.KeyID) > maxKeyIDBytes {
+		return "", fmt.Errorf("%w: the jwe kid is missing or too long", errResponseMalformed)
+	}
+
+	return header.KeyID, nil
+}
+
+// responseParametersOf reads the response parameters for the transaction: decrypted from the JWE of an encrypted
+// response, else from the form. A failure returns the fixed reason to store and the cause.
+func responseParametersOf(record *Transaction, form url.Values) (params *responseParameters, reason, err error) {
+	if form.Has(parameterResponse) {
+		if record.ResponseMode != ResponseModeDirectPostJWT {
+			return nil, errResponseMode, errResponseMode
+		}
+
+		var plaintext []byte
+
+		if plaintext, err = decryptResponse(record, form.Get(parameterResponse)); err != nil {
+			return nil, errResponseDecryption, fmt.Errorf("%w: %w", errResponseDecryption, &truncatedError{err: err})
+		}
+
+		if params, err = parsePayload(plaintext); err != nil {
+			return nil, errResponseMalformed, err
+		}
+	} else {
+		params = parseForm(form)
+
+		// A Wallet unable to encrypt may send only an error response unencrypted. OpenID4VP 1.0 Section 8.3.1.
+		if params.hasVPToken && record.ResponseMode != ResponseModeDirectPost {
+			return nil, errResponseMode, errResponseMode
+		}
+	}
+
+	// OpenID4VP 1.0 Section 8.3 and Section 14.3.2.
+	if subtle.ConstantTimeCompare([]byte(params.state), []byte(record.State)) != 1 {
+		return nil, errResponseState, errResponseState
+	}
+
+	// OpenID4VP 1.0 Section 8.1 and Section 8.5.
+	if params.hasVPToken == params.hasError {
+		return nil, errResponseMalformed, fmt.Errorf("%w: the response must carry either a vp_token or an error", errResponseMalformed)
+	}
+
+	return params, nil, nil
+}
+
+// decryptResponse decrypts an encrypted response with the key of the transaction: an unsigned encrypted JWT whose alg
+// is ECDH-ES, the alg of the key, whose kid names the key and whose enc is one of the advertised values, without
+// compression, and whose payload is a JSON object. OpenID4VP 1.0 Section 8.3, HAIP 1.0 Section 5.
+func decryptResponse(record *Transaction, token string) (plaintext []byte, err error) {
+	if record.DecryptionKey == nil {
+		return nil, fmt.Errorf("%w: the transaction has no decryption key", ErrTransactionState)
+	}
+
+	_, plaintext, err = jwt.DecryptCompactJSON(token, []jose.JSONWebKey{*record.DecryptionKey}, []jose.KeyAlgorithm{jose.ECDH_ES}, []jose.ContentEncryption{jose.A128GCM, jose.A256GCM})
+
+	return plaintext, err
+}
+
+// truncatedError caps the text of a cause which may quote values of the JWE header at maxCauseBytes, for logging.
+type truncatedError struct {
+	err error
+}
+
+// Error implements error.
+func (e *truncatedError) Error() string {
+	text := e.err.Error()
+
+	if len(text) <= maxCauseBytes {
+		return text
+	}
+
+	cut := maxCauseBytes
+
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+
+	return text[:cut] + "..."
+}
+
+// Unwrap returns the cause.
+func (e *truncatedError) Unwrap() error {
+	return e.err
+}
+
+// parsePayload reads the response parameters, which are top-level members of the decrypted payload. OpenID4VP 1.0
+// Section 8.3.
+func parsePayload(plaintext []byte) (params *responseParameters, err error) {
+	var members map[string]json.RawMessage
+
+	if err = json.Unmarshal(plaintext, &members); err != nil {
+		return nil, fmt.Errorf("%w: the payload is not a json object", errResponseMalformed)
+	}
+
+	// RFC 6749 Section 3.1, OpenID4VP 1.0 Section 8.3.
+	if repeatedMember(plaintext) {
+		return nil, fmt.Errorf("%w: a payload member is repeated", errResponseMalformed)
+	}
+
+	params = &responseParameters{}
+
+	params.vpToken, params.hasVPToken = members[parameterVPToken]
+
+	_, params.hasError = members[parameterError]
+
+	for name, target := range map[string]*string{parameterState: &params.state, parameterError: &params.errorCode, parameterErrorDescription: &params.errorDescription} {
+		raw, ok := members[name]
+		if !ok {
+			continue
+		}
+
+		if err = json.Unmarshal(raw, target); err != nil {
+			return nil, fmt.Errorf("%w: a payload member is not a string", errResponseMalformed)
+		}
+	}
+
+	return params, nil
+}
+
+// repeatedMember reports whether a response parameter is a repeated top-level member of a valid JSON object, which
+// [json.Unmarshal] would resolve to its last value.
+func repeatedMember(plaintext []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(plaintext))
+
+	if !nextDelim(decoder, '{') {
+		return false
+	}
+
+	seen := map[string]bool{}
+
+	for decoder.More() {
+		name, ok := nextString(decoder)
+		if !ok {
+			return false
+		}
+
+		if seen[name] {
+			return true
+		}
+
+		if slices.Contains(responseMembers, name) {
+			seen[name] = true
+		}
+
+		var value json.RawMessage
+
+		if decoder.Decode(&value) != nil {
+			return false
+		}
+	}
+
+	return false
+}
+
+// parseForm reads the response parameters of an unencrypted response, where vp_token is JSON in a form value.
+// OpenID4VP 1.0 Section 8.2.
+func parseForm(form url.Values) (params *responseParameters) {
+	params = &responseParameters{
+		state:            form.Get(parameterState),
+		errorCode:        form.Get(parameterError),
+		errorDescription: form.Get(parameterErrorDescription),
+		hasVPToken:       form.Has(parameterVPToken),
+		hasError:         form.Has(parameterError),
+	}
+
+	if params.hasVPToken {
+		params.vpToken = []byte(form.Get(parameterVPToken))
+	}
+
+	return params
+}
+
+// reject stores a rejected outcome without a response code, which consumes the transaction, and answers 400.
+func (v *Verifier) reject(ctx context.Context, record *Transaction, outcome *Outcome, cause error, now time.Time) (answer *responseAnswer, status int, err error) {
+	if err = v.Store.SetVPTransactionOutcome(ctx, record.IDSignature, outcome, "", now); err != nil && !errors.Is(err, ErrTransactionState) && !errors.Is(err, ErrTransactionNotFound) {
+		return nil, http.StatusInternalServerError, err
+	}
+
+	return nil, http.StatusBadRequest, cause
+}
+
+// accept stores the outcome. In the same-device flow it issues the response code, stored as its Signature, and
+// returns it in the redirect_uri. OpenID4VP 1.0 Section 8.2, Section 13.3 and Section 14.2, HAIP 1.0 Section 5.1.
+func (v *Verifier) accept(ctx context.Context, record *Transaction, outcome *Outcome, now time.Time) (answer *responseAnswer, status int, err error) {
+	answer = &responseAnswer{}
+
+	var signature string
+
+	if record.Flow != FlowCrossDevice {
+		var code string
+
+		if code, err = randomValue(); err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
+
+		if answer.RedirectURI, err = redirectURIWithCode(record.RedirectURI, code); err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
+
+		signature = Signature(code)
+	}
+
+	if err = v.Store.SetVPTransactionOutcome(ctx, record.IDSignature, outcome, signature, now); err != nil {
+		if errors.Is(err, ErrTransactionState) || errors.Is(err, ErrTransactionNotFound) {
+			return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseStored, err)
+		}
+
+		return nil, http.StatusInternalServerError, err
+	}
+
+	return answer, http.StatusOK, nil
+}
+
+// redirectURIWithCode appends the response_code query parameter to the redirect URI, keeping its query. OpenID4VP
+// 1.0 Section 13.3.
+func redirectURIWithCode(redirectURI, code string) (uri string, err error) {
+	if !isHTTPSURL(redirectURI) {
+		return "", fmt.Errorf("%w: the transaction redirect uri is not an https url", ErrTransactionState)
+	}
+
+	parsed, err := url.Parse(redirectURI)
+	if err != nil {
+		return "", err
+	}
+
+	if parsed.RawQuery != "" {
+		parsed.RawQuery += "&"
+	}
+
+	parsed.RawQuery += url.Values{parameterResponseCode: {code}}.Encode()
+
+	return parsed.String(), nil
+}
+
+// writeResponseJSON writes value as JSON without HTML escaping, so that the redirect_uri reads as sent.
+func writeResponseJSON(w http.ResponseWriter, status int, value any) (err error) {
+	var buffer bytes.Buffer
+
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+
+	if err = encoder.Encode(value); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+
+		return err
+	}
+
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(status)
+
+	_, err = w.Write(buffer.Bytes())
+
+	return err
+}

@@ -26,28 +26,34 @@ type Verifier struct {
 }
 
 // Config configures the Verifier. The zero value of every option follows HAIP; each non-HAIP behavior is an opt-in.
+//
+// The Anchors, Revocation, Resolver, Binder and Policy hooks run when the response is received. An error from any of
+// them discards the presentation as a failed validation does, and an infrastructure failure such as an unreachable
+// revocation service is not told apart: when the remaining presentations do not satisfy the query the response is
+// rejected, the Wallet receives 400 and Complete returns *RejectedError. OpenID4VP 1.0 Section 8.6.
 type Config struct {
 	// Identity supplies the Verifier's key, certificate chain and Client Identifier Prefix. Required.
 	Identity ClientIdentityProvider
 
-	// Anchors supplies the trust anchors of Credential Issuers. Required.
+	// Anchors supplies the trust anchors of Credential Issuers. Required. An error discards the presentation.
 	Anchors x5c.TrustAnchorProvider
 
-	// Revocation checks the revocation status of Issuer chains. Optional.
+	// Revocation checks the revocation status of Issuer chains. Optional. An error discards the presentation.
 	Revocation x5c.RevocationChecker
 
-	// Resolver resolves Issuer keys through a mechanism other than x5c. Optional and outside HAIP. A credential it
-	// verifies has no certificate chain, so it never matches a trusted_authorities query of type aki (OpenID4VP 1.0
-	// Section 6.1.1.1), and it alone never sets Presentation.IssuerBound.
+	// Resolver resolves Issuer keys through a mechanism other than x5c. Optional and outside HAIP. An error discards
+	// the presentation. A credential it verifies has no certificate chain, so it never matches a trusted_authorities
+	// query of type aki (OpenID4VP 1.0 Section 6.1.1.1), and it alone never sets Presentation.IssuerBound.
 	Resolver sdjwtvc.IssuerKeyResolver
 
-	// Binder binds the Issuer identity to the credential, for both mechanisms. Optional. Returning nil vouches that iss
-	// names the Issuer, for example through a SAN of the leaf certificate, a configured mapping, or JWT VC Issuer
-	// Metadata keyed by iss, and sets Presentation.IssuerBound when iss is present. SD-JWT VC Section 2.5.
+	// Binder binds the Issuer identity to the credential, for both mechanisms. Optional. An error discards the
+	// presentation. Returning nil vouches that iss names the Issuer, for example through a SAN of the leaf certificate,
+	// a configured mapping, or JWT VC Issuer Metadata keyed by iss, and sets Presentation.IssuerBound when iss is
+	// present. SD-JWT VC Section 2.5.
 	Binder sdjwtvc.IssuerBinder
 
-	// Policy is the application's decision on each cryptographically valid presentation. Required. OpenID4VP 1.0
-	// Section 8.6.
+	// Policy is the application's decision on each cryptographically valid presentation. Required. An error discards
+	// the presentation. OpenID4VP 1.0 Section 8.6.
 	Policy PresentationPolicy
 
 	// Credential is the SD-JWT VC verification policy; the zero value is HAIP.

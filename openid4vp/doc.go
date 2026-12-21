@@ -17,6 +17,33 @@
 //
 // The package validates; it does not decide trust in the End-User. The application keeps the following duties.
 //
+// # Flow
+//
+// The application follows the reference design of OpenID4VP 1.0 Section 13.3:
+//
+//  1. NewTransaction stores a transaction and returns its TransactionID and the AuthorizationURI. Keep the
+//     TransactionID in the End-User's session and nowhere else, and send the browser to the AuthorizationURI.
+//  2. Serve HandleRequestObject at Config.RequestURI with the request handle as the last path segment. The Wallet
+//     fetches the signed Request Object there once.
+//  3. Serve HandleResponse at Config.ResponseURI. The Wallet posts the encrypted response there; it is decrypted and
+//     validated on receipt, and the Wallet is sent back to the RedirectURI of the transaction with a response_code
+//     query parameter.
+//  4. At the RedirectURI, call Complete with the TransactionID from the session and the response_code from the
+//     request, then make the login decision on the Result. A redirect which arrives in a session without the
+//     TransactionID has no transaction to complete, which is how presentations are rejected when the redirect does
+//     not return to the session the request started in (HAIP 1.0 Section 5.1).
+//
+// A rejected response gives the Wallet 400 and no redirect, so the End-User never reaches the RedirectURI. A
+// same-device frontend therefore also polls Status and, once it reports StatusResponded, calls Complete with the
+// TransactionID and an empty response code: a rejection returns *RejectedError, while an accepted response returns
+// ErrResponseCode and stays for the redirect.
+//
+// The cross-device flow is an opt-in: the Wallet is not sent back to the browser, the frontend polls Status and calls
+// Complete without a response code, and nothing binds the response to the session, so session fixation is not
+// prevented (OpenID4VP 1.0 Section 14.2). Use it only where the Verifier does not rely on session binding.
+//
+// Every handler returns the cause of a failure for the application to log; no response echoes a request value.
+//
 // # Keys and certificates
 //
 // The application supplies the Verifier's signing key and certificate chain through a ClientIdentityProvider, and the

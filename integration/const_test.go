@@ -155,6 +155,8 @@ var store = &storage.MemoryStore{
 	PARSessions:            map[string]oauth2.AuthorizeRequester{},
 }
 
+var openid4vpTestNow = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+
 var accessTokenLifespan = time.Hour
 
 var authCodeLifespan = time.Minute

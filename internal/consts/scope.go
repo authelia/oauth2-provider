@@ -15,9 +15,6 @@ const (
 	ScopeEmail = "email"
 	// ScopeBoundKey is the bound_key scope.
 	ScopeBoundKey = "bound_key"
-
-	// ScopeUserinfoCredentialDraft00 is the scope requesting a userinfo credential, from an early draft specification.
-	ScopeUserinfoCredentialDraft00 = "userinfo_credential_draft_00"
 )
 
 // The following scopes are special scopes for particular purposes.

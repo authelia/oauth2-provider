@@ -44,12 +44,6 @@ type AccessTokenLifespanProvider interface {
 	GetAccessTokenLifespan(ctx context.Context) (lifespan time.Duration)
 }
 
-// VerifiableCredentialsNonceLifespanProvider returns the provider for configuring the access token lifespan.
-type VerifiableCredentialsNonceLifespanProvider interface {
-	// GetVerifiableCredentialsNonceLifespan returns the nonce lifespan.
-	GetVerifiableCredentialsNonceLifespan(ctx context.Context) (lifespan time.Duration)
-}
-
 // IDTokenLifespanProvider returns the provider for configuring the ID token lifespan.
 type IDTokenLifespanProvider interface {
 	// GetIDTokenLifespan returns the ID token lifespan.

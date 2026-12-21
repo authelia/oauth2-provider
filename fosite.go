@@ -198,7 +198,6 @@ type Configurator interface {
 	RefreshTokenLifespanProvider
 	DisableRefreshTokenExpirationParametersProvider
 	RefreshTokenMaximumLifespanProvider
-	VerifiableCredentialsNonceLifespanProvider
 	AuthorizeCodeLifespanProvider
 	TokenEntropyProvider
 	RotatedGlobalSecretsProvider

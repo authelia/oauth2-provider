@@ -30,9 +30,6 @@ type Config struct {
 	// AccessTokenLifespan sets how long an access token is going to be valid. Defaults to one hour.
 	AccessTokenLifespan time.Duration
 
-	// VerifiableCredentialsNonceLifespan sets how long a verifiable credentials nonce is going to be valid. Defaults to one hour.
-	VerifiableCredentialsNonceLifespan time.Duration
-
 	// RefreshTokenLifespan sets how long a refresh token is going to be valid. Defaults to 30 days. Set to -1 for
 	// refresh tokens that never expire.
 	RefreshTokenLifespan time.Duration
@@ -1682,11 +1679,6 @@ func (c *Config) GetRFC8628CodeLifespan(_ context.Context) time.Duration {
 // GetAccessTokenLifespan returns how long an access token should be valid. Defaults to one hour.
 func (c *Config) GetAccessTokenLifespan(_ context.Context) time.Duration {
 	return cmp.Or(c.AccessTokenLifespan, time.Hour)
-}
-
-// GetVerifiableCredentialsNonceLifespan returns how long a nonce should be valid. Defaults to one hour.
-func (c *Config) GetVerifiableCredentialsNonceLifespan(_ context.Context) time.Duration {
-	return cmp.Or(c.VerifiableCredentialsNonceLifespan, time.Hour)
 }
 
 // GetDisableRefreshTokenExpirationParameters returns true when the refresh token expiration parameters are disabled.

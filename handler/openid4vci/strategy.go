@@ -9,6 +9,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -18,7 +19,8 @@ import (
 // time it was issued and an HMAC under a key derived from the global secret, so the unauthenticated Nonce Endpoint
 // writes nothing to storage. Rotated global secrets are accepted. A 'c_nonce' is valid from the DPoP clock skew before
 // it was issued until the Credential Issuer nonce lifespan after. Each Credential Offer handle is random bytes and an
-// HMAC of them under a key derived separately from the global secret; the HMAC is the signature stored.
+// HMAC of them under a key derived separately from the global secret; the HMAC is the signature stored. A 'tx_code'
+// signature is an HMAC of the 'tx_code' and the signature of its pre-authorized code under a third derived key.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7
 type DefaultStrategy struct {
@@ -101,4 +103,39 @@ func (s *DefaultStrategy) CredentialOfferHandleSignature(ctx context.Context, va
 	}
 
 	return "", errorsx.WithStack(oauth2.ErrNotFound)
+}
+
+// CredentialOfferTxCodeSignatures implements oauth2.CredentialOfferTxCodeStrategy. The signature under the global
+// secret is first, followed by one under each rotated global secret.
+func (s *DefaultStrategy) CredentialOfferTxCodeSignatures(ctx context.Context, code, txCode string) (signatures []string, err error) {
+	var (
+		secret  []byte
+		rotated [][]byte
+	)
+
+	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
+		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	if rotated, err = s.Config.GetRotatedGlobalSecrets(ctx); err != nil {
+		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	}
+
+	payload := binary.BigEndian.AppendUint32(nil, uint32(len(code))) //nolint:gosec // G115: a signature is far shorter than 4 GiB.
+	payload = append(append(payload, code...), txCode...)
+
+	for i, candidate := range append([][]byte{secret}, rotated...) {
+		key, errKey := deriveKey(candidate, credentialOfferTxCodeKeyInfo)
+		if errKey != nil {
+			if i == 0 {
+				return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(errKey).WithDebugError(errKey))
+			}
+
+			continue
+		}
+
+		signatures = append(signatures, base64.RawURLEncoding.EncodeToString(statelessNonceMAC(key, payload)))
+	}
+
+	return signatures, nil
 }

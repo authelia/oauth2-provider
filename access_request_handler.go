@@ -69,17 +69,38 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 
 	identified := hasClientCredentials(r, r.PostForm) || len(r.PostForm.Get(consts.FormParameterClientID)) != 0
 
-	if clientErr == nil {
-		var details AuthorizationDetails
-
-		if details, err = parseRequestedAuthorizationDetails(ctx, f.Config, requester.GetClient(), r.PostForm, !f.validatesAuthorizationDetailsTypes(ctx, requester)); err != nil {
-			return requester, err
-		}
-
-		requester.SetRequestedAuthorizationDetails(details)
+	if err = f.setAccessRequestAuthorizationDetails(ctx, requester, clientErr == nil, identified); err != nil {
+		return requester, err
 	}
 
 	return f.handleAccessRequest(ctx, r, requester, clientErr, identified)
+}
+
+// setAccessRequestAuthorizationDetails parses the requested authorization details of a request whose client
+// authenticated. The details of any other request are ignored, except those of an anonymous pre-authorized code
+// request, which are parsed against the configured types as it has no client to limit them.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9396#section-6
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.1
+func (f *Fosite) setAccessRequestAuthorizationDetails(ctx context.Context, requester *AccessRequest, authenticated, identified bool) (err error) {
+	var details AuthorizationDetails
+
+	switch {
+	case authenticated:
+		details, err = parseRequestedAuthorizationDetails(ctx, f.Config, requester.GetClient(), requester.Form, !f.validatesAuthorizationDetailsTypes(ctx, requester))
+	case !identified && f.isAnonymousPreAuthorizedCodeGrant(ctx, requester):
+		details, err = parseRequestedAuthorizationDetails(ctx, f.Config, nil, requester.Form, true)
+	default:
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	requester.SetRequestedAuthorizationDetails(details)
+
+	return nil
 }
 
 func (f *Fosite) setAccessRequestTargets(ctx context.Context, requester *AccessRequest) (err error) {
@@ -111,6 +132,25 @@ func hasClientCredentials(r *http.Request, form url.Values) bool {
 	}
 
 	return false
+}
+
+// isAnonymousPreAuthorizedCodeGrant reports whether the request is for exactly the pre-authorized code grant while the
+// Credential Issuer permits it without client authentication.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.1
+func (f *Fosite) isAnonymousPreAuthorizedCodeGrant(ctx context.Context, requester AccessRequester) bool {
+	if !requester.GetGrantTypes().ExactOne(consts.GrantTypeOAuthPreAuthorizedCode) {
+		return false
+	}
+
+	provider, ok := f.Config.(CredentialIssuerConfigProvider)
+	if !ok {
+		return false
+	}
+
+	config := provider.GetCredentialIssuerConfig(ctx)
+
+	return config != nil && config.PreAuthorizedCode && config.PreAuthorizedAnonymousAccess
 }
 
 func (f *Fosite) validatesAuthorizationDetailsTypes(ctx context.Context, requester AccessRequester) bool {

@@ -177,6 +177,14 @@ func TestNewScopedCredentialDetail(t *testing.T) {
 	assert.Equal(t, newTestDetail("unknown"), newScopedCredentialDetail(config, "unknown"))
 }
 
+func TestWithCredentialIdentifiersScopelessConfiguration(t *testing.T) {
+	config := &oauth2.CredentialIssuerConfig{Configurations: []*oauth2.CredentialConfiguration{{ID: "plain", VCT: "urn:plain"}}}
+
+	details := withCredentialIdentifiers(config, nil, nil, []string{"plain"})
+
+	assert.Equal(t, oauth2.AuthorizationDetails{newTestAssignedDetail("plain")}, details)
+}
+
 func TestAuthorizeHandlerSupported(t *testing.T) {
 	handler := &AuthorizeHandler{Config: newTestConfig()}
 

@@ -8,4 +8,6 @@ import (
 	"time"
 )
 
+const testPIDType = "urn:eudi:pid:1"
+
 var testNow = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)

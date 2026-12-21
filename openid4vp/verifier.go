@@ -5,7 +5,6 @@
 package openid4vp
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"slices"
@@ -37,10 +36,14 @@ type Config struct {
 	// Revocation checks the revocation status of Issuer chains. Optional.
 	Revocation x5c.RevocationChecker
 
-	// Resolver resolves Issuer keys through a mechanism other than x5c. Optional and outside HAIP.
+	// Resolver resolves Issuer keys through a mechanism other than x5c. Optional and outside HAIP. A credential it
+	// verifies has no certificate chain, so it never matches a trusted_authorities query of type aki (OpenID4VP 1.0
+	// Section 6.1.1.1), and it alone never sets Presentation.IssuerBound.
 	Resolver sdjwtvc.IssuerKeyResolver
 
-	// Binder binds the Issuer identity to the credential. Optional.
+	// Binder binds the Issuer identity to the credential, for both mechanisms. Optional. Returning nil vouches that iss
+	// names the Issuer, for example through a SAN of the leaf certificate, a configured mapping, or JWT VC Issuer
+	// Metadata keyed by iss, and sets Presentation.IssuerBound when iss is present. SD-JWT VC Section 2.5.
 	Binder sdjwtvc.IssuerBinder
 
 	// Policy is the application's decision on each cryptographically valid presentation. Required. OpenID4VP 1.0
@@ -117,13 +120,6 @@ type Config struct {
 
 	// AllowRequestObjectRefetch permits fetching a Request Object more than once.
 	AllowRequestObjectRefetch bool
-}
-
-// PresentationPolicy is the application's decision on one cryptographically valid presentation. An error discards
-// the presentation. Trust in the Issuer, status and revocation beyond the x5c hook belong here. OpenID4VP 1.0 Section
-// 8.6.
-type PresentationPolicy interface {
-	CheckPresentation(ctx context.Context, transaction *Transaction, presentation *Presentation) (err error)
 }
 
 // Validate checks the configuration and applies the defaults.

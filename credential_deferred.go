@@ -140,6 +140,17 @@ type DeferredCredentialRequest struct {
 
 	// Transaction is the stored transaction the 'transaction_id' names.
 	Transaction *DeferredCredentialTransaction
+
+	// ResponseEncryption is the encryption parameters of this request's response, or nil. The transaction does not
+	// keep those of earlier requests.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.1
+	ResponseEncryption *CredentialResponseEncryption
+}
+
+// GetResponseEncryption implements CredentialResponseEncryptionRequester.
+func (r *DeferredCredentialRequest) GetResponseEncryption() (encryption *CredentialResponseEncryption) {
+	return r.ResponseEncryption
 }
 
 // NewDeferredCredentialRequest authorizes and validates a Deferred Credential Request. The access token is validated
@@ -171,19 +182,20 @@ func (f *Fosite) NewDeferredCredentialRequest(ctx context.Context, r *http.Reque
 	}
 
 	var (
-		body   []byte
-		ar     AccessRequester
-		client Client
+		body      []byte
+		encrypted bool
+		ar        AccessRequester
+		client    Client
 	)
 
-	if body, ar, client, err = f.authorizeCredentialIssuerRequest(ctx, r, session, config, config.DeferredCredentialEndpoint); err != nil {
+	if body, encrypted, ar, client, err = f.authorizeCredentialIssuerRequest(ctx, r, session, config, config.DeferredCredentialEndpoint, config.Encryption); err != nil {
 		return nil, err
 	}
 
 	var members map[string]json.RawMessage
 
-	if members, err = decodeCredentialRequestObject(body); err != nil {
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The Deferred Credential Request must be a JSON object without repeated parameters.").WithWrap(err).WithDebugError(err))
+	if members, err = credentialRequestMembers(config.Encryption, body, encrypted, "Deferred Credential Request"); err != nil {
+		return nil, err
 	}
 
 	value, found, err := credentialRequestString(members, vciParameterTransactionID)
@@ -195,9 +207,11 @@ func (f *Fosite) NewDeferredCredentialRequest(ctx context.Context, r *http.Reque
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' parameter is required.", vciParameterTransactionID))
 	}
 
-	// OpenID4VCI 1.0 Section 9.1.
-	if _, ok = members[vciParameterCredentialResponseEncryption]; ok {
-		return nil, errorsx.WithStack(ErrInvalidEncryptionParameters.WithHint("Credential Response encryption is not supported."))
+	var encryption *CredentialResponseEncryption
+
+	// OpenID4VCI 1.0 Section 9.1: each request supplies its own response encryption parameters.
+	if encryption, err = credentialResponseEncryption(config.Encryption, members, encrypted); err != nil {
+		return nil, err
 	}
 
 	var transaction *DeferredCredentialTransaction
@@ -211,7 +225,7 @@ func (f *Fosite) NewDeferredCredentialRequest(ctx context.Context, r *http.Reque
 		return nil, err
 	}
 
-	return &DeferredCredentialRequest{AccessRequester: ar, Client: client, TransactionID: value, Transaction: transaction}, nil
+	return &DeferredCredentialRequest{AccessRequester: ar, Client: client, TransactionID: value, Transaction: transaction, ResponseEncryption: encryption}, nil
 }
 
 // NewDeferredCredentialResponse issues the credentials of a deferred transaction with the Credential Dataset of each
@@ -273,21 +287,49 @@ func (f *Fosite) NewDeferredCredentialResponse(ctx context.Context, request *Def
 		return nil, err
 	}
 
-	// OpenID4VCI 1.0 Section 9.2: the record is created before the transaction is deleted, so a failure keeps it.
-	if response.NotificationID, err = f.newCredentialNotificationID(ctx, config, transaction.RequestID, transaction.Subject, transaction.ConfigurationID); err != nil {
+	if err = f.completeDeferredCredentialResponse(ctx, config, storage, request, response); err != nil {
 		return nil, err
+	}
+
+	return response, nil
+}
+
+// completeDeferredCredentialResponse adds the 'notification_id' to a response with credentials, encrypts it when the
+// request asks for it, then stores the notification record and deletes the transaction.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.2
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
+func (f *Fosite) completeDeferredCredentialResponse(ctx context.Context, config *CredentialIssuerConfig, storage DeferredCredentialStorage, request *DeferredCredentialRequest, response *CredentialResponse) (err error) {
+	transaction := request.Transaction
+
+	var record *CredentialNotificationRecord
+
+	if response.NotificationID, record, err = f.newCredentialNotificationRecord(ctx, config, transaction.RequestID, transaction.Subject, transaction.ConfigurationID); err != nil {
+		return err
+	}
+
+	// OpenID4VCI 1.0 Section 10: the response is encrypted before any state changes, so a failure keeps the transaction.
+	if request.ResponseEncryption != nil {
+		if response.encrypted, err = encryptCredentialResponse(response, request.ResponseEncryption); err != nil {
+			return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The Deferred Credential Response could not be encrypted: %s.", err))
+		}
+	}
+
+	// OpenID4VCI 1.0 Section 9.2: the record is created before the transaction is deleted, so a failure keeps it.
+	if err = f.createCredentialNotificationRecord(ctx, config, record); err != nil {
+		return err
 	}
 
 	// OpenID4VCI 1.0 Section 9.1: the 'transaction_id' is invalidated once its credentials are obtained.
 	if err = storage.DeleteDeferredCredentialSession(ctx, transaction.Signature); err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return nil, errorsx.WithStack(ErrInvalidTransactionID.WithHint("The 'transaction_id' is unknown, expired, or has already been used.").WithWrap(err))
+			return errorsx.WithStack(ErrInvalidTransactionID.WithHint("The 'transaction_id' is unknown, expired, or has already been used.").WithWrap(err))
 		}
 
-		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
+		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	return response, nil
+	return nil
 }
 
 // deferredCredentialDatasetError deletes the transaction when err denies it, and returns err with any delete failure

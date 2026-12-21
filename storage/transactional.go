@@ -43,6 +43,12 @@ type Transactional interface {
 
 // MaybeBeginTx is a helper function that can be used to initiate a transaction if the supplied storage
 // implements the `Transactional` interface.
+//
+// The token endpoint handlers begin their transactions with MaybeBeginTx, and revoke the grant of a replayed code on
+// the context they were called with once their own transaction has rolled back. An application which runs the token
+// endpoint inside its own transaction and rolls it back on the returned error also rolls back that revocation, so the
+// token endpoint should not be wrapped in one. How BeginTX treats a ctx which already carries a transaction is defined
+// by the storage.
 func MaybeBeginTx(ctx context.Context, storage any) (context.Context, error) {
 	// the type assertion checks whether the dynamic type of `storage` implements `Transactional`.
 	txnStorage, transactional := storage.(Transactional)
@@ -60,6 +66,10 @@ func MaybeBeginTx(ctx context.Context, storage any) (context.Context, error) {
 // The joinable marker outlives the transaction: an owner MUST drop txCtx after it commits or rolls back, as a context
 // derived from it would otherwise join a transaction that has ended. The marker is not tied to a storage instance, so
 // a ctx carrying one joins for any storage. owned is false whenever err is non-nil.
+//
+// Only a token request issued internally for a stored grant, such as a CIBA push, joins it at the token endpoint
+// handlers; a request received at the token endpoint begins its own transaction with MaybeBeginTx, which documents the
+// consequence for the revocation of a replayed code.
 func JoinOrBeginTx(ctx context.Context, storage any) (txCtx context.Context, owned bool, err error) {
 	return transaction.JoinOrBegin(ctx, storage)
 }

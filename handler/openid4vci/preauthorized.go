@@ -150,7 +150,7 @@ func (h *PreAuthorizedCodeHandler) PopulateTokenEndpointResponse(ctx context.Con
 		}
 	}
 
-	var replayed, contended, owned bool
+	var replayed, contended bool
 
 	parent := ctx
 
@@ -160,14 +160,16 @@ func (h *PreAuthorizedCodeHandler) PopulateTokenEndpointResponse(ctx context.Con
 		return errorsx.WithStack(oauth2.ServerFailureError(e))
 	}
 
-	if ctx, owned, err = storage.JoinOrBeginTx(ctx, h.CoreStorage); err != nil {
+	// The handler owns its transaction, so a replayed code revokes the grant after the rollback rather than inside a
+	// transaction its caller rolls back.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2
+	if ctx, err = storage.MaybeBeginTx(ctx, h.CoreStorage); err != nil {
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
-	// A joined transaction is finished by its owner, which rolls back on the returned error, so neither the rollback nor
-	// the revocation of a replayed grant happens here.
 	defer func() {
-		if err != nil && owned {
+		if err != nil {
 			if rollbackErr := storage.MaybeRollbackTx(ctx, h.CoreStorage); rollbackErr != nil {
 				err = errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("error: %s; rollback error: %s", err, rollbackErr))
 			} else if replayed || (contended && h.isCodeConsumed(parent, state)) {
@@ -213,10 +215,6 @@ func (h *PreAuthorizedCodeHandler) PopulateTokenEndpointResponse(ctx context.Con
 
 	if refresh != "" {
 		response.SetExtra(consts.AccessResponseRefreshToken, refresh)
-	}
-
-	if !owned {
-		return nil
 	}
 
 	if err = storage.MaybeCommitTx(ctx, h.CoreStorage); err != nil {

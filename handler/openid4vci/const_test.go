@@ -4,6 +4,10 @@
 
 package openid4vci
 
+import "errors"
+
+var errTestOfferHandle = errors.New("offer handle failure")
+
 var (
 	testNonceSecretA = []byte("0123456789abcdef0123456789abcdef")
 	testNonceSecretB = []byte("fedcba9876543210fedcba9876543210")

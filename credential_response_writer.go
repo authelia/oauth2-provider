@@ -7,6 +7,8 @@ package oauth2
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -20,11 +22,40 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// CredentialResponse is the Credential Response of an immediate issuance.
+// CredentialResponse is the Credential Response, or the Deferred Credential Response. It carries either the issued
+// credentials or, when issuance is deferred, a 'transaction_id' with its polling 'interval' in seconds.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.2
 type CredentialResponse struct {
-	Credentials []CredentialResponseItem `json:"credentials"`
+	Credentials    []CredentialResponseItem `json:"credentials,omitempty"`
+	TransactionID  string                   `json:"transaction_id,omitempty"`
+	Interval       int64                    `json:"interval,omitempty"`
+	NotificationID string                   `json:"notification_id,omitempty"`
+}
+
+// MarshalJSON implements [json.Marshaler]. It returns an error unless the response carries exactly one of
+// 'credentials' and 'transaction_id', a positive 'interval' with and only with a 'transaction_id', and a
+// 'notification_id' only with 'credentials'.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
+func (r CredentialResponse) MarshalJSON() (data []byte, err error) {
+	deferred := r.TransactionID != ""
+
+	switch {
+	case deferred == (len(r.Credentials) != 0):
+		return nil, errors.New("the credential response must carry exactly one of 'credentials' and 'transaction_id'")
+	case deferred && r.Interval <= 0:
+		return nil, errors.New("the credential response 'interval' must be positive with a 'transaction_id'")
+	case !deferred && r.Interval != 0:
+		return nil, errors.New("the credential response 'interval' must not be used with 'credentials'")
+	case deferred && r.NotificationID != "":
+		return nil, errors.New("the credential response 'notification_id' must not be used without 'credentials'")
+	}
+
+	type response CredentialResponse
+
+	return json.Marshal(response(r))
 }
 
 // CredentialResponseItem is one issued credential of a Credential Response.
@@ -36,7 +67,9 @@ type CredentialResponseItem struct {
 
 // NewCredentialResponse issues one SD-JWT VC for each holder key of the request in order, or one without binding when
 // the configuration does not require it. The Credential Dataset of each is collected from
-// CredentialIssuerConfig.Datasets before any is issued, and the library sets 'iat'. Any failure issues nothing.
+// CredentialIssuerConfig.Datasets before any is issued, and the library sets 'iat'. Any failure issues nothing. When a
+// dataset is pending the whole request is deferred: a transaction bound to the request ID of the access token is
+// stored and the response carries its 'transaction_id'.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3
@@ -56,30 +89,89 @@ func (f *Fosite) NewCredentialResponse(ctx context.Context, request CredentialRe
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Request has no credential configuration."))
 	}
 
-	keys := request.GetHolderKeys()
+	var keys []*jose.JSONWebKey
 
+	if keys, err = credentialIssuanceKeys(configuration, request.GetHolderKeys()); err != nil {
+		return nil, err
+	}
+
+	datasets, err := collectCredentialDatasets(keys, func(key *jose.JSONWebKey, index int) (*CredentialDataset, error) {
+		return config.Datasets.GetCredentialDataset(ctx, request, configuration, key, index)
+	})
+
+	// OpenID4VCI 1.0 Section 8.3.
+	if interval, pending := credentialIssuancePendingInterval(err); pending {
+		return f.deferCredentialRequest(ctx, config, request, configuration, interval)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	response = &CredentialResponse{}
+
+	if response.Credentials, err = f.issueCredentials(ctx, config, configuration, keys, datasets); err != nil {
+		return nil, err
+	}
+
+	return response, nil
+}
+
+// credentialIssuanceKeys returns the holder key of each credential, or a single nil key when the configuration does
+// not require binding.
+func credentialIssuanceKeys(configuration *CredentialConfiguration, keys []*jose.JSONWebKey) ([]*jose.JSONWebKey, error) {
 	switch {
 	case configuration.RequiresBinding() && len(keys) == 0:
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The Credential Request for the credential configuration '%s' has no holder keys.", configuration.ID))
 	case !configuration.RequiresBinding() && len(keys) != 0:
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The Credential Request for the credential configuration '%s' has holder keys but the configuration does not require binding.", configuration.ID))
 	case !configuration.RequiresBinding():
-		keys = []*jose.JSONWebKey{nil}
+		return []*jose.JSONWebKey{nil}, nil
 	case slices.Contains(keys, nil):
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The Credential Request for the credential configuration '%s' has a nil holder key.", configuration.ID))
+	default:
+		return keys, nil
+	}
+}
+
+// collectCredentialDatasets returns the Credential Dataset of each credential, one for each holder key. It stops at
+// the first error: one which defers issuance or is an *RFC6749Error is returned as is, and any other is returned as
+// ErrCredentialRequestDenied.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-3.3.2
+func collectCredentialDatasets(keys []*jose.JSONWebKey, get func(key *jose.JSONWebKey, index int) (*CredentialDataset, error)) (datasets []*CredentialDataset, err error) {
+	datasets = make([]*CredentialDataset, len(keys))
+
+	for i, key := range keys {
+		if datasets[i], err = get(key, i); err != nil {
+			if errors.Is(err, ErrCredentialIssuancePending) {
+				return nil, err
+			}
+
+			if _, ok := AsRFC6749Error(err); ok {
+				return nil, err
+			}
+
+			return nil, errorsx.WithStack(ErrCredentialRequestDenied.WithWrap(err).WithDebugError(err))
+		}
+
+		if datasets[i] == nil {
+			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The credential dataset provider returned no dataset for the credential at index %d.", i))
+		}
 	}
 
-	var datasets []*CredentialDataset
+	return datasets, nil
+}
 
-	if datasets, err = credentialDatasets(ctx, config.Datasets, request, configuration, keys); err != nil {
-		return nil, err
-	}
-
+// issueCredentials issues one SD-JWT VC for each Credential Dataset, bound to the holder key at the same index.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-A.3
+func (f *Fosite) issueCredentials(ctx context.Context, config *CredentialIssuerConfig, configuration *CredentialConfiguration, keys []*jose.JSONWebKey, datasets []*CredentialDataset) (items []CredentialResponseItem, err error) {
 	signer := &credentialSigningKeys{keys: config.Keys, algs: configuration.CredentialSigningAlgValuesSupported}
 	c := GetClock(ctx, f.Config)
 	now := c.NowUTC().Unix()
 
-	response = &CredentialResponse{Credentials: make([]CredentialResponseItem, len(datasets))}
+	items = make([]CredentialResponseItem, len(datasets))
 
 	for i, dataset := range datasets {
 		claims := maps.Clone(dataset.Claims)
@@ -105,33 +197,10 @@ func (f *Fosite) NewCredentialResponse(ctx context.Context, request CredentialRe
 			return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The credential at index %d could not be issued: %s.", i, err))
 		}
 
-		response.Credentials[i] = CredentialResponseItem{Credential: issued.String()}
+		items[i] = CredentialResponseItem{Credential: issued.String()}
 	}
 
-	return response, nil
-}
-
-// credentialDatasets returns the Credential Dataset of each credential, one for each holder key.
-//
-// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-3.3.2
-func credentialDatasets(ctx context.Context, provider CredentialDatasetProvider, request CredentialRequester, configuration *CredentialConfiguration, keys []*jose.JSONWebKey) (datasets []*CredentialDataset, err error) {
-	datasets = make([]*CredentialDataset, len(keys))
-
-	for i, key := range keys {
-		if datasets[i], err = provider.GetCredentialDataset(ctx, request, configuration, key, i); err != nil {
-			if _, ok := AsRFC6749Error(err); ok {
-				return nil, err
-			}
-
-			return nil, errorsx.WithStack(ErrCredentialRequestDenied.WithWrap(err).WithDebugError(err))
-		}
-
-		if datasets[i] == nil {
-			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The credential dataset provider returned no dataset for the credential at index %d.", i))
-		}
-	}
-
-	return datasets, nil
+	return items, nil
 }
 
 // credentialSigningKeys restricts the issuer key to the credential signing algorithms the configuration advertises.

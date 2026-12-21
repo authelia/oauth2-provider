@@ -29,6 +29,7 @@ const (
 	testCredentialStatusURI     = "https://status.example.com/lists/1"
 	testCredentialVCT           = "urn:eudi:pid:1"
 	testCredentialOfferEndpoint = testCredentialIssuer + "/credential-offer"
+	testDeferredEndpoint        = testCredentialIssuer + "/deferred_credential"
 )
 
 const (

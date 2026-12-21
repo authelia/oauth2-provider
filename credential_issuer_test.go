@@ -430,6 +430,39 @@ func TestValidateCredentialIssuerConfig(t *testing.T) {
 			},
 			expected: "The Credential Offer 'tx_code' maximum attempts must not be negative.",
 		},
+		{
+			name:   "ShouldPassDeferredSettings",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.DeferredCredentialEndpoint = testCredentialIssuer + "/deferred_credential"
+				config.DeferredLifespan = time.Hour
+				config.DeferredInterval = time.Second
+			},
+		},
+		{
+			name:   "ShouldFailHTTPDeferredCredentialEndpoint",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.DeferredCredentialEndpoint = "http://issuer.example.com/deferred_credential"
+			},
+			expected: "The Deferred Credential Endpoint 'http://issuer.example.com/deferred_credential' must be an absolute 'https' URL without a fragment component.",
+		},
+		{
+			name:   "ShouldFailNegativeDeferredLifespan",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.DeferredLifespan = -time.Second
+			},
+			expected: "The deferred issuance lifespan and interval must not be negative.",
+		},
+		{
+			name:   "ShouldFailNegativeDeferredInterval",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.DeferredInterval = -time.Second
+			},
+			expected: "The deferred issuance lifespan and interval must not be negative.",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -481,6 +514,9 @@ func TestConfigGetCredentialIssuerConfig(t *testing.T) {
 		assert.Equal(t, testCredentialIssuer+"/credential", actual.CredentialEndpoint)
 		assert.Equal(t, testCredentialIssuer+"/nonce", actual.NonceEndpoint)
 		assert.Equal(t, 5*time.Minute, actual.NonceLifespan)
+		assert.Equal(t, "", actual.DeferredCredentialEndpoint)
+		assert.Equal(t, 24*time.Hour, actual.DeferredLifespan)
+		assert.Equal(t, 5*time.Second, actual.DeferredInterval)
 		assert.Equal(t, FormatSDJWTVC, actual.Configurations[0].Format)
 		assert.Equal(t, []jose.SignatureAlgorithm{jose.ES256}, actual.Configurations[0].ProofSigningAlgValuesSupported)
 		assert.Equal(t, FormatSDJWTVC, actual.Configurations[1].Format)

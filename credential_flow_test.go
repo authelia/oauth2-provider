@@ -518,6 +518,7 @@ func (d *testCredentialDatasets) GetCredentialDataset(_ context.Context, _ Crede
 
 type testCredentialPKI struct {
 	root    *x509.Certificate
+	rootKey crypto.Signer
 	leaf    *x509.Certificate
 	leafKey crypto.Signer
 	alg     jose.SignatureAlgorithm
@@ -909,7 +910,7 @@ func newTestCredentialPKI(t *testing.T) *testCredentialPKI {
 	rootKey, root := newTestCredentialCertificate(t, "Root", nil, nil)
 	leafKey, leaf := newTestCredentialCertificate(t, "Leaf", root, rootKey)
 
-	return &testCredentialPKI{root: root, leaf: leaf, leafKey: leafKey, alg: jose.ES256}
+	return &testCredentialPKI{root: root, rootKey: rootKey, leaf: leaf, leafKey: leafKey, alg: jose.ES256}
 }
 
 func newTestCredentialCertificate(t *testing.T, name string, parent *x509.Certificate, parentKey crypto.Signer) (crypto.Signer, *x509.Certificate) {
@@ -917,6 +918,12 @@ func newTestCredentialCertificate(t *testing.T, name string, parent *x509.Certif
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
+
+	return key, signTestCredentialCertificate(t, key, name, parent, parentKey)
+}
+
+func signTestCredentialCertificate(t *testing.T, key crypto.Signer, name string, parent *x509.Certificate, parentKey crypto.Signer) *x509.Certificate {
+	t.Helper()
 
 	serial, err := rand.Int(rand.Reader, big.NewInt(1<<62))
 	require.NoError(t, err)
@@ -944,7 +951,7 @@ func newTestCredentialCertificate(t *testing.T, name string, parent *x509.Certif
 	certificate, err := x509.ParseCertificate(der)
 	require.NoError(t, err)
 
-	return key, certificate
+	return certificate
 }
 
 func newCredentialHolderKey(t *testing.T) *ecdsa.PrivateKey {

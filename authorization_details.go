@@ -513,20 +513,22 @@ func parseRequestedAuthorizationDetails(ctx context.Context, config any, client 
 // against a grant which carries the granted details. The handler of each type assigns the details of its type. A
 // request without the 'authorization_details' parameter is assigned details of every granted type, and otherwise only
 // details of the requested types, each of which must have been granted. The types must be ones the client may request
-// and the authorization server supports.
+// and the authorization server supports, except that a granted 'openid_credential' detail carrying the
+// CredentialMemberDerivedFromScope member is authorized by its scope and is not checked against the client.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9396#section-6
 // See: https://www.rfc-editor.org/rfc/rfc9396#section-7
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
 func AssignAuthorizationDetails(ctx context.Context, config any, request AccessRequester, granted AuthorizationDetails) (assigned AuthorizationDetails, err error) {
 	requested := request.GetRequestedAuthorizationDetails()
 
-	source := requested
+	source, checked := requested, requested
 
 	if len(source) == 0 {
-		source = granted
+		source, checked = granted, withoutScopeDerivedAuthorizationDetails(granted)
 	}
 
-	if err = ValidateAuthorizationDetailsTypes(ctx, config, request.GetClient(), source); err != nil {
+	if err = ValidateAuthorizationDetailsTypes(ctx, config, request.GetClient(), checked); err != nil {
 		return nil, err
 	}
 
@@ -547,9 +549,14 @@ func AssignAuthorizationDetails(ctx context.Context, config any, request AccessR
 			return nil, errorsx.WithStack(errAuthorizationDetailsNotGranted(detail.Type))
 		}
 
+		handler, ok := handlers[detail.Type]
+		if !ok {
+			return nil, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHint("One or more of the authorization details types is not supported.").WithDebugf("The authorization details type '%s' is not supported.", detail.Type))
+		}
+
 		var a AuthorizationDetails
 
-		if a, err = handlers[detail.Type].Assign(ctx, request, g, r); err != nil {
+		if a, err = handler.Assign(ctx, request, g, r); err != nil {
 			if _, ok := errors.AsType[*RFC6749Error](err); ok {
 				return nil, errorsx.WithStack(err)
 			}
@@ -663,6 +670,22 @@ func MatchAuthorizationDetails(granted, requested AuthorizationDetails, contains
 	}
 
 	return matches, true
+}
+
+// withoutScopeDerivedAuthorizationDetails returns the details other than the 'openid_credential' details derived from a
+// granted scope.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5.1.2
+func withoutScopeDerivedAuthorizationDetails(details AuthorizationDetails) (filtered AuthorizationDetails) {
+	for _, detail := range details {
+		if _, derived := detail.Extra[CredentialMemberDerivedFromScope].(string); derived && detail.Type == AuthorizationDetailsTypeOpenIDCredential {
+			continue
+		}
+
+		filtered = append(filtered, detail)
+	}
+
+	return filtered
 }
 
 func filterAuthorizationDetails(details AuthorizationDetails, t string) (filtered AuthorizationDetails) {

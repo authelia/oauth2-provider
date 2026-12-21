@@ -466,6 +466,58 @@ func TestAssignAuthorizationDetailsRejectsWidenedMembers(t *testing.T) {
 	}
 }
 
+func TestAssignAuthorizationDetailsScopeDerived(t *testing.T) {
+	derived := oauth2.AuthorizationDetail{Type: oauth2.AuthorizationDetailsTypeOpenIDCredential, Extra: map[string]any{oauth2.CredentialMemberConfigurationID: "pid", oauth2.CredentialMemberDerivedFromScope: "pid_scope"}}
+	plain := oauth2.AuthorizationDetail{Type: oauth2.AuthorizationDetailsTypeOpenIDCredential, Extra: map[string]any{oauth2.CredentialMemberConfigurationID: "pid"}}
+
+	testCases := []struct {
+		name      string
+		supported bool
+		granted   oauth2.AuthorizationDetails
+		requested oauth2.AuthorizationDetails
+		hint      string
+	}{
+		{name: "ShouldAssignGrantedDetailDerivedFromAScope", supported: true, granted: oauth2.AuthorizationDetails{derived}},
+		{name: "ShouldRejectGrantedDetailNotDerivedFromAScope", supported: true, granted: oauth2.AuthorizationDetails{plain}, hint: testRARHintTypeNotAllowed},
+		{name: "ShouldRejectGrantedDetailDerivedFromAScopeWithAnotherType", supported: true, granted: oauth2.AuthorizationDetails{{Type: internal.AuthorizationDetailsTypePaymentInitiation, Extra: map[string]any{oauth2.CredentialMemberDerivedFromScope: "pid_scope"}}}, hint: testRARHintTypeNotAllowed},
+		{name: "ShouldRejectRequestedDetail", supported: true, granted: oauth2.AuthorizationDetails{derived}, requested: oauth2.AuthorizationDetails{plain}, hint: testRARHintTypeNotAllowed},
+		{name: "ShouldRejectUnsupportedType", granted: oauth2.AuthorizationDetails{derived}, hint: "One or more of the authorization details types is not supported."},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &oauth2.Config{
+				Issuer:           "https://as.example.com",
+				CredentialIssuer: &oauth2.CredentialIssuerConfig{Configurations: []*oauth2.CredentialConfiguration{{ID: "pid", Scope: "pid_scope", VCT: "urn:pid"}}},
+			}
+
+			if tc.supported {
+				config.AuthorizationDetailsTypeHandlers = []oauth2.AuthorizationDetailsTypeHandler{&oauth2.OpenIDCredentialAuthorizationDetailsTypeHandler{Config: config}}
+			}
+
+			request := oauth2.NewAccessRequest(nil)
+			request.Client = &internal.AuthorizationDetailsClient{DefaultClient: &oauth2.DefaultClient{}, AuthorizationDetailsTypes: []string{}}
+			request.GrantTypes = oauth2.Arguments{string(oauth2.GrantTypeRefreshToken)}
+			request.RequestedAuthorizationDetails = tc.requested
+			request.GrantScope("pid_scope")
+
+			actual, err := oauth2.AssignAuthorizationDetails(t.Context(), config, request, tc.granted)
+
+			if tc.hint == "" {
+				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+				require.Len(t, actual, 1)
+				assert.Equal(t, "pid_scope", actual[0].Extra[oauth2.CredentialMemberDerivedFromScope])
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, oauth2.ErrInvalidAuthorizationDetails))
+			assert.Equal(t, tc.hint, oauth2.ErrorToRFC6749Error(err).HintField)
+		})
+	}
+}
+
 func TestDiscloseAuthorizationDetails(t *testing.T) {
 	a := oauth2.AuthorizationDetail{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{testRARActionInitiate}, Locations: []string{testRARLocationA}}
 	b := oauth2.AuthorizationDetail{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{testRARActionInitiate}, Locations: []string{testRARLocationB}}

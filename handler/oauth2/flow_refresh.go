@@ -7,6 +7,7 @@ package oauth2
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -169,7 +170,7 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		granted = append(granted, scope)
 	}
 
-	if err = oauth2.GetAudienceStrategy(ctx, c.Config, client)(client.GetAudience(), request.GetRequestedAudience()); err != nil {
+	if err = oauth2.GetAudienceStrategy(ctx, c.Config, client)(client.GetAudience(), withoutCredentialIssuerAudience(ctx, c.Config, orequest, request.GetRequestedAudience())); err != nil {
 		return err
 	}
 
@@ -614,3 +615,24 @@ var (
 	_ oauth2.TokenEndpointHandler                     = (*RefreshTokenGrantHandler)(nil)
 	_ oauth2.AuthorizationDetailsTokenEndpointHandler = (*RefreshTokenGrantHandler)(nil)
 )
+
+// withoutCredentialIssuerAudience removes the issuer identifier from the audience when the Credential Issuer is
+// configured and the original grant carries it, as the issuer audience is granted by the library rather than the
+// client. OpenID4VCI 1.0 Section 6.
+func withoutCredentialIssuerAudience(ctx context.Context, config any, original oauth2.Requester, audience oauth2.Arguments) oauth2.Arguments {
+	provider, ok := config.(interface {
+		oauth2.CredentialIssuerConfigProvider
+		oauth2.IssuerProvider
+	})
+	if !ok || provider.GetCredentialIssuerConfig(ctx) == nil {
+		return audience
+	}
+
+	issuer := provider.GetIssuer(ctx)
+
+	if !slices.Contains(original.GetGrantedAudience(), issuer) {
+		return audience
+	}
+
+	return slices.DeleteFunc(slices.Clone(audience), func(value string) bool { return value == issuer })
+}

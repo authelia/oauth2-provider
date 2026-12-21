@@ -117,7 +117,8 @@ type DeferredCredentialDatasetProvider interface {
 	// transaction, bound to holderKey, which is nil when the configuration does not require binding. It is called
 	// once for each credential. ErrCredentialIssuancePending, or a CredentialIssuancePending, defers again; an
 	// *RFC6749Error is returned as is and keeps the transaction; any other error is returned as
-	// ErrCredentialRequestDenied and deletes the transaction.
+	// ErrCredentialRequestDenied and deletes the transaction. The key attestations of the Credential Request are not
+	// kept with the transaction, so any decision on them belongs to the Credential Request.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.2
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.3
@@ -146,6 +147,12 @@ type DeferredCredentialRequest struct {
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.1
 	ResponseEncryption *CredentialResponseEncryption
+}
+
+// GetKeyAttestations returns nil: key attestations are checked at the Credential Request and are not kept with the
+// deferred transaction.
+func (r *DeferredCredentialRequest) GetKeyAttestations() (attestations []*KeyAttestation) {
+	return nil
 }
 
 // GetResponseEncryption implements CredentialResponseEncryptionRequester.

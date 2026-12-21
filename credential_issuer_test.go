@@ -487,6 +487,77 @@ func TestValidateCredentialIssuerConfig(t *testing.T) {
 			},
 			expected: "The notification lifespan must not be negative.",
 		},
+		{
+			name:   "ShouldPassWithKeyAttestations",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.KeyAttestations = &CredentialKeyAttestationConfig{Anchors: &testMetadataAnchors{}}
+				config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{KeyStorage: []string{"iso_18045_high"}}
+				config.Configurations[0].AttestationProofSigningAlgValuesSupported = []jose.SignatureAlgorithm{jose.ES256}
+			},
+		},
+		{
+			name:   "ShouldFailKeyAttestationsRequiredWithoutKeyAttestations",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{}
+			},
+			expected: "The credential configuration 'IdentityCredential' uses key attestations but the Credential Issuer has no key attestation configuration.",
+		},
+		{
+			name:   "ShouldFailAttestationProofTypeWithoutKeyAttestations",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.Configurations[0].AttestationProofSigningAlgValuesSupported = []jose.SignatureAlgorithm{jose.ES256}
+			},
+			expected: "The credential configuration 'IdentityCredential' uses key attestations but the Credential Issuer has no key attestation configuration.",
+		},
+		{
+			name:   "ShouldFailKeyAttestationsWithoutAnchors",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.KeyAttestations = &CredentialKeyAttestationConfig{}
+			},
+			expected: "The key attestation configuration has no trust anchors.",
+		},
+		{
+			name:   "ShouldFailKeyAttestationRequirementWithAnEmptyValue",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.KeyAttestations = &CredentialKeyAttestationConfig{Anchors: &testMetadataAnchors{}}
+				config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{UserAuthentication: []string{""}}
+			},
+			expected: "The credential configuration 'IdentityCredential' key attestation requirement has an empty value.",
+		},
+		{
+			name:   "ShouldFailSymmetricAttestationProofAlgorithm",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.KeyAttestations = &CredentialKeyAttestationConfig{Anchors: &testMetadataAnchors{}}
+				config.Configurations[0].AttestationProofSigningAlgValuesSupported = []jose.SignatureAlgorithm{jose.HS256}
+			},
+			expected: "The credential configuration 'IdentityCredential' has the attestation proof signing algorithm 'HS256' which is not an asymmetric algorithm.",
+		},
+		{
+			name:   "ShouldFailUnknownAttestationProofAlgorithm",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.KeyAttestations = &CredentialKeyAttestationConfig{Anchors: &testMetadataAnchors{}}
+				config.Configurations[0].AttestationProofSigningAlgValuesSupported = []jose.SignatureAlgorithm{"RSA-OAEP"}
+			},
+			expected: "The credential configuration 'IdentityCredential' has the attestation proof signing algorithm 'RSA-OAEP' which is not a supported JWS algorithm.",
+		},
+		{
+			name:   "ShouldFailKeyAttestationsWithoutBinding",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.KeyAttestations = &CredentialKeyAttestationConfig{Anchors: &testMetadataAnchors{}}
+				config.Configurations[0].CryptographicBindingMethodsSupported = nil
+				config.Configurations[0].ProofSigningAlgValuesSupported = nil
+				config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{}
+			},
+			expected: "The credential configuration 'IdentityCredential' uses key attestations but does not require cryptographic binding.",
+		},
 	}
 
 	for _, tc := range testCases {

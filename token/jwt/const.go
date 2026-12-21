@@ -197,6 +197,11 @@ const (
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.1
 	JSONWebTokenTypeOpenID4VCIProof = consts.JSONWebTokenTypeOpenID4VCIProof
 
+	// JSONWebTokenTypeKeyAttestation represents the JWT type value for an OpenID4VCI key attestation.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-D.1
+	JSONWebTokenTypeKeyAttestation = consts.JSONWebTokenTypeKeyAttestation
+
 	// JSONWebTokenTypeSecurityEventToken represents the JWT type value for a Security Event Token.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8417.html#section-2.3

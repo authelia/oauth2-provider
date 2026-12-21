@@ -688,6 +688,12 @@ const (
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.1
 	CredentialProofTypeJWT = "jwt"
+
+	// CredentialProofTypeAttestation is the 'attestation' key proof type, a key attestation without proof of
+	// possession.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.3
+	CredentialProofTypeAttestation = "attestation"
 )
 
 const (

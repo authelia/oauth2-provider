@@ -268,21 +268,22 @@ func TestValidateCredentialProofs(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			keys, err := strategy.ValidateCredentialProofs(t.Context(), tc.client, configuration, tc.proofs)
+			result, err := strategy.ValidateCredentialProofs(t.Context(), tc.client, configuration, &oauth2.CredentialProofs{Type: oauth2.CredentialProofTypeJWT, Values: tc.proofs})
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
-				assert.Nil(t, keys)
+				assert.Nil(t, result)
 
 				return
 			}
 
 			require.NoError(t, err)
-			require.Len(t, keys, len(tc.keys))
+			require.Len(t, result.Keys, len(tc.keys))
 
 			for i, key := range tc.keys {
-				assert.True(t, keys[i].IsPublic())
-				assert.True(t, key.PublicKey.Equal(keys[i].Key))
+				assert.True(t, result.Keys[i].IsPublic())
+				assert.True(t, key.PublicKey.Equal(result.Keys[i].Key))
+				assert.Nil(t, result.Attestations[i])
 			}
 		})
 	}
@@ -304,17 +305,17 @@ func TestValidateCredentialProofsSecurityProfile(t *testing.T) {
 
 	proof := mintTestProof(t, jose.RS256, rsaKey, &jose.JSONWebKey{Key: &rsaKey.PublicKey}, nil, map[string]any{"aud": config.Issuer, "iat": clock.now.Unix(), "nonce": nonce})
 
-	keys, err := strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], []string{proof})
+	result, err := strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], jwtProofs(proof))
 
 	require.NoError(t, err)
-	require.Len(t, keys, 1)
+	require.Len(t, result.Keys, 1)
 
 	config.FAPI2SecurityProfile = true
 
-	keys, err = strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], []string{proof})
+	result, err = strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], jwtProofs(proof))
 
 	assert.ErrorIs(t, err, oauth2.ErrInvalidProof)
-	assert.Nil(t, keys)
+	assert.Nil(t, result)
 }
 
 func TestValidateCredentialProofsFractionalIssuedAt(t *testing.T) {
@@ -346,17 +347,17 @@ func TestValidateCredentialProofsFractionalIssuedAt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			proof := mintTestProof(t, jose.ES256, key, publicTestJWK(key), nil, map[string]any{"aud": config.Issuer, "iat": tc.iat, "nonce": nonce})
 
-			keys, err := strategy.ValidateCredentialProofs(t.Context(), nil, configuration, []string{proof})
+			result, err := strategy.ValidateCredentialProofs(t.Context(), nil, configuration, jwtProofs(proof))
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
-				assert.Nil(t, keys)
+				assert.Nil(t, result)
 
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Len(t, keys, 1)
+			assert.Len(t, result.Keys, 1)
 		})
 	}
 }
@@ -377,11 +378,11 @@ func TestValidateCredentialProofsWeakRSAKey(t *testing.T) {
 
 	proof := mintRawTestProof(t, rsaKey, map[string]any{"alg": "RS256", "typ": jwt.JSONWebTokenTypeOpenID4VCIProof, "jwk": &jose.JSONWebKey{Key: &rsaKey.PublicKey}}, map[string]any{"aud": config.Issuer, "iat": clock.now.Unix(), "nonce": nonce})
 
-	keys, err := strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], []string{proof})
+	result, err := strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], jwtProofs(proof))
 
 	assert.ErrorIs(t, err, oauth2.ErrInvalidProof)
 	assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "1024 bit RSA key")
-	assert.Nil(t, keys)
+	assert.Nil(t, result)
 }
 
 func TestValidateCredentialProofsServerErrors(t *testing.T) {
@@ -389,11 +390,11 @@ func TestValidateCredentialProofsServerErrors(t *testing.T) {
 	config := newTestProofConfig(clock)
 	strategy := &DefaultStrategy{Config: config}
 
-	_, errConfiguration := strategy.ValidateCredentialProofs(t.Context(), nil, nil, []string{"x"})
+	_, errConfiguration := strategy.ValidateCredentialProofs(t.Context(), nil, nil, jwtProofs("x"))
 
 	config.CredentialIssuer = nil
 
-	_, errIssuer := strategy.ValidateCredentialProofs(t.Context(), nil, &oauth2.CredentialConfiguration{ID: "pid"}, []string{"x"})
+	_, errIssuer := strategy.ValidateCredentialProofs(t.Context(), nil, &oauth2.CredentialConfiguration{ID: "pid"}, jwtProofs("x"))
 
 	assert.ErrorIs(t, errConfiguration, oauth2.ErrServerError)
 	assert.ErrorIs(t, errIssuer, oauth2.ErrServerError)
@@ -421,12 +422,188 @@ func TestValidateCredentialProofsErrorDescription(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], []string{tc.proof})
+			_, err := strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], jwtProofs(tc.proof))
 
 			assert.ErrorIs(t, err, oauth2.ErrInvalidProof)
 			assert.Regexp(t, regexp.MustCompile(`^[\x20-\x21\x23-\x5B\x5D-\x7E]*$`), oauth2.ErrorToRFC6749Error(err).GetDescription())
 		})
 	}
+}
+
+func TestJWTProof_KeyAttestation(t *testing.T) {
+	h := newTestKeyAttestationHarness(t)
+	other := newTestProofKey(t, elliptic.P256())
+	third := newTestProofKey(t, elliptic.P256())
+	token := h.attestation(h.claims(nil))
+
+	crossed := h.attestation(h.claims(func(claims map[string]any) {
+		claims["attested_keys"] = []any{publicTestJWK(h.holder), publicTestJWK(other)}
+	}))
+	unrelated := h.attestation(h.claims(func(claims map[string]any) {
+		claims["attested_keys"] = []any{publicTestJWK(third)}
+		claims["key_storage"] = []any{"iso_18045_high"}
+	}))
+
+	testCases := []struct {
+		name      string
+		configure func(config *oauth2.CredentialIssuerConfig)
+		proof     string
+		extra     []string
+		hint      string
+	}{
+		{
+			name:      "ShouldFailWithoutKeyAttestationsConfigured",
+			configure: func(config *oauth2.CredentialIssuerConfig) { config.KeyAttestations = nil },
+			proof:     h.proof(h.holder, token, nil),
+			hint:      "'key_attestation'",
+		},
+		{
+			name:  "ShouldFailWithAProofKeyWhichIsNotAttested",
+			proof: h.proof(other, token, nil),
+			hint:  "attests",
+		},
+		{
+			name:  "ShouldFailWithAProofKeyAttestedOnlyByAnotherProofsAttestation",
+			proof: h.proof(h.holder, crossed, nil),
+			extra: []string{h.proof(other, unrelated, nil)},
+			hint:  "attests",
+		},
+		{
+			name:  "ShouldFailWithAKeyID",
+			proof: h.proof(h.holder, token, map[string]any{"kid": "0"}),
+			hint:  "'kid'",
+		},
+		{
+			name:  "ShouldFailWithACertificateChain",
+			proof: h.proof(h.holder, token, map[string]any{"x5c": testX5C(h.pki.leaf)}),
+			hint:  "'x5c'",
+		},
+		{
+			name:  "ShouldFailWithATrustChain",
+			proof: h.proof(h.holder, token, map[string]any{"trust_chain": []string{"eyJ.eyJ.sig"}}),
+			hint:  "'trust_chain'",
+		},
+		{
+			name:  "ShouldFailWithAnEmptyKeyAttestation",
+			proof: h.proof(h.holder, "", map[string]any{"key_attestation": ""}),
+			hint:  "'key_attestation'",
+		},
+		{
+			name:  "ShouldFailWithANonStringKeyAttestation",
+			proof: h.proof(h.holder, "", map[string]any{"key_attestation": map[string]any{}}),
+			hint:  "'key_attestation'",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := h.config.CredentialIssuer.KeyAttestations
+
+			defer func() { h.config.CredentialIssuer.KeyAttestations = settings }()
+
+			if tc.configure != nil {
+				tc.configure(h.config.CredentialIssuer)
+			}
+
+			result, err := h.strategy.ValidateCredentialProofs(t.Context(), h.client, h.configuration(), jwtProofs(append([]string{tc.proof}, tc.extra...)...))
+
+			assert.Nil(t, result)
+			assert.ErrorIs(t, err, oauth2.ErrInvalidProof)
+			assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), tc.hint)
+		})
+	}
+}
+
+func TestJWTProof_SharedAttestation(t *testing.T) {
+	h := newTestKeyAttestationHarness(t)
+	second := newTestProofKey(t, elliptic.P256())
+	third := newTestProofKey(t, elliptic.P256())
+
+	token := h.attestation(h.claims(func(claims map[string]any) {
+		claims["attested_keys"] = []any{publicTestJWK(third), publicTestJWK(second), publicTestJWK(h.holder)}
+	}))
+
+	result, err := h.strategy.ValidateCredentialProofs(t.Context(), h.client, h.configuration(), jwtProofs(h.proof(h.holder, token, nil), h.proof(second, token, nil)))
+
+	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+	require.Len(t, result.Keys, 3)
+	require.Len(t, result.Attestations, 3)
+
+	assert.True(t, h.holder.PublicKey.Equal(result.Keys[0].Key))
+	assert.True(t, second.PublicKey.Equal(result.Keys[1].Key))
+	assert.True(t, third.PublicKey.Equal(result.Keys[2].Key))
+	assert.NotNil(t, result.Attestations[0])
+	assert.Same(t, result.Attestations[0], result.Attestations[1])
+	assert.Same(t, result.Attestations[0], result.Attestations[2])
+
+	for i, key := range result.Keys {
+		assert.True(t, testAttests(t, result.Attestations[i], key))
+	}
+}
+
+func TestAttestationProof(t *testing.T) {
+	h := newTestKeyAttestationHarness(t)
+	second := newTestProofKey(t, elliptic.P256())
+	third := newTestProofKey(t, elliptic.P256())
+
+	attestation := func(keys ...*ecdsa.PrivateKey) *oauth2.CredentialProofs {
+		attested := make([]any, len(keys))
+
+		for i, key := range keys {
+			attested[i] = publicTestJWK(key)
+		}
+
+		return &oauth2.CredentialProofs{Type: oauth2.CredentialProofTypeAttestation, Values: []string{h.attestation(h.claims(func(claims map[string]any) { claims["attested_keys"] = attested }))}}
+	}
+
+	result, err := h.strategy.ValidateCredentialProofs(t.Context(), h.client, h.configuration(), attestation(third, h.holder, second))
+
+	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+	require.Len(t, result.Keys, 3)
+
+	deduplicated, errDeduplicated := h.strategy.ValidateCredentialProofs(t.Context(), h.client, h.configuration(), attestation(second, third, second, h.holder))
+
+	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(errDeduplicated))
+	require.Len(t, deduplicated.Keys, 3)
+
+	h.configuration().AttestationProofSigningAlgValuesSupported = nil
+
+	disabled, errDisabled := h.strategy.ValidateCredentialProofs(t.Context(), h.client, h.configuration(), attestation(h.holder))
+
+	assert.True(t, third.PublicKey.Equal(result.Keys[0].Key))
+	assert.True(t, h.holder.PublicKey.Equal(result.Keys[1].Key))
+	assert.True(t, second.PublicKey.Equal(result.Keys[2].Key))
+	assert.Same(t, result.Attestations[0], result.Attestations[1])
+	assert.Same(t, result.Attestations[0], result.Attestations[2])
+	assert.True(t, second.PublicKey.Equal(deduplicated.Keys[0].Key))
+	assert.True(t, third.PublicKey.Equal(deduplicated.Keys[1].Key))
+	assert.True(t, h.holder.PublicKey.Equal(deduplicated.Keys[2].Key))
+	assert.Nil(t, disabled)
+	assert.ErrorIs(t, errDisabled, oauth2.ErrInvalidProof)
+}
+
+func testAttests(t *testing.T, attestation *oauth2.KeyAttestation, key *jose.JSONWebKey) bool {
+	t.Helper()
+
+	thumbprint, err := jwt.ThumbprintJWK(key)
+
+	require.NoError(t, err)
+
+	for _, attested := range attestation.AttestedKeys {
+		value, err := jwt.ThumbprintJWK(attested)
+
+		require.NoError(t, err)
+
+		if value == thumbprint {
+			return true
+		}
+	}
+
+	return false
+}
+
+func jwtProofs(proofs ...string) *oauth2.CredentialProofs {
+	return &oauth2.CredentialProofs{Type: oauth2.CredentialProofTypeJWT, Values: proofs}
 }
 
 func newTestProofConfig(clock oauth2.Clock) *oauth2.Config {

@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"slices"
 
+	"authelia.com/provider/jose"
+
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -90,7 +92,17 @@ func (m CredentialConfigurationMetadata) MarshalJSON() (data []byte, err error) 
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
 type CredentialProofTypeMetadata struct {
-	ProofSigningAlgValuesSupported []string `json:"proof_signing_alg_values_supported"`
+	ProofSigningAlgValuesSupported []string                                   `json:"proof_signing_alg_values_supported"`
+	KeyAttestationsRequired        *CredentialKeyAttestationsRequiredMetadata `json:"key_attestations_required,omitempty"`
+}
+
+// CredentialKeyAttestationsRequiredMetadata is the 'key_attestations_required' proof type parameter. It is an empty
+// object when a key attestation is required without constraints.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+type CredentialKeyAttestationsRequiredMetadata struct {
+	KeyStorage         []string `json:"key_storage,omitempty"`
+	UserAuthentication []string `json:"user_authentication,omitempty"`
 }
 
 // CredentialConfigurationDisplayMetadata is the 'credential_metadata' credential configuration parameter.
@@ -156,19 +168,10 @@ func (f *Fosite) NewCredentialIssuerMetadata(ctx context.Context) (metadata *Cre
 		if configuration.RequiresBinding() {
 			metadata.NonceEndpoint = config.NonceEndpoint
 
-			algs := make([]string, len(configuration.ProofSigningAlgValuesSupported))
-
-			for i, alg := range configuration.ProofSigningAlgValuesSupported {
-				algs[i] = string(alg)
-			}
-
-			if algs = FilterSecurityProfileSigningAlgValues(ctx, f.Config, nil, algs); len(algs) == 0 {
-				return nil, errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has no proof signing algorithm the security profile permits.", configuration.ID))
-			}
-
 			entry.CryptographicBindingMethodsSupported = slices.Clone(configuration.CryptographicBindingMethodsSupported)
-			entry.ProofTypesSupported = map[string]CredentialProofTypeMetadata{
-				CredentialProofTypeJWT: {ProofSigningAlgValuesSupported: algs},
+
+			if entry.ProofTypesSupported, err = f.credentialProofTypesMetadata(ctx, configuration); err != nil {
+				return nil, err
 			}
 		}
 
@@ -257,6 +260,49 @@ func CredentialIssuerMetadataURL(issuer string) string {
 	}
 
 	return location
+}
+
+// credentialProofTypesMetadata returns the 'proof_types_supported' of a configuration which requires binding: 'jwt',
+// and 'attestation' when it has attestation proof signing algorithms, each with the key attestation requirement.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+func (f *Fosite) credentialProofTypesMetadata(ctx context.Context, configuration *CredentialConfiguration) (types map[string]CredentialProofTypeMetadata, err error) {
+	var required *CredentialKeyAttestationsRequiredMetadata
+
+	if requirement := configuration.KeyAttestationsRequired; requirement != nil {
+		required = &CredentialKeyAttestationsRequiredMetadata{
+			KeyStorage:         slices.Clone(requirement.KeyStorage),
+			UserAuthentication: slices.Clone(requirement.UserAuthentication),
+		}
+	}
+
+	types = map[string]CredentialProofTypeMetadata{}
+
+	for _, proofType := range []struct {
+		name, label string
+		algs        []jose.SignatureAlgorithm
+	}{
+		{CredentialProofTypeJWT, "", configuration.ProofSigningAlgValuesSupported},
+		{CredentialProofTypeAttestation, "attestation ", configuration.AttestationProofSigningAlgValuesSupported},
+	} {
+		if len(proofType.algs) == 0 {
+			continue
+		}
+
+		algs := make([]string, len(proofType.algs))
+
+		for i, alg := range proofType.algs {
+			algs[i] = string(alg)
+		}
+
+		if algs = FilterSecurityProfileSigningAlgValues(ctx, f.Config, nil, algs); len(algs) == 0 {
+			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has no %sproof signing algorithm the security profile permits.", configuration.ID, proofType.label))
+		}
+
+		types[proofType.name] = CredentialProofTypeMetadata{ProofSigningAlgValuesSupported: algs, KeyAttestationsRequired: required}
+	}
+
+	return types, nil
 }
 
 type credentialConfigurationMetadata CredentialConfigurationMetadata

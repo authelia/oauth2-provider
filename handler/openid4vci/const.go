@@ -31,10 +31,22 @@ const (
 	// credentialProofRSAMinimumKeySize is the smallest accepted modulus for an RSA key proof key, per RFC 7518
 	// Sections 3.3 and 3.5.
 	credentialProofRSAMinimumKeySize = 2048
+
+	// credentialProofHeaderKeyAttestation is the key proof header carrying a key attestation, refused unless key
+	// attestations are configured.
+	credentialProofHeaderKeyAttestation = "key_attestation"
+
+	keyAttestationClaimAttestedKeys       = "attested_keys"
+	keyAttestationClaimKeyStorage         = "key_storage"
+	keyAttestationClaimUserAuthentication = "user_authentication"
+	keyAttestationClaimCertification      = "certification"
+	keyAttestationClaimStatus             = "status"
+	keyAttestationClaimStatusList         = "status_list"
 )
 
-// credentialProofRefusedHeaders is the key proof headers refused because only 'jwk' identifies the holder key.
-var credentialProofRefusedHeaders = []string{consts.JSONWebTokenHeaderKeyIdentifier, "x5c", "key_attestation", "trust_chain"}
+// credentialProofRefusedHeaders is the key proof headers refused because only 'jwk' identifies the holder key, also
+// with a key attestation (OpenID4VCI 1.0 Appendix D.1). 'trust_chain' is refused until OpenID Federation is supported.
+var credentialProofRefusedHeaders = []string{consts.JSONWebTokenHeaderKeyIdentifier, "x5c", "trust_chain"}
 
 // errInvalidIssuerState is the error for an 'issuer_state' which is unknown, expired or used.
 //

@@ -78,6 +78,11 @@ const (
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.1
 	JSONWebTokenTypeOpenID4VCIProof = "openid4vci-proof+jwt"
 
+	// JSONWebTokenTypeKeyAttestation represents the JWT type value for an OpenID4VCI key attestation.
+	//
+	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-D.1
+	JSONWebTokenTypeKeyAttestation = "key-attestation+jwt"
+
 	// JSONWebTokenTypeIDJAG represents the JWT type value for an Identity Assertion JWT Authorization Grant.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-3.1

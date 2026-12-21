@@ -31,6 +31,7 @@ type DefaultStrategy struct {
 		oauth2.ClockProvider
 		oauth2.IssuerProvider
 		oauth2.DPoPClockSkewProvider
+		oauth2.JWTClockSkewProvider
 	}
 }
 

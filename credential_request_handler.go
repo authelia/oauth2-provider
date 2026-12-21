@@ -73,7 +73,7 @@ func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, sess
 		return nil, err
 	}
 
-	if request.HolderKeys, err = credentialRequestHolderKeys(ctx, config, client, request.Configuration, members); err != nil {
+	if request.HolderKeys, request.KeyAttestations, err = credentialRequestHolderKeys(ctx, config, client, request.Configuration, members); err != nil {
 		return nil, err
 	}
 
@@ -304,99 +304,143 @@ func credentialConfigurationScopeGranted(ar AccessRequester, configuration *Cred
 	return errorsx.WithStack(rfc)
 }
 
-// credentialRequestHolderKeys validates the key proofs of the request, and returns their bare public keys.
+// credentialRequestHolderKeys validates the key proofs of the request, and returns their bare public keys with their
+// key attestations, cut to the batch size.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
-func credentialRequestHolderKeys(ctx context.Context, config *CredentialIssuerConfig, client Client, configuration *CredentialConfiguration, members map[string]json.RawMessage) (keys []*jose.JSONWebKey, err error) {
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-14.6
+func credentialRequestHolderKeys(ctx context.Context, config *CredentialIssuerConfig, client Client, configuration *CredentialConfiguration, members map[string]json.RawMessage) (keys []*jose.JSONWebKey, attestations []*KeyAttestation, err error) {
 	raw, ok := members[vciParameterProofs]
 
 	if !configuration.RequiresBinding() {
 		if ok {
-			return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The credential configuration '%s' does not accept key proofs.", configuration.ID))
+			return nil, nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The credential configuration '%s' does not accept key proofs.", configuration.ID))
 		}
 
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// OpenID4VCI 1.0 Section 8.3.1.2.
 	if !ok {
-		return nil, errorsx.WithStack(ErrInvalidProof.WithHint("The 'proofs' parameter is required."))
+		return nil, nil, errorsx.WithStack(ErrInvalidProof.WithHint("The 'proofs' parameter is required."))
 	}
 
-	var proofs []string
+	limit := max(config.BatchSize, 1)
+
+	var proofs *CredentialProofs
 
 	// OpenID4VCI 1.0 Section 3.3.2.
-	if proofs, err = credentialRequestProofs(raw, max(config.BatchSize, 1)); err != nil {
-		return nil, err
+	if proofs, err = credentialRequestProofs(raw, limit); err != nil {
+		return nil, nil, err
+	}
+
+	// OpenID4VCI 1.0 Section 8.2 and Section 12.2.4.
+	if proofs.Type == CredentialProofTypeAttestation && (config.KeyAttestations == nil || len(configuration.AttestationProofSigningAlgValuesSupported) == 0) {
+		return nil, nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The credential configuration '%s' does not support the '%s' proof type.", configuration.ID, CredentialProofTypeAttestation))
 	}
 
 	if reflection.IsNil(config.Strategy) {
-		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no strategy."))
+		return nil, nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no strategy."))
 	}
 
-	var validated []*jose.JSONWebKey
+	var result *CredentialProofResult
 
-	if validated, err = config.Strategy.ValidateCredentialProofs(ctx, client, configuration, proofs); err != nil {
-		return nil, err
+	if result, err = config.Strategy.ValidateCredentialProofs(ctx, client, configuration, proofs); err != nil {
+		return nil, nil, err
 	}
 
-	if len(validated) != len(proofs) {
-		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned %d holder keys for %d key proofs.", len(validated), len(proofs)))
+	return credentialProofResultKeys(result, limit, configuration.KeyAttestationsRequired != nil)
+}
+
+// credentialProofResultKeys returns the bare public holder keys of a strategy result with their key attestations, cut
+// to limit. With required, every key kept must have a key attestation.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-14.6
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
+func credentialProofResultKeys(result *CredentialProofResult, limit int, required bool) (keys []*jose.JSONWebKey, attestations []*KeyAttestation, err error) {
+	switch {
+	case result == nil || len(result.Keys) == 0:
+		return nil, nil, errorsx.WithStack(ErrServerError.WithDebug("The strategy returned no holder keys."))
+	case len(result.Attestations) != len(result.Keys):
+		return nil, nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned %d key attestation entries for %d holder keys.", len(result.Attestations), len(result.Keys)))
 	}
 
-	keys = make([]*jose.JSONWebKey, len(validated))
+	// OpenID4VCI 1.0 Section 14.6: the Credential Issuer determines the number of credentials.
+	n := min(len(result.Keys), limit)
 
-	for i, key := range validated {
+	keys = make([]*jose.JSONWebKey, n)
+
+	for i, key := range result.Keys[:n] {
 		if key == nil {
-			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned no holder key for the key proof at index %d.", i))
+			return nil, nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned no holder key at index %d.", i))
+		}
+
+		if required && result.Attestations[i] == nil {
+			return nil, nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned no key attestation for the holder key at index %d, which the credential configuration requires.", i))
 		}
 
 		// RFC 7800 Section 3.2: only the key material is conveyed in 'cnf.jwk'.
 		public := &jose.JSONWebKey{Key: key.Public().Key}
 
 		if !public.Valid() {
-			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned an invalid holder key for the key proof at index %d.", i))
+			return nil, nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned an invalid holder key at index %d.", i))
 		}
 
 		keys[i] = public
 	}
 
-	return keys, nil
+	return keys, slices.Clone(result.Attestations[:n]), nil
 }
 
-// credentialRequestProofs returns the 'jwt' key proofs of the 'proofs' parameter.
+// credentialRequestProofs returns the one proof type of the 'proofs' parameter and its proofs: up to limit 'jwt' key
+// proofs, or exactly one 'attestation'.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
-func credentialRequestProofs(raw json.RawMessage, limit int) (proofs []string, err error) {
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F
+func credentialRequestProofs(raw json.RawMessage, limit int) (proofs *CredentialProofs, err error) {
 	var members map[string]json.RawMessage
 
 	if members, err = decodeCredentialRequestObject(raw); err != nil {
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'proofs' parameter must be a JSON object without repeated parameters.").WithWrap(err).WithDebugError(err))
 	}
 
-	value, ok := members[CredentialProofTypeJWT]
-	if len(members) != 1 || !ok {
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The 'proofs' parameter must contain exactly one parameter, '%s'.", CredentialProofTypeJWT))
+	if len(members) != 1 {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The 'proofs' parameter must contain exactly one parameter, '%s' or '%s'.", CredentialProofTypeJWT, CredentialProofTypeAttestation))
+	}
+
+	proofs = &CredentialProofs{}
+
+	var value json.RawMessage
+
+	for name, member := range members {
+		proofs.Type, value = name, member
+	}
+
+	if proofs.Type != CredentialProofTypeJWT && proofs.Type != CredentialProofTypeAttestation {
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The 'proofs' parameter must contain exactly one parameter, '%s' or '%s'.", CredentialProofTypeJWT, CredentialProofTypeAttestation))
 	}
 
 	var elements []json.RawMessage
 
 	if !isJSONKind(value, '[') || json.Unmarshal(value, &elements) != nil {
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must be an array of strings.", CredentialProofTypeJWT))
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must be an array of strings.", proofs.Type))
 	}
 
 	switch {
+	case proofs.Type == CredentialProofTypeAttestation && len(elements) != 1:
+		// OpenID4VCI 1.0 Appendix F.
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must contain exactly one key attestation.", proofs.Type))
 	case len(elements) == 0:
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must not be empty.", CredentialProofTypeJWT))
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must not be empty.", proofs.Type))
 	case len(elements) > limit:
-		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must not number more than %d.", CredentialProofTypeJWT, limit))
+		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must not number more than %d.", proofs.Type, limit))
 	}
 
-	proofs = make([]string, len(elements))
+	proofs.Values = make([]string, len(elements))
 
 	for i, element := range elements {
-		if !isJSONKind(element, '"') || json.Unmarshal(element, &proofs[i]) != nil {
-			return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must be an array of strings.", CredentialProofTypeJWT))
+		if !isJSONKind(element, '"') || json.Unmarshal(element, &proofs.Values[i]) != nil {
+			return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must be an array of strings.", proofs.Type))
 		}
 	}
 

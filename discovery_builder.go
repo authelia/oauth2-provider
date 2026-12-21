@@ -184,6 +184,7 @@ func (f *Fosite) newOAuth2AuthorizationServerMetadata(ctx context.Context, capab
 	metadata.DraftIdentityChainingMetadata = f.identityChainingMetadata(ctx, capabilities.grantTypes)
 	metadata.DraftIDJAGMetadata = f.idjagMetadata(ctx)
 	metadata.DraftRefreshTokenExpirationMetadata = f.refreshTokenExpirationMetadata(ctx, capabilities.grantTypes)
+	metadata.DraftStatusListMetadata = f.statusListMetadata(ctx)
 
 	return metadata, nil
 }
@@ -653,6 +654,22 @@ func (f *Fosite) rfc9449Metadata(ctx context.Context) *RFC9449DPoPMetadata {
 	return &RFC9449DPoPMetadata{
 		DPoPSigningAlgValuesSupported: slices.Clone(f.Config.GetDPoPAllowedJWSAlgorithms(ctx)),
 	}
+}
+
+// statusListMetadata advertises the Status List Aggregation endpoint when it is configured and the status
+// configuration is valid. Token Status List Section 9.1.
+func (f *Fosite) statusListMetadata(ctx context.Context) *DraftStatusListMetadata {
+	provider, ok := f.Config.(CredentialIssuerConfigProvider)
+	if !ok {
+		return nil
+	}
+
+	config := provider.GetCredentialIssuerConfig(ctx)
+	if config == nil || config.Status == nil || config.Status.AggregationEndpoint == "" || validateCredentialIssuerStatus(config) != nil {
+		return nil
+	}
+
+	return &DraftStatusListMetadata{StatusListAggregationEndpoint: config.Status.AggregationEndpoint}
 }
 
 // attestationBasedClientAuthMetadata advertises the algorithms a security profile permits and the challenge endpoint.

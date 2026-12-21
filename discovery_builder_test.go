@@ -251,6 +251,67 @@ func TestOAuth2MetadataClientAttestation(t *testing.T) {
 	})
 }
 
+func TestOAuth2MetadataStatusListAggregationEndpoint(t *testing.T) {
+	newProvider := func(issuer *oauth2.CredentialIssuerConfig) oauth2.Provider {
+		config := &oauth2.Config{
+			Issuer:           "https://auth.example.com",
+			CredentialIssuer: issuer,
+			EndpointURLs: oauth2.EndpointURLs{
+				Authorization: "https://auth.example.com/authorize",
+				Token:         "https://auth.example.com/token",
+			},
+		}
+
+		store := storage.NewMemoryStore()
+
+		compose.Compose(config, store, &compose.CommonStrategy{CoreStrategy: compose.NewOAuth2HMACStrategy(config)}, compose.OAuth2AuthorizeExplicitFactory)
+
+		return oauth2.New(store, config)
+	}
+
+	testCases := []struct {
+		name     string
+		issuer   *oauth2.CredentialIssuerConfig
+		expected string
+	}{
+		{
+			name:     "ShouldAdvertiseTheAggregationEndpoint",
+			issuer:   &oauth2.CredentialIssuerConfig{Status: &oauth2.CredentialStatusConfig{Endpoint: "https://auth.example.com/statuslists", AggregationEndpoint: "https://auth.example.com/statuslists-aggregation", Keys: &statusTestKeys{}}},
+			expected: "https://auth.example.com/statuslists-aggregation",
+		},
+		{
+			name:   "ShouldOmitWithAnInvalidStatusConfiguration",
+			issuer: &oauth2.CredentialIssuerConfig{Status: &oauth2.CredentialStatusConfig{Endpoint: "https://auth.example.com/statuslists", AggregationEndpoint: "https://auth.example.com/statuslists-aggregation"}},
+		},
+		{
+			name:   "ShouldOmitWithoutAggregationEndpoint",
+			issuer: &oauth2.CredentialIssuerConfig{Status: &oauth2.CredentialStatusConfig{Endpoint: "https://auth.example.com/statuslists"}},
+		},
+		{
+			name:   "ShouldOmitWithoutStatus",
+			issuer: &oauth2.CredentialIssuerConfig{},
+		},
+		{
+			name: "ShouldOmitWithoutCredentialIssuer",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata, err := newProvider(tc.issuer).NewOAuth2AuthorizationServerMetadata(t.Context())
+			require.NoError(t, err)
+
+			members := marshalMembers(t, metadata)
+
+			if tc.expected == "" {
+				assert.NotContains(t, members, consts.DiscoveryStatusListAggregationEndpoint)
+			} else {
+				assert.Equal(t, tc.expected, members[consts.DiscoveryStatusListAggregationEndpoint])
+			}
+		})
+	}
+}
+
 func TestOAuth2MetadataDPoPDisabled(t *testing.T) {
 	config := newDiscoveryAllEnabledConfig()
 	config.DPoPEnabled = false

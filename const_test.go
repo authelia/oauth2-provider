@@ -90,6 +90,14 @@ const logoutTestIssuer = "https://issuer.example/"
 
 var attestationTestNow = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 
+var statusTestNow = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+
+const (
+	statusTestIssuer      = "https://issuer.example"
+	statusTestEndpoint    = "https://issuer.example/statuslists"
+	statusTestAggregation = "https://issuer.example/statuslists-aggregation"
+)
+
 var bclTestKey = gen.MustRSAKey()
 
 var (

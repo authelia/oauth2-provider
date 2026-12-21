@@ -22,3 +22,5 @@ const (
 const rfc7523TestIssuer = "https://as.a.example/grants"
 
 var vpTestNow = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+
+var credentialStatusTestNow = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)

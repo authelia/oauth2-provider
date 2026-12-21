@@ -9,6 +9,8 @@ extend-ignore-re = [
     "--skip-unrecognised",
     # shell shebang pattern
     "\\(ba\\|da\\|a\\|k\\|z\\)\\?sh",
+    # base64url status list values in test vectors
+    "\"lst\": \"[A-Za-z0-9_-]+\"",
 ]
 
 [default.extend-words]

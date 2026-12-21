@@ -39,6 +39,9 @@ type (
 		allow           string
 		dpopNonce       bool
 
+		// attestationChallenge is written in the OAuth-Client-Attestation-Challenge header.
+		attestationChallenge string
+
 		// Fields for globalization.
 		hintIDField string
 		hintArgs    []any
@@ -356,6 +359,15 @@ func (e *RFC6749Error) WithCode(code int) *RFC6749Error {
 func (e *RFC6749Error) WithDPoPNonce() *RFC6749Error {
 	err := *e
 	err.dpopNonce = true
+
+	return &err
+}
+
+// withAttestationChallenge returns a copy of the receiver written with the challenge in the
+// OAuth-Client-Attestation-Challenge header. Attestation-Based Client Authentication draft 12 Section 6.1.
+func (e *RFC6749Error) withAttestationChallenge(challenge string) *RFC6749Error {
+	err := *e
+	err.attestationChallenge = challenge
 
 	return &err
 }

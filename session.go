@@ -60,6 +60,10 @@ type DefaultSession struct {
 	// tokens are bound to, if any.
 	ClientCertificateThumbprint string `json:"client_certificate_thumbprint,omitempty"`
 
+	// ClientAttestationJWKThumbprint is the RFC 7638 JWK Thumbprint of the Client Instance Key this session's refresh
+	// tokens are bound to, if any.
+	ClientAttestationJWKThumbprint string `json:"client_attestation_jwk_thumbprint,omitempty"`
+
 	// UserCodeBindingSubject is the identifier of the authenticated End-User an RFC 8628 user code is bound to.
 	UserCodeBindingSubject string `json:"user_code_binding_subject,omitempty"`
 
@@ -343,6 +347,20 @@ func (s *DefaultSession) GetClientCertificateSHA256Thumbprint() string {
 	return s.ClientCertificateThumbprint
 }
 
+// SetClientAttestationJWKThumbprint implements ClientAttestationBoundSession for DefaultSession.
+func (s *DefaultSession) SetClientAttestationJWKThumbprint(jkt string) {
+	s.ClientAttestationJWKThumbprint = jkt
+}
+
+// GetClientAttestationJWKThumbprint implements ClientAttestationBoundSession for DefaultSession.
+func (s *DefaultSession) GetClientAttestationJWKThumbprint() (jkt string) {
+	if s == nil {
+		return ""
+	}
+
+	return s.ClientAttestationJWKThumbprint
+}
+
 // SetDPoPPublicKeyJWK implements DPoPBoundSession for DefaultSession.
 func (s *DefaultSession) SetDPoPPublicKeyJWK(jwk []byte) {
 	s.PublicKeyJWK = jwk
@@ -467,6 +485,7 @@ func (s *DefaultSession) GetGrantApprovedAt() (at time.Time) {
 var (
 	_ DPoPBoundSession              = (*DefaultSession)(nil)
 	_ MTLSBoundSession              = (*DefaultSession)(nil)
+	_ ClientAttestationBoundSession = (*DefaultSession)(nil)
 	_ RFC8628UserCodeBindingSession = (*DefaultSession)(nil)
 	_ GrantManagementSession        = (*DefaultSession)(nil)
 )

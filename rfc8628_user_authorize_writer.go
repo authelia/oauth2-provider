@@ -31,5 +31,7 @@ func (f *Fosite) WriteRFC8628UserAuthorizeError(ctx context.Context, rw http.Res
 	rfcerr := ErrorToRFC6749Error(err).WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx)).WithLocalizer(f.Config.GetMessageCatalog(ctx), getLangFromRequester(req))
 	rfcerr = withClientAuthenticationStatus(rw, rfcerr)
 
+	setClientAttestationChallengeHeader(rw, rfcerr)
+
 	f.writeJSON(ctx, rw, rfcerr.CodeField, rfcerr)
 }

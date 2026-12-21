@@ -45,6 +45,14 @@ func carrySessionBinding(restored, session Session) {
 		}
 	}
 
+	if from, ok := restored.(ClientAttestationBoundSession); ok {
+		if to, ok := session.(ClientAttestationBoundSession); ok {
+			if jkt := from.GetClientAttestationJWKThumbprint(); jkt != "" {
+				to.SetClientAttestationJWKThumbprint(jkt)
+			}
+		}
+	}
+
 	carrySessionGrantManagement(restored, session)
 }
 
@@ -75,7 +83,7 @@ func hasSessionGrantManagement(session Session) bool {
 }
 
 // hasSessionBinding reports which proof-of-possession bindings the session carries.
-func hasSessionBinding(session Session) (dpop, mtls bool) {
+func hasSessionBinding(session Session) (dpop, mtls, attestation bool) {
 	if s, ok := session.(DPoPBoundSession); ok {
 		dpop = s.GetDPoPJWKThumbprint() != "" || s.GetRequestedDPoPJWKThumbprint() != "" || len(s.GetDPoPPublicKeyJWK()) != 0 || s.GetOIDCKeyBindingGranted()
 	}
@@ -84,14 +92,18 @@ func hasSessionBinding(session Session) (dpop, mtls bool) {
 		mtls = s.GetClientCertificateSHA256Thumbprint() != ""
 	}
 
-	return dpop, mtls
+	if s, ok := session.(ClientAttestationBoundSession); ok {
+		attestation = s.GetClientAttestationJWKThumbprint() != ""
+	}
+
+	return dpop, mtls, attestation
 }
 
 // validateSessionBindingCarry requires the session which replaces restored to be able to carry each
 // proof-of-possession binding and the grant management fields restored carries, so carrySessionBinding never drops
 // one.
 func validateSessionBindingCarry(restored, session Session) (err error) {
-	dpop, mtls := hasSessionBinding(restored)
+	dpop, mtls, attestation := hasSessionBinding(restored)
 
 	if _, ok := session.(DPoPBoundSession); dpop && !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The request is DPoP bound but the replacement session cannot carry a DPoP binding."))
@@ -99,6 +111,10 @@ func validateSessionBindingCarry(restored, session Session) (err error) {
 
 	if _, ok := session.(MTLSBoundSession); mtls && !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The request is certificate bound but the replacement session cannot carry a certificate binding."))
+	}
+
+	if _, ok := session.(ClientAttestationBoundSession); attestation && !ok {
+		return errorsx.WithStack(ErrServerError.WithDebug("The request is bound to a client instance key but the replacement session cannot carry a client attestation binding."))
 	}
 
 	if _, ok := session.(GrantManagementSession); hasSessionGrantManagement(restored) && !ok {

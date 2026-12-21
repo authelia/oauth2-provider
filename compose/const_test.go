@@ -56,6 +56,12 @@ const (
 )
 
 const (
+	attestationClientID    = "https://wallet.example"
+	attestationIssuer      = "https://as.example.com"
+	attestationRedirectURI = "https://wallet.example/cb"
+)
+
+const (
 	grantManagementClientID     = "grant-client"
 	grantManagementClientSecret = "grant-client-secret"
 	grantManagementRedirectURI  = "https://client.example.com/cb"
@@ -232,3 +238,5 @@ var deviceOrderTestStores = []struct {
 		},
 	},
 }
+
+var attestationNow = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)

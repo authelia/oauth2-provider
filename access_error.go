@@ -86,6 +86,8 @@ func (f *Fosite) writeErrorJSONRFC(ctx context.Context, rw http.ResponseWriter, 
 
 	rfc = withClientAuthenticationStatus(rw, rfc)
 
+	setClientAttestationChallengeHeader(rw, rfc)
+
 	if rfc.CodeField == http.StatusMethodNotAllowed && rfc.allow != "" {
 		rw.Header().Set(consts.HeaderAllow, rfc.allow)
 	}
@@ -93,4 +95,12 @@ func (f *Fosite) writeErrorJSONRFC(ctx context.Context, rw http.ResponseWriter, 
 	rfc = rfc.WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx))
 
 	f.writeJSON(ctx, rw, rfc.CodeField, rfc)
+}
+
+// setClientAttestationChallengeHeader writes the fresh challenge an error carries. Attestation-Based Client
+// Authentication draft 12 Section 6.1 and Section 7.4, draft 07 Section 6.2.
+func setClientAttestationChallengeHeader(rw http.ResponseWriter, rfc *RFC6749Error) {
+	if rfc != nil && rfc.attestationChallenge != "" {
+		rw.Header().Set(consts.HeaderOAuthClientAttestationChallenge, rfc.attestationChallenge)
+	}
 }

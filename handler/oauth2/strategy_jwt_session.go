@@ -26,20 +26,21 @@ type JWTSessionContainer interface {
 
 // JWTSession Container for the JWT session.
 type JWTSession struct {
-	JWTClaims                   *jwt.JWTClaims
-	JWTHeader                   *jwt.Headers
-	ExpiresAt                   map[oauth2.TokenType]time.Time
-	Username                    string
-	Subject                     string
-	JWKThumbprint               string                  `json:",omitempty"`
-	ClientCertificateThumbprint string                  `json:",omitempty"`
-	RequestedJWKThumbprint      string                  `json:",omitempty"`
-	PublicKeyJWK                []byte                  `json:",omitempty"`
-	KeyBindingGranted           bool                    `json:",omitempty"`
-	ExpiryDeadline              time.Time               `json:",omitzero"`
-	RefreshTokenMode            oauth2.RefreshTokenMode `json:",omitempty"`
-	AccessTokenDigest           string                  `json:",omitempty"`
-	UserCodeBindingSubject      string                  `json:",omitempty"`
+	JWTClaims                      *jwt.JWTClaims
+	JWTHeader                      *jwt.Headers
+	ExpiresAt                      map[oauth2.TokenType]time.Time
+	Username                       string
+	Subject                        string
+	JWKThumbprint                  string                  `json:",omitempty"`
+	ClientCertificateThumbprint    string                  `json:",omitempty"`
+	ClientAttestationJWKThumbprint string                  `json:",omitempty"`
+	RequestedJWKThumbprint         string                  `json:",omitempty"`
+	PublicKeyJWK                   []byte                  `json:",omitempty"`
+	KeyBindingGranted              bool                    `json:",omitempty"`
+	ExpiryDeadline                 time.Time               `json:",omitzero"`
+	RefreshTokenMode               oauth2.RefreshTokenMode `json:",omitempty"`
+	AccessTokenDigest              string                  `json:",omitempty"`
+	UserCodeBindingSubject         string                  `json:",omitempty"`
 
 	GrantID               string                       `json:"grant_id,omitempty"`
 	GrantManagementAction oauth2.GrantManagementAction `json:"grant_management_action,omitempty"`
@@ -211,6 +212,20 @@ func (j *JWTSession) GetClientCertificateSHA256Thumbprint() string {
 	return j.ClientCertificateThumbprint
 }
 
+// SetClientAttestationJWKThumbprint implements oauth2.ClientAttestationBoundSession for JWTSession.
+func (j *JWTSession) SetClientAttestationJWKThumbprint(jkt string) {
+	j.ClientAttestationJWKThumbprint = jkt
+}
+
+// GetClientAttestationJWKThumbprint implements oauth2.ClientAttestationBoundSession for JWTSession.
+func (j *JWTSession) GetClientAttestationJWKThumbprint() (jkt string) {
+	if j == nil {
+		return ""
+	}
+
+	return j.ClientAttestationJWKThumbprint
+}
+
 // Clone returns a copy of the session with its claims, headers, expiration times and public key copied, or nil if the
 // receiver is nil.
 func (j *JWTSession) Clone() oauth2.Session {
@@ -350,6 +365,7 @@ func (j *JWTSession) GetGrantApprovedAt() (at time.Time) {
 var (
 	_ oauth2.DPoPBoundSession              = (*JWTSession)(nil)
 	_ oauth2.MTLSBoundSession              = (*JWTSession)(nil)
+	_ oauth2.ClientAttestationBoundSession = (*JWTSession)(nil)
 	_ oauth2.RFC8628UserCodeBindingSession = (*JWTSession)(nil)
 	_ oauth2.GrantManagementSession        = (*JWTSession)(nil)
 )

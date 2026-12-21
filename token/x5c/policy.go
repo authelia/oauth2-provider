@@ -22,6 +22,10 @@ type AnchorRequest struct {
 	// CredentialType is the credential type, such as the vct of an SD-JWT VC, when known. It is unauthenticated at
 	// the time of the request and only informs anchor selection.
 	CredentialType string
+
+	// Subject is the entity the chain speaks for, such as the client identifier a wallet attestation names, when
+	// known. It is unauthenticated at the time of the request and only informs anchor selection.
+	Subject string
 }
 
 // TrustAnchorProvider returns the trust anchors permitted for a request. SD-JWT VC Section 2.5.
@@ -46,6 +50,9 @@ type Policy struct {
 
 	// CredentialType is passed to Anchors.
 	CredentialType string
+
+	// Subject is passed to Anchors.
+	Subject string
 
 	// KeyUsages are the extended key usages the signing certificate must permit. Empty permits any usage.
 	KeyUsages []x509.ExtKeyUsage

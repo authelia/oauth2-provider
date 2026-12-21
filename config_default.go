@@ -787,6 +787,12 @@ type Config struct {
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2
 	CredentialIssuer *CredentialIssuerConfig
 
+	// ClientAttestation is the OAuth 2.0 Attestation-Based Client Authentication configuration. Has no default; nil
+	// disables the 'attest_jwt_client_auth' client authentication method.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-attestation-based-client-auth-12
+	ClientAttestation *ClientAttestationConfig
+
 	// ClientAssertionSigningAlgValues is the JWS algorithms accepted for a client assertion. Defaults to every
 	// supported signature algorithm except 'none'.
 	ClientAssertionSigningAlgValues []string
@@ -2284,6 +2290,21 @@ func (c *Config) GetGrantManagementConfig(ctx context.Context) (config *GrantMan
 	return &cfg
 }
 
+// GetClientAttestationConfig returns a copy of the attestation-based client authentication configuration, or nil when
+// the method is disabled.
+func (c *Config) GetClientAttestationConfig(ctx context.Context) (config *ClientAttestationConfig) {
+	if c.ClientAttestation == nil {
+		return nil
+	}
+
+	clone := *c.ClientAttestation
+
+	clone.SigningAlgs = slices.Clone(c.ClientAttestation.SigningAlgs)
+	clone.PoPSigningAlgs = slices.Clone(c.ClientAttestation.PoPSigningAlgs)
+
+	return &clone
+}
+
 // GetCredentialIssuerConfig returns a copy of the Credential Issuer configuration with the defaults applied, or nil if
 // it is not configured. The endpoints default to the issuer with the paths '/credential' and '/nonce', the nonce and
 // offer lifespans to 5 minutes, the deferred issuance lifespan to 24 hours and its interval to 5 seconds, the 'tx_code'
@@ -2937,6 +2958,7 @@ var (
 	_ SSFConfigProvider                                        = (*Config)(nil)
 	_ GrantManagementConfigProvider                            = (*Config)(nil)
 	_ CredentialIssuerConfigProvider                           = (*Config)(nil)
+	_ ClientAttestationConfigProvider                          = (*Config)(nil)
 	_ DPoPConfigProvider                                       = (*Config)(nil)
 	_ ClientAssertionAlgorithmsProvider                        = (*Config)(nil)
 	_ DiscoveryInformationProvider                             = (*Config)(nil)

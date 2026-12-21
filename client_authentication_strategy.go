@@ -79,6 +79,10 @@ func (s *DefaultClientAuthenticationStrategy) AuthenticateClient(ctx context.Con
 		}
 	}
 
+	attestation := s.newClientAttestationRequest(ctx, r, form)
+
+	id, identifiedByAttestation := attestation.identify(id, idBasic, assertion)
+
 	if id, err = getClientCredentialsClientIDValid(id, idBasic, assertion); err != nil {
 		return nil, "", err
 	}
@@ -94,13 +98,13 @@ func (s *DefaultClientAuthenticationStrategy) AuthenticateClient(ctx context.Con
 		}
 	}
 
-	hasNone := !hasPost && !hasBasic && assertion == nil && len(id) != 0
+	hasNone := !hasPost && !hasBasic && assertion == nil && len(id) != 0 && !identifiedByAttestation
 
-	return s.authenticate(ctx, id, secretBasic, secretPost, assertion, cert, verify, hasBasic, hasPost, hasNone, strategy)
+	return s.authenticate(ctx, id, secretBasic, secretPost, assertion, attestation, cert, verify, hasBasic, hasPost, hasNone, strategy)
 }
 
 //nolint:gocyclo
-func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, id, secretBasic, secretPost string, assertion *ClientAssertion, cert *x509.Certificate, verify func() error, hasBasic, hasPost, hasNone bool, strategy EndpointClientAuthStrategy) (client Client, method string, err error) {
+func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, id, secretBasic, secretPost string, assertion *ClientAssertion, attestation *clientAttestationRequest, cert *x509.Certificate, verify func() error, hasBasic, hasPost, hasNone bool, strategy EndpointClientAuthStrategy) (client Client, method string, err error) {
 	if assertion != nil && assertion.Client != nil {
 		client = assertion.Client
 	}
@@ -118,9 +122,20 @@ func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, 
 	isMTLS := isMTLSAuthMethod(client, strategy)
 	hasMTLS := cert != nil && isMTLS
 
-	// A client registered to use mutual TLS never uses the 'none' method, whether or not it presented a certificate,
-	// as it still sends the 'client_id' which would otherwise be read as 'none'.
-	hasNone = hasNone && !isMTLS
+	// The attestation headers are an authentication method only for a client registered to use
+	// 'attest_jwt_client_auth', as a certificate is for mutual TLS.
+	isAttestation := isAttestationAuthMethod(client, strategy)
+	hasAttestation := attestation != nil && isAttestation
+
+	// Only 'attest_jwt_client_auth' identifies the client by the Client Attestation; every other method still needs
+	// the 'client_id' or credentials which identify it. RFC 6749 Section 2.3.1; RFC 8705 Section 2.
+	if attestation != nil && attestation.identified && !isAttestation {
+		return nil, "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client was identified only by the client attestation, but it is not registered to use the 'attest_jwt_client_auth' client authentication method."))
+	}
+
+	// A client registered to use mutual TLS or 'attest_jwt_client_auth' never uses the 'none' method, whether or not
+	// it presented its credentials, as it still sends the 'client_id' which would otherwise be read as 'none'.
+	hasNone = hasNone && !isMTLS && !isAttestation
 
 	var methods []string
 
@@ -138,6 +153,10 @@ func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, 
 
 	if hasMTLS {
 		methods = append(methods, strategy.GetAuthMethod(client.(AuthenticationMethodClient)))
+	}
+
+	if hasAttestation {
+		methods = append(methods, consts.ClientAuthMethodAttestJWTClientAuth)
 	}
 
 	if assertion != nil {
@@ -173,6 +192,8 @@ func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, 
 	switch {
 	case hasMTLS:
 		method, err = s.doAuthenticateMTLS(ctx, client, cert, verify, strategy)
+	case hasAttestation:
+		method, err = s.doAuthenticateAttestation(ctx, client, attestation)
 	case assertion != nil:
 		method, err = s.doAuthenticateAssertionJWTBearer(ctx, client, assertion, strategy)
 	case hasBasic, hasPost:
@@ -835,7 +856,8 @@ func errClientLookup(err error, fallback *RFC6749Error) error {
 }
 
 // AuthMethodsSupported returns the client authentication methods the strategy can authenticate, including the mutual
-// TLS methods when RFC 8705 handling is enabled.
+// TLS methods when RFC 8705 handling is enabled and 'attest_jwt_client_auth' when the Config implements
+// ClientAttestationConfigProvider and returns a configuration.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8414#section-2
 func (s *DefaultClientAuthenticationStrategy) AuthMethodsSupported(ctx context.Context) (methods []string) {
@@ -854,6 +876,10 @@ func (s *DefaultClientAuthenticationStrategy) AuthMethodsSupported(ctx context.C
 		}
 
 		methods = append(methods, consts.ClientAuthMethodSelfSignedTLSClientAuth)
+	}
+
+	if getClientAttestationConfig(ctx, s.Config) != nil {
+		methods = append(methods, consts.ClientAuthMethodAttestJWTClientAuth)
 	}
 
 	return methods

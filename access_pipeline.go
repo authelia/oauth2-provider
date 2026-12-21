@@ -88,6 +88,10 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 		}
 	}
 
+	if err = bindClientAttestation(ctx, requester); err != nil {
+		return requester, err
+	}
+
 	// FAPI 2.0 Security Profile Section 5.3.2.1: only sender-constrained access tokens may be issued, and the request
 	// must prove possession of the key or certificate the session is bound to. An internally issued request presents
 	// no proof, so the binding recorded on the session when the grant was requested stands in for it.
@@ -191,4 +195,48 @@ func (f *Fosite) isSenderConstraintEnforced(ctx context.Context, requester Acces
 // thumbprint whose mechanism is enabled.
 func (f *Fosite) isSenderConstrainedBySession(ctx context.Context, session Session) bool {
 	return isSenderConstrained(ctx, f.Config, session)
+}
+
+// hasClientAttestation reports whether r carries a Client Attestation the authorization server would read, which
+// identifies the client as a 'client_id' does. Draft 12 Section 7.5.
+func hasClientAttestation(ctx context.Context, config any, r *http.Request) bool {
+	return r != nil && getClientAttestationConfig(ctx, config) != nil && len(r.Header.Values(consts.HeaderOAuthClientAttestation)) != 0
+}
+
+// bindClientAttestation binds the session to the Client Instance Key of the Client Attestation that authenticated the
+// request, and requires a session already bound to present the same key. A bound session stays bound whatever the
+// configuration or the client's authentication method later becomes. An internally issued request presents no
+// attestation and is not checked. Draft 12 Section 10.3; OpenID4VCI 1.0 Section 15.4.4.
+func bindClientAttestation(ctx context.Context, requester AccessRequester) (err error) {
+	if IsInternalIssuance(ctx) {
+		return nil
+	}
+
+	attestation := GetClientAttestation(ctx)
+
+	session, ok := requester.GetSession().(ClientAttestationBoundSession)
+	if !ok {
+		if attestation != nil {
+			return errorsx.WithStack(ErrServerError.WithDebug("The session does not implement ClientAttestationBoundSession, so it cannot be bound to the Client Instance Key of the client attestation."))
+		}
+
+		return nil
+	}
+
+	bound := session.GetClientAttestationJWKThumbprint()
+
+	switch {
+	case bound == "" && attestation == nil:
+		return nil
+	case bound == "":
+		session.SetClientAttestationJWKThumbprint(attestation.Thumbprint)
+
+		return nil
+	case attestation == nil:
+		return errorsx.WithStack(ErrInvalidGrant.WithHint("The grant is bound to a client instance key but the request was not authenticated with a client attestation for it."))
+	case subtle.ConstantTimeCompare([]byte(bound), []byte(attestation.Thumbprint)) != 1:
+		return errorsx.WithStack(ErrInvalidGrant.WithHint("The grant is bound to a different client instance key than the client attestation presented."))
+	default:
+		return nil
+	}
 }

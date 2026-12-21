@@ -7,3 +7,7 @@ package oauth2
 func CarrySessionBindingForTest(restored, session Session) {
 	carrySessionBinding(restored, session)
 }
+
+func ValidateSessionBindingCarryForTest(restored, session Session) error {
+	return validateSessionBindingCarry(restored, session)
+}

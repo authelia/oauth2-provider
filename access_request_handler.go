@@ -29,6 +29,7 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 
 	ctx = context.WithValue(ctx, RequestContextKey, r)
 	ctx = context.WithValue(ctx, AccessRequestContextKey, requester)
+	ctx = context.WithValue(ctx, ClientAttestationContextKey, &ClientAttestationHolder{})
 
 	if r.Method != http.MethodPost {
 		return requester, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method))
@@ -67,7 +68,7 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 		requester.SetClientAuthenticationMethod(method)
 	}
 
-	identified := hasClientCredentials(r, r.PostForm) || len(r.PostForm.Get(consts.FormParameterClientID)) != 0
+	identified := hasClientCredentials(r, r.PostForm) || len(r.PostForm.Get(consts.FormParameterClientID)) != 0 || hasClientAttestation(ctx, f.Config, r)
 
 	if err = f.setAccessRequestAuthorizationDetails(ctx, requester, clientErr == nil, identified); err != nil {
 		return requester, err

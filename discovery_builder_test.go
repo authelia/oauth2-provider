@@ -181,6 +181,76 @@ func TestOAuth2MetadataMutualTLS(t *testing.T) {
 	}
 }
 
+func TestOAuth2MetadataClientAttestation(t *testing.T) {
+	newProvider := func(fapi2 bool, attestation *oauth2.ClientAttestationConfig) oauth2.Provider {
+		config := &oauth2.Config{
+			Issuer:               "https://auth.example.com",
+			FAPI2SecurityProfile: fapi2,
+			EndpointURLs: oauth2.EndpointURLs{
+				Authorization: "https://auth.example.com/authorize",
+				Token:         "https://auth.example.com/token",
+			},
+		}
+
+		store := storage.NewMemoryStore()
+
+		compose.Compose(config, store, &compose.CommonStrategy{CoreStrategy: compose.NewOAuth2HMACStrategy(config)},
+			compose.OAuth2AuthorizeExplicitFactory,
+			compose.OAuth2RefreshTokenGrantFactory,
+		)
+
+		return oauth2.New(store, &discoveryAttestationConfig{Config: config, attestation: attestation})
+	}
+
+	t.Run("ShouldAdvertiseDefaults", func(t *testing.T) {
+		metadata, err := newProvider(false, &oauth2.ClientAttestationConfig{}).NewOAuth2AuthorizationServerMetadata(t.Context())
+		require.NoError(t, err)
+
+		members := marshalMembers(t, metadata)
+
+		assert.NotContains(t, members, consts.DiscoveryChallengeEndpoint)
+		assert.NotContains(t, members, consts.DiscoveryClientAttestationPoPMethodsSupported)
+		assert.Equal(t, []string{string(jose.ES256)}, metadata.ClientAttestationSigningAlgValuesSupported)
+		assert.Equal(t, []string{string(jose.ES256)}, metadata.ClientAttestationPoPSigningAlgValuesSupported)
+		assert.Contains(t, metadata.TokenEndpointAuthMethodsSupported, consts.ClientAuthMethodAttestJWTClientAuth)
+	})
+
+	t.Run("ShouldAdvertiseChallengeEndpointAndAlgorithms", func(t *testing.T) {
+		metadata, err := newProvider(false, &oauth2.ClientAttestationConfig{
+			ChallengeEndpoint: "https://auth.example.com/challenge",
+			SigningAlgs:       []jose.SignatureAlgorithm{jose.ES256, jose.HS256, jose.RS256},
+			PoPSigningAlgs:    []jose.SignatureAlgorithm{jose.EdDSA},
+		}).NewOAuth2AuthorizationServerMetadata(t.Context())
+		require.NoError(t, err)
+
+		assert.Equal(t, "https://auth.example.com/challenge", metadata.ChallengeEndpoint)
+		assert.Equal(t, []string{string(jose.ES256), string(jose.RS256)}, metadata.ClientAttestationSigningAlgValuesSupported)
+		assert.Equal(t, []string{string(jose.EdDSA)}, metadata.ClientAttestationPoPSigningAlgValuesSupported)
+	})
+
+	t.Run("ShouldFilterUnderFAPI2SecurityProfile", func(t *testing.T) {
+		metadata, err := newProvider(true, &oauth2.ClientAttestationConfig{
+			SigningAlgs:    []jose.SignatureAlgorithm{jose.ES256, jose.RS256},
+			PoPSigningAlgs: []jose.SignatureAlgorithm{jose.ES256, jose.RS256},
+		}).NewOAuth2AuthorizationServerMetadata(t.Context())
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{string(jose.ES256)}, metadata.ClientAttestationSigningAlgValuesSupported)
+		assert.Equal(t, []string{string(jose.ES256)}, metadata.ClientAttestationPoPSigningAlgValuesSupported)
+	})
+
+	t.Run("ShouldOmitWhenDisabled", func(t *testing.T) {
+		metadata, err := newProvider(false, nil).NewOAuth2AuthorizationServerMetadata(t.Context())
+		require.NoError(t, err)
+
+		members := marshalMembers(t, metadata)
+
+		assert.NotContains(t, members, consts.DiscoveryClientAttestationSigningAlgValuesSupported)
+		assert.NotContains(t, members, consts.DiscoveryClientAttestationPoPSigningAlgValuesSupported)
+		assert.NotContains(t, metadata.TokenEndpointAuthMethodsSupported, consts.ClientAuthMethodAttestJWTClientAuth)
+	})
+}
+
 func TestOAuth2MetadataDPoPDisabled(t *testing.T) {
 	config := newDiscoveryAllEnabledConfig()
 	config.DPoPEnabled = false
@@ -1675,6 +1745,16 @@ func composeDiscoveryOpenID(config *oauth2.Config, strategy jwt.Strategy) oauth2
 		compose.OpenIDConnectExplicitFactory,
 		compose.OpenIDConnectRefreshFactory,
 	)
+}
+
+type discoveryAttestationConfig struct {
+	*oauth2.Config
+
+	attestation *oauth2.ClientAttestationConfig
+}
+
+func (c *discoveryAttestationConfig) GetClientAttestationConfig(_ context.Context) *oauth2.ClientAttestationConfig {
+	return c.attestation
 }
 
 type noSubjectTypesConfig struct {

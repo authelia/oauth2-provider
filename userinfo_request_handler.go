@@ -94,7 +94,7 @@ func (f *Fosite) NewUserinfoRequest(ctx context.Context, r *http.Request, sessio
 		return request, err
 	}
 
-	if err = validateBearerProofOfPossession(ctx, f.Config, r, ar, client, token, urls); err != nil {
+	if err = validateBearerProofOfPossession(ctx, f.Config, r, ar, client, token, urls, false); err != nil {
 		return request, err
 	}
 

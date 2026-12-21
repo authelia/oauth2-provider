@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/oauth2/internal/gen"
+	"authelia.com/provider/oauth2/internal/issuance"
 )
 
 func TestIsSenderConstrainedAccessTokenEnforced(t *testing.T) {
@@ -109,7 +110,7 @@ func TestHAIPProfileClient_DPoP(t *testing.T) {
 			ctx := context.WithValue(t.Context(), DPoPProofContextKey, holder)
 
 			if tc.internal {
-				ctx = context.WithValue(ctx, internalIssuanceKey{}, true)
+				ctx = issuance.WithInternal(ctx)
 			}
 
 			r := httptest.NewRequest(http.MethodPost, "https://as.example.com/token", nil)

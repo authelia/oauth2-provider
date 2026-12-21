@@ -11,11 +11,10 @@ import (
 	"strings"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/issuance"
 	"authelia.com/provider/oauth2/internal/reflection"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
-
-type internalIssuanceKey struct{}
 
 // IsInternalIssuance returns true when ctx belongs to a token request issued internally for a stored grant rather than
 // received at the token endpoint. Such a request has no [*http.Request]: RequestContextKey holds none, and no DPoP proof
@@ -23,9 +22,7 @@ type internalIssuanceKey struct{}
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3
 func IsInternalIssuance(ctx context.Context) bool {
-	internal, _ := ctx.Value(internalIssuanceKey{}).(bool)
-
-	return internal
+	return issuance.IsInternal(ctx)
 }
 
 func isClientAuthenticationErrorReturned(clientErr error, identified bool, skippable func() bool) bool {
@@ -119,7 +116,7 @@ func (f *Fosite) issueInternalAccessResponse(ctx context.Context, requester *Acc
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The internally issued access request has no session."))
 	}
 
-	ctx = context.WithValue(ctx, internalIssuanceKey{}, true)
+	ctx = issuance.WithInternal(ctx)
 	ctx = context.WithValue(ctx, RequestContextKey, (*http.Request)(nil))
 	ctx = context.WithValue(ctx, AccessRequestContextKey, requester)
 

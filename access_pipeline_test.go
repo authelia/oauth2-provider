@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/issuance"
 )
 
 func TestIssueInternalAccessResponseMatchesTokenEndpoint(t *testing.T) {
@@ -82,7 +83,7 @@ func TestIssueInternalAccessResponseRejectsUnhandledGrant(t *testing.T) {
 
 func TestIsInternalIssuance(t *testing.T) {
 	assert.False(t, IsInternalIssuance(t.Context()))
-	assert.True(t, IsInternalIssuance(context.WithValue(t.Context(), internalIssuanceKey{}, true)))
+	assert.True(t, IsInternalIssuance(issuance.WithInternal(t.Context())))
 }
 
 func TestInternalIssuanceSenderConstraintFromSession(t *testing.T) {

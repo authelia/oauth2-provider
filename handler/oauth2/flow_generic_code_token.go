@@ -12,6 +12,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/issuance"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -366,7 +367,18 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 		return errorsx.WithStack(oauth2.ServerFailureError(e))
 	}
 
-	if ctx, owned, err = storage.JoinOrBeginTx(ctx, c.CoreStorage); err != nil {
+	// Only an internal issuance joins the transaction of its caller. A token endpoint request owns its transaction, so a
+	// replayed code revokes the grant after the rollback rather than inside a transaction its caller rolls back.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2
+	if issuance.IsInternal(ctx) {
+		ctx, owned, err = storage.JoinOrBeginTx(ctx, c.CoreStorage)
+	} else {
+		ctx, err = storage.MaybeBeginTx(ctx, c.CoreStorage)
+		owned = true
+	}
+
+	if err != nil {
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 

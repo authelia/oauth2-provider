@@ -6,19 +6,15 @@ package oauth2
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
-	"fmt"
 	"net"
-	"net/http"
 	"net/netip"
 	"runtime"
 	"strings"
-	"syscall"
-	"time"
 	"weak"
 
 	"github.com/hashicorp/go-retryablehttp"
+
+	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
 // IsSpecialUseAddress reports whether addr is within the IANA IPv4 or IPv6 Special-Purpose Address Registries or is
@@ -28,19 +24,7 @@ import (
 // See: https://www.iana.org/assignments/iana-ipv4-special-registry
 // See: https://www.iana.org/assignments/iana-ipv6-special-registry
 func IsSpecialUseAddress(addr netip.Addr) (special bool) {
-	if !addr.IsValid() {
-		return true
-	}
-
-	addr = addr.Unmap().WithZone("")
-
-	for _, prefix := range specialUsePrefixes {
-		if prefix.Contains(addr) {
-			return true
-		}
-	}
-
-	return false
+	return httpguard.IsSpecialUseAddress(addr)
 }
 
 type specialUseAddressGuard struct {
@@ -50,7 +34,23 @@ type specialUseAddressGuard struct {
 	lookupNetIP func(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 
-// SpecialUseAddressGuardOption configures NewSpecialUseAddressGuardedHTTPClient.
+func newSpecialUseAddressGuard(opts ...SpecialUseAddressGuardOption) (guard *httpguard.Guard) {
+	options := &specialUseAddressGuard{}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(options)
+		}
+	}
+
+	return options.guard()
+}
+
+func (g *specialUseAddressGuard) guard() (guard *httpguard.Guard) {
+	return &httpguard.Guard{Loopback: g.loopback, Allowed: g.allowed, LookupNetIP: g.lookupNetIP}
+}
+
+// SpecialUseAddressGuardOption configures NewSpecialUseAddressGuardedHTTPClient and GuardHTTPClient.
 type SpecialUseAddressGuardOption func(*specialUseAddressGuard)
 
 // WithSpecialUseAddressGuardAllowLoopback permits connections to the given loopback address, which is the address the
@@ -72,36 +72,8 @@ func WithSpecialUseAddressGuardAllowLoopback(server netip.Addr) SpecialUseAddres
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
 func WithSpecialUseAddressGuardAllowedNetworks(networks ...*net.IPNet) SpecialUseAddressGuardOption {
 	return func(guard *specialUseAddressGuard) {
-		guard.allowed = append(guard.allowed, allowedNetworkPrefixes(networks)...)
+		guard.allowed = append(guard.allowed, httpguard.Prefixes(networks)...)
 	}
-}
-
-func allowedNetworkPrefixes(networks []*net.IPNet) (prefixes []netip.Prefix) {
-	for _, network := range networks {
-		if network == nil {
-			continue
-		}
-
-		addr, ok := netip.AddrFromSlice(network.IP)
-		if !ok {
-			continue
-		}
-
-		ones, bits := network.Mask.Size()
-		if bits == 0 {
-			continue
-		}
-
-		if addr = addr.Unmap(); addr.Is4() && bits == net.IPv6len*8 {
-			ones -= 96
-		}
-
-		if prefix, err := addr.Prefix(ones); err == nil {
-			prefixes = append(prefixes, prefix)
-		}
-	}
-
-	return prefixes
 }
 
 // NewSpecialUseAddressGuardedHTTPClient returns an HTTP client which refuses to connect to a special-use address. The
@@ -110,215 +82,7 @@ func allowedNetworkPrefixes(networks []*net.IPNet) (prefixes []netip.Prefix) {
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
 func NewSpecialUseAddressGuardedHTTPClient(opts ...SpecialUseAddressGuardOption) (client *retryablehttp.Client) {
-	guard := &specialUseAddressGuard{}
-
-	for _, opt := range opts {
-		opt(guard)
-	}
-
-	return newRetryableBackChannelHTTPClient(guard.control, nil)
-}
-
-func newRetryableBackChannelHTTPClient(control func(network, address string, conn syscall.RawConn) error, config *tls.Config) (client *retryablehttp.Client) {
-	dialer := &net.Dialer{
-		Timeout:   5 * time.Second,
-		KeepAlive: 30 * time.Second,
-		Control:   control,
-	}
-
-	return &retryablehttp.Client{
-		HTTPClient: &http.Client{
-			Transport: &http.Transport{
-				DialContext:           dialer.DialContext,
-				ForceAttemptHTTP2:     true,
-				MaxIdleConns:          16,
-				MaxConnsPerHost:       4,
-				IdleConnTimeout:       90 * time.Second,
-				TLSHandshakeTimeout:   5 * time.Second,
-				ResponseHeaderTimeout: 5 * time.Second,
-				TLSClientConfig:       config,
-			},
-			Timeout: 10 * time.Second,
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
-		RetryMax:     0,
-		CheckRetry:   noRetrySpecialUseAddress(retryablehttp.DefaultRetryPolicy),
-		Backoff:      retryablehttp.DefaultBackoff,
-		ErrorHandler: retryablehttp.PassthroughErrorHandler,
-	}
-}
-
-func (g *specialUseAddressGuard) control(network, address string, _ syscall.RawConn) (err error) {
-	var ap netip.AddrPort
-
-	if ap, err = netip.ParseAddrPort(address); err != nil {
-		return fmt.Errorf("%w: '%s' could not be parsed", ErrSpecialUseAddress, address)
-	}
-
-	return g.check(ap.Addr())
-}
-
-func (g *specialUseAddressGuard) check(addr netip.Addr) (err error) {
-	addr = addr.Unmap()
-
-	if g.loopback.IsValid() && addr.WithZone("") == g.loopback {
-		return nil
-	}
-
-	for _, prefix := range g.allowed {
-		if prefix.Contains(addr.WithZone("")) {
-			return nil
-		}
-	}
-
-	if IsSpecialUseAddress(addr) {
-		return fmt.Errorf("%w: '%s'", ErrSpecialUseAddress, addr)
-	}
-
-	return nil
-}
-
-func (g *specialUseAddressGuard) checkConn(conn net.Conn) (err error) {
-	if err = g.control("", conn.RemoteAddr().String(), nil); err != nil {
-		_ = conn.Close()
-	}
-
-	return err
-}
-
-type dialContextFunc func(ctx context.Context, network, address string) (net.Conn, error)
-
-func (g *specialUseAddressGuard) dialContext(dial dialContextFunc) dialContextFunc {
-	return func(ctx context.Context, network, address string) (conn net.Conn, err error) {
-		var host, service string
-
-		if host, service, err = net.SplitHostPort(address); err != nil {
-			return nil, fmt.Errorf("%w: '%s' could not be parsed", ErrSpecialUseAddress, address)
-		}
-
-		var port int
-
-		if port, err = net.DefaultResolver.LookupPort(ctx, network, service); err != nil {
-			return nil, err
-		}
-
-		ipNetwork := "ip"
-
-		switch network {
-		case "tcp4", "udp4":
-			ipNetwork = "ip4"
-		case "tcp6", "udp6":
-			ipNetwork = "ip6"
-		}
-
-		var addrs []netip.Addr
-
-		lookup := g.lookupNetIP
-
-		if lookup == nil {
-			lookup = net.DefaultResolver.LookupNetIP
-		}
-
-		if addrs, err = lookup(ctx, ipNetwork, host); err != nil {
-			return nil, err
-		}
-
-		for _, addr := range addrs {
-			if err = g.check(addr); err != nil {
-				return nil, err
-			}
-		}
-
-		if len(addrs) == 0 {
-			return nil, fmt.Errorf("the host '%s' did not resolve to an address", host)
-		}
-
-		targets := make([]string, len(addrs))
-
-		for i, addr := range addrs {
-			targets[i] = netip.AddrPortFrom(addr, uint16(port)).String() //nolint:gosec
-		}
-
-		return g.dialStaggered(ctx, dial, network, targets)
-	}
-}
-
-type dialResult struct {
-	conn net.Conn
-	err  error
-}
-
-// dialStaggered dials the targets in order, starting the next attempt when the previous one fails or has not
-// connected within addressDialDelay, so an address that does not answer cannot consume the time of the others. The
-// first connection to pass checkConn is returned, and every other attempt is cancelled and its connection closed.
-func (g *specialUseAddressGuard) dialStaggered(ctx context.Context, dial dialContextFunc, network string, targets []string) (conn net.Conn, err error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	results := make(chan dialResult, len(targets))
-
-	var (
-		errs          []error
-		next, pending int
-	)
-
-	defer func() {
-		go closeDialResults(results, pending)
-	}()
-
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-
-	for next < len(targets) || pending > 0 {
-		var start <-chan time.Time
-
-		if next < len(targets) {
-			start = timer.C
-		}
-
-		select {
-		case <-start:
-			go func(target string) {
-				c, e := dial(ctx, network, target)
-				results <- dialResult{conn: c, err: e}
-			}(targets[next])
-
-			next++
-			pending++
-
-			timer.Reset(addressDialDelay)
-		case result := <-results:
-			pending--
-
-			if result.err != nil {
-				errs = append(errs, result.err)
-
-				timer.Reset(0)
-
-				continue
-			}
-
-			if err = g.checkConn(result.conn); err != nil {
-				return nil, err
-			}
-
-			return result.conn, nil
-		case <-ctx.Done():
-			return nil, errors.Join(append(errs, context.Cause(ctx))...)
-		}
-	}
-
-	return nil, errors.Join(errs...)
-}
-
-func closeDialResults(results <-chan dialResult, pending int) {
-	for range pending {
-		if result := <-results; result.conn != nil {
-			_ = result.conn.Close()
-		}
-	}
+	return newSpecialUseAddressGuard(opts...).NewHTTPClient()
 }
 
 // GuardHTTPClient returns a copy of base whose transport refuses to connect to a special-use address. A host name is
@@ -332,83 +96,7 @@ func closeDialResults(results <-chan dialResult, pending int) {
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
 func GuardHTTPClient(base *retryablehttp.Client, opts ...SpecialUseAddressGuardOption) (client *retryablehttp.Client, err error) {
-	if base == nil {
-		return nil, fmt.Errorf("%w: the HTTP client is nil", ErrSpecialUseAddress)
-	}
-
-	guard := &specialUseAddressGuard{}
-
-	for _, opt := range opts {
-		opt(guard)
-	}
-
-	inner := &http.Client{}
-
-	if base.HTTPClient != nil {
-		copied := *base.HTTPClient
-		inner = &copied
-	}
-
-	rt := inner.Transport
-
-	if rt == nil {
-		rt = http.DefaultTransport
-	}
-
-	transport, ok := rt.(*http.Transport)
-	if !ok || transport == nil {
-		return nil, fmt.Errorf("%w: the transport of type '%T' cannot be guarded", ErrSpecialUseAddress, rt)
-	}
-
-	if transport.DialTLSContext != nil || transport.DialTLS != nil { //nolint:staticcheck
-		return nil, fmt.Errorf("%w: a transport with a custom TLS dial function cannot be guarded", ErrSpecialUseAddress)
-	}
-
-	transport = transport.Clone()
-	transport.Proxy = nil
-
-	dial := transport.DialContext
-
-	switch {
-	case dial != nil:
-	case transport.Dial != nil: //nolint:staticcheck
-		legacy := transport.Dial //nolint:staticcheck
-		dial = func(_ context.Context, network, address string) (net.Conn, error) { return legacy(network, address) }
-	default:
-		dial = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
-	}
-
-	transport.Dial = nil //nolint:staticcheck
-	transport.DialContext = guard.dialContext(dial)
-	inner.Transport = transport
-
-	return &retryablehttp.Client{
-		HTTPClient:      inner,
-		Logger:          base.Logger,
-		RetryWaitMin:    base.RetryWaitMin,
-		RetryWaitMax:    base.RetryWaitMax,
-		RetryMax:        base.RetryMax,
-		RequestLogHook:  base.RequestLogHook,
-		ResponseLogHook: base.ResponseLogHook,
-		CheckRetry:      noRetrySpecialUseAddress(base.CheckRetry),
-		Backoff:         base.Backoff,
-		ErrorHandler:    base.ErrorHandler,
-		PrepareRetry:    base.PrepareRetry,
-	}, nil
-}
-
-func noRetrySpecialUseAddress(check retryablehttp.CheckRetry) retryablehttp.CheckRetry {
-	if check == nil {
-		check = retryablehttp.DefaultRetryPolicy
-	}
-
-	return func(ctx context.Context, resp *http.Response, err error) (bool, error) {
-		if errors.Is(err, ErrSpecialUseAddress) {
-			return false, err
-		}
-
-		return check(ctx, resp, err)
-	}
+	return newSpecialUseAddressGuard(opts...).GuardHTTPClient(base)
 }
 
 // SpecialUseAddressGuardProvider returns the provider for disabling the special-use address guard.
@@ -453,7 +141,7 @@ func SpecialUseAddressGuardHTTPClient(ctx context.Context, config any, base *ret
 		return base, nil
 	}
 
-	return guardedHTTPClient(base, allowedNetworkPrefixes(SpecialUseAddressGuardAllowedNetworks(ctx, config)))
+	return guardedHTTPClient(base, httpguard.Prefixes(SpecialUseAddressGuardAllowedNetworks(ctx, config)))
 }
 
 type guardedHTTPClientKey struct {

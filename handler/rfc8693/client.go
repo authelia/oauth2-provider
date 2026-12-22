@@ -169,9 +169,10 @@ type AuthorizationGrantIssuanceClient interface {
 }
 
 // TokenExchangePermittedClientsClient is an optional interface a client may implement to list the clients permitted to
-// exchange a token issued to it. A client resolved from a Client ID Metadata Document permits only the clients it lists,
-// and none when it does not implement this interface. The list of such a client is never taken from its document, so
-// it is empty unless the operator sets it, for example with cimd.Config.Filter.
+// exchange a token issued to it. A client resolved from a Client ID Metadata Document or registered through OpenID
+// Federation permits only the clients it lists, and none when it does not implement this interface. The list of such a
+// client is never taken from its document or its Entity Configuration, so it is empty unless the operator sets it, for
+// example with cimd.Config.Filter or oidfed.Config.Filter.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 type TokenExchangePermittedClientsClient interface {

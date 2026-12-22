@@ -129,6 +129,7 @@ type resolveOptions struct {
 	chain         []string
 	anchors       []string
 	restricted    bool
+	fresh         bool
 }
 
 // NewChainResolver returns a ChainResolver, or an ErrServerError when the configuration has no Fetcher, has no Trust
@@ -292,6 +293,18 @@ func WithTrustAnchors(ids ...string) (option ResolveOption) {
 	}
 }
 
+// WithFreshStatements is the ResolveOption which reads no Entity Statement from the StatementCache: every one which was
+// not handed over is fetched, and is stored in the StatementCache as ResolveAll describes. It is for a caller which
+// replaces what it knows about the subject, as the StatementCache returns a statement until it expires, also when its
+// issuer has published another.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-10.2
+func WithFreshStatements() (option ResolveOption) {
+	return func(o *resolveOptions) {
+		o.fresh = true
+	}
+}
+
 // Resolve returns the first Trust Chain which ResolveAll returns: of the valid Trust Chains which are found within
 // MaxFetches and MaxDuration the one with the fewest Intermediate Entities, and of those the one which expires last.
 // It is found as ResolveAll finds it, except that no Entity Configuration is fetched for a Trust Chain with more
@@ -432,6 +445,47 @@ func (r *ChainResolver) TrustAnchorKeys(id string) (keys *jose.JSONWebKeySet) {
 	return nil
 }
 
+// EntityConfiguration returns the Entity Configuration which the Entity publishes, in the JWS Compact Serialization, as
+// the Fetcher obtained it. It is not validated and MUST NOT be trusted: it is for a caller which has to know whether
+// the Entity publishes one before its Trust Chain is resolved, which gives it to Resolve with WithEntityConfiguration.
+// The call makes one request, does not use the StatementCache, and is bounded by the context and not by MaxDuration.
+//
+// The error is the one of the Fetcher, which is an ErrNotFound when the Entity publishes no Entity Configuration and an
+// ErrTemporarilyUnavailable when this is not known. An identifier which is not an Entity Identifier is an
+// ErrInvalidRequest and makes no request, and a ChainResolver which NewChainResolver did not return is an
+// ErrServerError.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-9.1
+func (r *ChainResolver) EntityConfiguration(ctx context.Context, id string) (compact string, err error) {
+	if r == nil || r.fetcher == nil {
+		return "", ErrServerError.WithCause(errors.New("federation: the chain resolver was not made by NewChainResolver"))
+	}
+
+	if err = ValidateEntityIdentifier(id); err != nil {
+		return "", err
+	}
+
+	if compact, err = r.fetcher.EntityConfiguration(ctx, id); err != nil {
+		return "", err
+	}
+
+	return compact, nil
+}
+
+// Options returns a copy of the Options of the ChainResolver, which is never nil, for the validation of a JWT which
+// belongs to a Trust Chain that it returned, such as the one of VerifySignedJWKS.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-10.2
+func (r *ChainResolver) Options() (opts *Options) {
+	opts = &Options{}
+
+	if r != nil && r.opts != nil {
+		*opts = *r.opts
+	}
+
+	return opts
+}
+
 func (r *ChainResolver) options(opts []ResolveOption) (o *resolveOptions, anchors []TrustAnchor, err error) {
 	if r == nil || r.fetcher == nil {
 		return nil, nil, ErrServerError.WithCause(errors.New("federation: the chain resolver was not made by NewChainResolver"))
@@ -503,7 +557,7 @@ func (r *ChainResolver) resolve(ctx context.Context, subject string, all bool, o
 	within, cancel := context.WithTimeout(ctx, r.maxTime)
 	defer cancel()
 
-	d := &discovery{r: r, ctx: ctx, within: within, subject: subject, anchors: anchors, all: all}
+	d := &discovery{r: r, ctx: ctx, within: within, subject: subject, anchors: anchors, all: all, fresh: o.fresh}
 
 	if o.supplied {
 		d.supplied, d.kind = &o.configuration, o.kind

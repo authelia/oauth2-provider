@@ -124,6 +124,15 @@ func boundedBackoff(backoff retryablehttp.Backoff) retryablehttp.Backoff {
 	}
 }
 
+// checkRetryOrDefault returns the policy of a retryablehttp.Client, which calls it for every response and must have one.
+func checkRetryOrDefault(policy retryablehttp.CheckRetry) retryablehttp.CheckRetry {
+	if policy == nil {
+		return retryablehttp.DefaultRetryPolicy
+	}
+
+	return policy
+}
+
 // HTTPClientWithoutRedirects returns a copy of client that refuses to follow HTTP redirects, returning the first
 // redirect response as-is. client itself, typically the shared instance, is not mutated: the copy is built from its
 // exported fields, and its unexported [sync.Once] guards are not copied. The wait between retries never exceeds
@@ -149,7 +158,7 @@ func HTTPClientWithoutRedirects(client *retryablehttp.Client) (scoped *retryable
 		RetryMax:        client.RetryMax,
 		RequestLogHook:  client.RequestLogHook,
 		ResponseLogHook: client.ResponseLogHook,
-		CheckRetry:      client.CheckRetry,
+		CheckRetry:      checkRetryOrDefault(client.CheckRetry),
 		Backoff:         boundedBackoff(client.Backoff),
 		ErrorHandler:    client.ErrorHandler,
 		PrepareRetry:    client.PrepareRetry,

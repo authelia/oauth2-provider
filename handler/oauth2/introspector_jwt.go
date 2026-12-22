@@ -46,6 +46,15 @@ type StatelessJWTValidator struct {
 
 	// Clients resolves the registration of the client a token was issued to. When nil, a client held to the FAPI 2.0
 	// Security Profile is not recognized, and the returned request carries a client with only the 'client_id' claim.
+	//
+	// The store of the authorization server has no client of OpenID Federation. A ClientGetter which calls
+	// oauth2.GetClient resolves those as well, and can send requests for it. The token of one which is refused, such as
+	// after its registration ended, is then left to the next introspector, and is inactive without one. When the lookup
+	// fails for a temporary reason the introspection fails with that error, unless another introspector accepts or rejects
+	// the token. An identifier without evidence that it is a Federation Entity, which publishes nothing, is as one which
+	// is not registered: the token is accepted.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 	Clients oauth2.ClientGetter
 }
 

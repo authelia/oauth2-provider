@@ -45,6 +45,8 @@ type DefaultClientAuthenticationStrategy struct {
 // AuthenticateClient authenticates the client making the request using the credentials presented in the 'Authorization'
 // header, the form, a client assertion, and when mutual TLS is enabled the client certificate. It returns the client
 // and the authentication method used.
+//
+//nolint:gocyclo
 func (s *DefaultClientAuthenticationStrategy) AuthenticateClient(ctx context.Context, r *http.Request, form url.Values, strategy EndpointClientAuthStrategy) (client Client, method string, err error) {
 	var (
 		id, secretPost string
@@ -75,6 +77,13 @@ func (s *DefaultClientAuthenticationStrategy) AuthenticateClient(ctx context.Con
 
 	if hasAssertion {
 		if assertion, err = s.newClientAssertion(ctx, id, assertionValue, assertionType, strategy); err != nil {
+			// A request which names two clients is refused as such, whatever the lookup of one of them gave.
+			if len(assertion.ID) != 0 {
+				if _, mismatch := getClientCredentialsClientIDValid(id, idBasic, assertion); mismatch != nil {
+					return nil, "", mismatch
+				}
+			}
+
 			return nil, "", err
 		}
 	}
@@ -195,7 +204,9 @@ func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, 
 	case hasAttestation:
 		method, err = s.doAuthenticateAttestation(ctx, client, attestation)
 	case assertion != nil:
-		method, err = s.doAuthenticateAssertionJWTBearer(ctx, client, assertion, strategy)
+		if method, err = s.doAuthenticateAssertionJWTBearer(ctx, client, assertion, strategy); assertion.Client != nil {
+			client = assertion.Client
+		}
 	case hasBasic, hasPost:
 		secret := secretBasic
 
@@ -299,8 +310,19 @@ func newClientAssertionFromToken(ctx context.Context, config any, store ClientMa
 		}
 	}
 
-	if client, err = GetClient(ctx, config, store, id); err != nil {
-		return &ClientAssertion{Assertion: assertion, Type: assertionType, ID: id}, nil
+	var federation bool
+
+	if client, federation, err = lookupClient(ctx, config, store, id); err != nil {
+		a = &ClientAssertion{Assertion: assertion, Type: assertionType, ID: id}
+
+		// Another lookup would start another resolution.
+		//
+		// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+		if federation {
+			return a, errClientLookup(err, ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithWrap(err).WithDebugError(err))
+		}
+
+		return a, nil
 	}
 
 	method = consts.ClientAuthMethodPrivateKeyJWT
@@ -421,6 +443,8 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionJWTBearer(c
 		return "", err
 	}
 
+	client, c = verifiedClientAssertionClient(assertion, client, c)
+
 	if token == nil || !assertion.Parsed {
 		return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client assertion did not result in a parsed token."))
 	}
@@ -456,12 +480,27 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionJWTBearer(c
 			return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client assertion was not able to be parsed."))
 		}
 
+		// An assertion with an 'exp' claim which is unreasonably far in the future may be refused.
+		//
+		// See: https://www.rfc-editor.org/rfc/rfc7523#section-3
+		if isOpenIDFederationAutomaticClient(client) && isOpenIDFederationLifetimeExceeded(ctx, s.Config, client, claims.ExpiresAt) {
+			return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The client assertion for the client with id '%s' has an 'exp' claim which is more than 24 hours in the future.", client.GetID()))
+		}
+
 		if err = s.recordClientAssertion(ctx, client, claims); err != nil {
 			return "", err
 		}
 
 		return method, nil
 	}
+}
+
+func verifiedClientAssertionClient(assertion *ClientAssertion, client Client, method AuthenticationMethodClient) (Client, AuthenticationMethodClient) {
+	if verified, ok := assertion.Client.(AuthenticationMethodClient); ok {
+		return verified, verified
+	}
+
+	return client, method
 }
 
 func (s *DefaultClientAuthenticationStrategy) recordClientAssertion(ctx context.Context, client Client, claims *jwt.JWTClaims) (err error) {
@@ -520,9 +559,17 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 		return "", "", "", nil, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The client assertion for the client with id '%s' was signed with the 'alg' header value 'none' but client assertions must be signed or have a MAC applied.", client.GetID()))
 	}
 
-	if token, err = s.Config.GetJWTStrategy(ctx).Decode(ctx, assertion.Assertion, append(clientAssertionJWEOptions(ctx, s.Config), jwt.WithClient(&EndpointClientAuthJWTClient{client: client, strategy: strategy}), jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterSecurityProfileSigningAlgValues(ctx, s.Config, client, s.clientAssertionSigningAlgValues(ctx, strategy)))...))...); err != nil {
+	// The keys of a client of OpenID Federation automatic registration are resolved again for a 'kid' it does not have,
+	// and the client of the new registration is the one which is authenticated.
+	//
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+	if token, client, _, err = decodeOpenIDFederationClientJWT(ctx, s.Config, client, func(client AuthenticationMethodClient) (*jwt.Token, error) {
+		return s.Config.GetJWTStrategy(ctx).Decode(ctx, assertion.Assertion, append(clientAssertionJWEOptions(ctx, s.Config), jwt.WithClient(&EndpointClientAuthJWTClient{client: client, strategy: strategy}), jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterSecurityProfileSigningAlgValues(ctx, s.Config, client, s.clientAssertionSigningAlgValues(ctx, strategy)))...))...)
+	}); err != nil {
 		return "", "", "", nil, errClientAssertionDecode(token, client, strategy, audience, err)
 	}
+
+	assertion.Client = client
 
 	optsClaims := []jwt.ClaimValidationOption{
 		jwt.ValidateAudienceAny(audience...), // Satisfies RFC7523 Section 3 Point 3.
@@ -601,16 +648,18 @@ func (s *DefaultClientAuthenticationStrategy) clientAssertionAudiences(ctx conte
 	// For client authentication the 'aud' claim must be solely the issuer identifier and never the token endpoint URL.
 	// This differs from the authorization grant handled in handler/rfc7523, which may use either. With
 	// DisableClientAssertionIssuerAudience set, the URL of the endpoint the assertion is presented to is also accepted,
-	// but still as the sole value, except from a client held to the FAPI 2.0 Security Profile. Under FAPI 1.0, which
-	// defers to OpenID Connect, the issuer or the endpoint URL is accepted alone or within an array.
+	// but still as the sole value, except from a client held to the FAPI 2.0 Security Profile or registered through
+	// OpenID Federation automatic registration. Under FAPI 1.0, which defers to OpenID Connect, the issuer or the
+	// endpoint URL is accepted alone or within an array, except from a client of automatic registration.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc10070#section-4
 	// See: https://www.rfc-editor.org/rfc/rfc10070#section-5
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
 	enforceIssuerAudience = s.enforceIssuerAudience(ctx, client, strategy)
-	fapi1Audience = s.fapi1Audience(ctx, client, strategy)
+	fapi1Audience = s.fapi1Audience(ctx, client, strategy) && !isOpenIDFederationAutomaticClient(client)
 
 	switch {
 	case fapi1Audience:
@@ -633,15 +682,16 @@ func (s *DefaultClientAuthenticationStrategy) clientAssertionAudiences(ctx conte
 
 // enforceIssuerAudience returns true if a client assertion from the client at the endpoint of strategy must have the
 // issuer as its sole audience, which is when DisableClientAssertionIssuerAudience is not set, when the client is held
-// to the FAPI 2.0 Security Profile or the configuration holds the authorization server to it, or, at the backchannel
-// authentication endpoint, when
+// to the FAPI 2.0 Security Profile or the configuration holds the authorization server to it, when the client was
+// registered through OpenID Federation automatic registration, or, at the backchannel authentication endpoint, when
 // CIBARequireSingleAudienceAssertion is set.
 //
 // See: https://www.rfc-editor.org/rfc/rfc10070#section-4
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 // See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
 func (s *DefaultClientAuthenticationStrategy) enforceIssuerAudience(ctx context.Context, client Client, strategy EndpointClientAuthStrategy) bool {
-	if !s.Config.GetDisableClientAssertionIssuerAudience(ctx) || IsFAPI2SecurityProfile(ctx, s.Config) || IsFAPI2SecurityProfileClient(client) {
+	if !s.Config.GetDisableClientAssertionIssuerAudience(ctx) || IsFAPI2SecurityProfile(ctx, s.Config) || IsFAPI2SecurityProfileClient(client) || isOpenIDFederationAutomaticClient(client) {
 		return true
 	}
 

@@ -133,6 +133,10 @@ func (c *signedResponseAlgClient) IsClientIDMetadataDocumentClient() (is bool) {
 	return jwt.IsClientIDMetadataDocumentClient(c.JARMClient)
 }
 
+func (c *signedResponseAlgClient) GetOpenIDFederationRegistrationType() (registration string) {
+	return jwt.OpenIDFederationRegistrationType(c.JARMClient)
+}
+
 func (c *signedResponseAlgClient) GetClientSecretExpiresAt() (expires time.Time) {
 	if client, ok := c.JARMClient.(jwt.ExpiringClientSecretClient); ok {
 		return client.GetClientSecretExpiresAt()

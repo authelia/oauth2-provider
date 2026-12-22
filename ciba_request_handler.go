@@ -68,44 +68,21 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 	}
 
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
-	client, method, err := f.AuthenticateClientWithAuthHandler(ctx, r, r.PostForm, &BackChannelAuthenticationEndpointClientAuthStrategy{})
+	strategy := &BackChannelAuthenticationEndpointClientAuthStrategy{}
+
+	client, method, err := f.AuthenticateClientWithAuthHandler(ctx, r, r.PostForm, strategy)
 	if err != nil {
 		return request, f.clientAuthenticationEndpointError(ctx, r, err)
 	}
 
 	request.Client = client
 
-	mode := GetCIBADeliveryMode(client)
-
-	if mode == "" || !slices.Contains(f.Config.GetCIBATokenDeliveryModes(ctx), mode) {
-		return request, errorsx.WithStack(ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not registered for a token delivery mode the server supports.").WithDebugf("The client with id '%s' has the token delivery mode '%s'.", client.GetID(), mode))
-	}
+	mode, err := f.validateCIBAClient(ctx, r, client, method)
 
 	request.DeliveryMode = mode
 
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
-	if mode != consts.CIBAModePush && !client.GetGrantTypes().Has(consts.GrantTypeOpenIDCIBA) {
-		return request, errorsx.WithStack(ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client is not allowed to use the '%s' grant type.", consts.GrantTypeOpenIDCIBA).WithDebugf("The client with id '%s' uses the token delivery mode '%s' without registering the grant type.", client.GetID(), mode))
-	}
-
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
-	if mode == consts.CIBAModePing || mode == consts.CIBAModePush {
-		if c, ok := client.(CIBAClient); !ok || !isCIBANotificationEndpointSecure(c.GetBackChannelClientNotificationEndpoint()) {
-			return request, errorsx.WithStack(ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client must register an https 'backchannel_client_notification_endpoint' to use the ping or push token delivery mode.").WithDebugf("The client with id '%s' uses the token delivery mode '%s' without an https client notification endpoint.", client.GetID(), mode))
-		}
-	}
-
-	// See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.2
-	if err = validateCIBAResponseEncryption(client); err != nil {
+	if err != nil {
 		return request, err
-	}
-
-	// A pairwise poll or ping client proves ownership of its 'jwks_uri' host by authenticating or signing with its keys.
-	//
-	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
-	if c, ok := client.(SubjectTypeClient); ok && c.GetSubjectType() == consts.SubjectTypePairwise && mode != consts.CIBAModePush &&
-		method != consts.ClientAuthMethodPrivateKeyJWT && method != consts.ClientAuthMethodSelfSignedTLSClientAuth && !r.PostForm.Has(consts.FormParameterRequest) {
-		return request, withClientAuthenticationChallenge(r, errorsx.WithStack(ErrInvalidClient.WithHint("A pairwise OAuth 2.0 Client using the poll or ping token delivery mode must authenticate with 'private_key_jwt' or 'self_signed_tls_client_auth', or send a signed authentication request.").WithDebugf("The client with id '%s' authenticated using '%s'.", client.GetID(), method)), f.Config.GetClientAuthenticationRealm(ctx))
 	}
 
 	signed := request.Form.Has(consts.FormParameterRequest)
@@ -115,9 +92,30 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 	}
 
 	if signed {
-		params, requestContext, err := f.decodeBackChannelSignedRequest(ctx, client, r.PostForm)
+		var resolved Client
+
+		params, requestContext, err := f.decodeBackChannelSignedRequest(ctx, client, r.PostForm, &resolved)
 		if err != nil {
 			return request, err
+		}
+
+		// The client of the new registration is the one of the request, and is checked as the former one was.
+		//
+		// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+		if resolved != nil {
+			client, request.Client = resolved, resolved
+
+			if err = f.checkReplacedClientAuthMethod(ctx, client, method, strategy); err != nil {
+				return request, withClientAuthenticationChallenge(r, err, f.Config.GetClientAuthenticationRealm(ctx))
+			}
+
+			mode, err = f.validateCIBAClient(ctx, r, client, method)
+
+			request.DeliveryMode = mode
+
+			if err != nil {
+				return request, err
+			}
 		}
 
 		// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.2
@@ -185,6 +183,47 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 	}
 
 	return request, nil
+}
+
+func (f *Fosite) validateCIBAClient(ctx context.Context, r *http.Request, client Client, method string) (mode string, err error) {
+	mode = GetCIBADeliveryMode(client)
+
+	if mode == "" || !slices.Contains(f.Config.GetCIBATokenDeliveryModes(ctx), mode) {
+		return "", errorsx.WithStack(ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not registered for a token delivery mode the server supports.").WithDebugf("The client with id '%s' has the token delivery mode '%s'.", client.GetID(), mode))
+	}
+
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
+	if mode != consts.CIBAModePush && !client.GetGrantTypes().Has(consts.GrantTypeOpenIDCIBA) {
+		return mode, errorsx.WithStack(ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client is not allowed to use the '%s' grant type.", consts.GrantTypeOpenIDCIBA).WithDebugf("The client with id '%s' uses the token delivery mode '%s' without registering the grant type.", client.GetID(), mode))
+	}
+
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
+	if mode == consts.CIBAModePing || mode == consts.CIBAModePush {
+		if c, ok := client.(CIBAClient); !ok || !isCIBANotificationEndpointSecure(c.GetBackChannelClientNotificationEndpoint()) {
+			return mode, errorsx.WithStack(ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client must register an https 'backchannel_client_notification_endpoint' to use the ping or push token delivery mode.").WithDebugf("The client with id '%s' uses the token delivery mode '%s' without an https client notification endpoint.", client.GetID(), mode))
+		}
+	}
+
+	// See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.2
+	if err = validateCIBAResponseEncryption(client); err != nil {
+		return mode, err
+	}
+
+	// A pairwise poll or ping client proves ownership of its 'jwks_uri' host by authenticating or signing with its keys.
+	//
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
+	if isCIBAPairwiseClientWithoutProof(r, client, mode, method) {
+		return mode, withClientAuthenticationChallenge(r, errorsx.WithStack(ErrInvalidClient.WithHint("A pairwise OAuth 2.0 Client using the poll or ping token delivery mode must authenticate with 'private_key_jwt' or 'self_signed_tls_client_auth', or send a signed authentication request.").WithDebugf("The client with id '%s' authenticated using '%s'.", client.GetID(), method)), f.Config.GetClientAuthenticationRealm(ctx))
+	}
+
+	return mode, nil
+}
+
+func isCIBAPairwiseClientWithoutProof(r *http.Request, client Client, mode, method string) (is bool) {
+	c, ok := client.(SubjectTypeClient)
+
+	return ok && c.GetSubjectType() == consts.SubjectTypePairwise && mode != consts.CIBAModePush &&
+		method != consts.ClientAuthMethodPrivateKeyJWT && method != consts.ClientAuthMethodSelfSignedTLSClientAuth && !r.PostForm.Has(consts.FormParameterRequest)
 }
 
 // cibaSignedRequestForm returns the form of a signed authentication request: the parameters of the JWT and the client

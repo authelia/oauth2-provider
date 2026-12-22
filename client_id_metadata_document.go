@@ -184,32 +184,76 @@ type ClientIDMetadataDocumentStorage interface {
 }
 
 // GetClient returns the client with the given id. The store is consulted first, so a registered client always takes
-// precedence. When the store reports the client as not found, the config provides a
-// ClientIDMetadataDocumentResolver, and id is a valid Client Identifier URL whose host has one of the allowed domain
-// suffixes when there are any, the client is resolved from its Client ID Metadata Document. A resolved client which is nil, has another identifier, or does not report
-// IsClientIDMetadataDocumentClient is refused. A store which rebuilds the client of a persisted session from its
-// identifier should use it.
+// precedence. Each later step is reached only when the one before it does not find the client.
 //
+// When the config provides an OpenIDFederationClientResolver, its client registration types include 'automatic' or
+// 'explicit', and id is an Entity Identifier, the client is resolved through OpenID Federation. It is refused when no
+// issuer is configured. An identifier which is that of this authorization server, one of its endpoint URLs or an
+// identifier of a party it trusts is refused, and so is one which differs from such an identifier only by the case of
+// the scheme or host, a trailing dot or the IDNA form of the host, the form of an IP address, the default port, leading
+// zeros of the port, percent-encoding, dot segments, repeated or trailing slashes of the path, or a userinfo, query or
+// fragment component. A host which is not an IP address in its usual form and whose last label is empty or a number is
+// refused. A resolved client which is nil, has another identifier, reports IsClientIDMetadataDocumentClient, or does
+// not report the registration type 'automatic' or 'explicit' is refused, and one whose registration type is not
+// configured is not found, which ends the lookup. OpenIDFederationClientResolver states which errors end the lookup.
+//
+// An identifier with a query component is not an Entity Identifier, so it is resolved only as a Client ID Metadata
+// Document, for which the identifiers of OpenIDFederationReservedIdentifiersProvider are not reserved.
+//
+// When the config provides a ClientIDMetadataDocumentResolver, and id is a valid Client Identifier URL whose host has
+// one of the allowed domain suffixes when there are any, the client is resolved from its Client ID Metadata Document.
+// A resolved client which is nil, has another identifier, or does not report IsClientIDMetadataDocumentClient is
+// refused.
+//
+// A store which rebuilds the client of a persisted session from its identifier must use it: a client of OpenID
+// Federation or of a Client ID Metadata Document is not a client which the store finds, and its session is not found
+// when the store reads the client by itself.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-9.1
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-9.2
 func GetClient(ctx context.Context, config any, store ClientGetter, id string) (client Client, err error) {
+	client, _, err = lookupClient(ctx, config, store, id)
+
+	return client, err
+}
+
+func lookupClient(ctx context.Context, config any, store ClientGetter, id string) (client Client, federation bool, err error) {
 	if client, err = store.GetClient(ctx, id); err == nil {
-		return client, nil
+		return client, false, nil
 	}
 
 	if !IsOutermostError(err, ErrNotFound) {
-		return nil, err
+		return nil, false, err
 	}
 
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+	client, final, missing := getOpenIDFederationClient(ctx, config, id, err)
+	if final {
+		return client, true, openIDFederationLookupFailure(missing)
+	}
+
+	client, err = getClientIDMetadataDocumentClient(ctx, config, id, missing)
+
+	federation = isOpenIDFederationUndetermined(missing)
+
+	if federation && IsOutermostError(err, ErrNotFound) {
+		return nil, true, missing
+	}
+
+	return client, federation, err
+}
+
+func getClientIDMetadataDocumentClient(ctx context.Context, config any, id string, missing error) (client Client, err error) {
 	provider, ok := config.(ClientIDMetadataDocumentConfigProvider)
 	if !ok {
-		return nil, err
+		return nil, missing
 	}
 
 	resolver := provider.GetClientIDMetadataDocumentResolver(ctx)
 
 	if resolver == nil || !IsClientIdentifierURL(id) {
-		return nil, err
+		return nil, missing
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-7
@@ -219,7 +263,7 @@ func GetClient(ctx context.Context, config any, store ClientGetter, id string) (
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.8
 	if !isClientIdentifierURLDomainAllowed(id, provider.GetClientIDMetadataDocumentAllowedDomainSuffixes(ctx)) {
-		return nil, err
+		return nil, missing
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.1
@@ -339,10 +383,15 @@ func isClientIdentifierURLDomainAllowed(id string, suffixes []string) (allowed b
 
 // isClientIDMetadataDocumentFetchClient reports whether a URL taken from the metadata of client must be fetched with the
 // Client ID Metadata Document fetchers: the client reports IsClientIDMetadataDocumentClient, or the feature is enabled
-// and the client identifier is a Client Identifier URL.
+// and the client identifier is a Client Identifier URL. It is never so for a client which reports an OpenID Federation
+// registration type.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
 func isClientIDMetadataDocumentFetchClient(ctx context.Context, config any, client any) (is bool) {
+	if jwt.OpenIDFederationRegistrationType(client) != "" {
+		return false
+	}
+
 	if jwt.IsClientIDMetadataDocumentClient(client) {
 		return true
 	}
@@ -359,6 +408,10 @@ func isClientIDMetadataDocumentFetchClient(ctx context.Context, config any, clie
 
 func httpClientForClient(ctx context.Context, config any, base *retryablehttp.Client, client any) (hc *retryablehttp.Client, err error) {
 	if !isClientIDMetadataDocumentFetchClient(ctx, config, client) {
+		if isOpenIDFederationFetchClient(ctx, config, client) {
+			return openIDFederationHTTPClient(ctx, config)
+		}
+
 		if hc, err = SpecialUseAddressGuardHTTPClient(ctx, config, base); err != nil {
 			return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 		}

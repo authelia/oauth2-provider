@@ -89,7 +89,11 @@ type SSFConfig struct {
 	// HTTPClient is the HTTP client used to push a Security Event Token. Nil means Config.GetHTTPClient. It is guarded
 	// by GuardHTTPClient unless SpecialUseAddressGuardProvider disables the guard. See
 	// NewSpecialUseAddressGuardedHTTPClient. A push is one request made with its inner HTTP client, so its retry policy
-	// and hooks do not apply, and its transport, with the idle connections it holds, is shared by every push.
+	// and hooks do not apply, and its transport, with the idle connections it holds, is shared by every push. A client
+	// registered through OpenID Federation is pushed to with the HTTP client of OpenIDFederationConfigProvider instead.
+	// So is a client which has only an identifier which is an Entity Identifier while OpenID Federation is configured,
+	// also when the identifier is a Client Identifier URL and Client ID Metadata Documents are resolved, as a push has
+	// no HTTP client for those documents.
 	//
 	// A transport the application supplies must use TLS 1.2 or later, check the certificate of the Receiver against
 	// the host name of its endpoint, and follow RFC 7525 and its successor RFC 9325 (RFC 8935 Section 5.3, CAEP

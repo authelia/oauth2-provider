@@ -13,10 +13,14 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/httpguard"
+	"authelia.com/provider/oauth2/internal/jwkset"
+	"authelia.com/provider/oauth2/internal/reflection"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -66,7 +70,12 @@ type cibaEndpointMarker interface {
 // requires it, or when a JWT client authentication method is listed without its signing algorithms. The same required
 // members are checked again after the DiscoveryMetadataHooks run, and a hook must not change the 'issuer'.
 //
+// The OpenID Federation members are published when the OpenIDFederationConfigProvider returns a client registration
+// type, and an error is returned when its other values, or the FederationRegistration of the EndpointURLs, do not
+// meet the requirements described there.
+//
 // See: https://datatracker.ietf.org/doc/html/rfc8414#section-2
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.1.4
 func (f *Fosite) NewOAuth2AuthorizationServerMetadata(ctx context.Context) (metadata *OAuth2AuthorizationServerMetadata, err error) {
 	if metadata, err = f.newOAuth2AuthorizationServerMetadata(ctx, newDiscoveryCapabilities(ctx, f.Config)); err != nil {
 		return nil, err
@@ -185,6 +194,10 @@ func (f *Fosite) newOAuth2AuthorizationServerMetadata(ctx context.Context, capab
 	metadata.DraftIDJAGMetadata = f.idjagMetadata(ctx)
 	metadata.DraftRefreshTokenExpirationMetadata = f.refreshTokenExpirationMetadata(ctx, capabilities.grantTypes)
 	metadata.DraftStatusListMetadata = f.statusListMetadata(ctx)
+
+	if metadata.OpenIDFederationMetadata, err = f.openIDFederationMetadata(ctx, urls); err != nil {
+		return nil, err
+	}
 
 	return metadata, nil
 }
@@ -810,6 +823,197 @@ func (f *Fosite) refreshTokenExpirationMetadata(ctx context.Context, grantTypes 
 	return &DraftRefreshTokenExpirationMetadata{
 		RefreshTokenExpirationTypesSupported: []string{consts.RefreshTokenExpirationTypeAuthorization, consts.RefreshTokenExpirationTypeTokenTimeout},
 	}
+}
+
+func (f *Fosite) openIDFederationMetadata(ctx context.Context, urls EndpointURLs) (metadata *OpenIDFederationMetadata, err error) {
+	provider, ok := f.Config.(OpenIDFederationConfigProvider)
+	if !ok {
+		return nil, nil
+	}
+
+	types := sortedUnique(provider.GetOpenIDFederationClientRegistrationTypes(ctx))
+	if len(types) == 0 {
+		return nil, nil
+	}
+
+	if err = validateOpenIDFederationConfig(ctx, f.Config, provider, types, urls.JWKS); err != nil {
+		return nil, err
+	}
+
+	endpoint := urls.FederationRegistration
+
+	if err = validateOpenIDFederationRegistrationEndpoint(types, endpoint); err != nil {
+		return nil, err
+	}
+
+	metadata = &OpenIDFederationMetadata{}
+
+	if configured := provider.GetOpenIDFederationMetadata(ctx); configured != nil {
+		*metadata = *configured
+	}
+
+	switch {
+	case len(metadata.ClientRegistrationTypesSupported) != 0 && !slices.Equal(sortedUnique(metadata.ClientRegistrationTypesSupported), types):
+		return nil, fmt.Errorf("the '%s' of the OpenIDFederationMetadata must be empty or the OpenIDFederationClientRegistrationTypes '%s'", consts.DiscoveryClientRegistrationTypesSupported, strings.Join(types, "', '"))
+	case metadata.FederationRegistrationEndpoint != "" && metadata.FederationRegistrationEndpoint != endpoint:
+		return nil, fmt.Errorf("the '%s' of the OpenIDFederationMetadata must be empty or the FederationRegistration of the EndpointURLs '%s'", consts.DiscoveryFederationRegistrationEndpoint, endpoint)
+	case metadata.SignedJWKSURI != "" && !isOpenIDFederationEndpoint(metadata.SignedJWKSURI):
+		return nil, errOpenIDFederationEndpoint(consts.DiscoverySignedJWKSURI, metadata.SignedJWKSURI)
+	}
+
+	metadata.ClientRegistrationTypesSupported = types
+	metadata.FederationRegistrationEndpoint = endpoint
+	metadata.Keywords = slices.Clone(metadata.Keywords)
+	metadata.Contacts = slices.Clone(metadata.Contacts)
+
+	if metadata.JWKS, err = cloneOpenIDFederationJWKS(metadata.JWKS); err != nil {
+		return nil, err
+	}
+
+	return metadata, nil
+}
+
+func validateOpenIDFederationConfig(ctx context.Context, config Configurator, provider OpenIDFederationConfigProvider, types []string, jwksURI string) (err error) {
+	for _, registration := range types {
+		if registration != OpenIDFederationRegistrationTypeAutomatic && registration != OpenIDFederationRegistrationTypeExplicit {
+			return fmt.Errorf("the client registration type '%s' of OpenIDFederationClientRegistrationTypes is not '%s' or '%s'", registration, OpenIDFederationRegistrationTypeAutomatic, OpenIDFederationRegistrationTypeExplicit)
+		}
+	}
+
+	if reflection.IsNil(provider.GetOpenIDFederationClientResolver(ctx)) {
+		return errOpenIDFederationMissing("OpenIDFederationClientResolver")
+	}
+
+	// The retryablehttp.Client makes one which is not guarded when it has no http.Client.
+	hc := provider.GetOpenIDFederationHTTPClient(ctx)
+	if hc == nil || hc.HTTPClient == nil {
+		return errOpenIDFederationMissing("OpenIDFederationHTTPClient")
+	}
+
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	if err = httpguard.Validate(hc); err != nil {
+		return fmt.Errorf("the authorization server metadata lists an OpenID Federation client registration type, but the OpenIDFederationHTTPClient is refused: %w", err)
+	}
+
+	if reflection.IsNil(provider.GetOpenIDFederationJWKSFetcherStrategy(ctx)) {
+		return errOpenIDFederationMissing("OpenIDFederationJWKSFetcherStrategy")
+	}
+
+	if slices.Contains(types, OpenIDFederationRegistrationTypeAutomatic) && !isOpenIDFederationAutomaticAuthenticationSupported(ctx, config) {
+		return fmt.Errorf("the authorization server metadata lists the client registration type '%s', which requires TokenEndpointAuthMethods with '%s' and MTLSEnabled, or with '%s' and an asymmetric algorithm in ClientAssertionSigningAlgValues", OpenIDFederationRegistrationTypeAutomatic, consts.ClientAuthMethodSelfSignedTLSClientAuth, consts.ClientAuthMethodPrivateKeyJWT)
+	}
+
+	if !isOpenIDFederationJWKSURI(jwksURI) {
+		return fmt.Errorf("the authorization server metadata lists an OpenID Federation client registration type, which requires the '%s' value '%s' to be an 'https' URL", consts.DiscoveryJWKSURI, jwksURI)
+	}
+
+	return nil
+}
+
+func isOpenIDFederationAutomaticAuthenticationSupported(ctx context.Context, config Configurator) (supported bool) {
+	methods := SupportedTokenEndpointAuthMethods(ctx, config)
+
+	if slices.Contains(methods, consts.ClientAuthMethodSelfSignedTLSClientAuth) {
+		return true
+	}
+
+	algs := FilterSecurityProfileSigningAlgValues(ctx, config, nil, SupportedEndpointAuthSigningAlgValues(ctx, config, ClientAuthEndpointToken))
+
+	return slices.Contains(methods, consts.ClientAuthMethodPrivateKeyJWT) && slices.ContainsFunc(algs, func(alg string) bool {
+		return slices.Contains(jwt.SignatureAlgorithms, jose.SignatureAlgorithm(alg)) && !jwt.IsSignedJWTClientSecretAlgStr(alg)
+	})
+}
+
+func isOpenIDFederationJWKSURI(uri string) (valid bool) {
+	if uri == "" {
+		return true
+	}
+
+	u, err := url.Parse(uri)
+
+	return err == nil && u.Scheme == consts.SchemeHTTPS && u.Hostname() != ""
+}
+
+func errOpenIDFederationMissing(field string) (err error) {
+	return fmt.Errorf("the authorization server metadata lists an OpenID Federation client registration type, which requires the %s, but it is not configured", field)
+}
+
+func validateOpenIDFederationRegistrationEndpoint(types []string, endpoint string) (err error) {
+	explicit := slices.Contains(types, OpenIDFederationRegistrationTypeExplicit)
+
+	switch {
+	case explicit && endpoint == "":
+		return fmt.Errorf("the authorization server metadata lists the client registration type '%s', which requires the '%s', but the FederationRegistration of the EndpointURLs is empty", OpenIDFederationRegistrationTypeExplicit, consts.DiscoveryFederationRegistrationEndpoint)
+	case !explicit && endpoint != "":
+		return fmt.Errorf("the authorization server metadata has a '%s' but does not list the client registration type '%s'", consts.DiscoveryFederationRegistrationEndpoint, OpenIDFederationRegistrationTypeExplicit)
+	case explicit && !isOpenIDFederationEndpoint(endpoint):
+		return errOpenIDFederationEndpoint(consts.DiscoveryFederationRegistrationEndpoint, endpoint)
+	}
+
+	return nil
+}
+
+func isOpenIDFederationEndpoint(endpoint string) (valid bool) {
+	u, err := url.Parse(endpoint)
+
+	return err == nil && u.Scheme == consts.SchemeHTTPS && u.Hostname() != "" && u.User == nil &&
+		isOpenIDFederationPlainHost(u.Host) && isOpenIDFederationPort(u) && !strings.Contains(endpoint, "#") && u.String() == endpoint &&
+		!strings.ContainsFunc(u.RawQuery, func(c rune) bool { return c <= ' ' || c >= utf8.RuneSelf-1 })
+}
+
+func errOpenIDFederationEndpoint(member, endpoint string) (err error) {
+	return fmt.Errorf("the authorization server metadata requires the '%s' value '%s' to be an absolute and encoded 'https' URL without a userinfo or fragment component", member, endpoint)
+}
+
+func cloneOpenIDFederationJWKS(jwks *jose.JSONWebKeySet) (cloned *jose.JSONWebKeySet, err error) {
+	if jwks == nil {
+		return nil, nil
+	}
+
+	if len(jwks.Keys) == 0 {
+		return nil, fmt.Errorf("the '%s' of the OpenIDFederationMetadata has no key", consts.DiscoveryJWKS)
+	}
+
+	var (
+		uses   jwkset.Uses
+		usable bool
+	)
+
+	cloned = &jose.JSONWebKeySet{Keys: make([]jose.JSONWebKey, len(jwks.Keys))}
+
+	for i := range jwks.Keys {
+		if !jwks.Keys[i].IsPublic() || !jwks.Keys[i].Valid() {
+			return nil, fmt.Errorf("the key at index %d of the '%s' of the OpenIDFederationMetadata is not a valid public key", i, consts.DiscoveryJWKS)
+		}
+
+		var raw []byte
+
+		if raw, err = json.Marshal(jwks.Keys[i]); err == nil {
+			err = json.Unmarshal(raw, &cloned.Keys[i])
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("the key at index %d of the '%s' of the OpenIDFederationMetadata could not be copied: %w", i, consts.DiscoveryJWKS, err)
+		}
+
+		key := &cloned.Keys[i]
+
+		if err = uses.Add(key.Use, key.KeyOps, key.Algorithm); err != nil {
+			return nil, fmt.Errorf("the '%s' of the OpenIDFederationMetadata %w", consts.DiscoveryJWKS, err)
+		}
+
+		usable = usable || jwkset.IsUsable(key)
+	}
+
+	if err = uses.Check(); err != nil {
+		return nil, fmt.Errorf("the '%s' of the OpenIDFederationMetadata %w", consts.DiscoveryJWKS, err)
+	}
+
+	if !usable {
+		return nil, fmt.Errorf("the '%s' of the OpenIDFederationMetadata has no key which is usable", consts.DiscoveryJWKS)
+	}
+
+	return cloned, nil
 }
 
 func validateDiscoveryIssuer(issuer string) (err error) {

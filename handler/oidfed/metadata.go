@@ -1,0 +1,334 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oidfed
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"mime"
+	"net/http"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/go-retryablehttp"
+
+	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/federation"
+	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/iox"
+)
+
+const (
+	memberRegistrationTypes = "client_registration_types"
+	memberSuffixAlgorithm   = "_alg"
+
+	maxSignedJWKSBytes = 262144
+)
+
+var (
+	responseMembers = []string{
+		consts.ClientRegistrationResponseClientID,
+		consts.ClientRegistrationResponseClientSecret,
+		consts.ClientRegistrationResponseClientIDIssuedAt,
+		consts.ClientRegistrationResponseClientSecretExpiresAt,
+		consts.ClientRegistrationResponseRegistrationAccessToken,
+		consts.ClientRegistrationResponseRegistrationClientURI,
+	}
+
+	knownMembers = buildKnownMembers()
+
+	secretKeyWrapAlgorithms = []string{"dir", "A128KW", "A192KW", "A256KW", "A128GCMKW", "A192GCMKW", "A256GCMKW"}
+)
+
+type entityMetadata struct {
+	client  *oauth2.ClientRegistrationMetadata
+	jwks    json.RawMessage
+	signed  string
+	expires time.Time
+}
+
+func buildKnownMembers() (members []string) {
+	members = append(slices.Clone(responseMembers), consts.DiscoverySignedJWKSURI, consts.DiscoveryTokenEndpointAuthMethodsSupported, memberRegistrationTypes)
+
+	t := reflect.TypeFor[oauth2.ClientRegistrationMetadata]()
+
+	for i := range t.NumField() {
+		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
+			members = append(members, name)
+		}
+	}
+
+	return members
+}
+
+//nolint:gocyclo
+func decodeMetadata(chain *federation.TrustChain, registrationType string, scopes []string) (metadata *entityMetadata, err error) {
+	parameters, ok := chain.Metadata[federation.EntityTypeOpenIDRelyingParty]
+	if !ok {
+		if parameters, ok = chain.Metadata[federation.EntityTypeOAuthClient]; !ok {
+			return nil, errMetadata(nil, "The entity has no metadata of the %q or %q entity type.", federation.EntityTypeOpenIDRelyingParty, federation.EntityTypeOAuthClient)
+		}
+	}
+
+	if value, ok := parameters[memberRegistrationTypes]; ok {
+		if types, isStrings := stringsOf(value); !isStrings || !slices.Contains(types, registrationType) {
+			return nil, errMetadata(nil, "The %q metadata parameter does not have the value %q.", memberRegistrationTypes, registrationType)
+		}
+	}
+
+	metadata = &entityMetadata{client: &oauth2.ClientRegistrationMetadata{}}
+
+	raw := make(map[string]any, len(parameters))
+
+	for name, value := range parameters {
+		// Go decodes member names case-insensitively, so a case variant of a known name is refused.
+		for _, known := range knownMembers {
+			if name != known && strings.EqualFold(name, known) {
+				return nil, errMetadata(nil, "The metadata parameter %q is a case variant of %q.", name, known)
+			}
+		}
+
+		switch {
+		case slices.Contains(responseMembers, name):
+			continue
+		case name == consts.ClientMetadataJSONWebKeys:
+			if metadata.jwks, err = json.Marshal(value); err != nil {
+				return nil, errMetadata(err, "The %q metadata parameter could not be encoded: %s.", name, quote(err))
+			}
+
+			continue
+		case name == consts.DiscoverySignedJWKSURI:
+			if metadata.signed, ok = value.(string); !ok || metadata.signed == "" {
+				return nil, errMetadata(nil, "The %q metadata parameter is not a string with a value.", name)
+			}
+
+			continue
+		case registrationType == oauth2.OpenIDFederationRegistrationTypeAutomatic && len(name) >= len(memberSuffixAlgorithm) && strings.EqualFold(name[len(name)-len(memberSuffixAlgorithm):], memberSuffixAlgorithm):
+			// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
+			if alg, isString := value.(string); isString && isSecretAlgorithm(alg) {
+				return nil, errMetadata(nil, "The %q metadata parameter has the value %q which requires a client secret.", name, alg)
+			}
+		}
+
+		raw[name] = value
+	}
+
+	var data []byte
+
+	if data, err = json.Marshal(raw); err == nil {
+		err = json.Unmarshal(data, metadata.client)
+	}
+
+	if err != nil {
+		return nil, errMetadata(err, "The metadata has a parameter of the wrong type: %s.", quote(err))
+	}
+
+	if _, ok = raw[consts.ClientMetadataScope]; !ok && slices.Contains(scopes, consts.ScopeOpenID) {
+		metadata.client.Scope = consts.ScopeOpenID
+	}
+
+	if err = applyDefaults(metadata.client, raw); err != nil {
+		return nil, err
+	}
+
+	if err = validateURIs(metadata.client); err != nil {
+		return nil, err
+	}
+
+	if registrationType == oauth2.OpenIDFederationRegistrationTypeAutomatic && metadata.client.RequestObjectSigningAlg == consts.JSONWebTokenAlgNone {
+		return nil, errMetadata(nil, "The %q metadata parameter has the value %q which automatic registration does not permit.", consts.ClientMetadataRequestObjectSigningAlg, consts.JSONWebTokenAlgNone)
+	}
+
+	return metadata, nil
+}
+
+// applyDefaults sets the default of a parameter which is absent. One without a value is not absent: a metadata policy
+// of a superior can leave none.
+//
+// See: https://www.rfc-editor.org/rfc/rfc7591#section-2
+// See: https://openid.net/specs/openid-federation-1_0.html#section-6.1.3.1.5
+func applyDefaults(metadata *oauth2.ClientRegistrationMetadata, parameters map[string]any) (err error) {
+	if _, ok := parameters[consts.ClientMetadataGrantTypes]; !ok {
+		metadata.GrantTypes = []string{consts.GrantTypeAuthorizationCode}
+	}
+
+	if _, ok := parameters[consts.ClientMetadataResponseTypes]; !ok && slices.Contains(metadata.GrantTypes, consts.GrantTypeAuthorizationCode) {
+		metadata.ResponseTypes = []string{consts.ResponseTypeAuthorizationCodeFlow}
+	}
+
+	// The default of these is applied where they are used, which does not know whether they were absent.
+	for name, empty := range map[string]bool{
+		consts.ClientMetadataResponseModes:           len(metadata.ResponseModes) == 0,
+		consts.ClientMetadataTokenEndpointAuthMethod: metadata.TokenEndpointAuthMethod == "",
+	} {
+		if _, ok := parameters[name]; ok && empty {
+			return errMetadata(nil, "The %q metadata parameter has no value.", name)
+		}
+	}
+
+	return nil
+}
+
+func stringsOf(value any) (values []string, ok bool) {
+	switch v := value.(type) {
+	case []string:
+		return v, true
+	case []any:
+		for _, element := range v {
+			s, isString := element.(string)
+			if !isString {
+				return nil, false
+			}
+
+			values = append(values, s)
+		}
+
+		return values, true
+	default:
+		return nil, false
+	}
+}
+
+func isSecretAlgorithm(alg string) (secret bool) {
+	upper := strings.ToUpper(alg)
+
+	return strings.HasPrefix(upper, "HS") || strings.HasPrefix(upper, "PBES2-") || slices.ContainsFunc(secretKeyWrapAlgorithms, func(w string) bool { return strings.EqualFold(w, alg) })
+}
+
+func validateURIs(metadata *oauth2.ClientRegistrationMetadata) (err error) {
+	for _, uri := range []struct {
+		name   string
+		plain  bool
+		values []string
+	}{
+		{consts.ClientMetadataClientURI, true, []string{metadata.ClientURI}},
+		{consts.ClientMetadataLogoURI, true, []string{metadata.LogoURI}},
+		{consts.ClientMetadataTOSURI, true, []string{metadata.TOSURI}},
+		{consts.ClientMetadataPolicyURI, true, []string{metadata.PolicyURI}},
+		{consts.ClientMetadataJSONWebKeysURI, false, []string{metadata.JSONWebKeysURI}},
+		{consts.ClientMetadataSectorIdentifierURI, false, []string{metadata.SectorIdentifierURI}},
+		{consts.ClientMetadataInitiateLoginURI, false, []string{metadata.InitiateLoginURI}},
+		{consts.ClientMetadataBackChannelLogoutURI, false, []string{metadata.BackChannelLogoutURI}},
+		{consts.ClientMetadataFrontChannelLogoutURI, false, []string{metadata.FrontChannelLogoutURI}},
+		{consts.ClientMetadataBackChannelClientNotificationEndpoint, false, []string{metadata.BackChannelClientNotificationEndpoint}},
+		{consts.ClientMetadataRequestURIs, false, metadata.RequestURIs},
+	} {
+		for _, value := range uri.values {
+			if value == "" {
+				continue
+			}
+
+			parsed, perr := url.Parse(value)
+
+			if perr != nil || parsed.Hostname() == "" || (parsed.Scheme != consts.SchemeHTTPS && (!uri.plain || parsed.Scheme != consts.SchemeHTTP)) {
+				return errMetadata(nil, "The %q metadata parameter has the value %q which is not a URL with a permitted scheme.", uri.name, value)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (r *Resolver) resolveKeys(ctx context.Context, chain *federation.TrustChain, metadata *entityMetadata) (err error) {
+	client := metadata.client
+
+	switch {
+	case metadata.signed != "":
+		if client.JSONWebKeys, metadata.expires, err = r.fetchSignedJWKS(ctx, chain, metadata.signed); err != nil {
+			return err
+		}
+	case metadata.jwks != nil:
+		if client.JSONWebKeys, metadata.expires, err = federation.ParseJWKS(metadata.jwks, r.options(ctx)); err != nil {
+			return toRFC6749(err)
+		}
+	case client.JSONWebKeysURI != "":
+		return nil
+	default:
+		return errMetadata(nil, "The metadata has none of the parameters %q, %q and %q.", consts.DiscoverySignedJWKSURI, consts.ClientMetadataJSONWebKeys, consts.ClientMetadataJSONWebKeysURI)
+	}
+
+	client.JSONWebKeysURI = ""
+
+	return nil
+}
+
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
+//
+//nolint:gocyclo
+func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustChain, location string) (jwks *jose.JSONWebKeySet, expires time.Time, err error) {
+	// The retryablehttp.Client makes one which is not guarded when it has no http.Client.
+	if r.config.HTTPClient == nil || r.config.HTTPClient.HTTPClient == nil {
+		return nil, time.Time{}, errServer("The signed JWK Set %q was not fetched as no HTTP client is configured.", location)
+	}
+
+	parsed, perr := url.Parse(location)
+
+	if perr != nil || parsed.Scheme != consts.SchemeHTTPS || parsed.Hostname() == "" || parsed.User != nil || strings.Contains(location, "#") {
+		return nil, time.Time{}, errMetadata(nil, "The %q metadata parameter has the value %q which is not an 'https' URL without a fragment.", consts.DiscoverySignedJWKSURI, location)
+	}
+
+	var (
+		request  *retryablehttp.Request
+		response *http.Response
+	)
+
+	if request, err = retryablehttp.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
+		return nil, time.Time{}, errMetadata(err, "The request for the signed JWK Set %q could not be built: %s.", location, quote(err))
+	}
+
+	request.Header.Set(consts.HeaderAccept, federation.MediaTypeJWKSet)
+
+	client := oauth2.HTTPClientWithoutRedirects(r.config.HTTPClient)
+
+	client.HTTPClient.Jar = nil
+
+	if response, err = client.Do(request); err != nil {
+		return nil, time.Time{}, errTemporary("The signed JWK Set %q could not be fetched: %s.", location, quote(err))
+	}
+
+	defer response.Body.Close()
+
+	switch status := response.StatusCode; {
+	case status == http.StatusOK:
+	case status == http.StatusRequestTimeout, status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
+		return nil, time.Time{}, errTemporary("The signed JWK Set %q was served with the status code %d but 200 is required.", location, status)
+	default:
+		return nil, time.Time{}, errMetadata(nil, "The signed JWK Set %q was served with the status code %d but 200 is required.", location, status)
+	}
+
+	if mediaType, _, merr := mime.ParseMediaType(response.Header.Get(consts.HeaderContentType)); merr != nil || mediaType != federation.MediaTypeJWKSet {
+		return nil, time.Time{}, errMetadata(nil, "The signed JWK Set %q was served with the media type %q but %q is required.", location, mediaType, federation.MediaTypeJWKSet)
+	}
+
+	var (
+		body  []byte
+		large bool
+	)
+
+	// A body which ends after the context may have ended with the request.
+	if body, large, err = iox.ReadLimited(response.Body, maxSignedJWKSBytes); err == nil {
+		err = ctx.Err()
+	}
+
+	if err != nil {
+		return nil, time.Time{}, errTemporary("The signed JWK Set %q could not be read: %s.", location, quote(err))
+	}
+
+	if large {
+		return nil, time.Time{}, errMetadata(errors.New("the response body is too large"), "The signed JWK Set %q is larger than %d bytes.", location, maxSignedJWKSBytes)
+	}
+
+	if jwks, expires, err = federation.VerifySignedJWKS(string(body), chain.Subject, chain.Statements[0].JWKS, r.options(ctx)); err != nil {
+		return nil, time.Time{}, toRFC6749(err)
+	}
+
+	return jwks, expires, nil
+}

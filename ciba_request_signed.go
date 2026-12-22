@@ -22,12 +22,13 @@ import (
 )
 
 // decodeBackChannelSignedRequest decodes a signed authentication request and returns its parameters and its raw
-// 'request_context'.
+// 'request_context'. The resolved client is set when the keys of a client of OpenID Federation automatic registration
+// were resolved again: it is the client of the new registration, which the request was decoded for.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1.1
 //
 //nolint:gocyclo
-func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Client, form url.Values) (params url.Values, requestContext json.RawMessage, err error) {
+func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Client, form url.Values, resolved *Client) (params url.Values, requestContext json.RawMessage, err error) {
 	var alg string
 
 	if c, ok := client.(CIBAClient); ok {
@@ -68,7 +69,23 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The OAuth 2.0 Client does not have any JSON Web Keys to verify the signed authentication request.").WithDebugf("The client with id '%s' does not implement JSON Web Key retrieval.", client.GetID()))
 	}
 
-	token, err := f.Config.GetJWTStrategy(ctx).Decode(ctx, assertion, jwt.WithSigAlgorithm(jose.SignatureAlgorithm(alg)), jwt.WithClient(&cibaRequestJWTClient{BaseClient: keys, alg: alg}))
+	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+	token, used, replaced, err := decodeOpenIDFederationClientJWT(ctx, f.Config, client, func(client Client) (*jwt.Token, error) {
+		if current, ok := client.(jwt.BaseClient); ok {
+			keys = current
+		}
+
+		return f.Config.GetJWTStrategy(ctx).Decode(ctx, assertion, jwt.WithSigAlgorithm(jose.SignatureAlgorithm(alg)), jwt.WithClient(&cibaRequestJWTClient{BaseClient: keys, alg: alg}))
+	})
+
+	// The request is decoded from the start for the client of the new registration, whose metadata can differ. That
+	// client has the 'kid', so the entity is not resolved once more.
+	if replaced {
+		*resolved = used
+
+		return f.decodeBackChannelSignedRequest(ctx, used, form, resolved)
+	}
+
 	if err != nil {
 		// A transient failure to fetch the 'jwks_uri' of the client says nothing about the signed authentication
 		// request.
@@ -296,4 +313,8 @@ func (c *cibaRequestJWTClient) IsClientSigned() (is bool) {
 
 func (c *cibaRequestJWTClient) IsClientIDMetadataDocumentClient() (is bool) {
 	return jwt.IsClientIDMetadataDocumentClient(c.BaseClient)
+}
+
+func (c *cibaRequestJWTClient) GetOpenIDFederationRegistrationType() (registration string) {
+	return jwt.OpenIDFederationRegistrationType(c.BaseClient)
 }

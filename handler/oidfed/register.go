@@ -1,0 +1,331 @@
+// SPDX-FileCopyrightText: 2026 Authelia
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package oidfed
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/federation"
+	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/x/errorsx"
+)
+
+const storeAttempts = 4
+
+type admission struct {
+	keys             bool
+	chain            *federation.TrustChain
+	registrationType string
+	methods          []string
+	supplied         *federation.EntityStatement
+	lost             *[]error
+}
+
+func (r *Resolver) lose(ctx context.Context, a *admission, err error) {
+	if a.lost == nil {
+		r.report(ctx, err)
+
+		return
+	}
+
+	*a.lost = append(*a.lost, err)
+}
+
+func (r *Resolver) register(ctx context.Context, a *admission) (registration *oauth2.OpenIDFederationRegistration, err error) {
+	chain, registrationType := a.chain, a.registrationType
+
+	if chain == nil || len(chain.Statements) == 0 {
+		return nil, errServer("The registration has no Trust Chain.")
+	}
+
+	if registrationType != oauth2.OpenIDFederationRegistrationTypeAutomatic && registrationType != oauth2.OpenIDFederationRegistrationTypeExplicit {
+		return nil, errServer("The registration type %q is not known.", registrationType)
+	}
+
+	var (
+		metadata *entityMetadata
+		marks    []*federation.TrustMark
+		until    time.Time
+	)
+
+	if metadata, err = decodeMetadata(chain, registrationType, r.config.Scopes); err != nil {
+		return nil, err
+	}
+
+	if marks, until, err = r.validateTrustMarks(ctx, a); err != nil {
+		return nil, err
+	}
+
+	if r.config.Policy != nil {
+		if err = r.config.Policy(ctx, chain, marks); err != nil {
+			return nil, errHook(err, oauth2.ErrInvalidTrustChain, "The Federation Entity %q was refused by the policy", chain.Subject)
+		}
+	}
+
+	if err = r.resolveKeys(ctx, chain, metadata); err != nil {
+		return nil, err
+	}
+
+	if err = r.applyMetadataPolicy(ctx, chain.Subject, metadata.client, a.methods); err != nil {
+		return nil, err
+	}
+
+	now := r.now(ctx)
+
+	expires := chain.ExpiresAt
+
+	for _, bound := range []time.Time{now.Add(r.config.MaxLifespan), metadata.expires, until} {
+		if !bound.IsZero() && bound.Before(expires) {
+			expires = bound
+		}
+	}
+
+	if !now.Before(expires) {
+		return nil, errorsx.WithStack(oauth2.ErrInvalidTrustChain.WithHint(hintEntity).WithDebugf("The Trust Chain, the keys or the Trust Mark of the Federation Entity %q are expired.", chain.Subject))
+	}
+
+	return r.store(ctx, a, &oauth2.OpenIDFederationRegistration{
+		ID:               chain.Subject,
+		RegistrationType: registrationType,
+		TrustAnchor:      chain.TrustAnchor,
+		TrustChain:       chain.Raw(),
+		Metadata:         metadata.client,
+		Domain:           registrableDomain(chain.Subject),
+		IssuedAt:         time.Unix(chain.Statements[0].IssuedAt, 0).UTC(),
+		RegisteredAt:     now.UTC(),
+		ExpiresAt:        expires.UTC(),
+	})
+}
+
+func (r *Resolver) applyMetadataPolicy(ctx context.Context, id string, metadata *oauth2.ClientRegistrationMetadata, methods []string) (err error) {
+	if err = r.applyCeiling(ctx, metadata, methods); err != nil {
+		return err
+	}
+
+	if r.config.Filter != nil {
+		if err = r.config.Filter.FilterClientRegistrationMetadata(ctx, nil, metadata); err != nil {
+			return errHook(err, oauth2.ErrInvalidMetadata, "The metadata of the Federation Entity %q was refused by the filter", id)
+		}
+
+		if err = r.applyBounds(ctx, metadata); err != nil {
+			return err
+		}
+
+		if err = checkAuthMethods(metadata, methods); err != nil {
+			return err
+		}
+	}
+
+	for _, validator := range r.config.Validators {
+		if err = validator.ValidateClientRegistrationMetadata(ctx, nil, metadata); err != nil {
+			return errHook(err, oauth2.ErrInvalidMetadata, "The metadata of the Federation Entity %q was refused by a validator", id)
+		}
+	}
+
+	return nil
+}
+
+//nolint:gocyclo
+func (r *Resolver) validateTrustMarks(ctx context.Context, a *admission) (marks []*federation.TrustMark, until time.Time, err error) {
+	chain := a.chain
+
+	required := r.config.RequiredTrustMarks
+
+	if r.config.TrustMarks == nil || (len(required) == 0 && r.config.Policy == nil) {
+		return nil, time.Time{}, nil
+	}
+
+	entries, seen := make([]federation.TrustMarkEntry, 0, len(chain.Statements[0].TrustMarks)), map[string]struct{}{}
+
+	for _, entry := range chain.Statements[0].TrustMarks {
+		if _, ok := seen[entry.TrustMark]; ok {
+			continue
+		}
+
+		seen[entry.TrustMark] = struct{}{}
+
+		entries = append(entries, entry)
+	}
+
+	isRequired := func(entry federation.TrustMarkEntry) bool { return slices.Contains(required, entry.Type) }
+
+	slices.SortStableFunc(entries, func(a, b federation.TrustMarkEntry) int {
+		switch x, y := isRequired(a), isRequired(b); {
+		case x == y:
+			return 0
+		case x:
+			return -1
+		default:
+			return 1
+		}
+	})
+
+	var (
+		anchor    *federation.EntityStatement
+		transient error
+	)
+
+	for i, entry := range entries {
+		if i == r.config.MaxTrustMarks || (r.config.Policy == nil && (!isRequired(entry) || !until.IsZero())) {
+			break
+		}
+
+		if anchor == nil {
+			if anchor, err = r.trustAnchor(ctx, chain); err != nil {
+				return nil, time.Time{}, err
+			}
+		}
+
+		validator := *r.config.TrustMarks
+
+		validator.AcceptUnlistedTypes = validator.AcceptUnlistedTypes && !isRequired(entry)
+
+		mark, merr := validator.Validate(ctx, entry.TrustMark, chain.Subject, anchor, federation.WithTrustMarkClock(r.provided(ctx)))
+
+		switch {
+		case merr == nil:
+		case errors.Is(merr, federation.ErrInvalidTrustChain):
+			r.lose(ctx, a, errMark(chain.Subject, entry.Type, merr))
+
+			continue
+		case errors.Is(merr, federation.ErrTemporarilyUnavailable) && ctx.Err() == nil:
+			transient = merr
+
+			r.lose(ctx, a, errMark(chain.Subject, entry.Type, merr))
+
+			continue
+		default:
+			return nil, time.Time{}, refused(chain.Subject, merr)
+		}
+
+		marks = append(marks, mark)
+
+		// A Trust Mark which does not expire is only as good as the answer about its status.
+		//
+		// See: https://openid.net/specs/openid-federation-1_0.html#section-7.3
+		if slices.Contains(required, mark.Type) && (mark.ExpiresAt != 0 || validator.Status != nil) && mark.ValidUntil.After(until) {
+			until = mark.ValidUntil
+		}
+	}
+
+	if len(required) == 0 || !until.IsZero() {
+		return marks, until, nil
+	}
+
+	if transient != nil {
+		return nil, time.Time{}, errTemporary("A required Trust Mark of the Federation Entity %q could not be validated at this time: %s.", chain.Subject, quote(transient))
+	}
+
+	return nil, time.Time{}, errorsx.WithStack(oauth2.ErrInvalidTrustChain.WithHint(hintEntity).WithDebugf("The Federation Entity %q has no valid Trust Mark of a required type.", chain.Subject))
+}
+
+func errMark(id, markType string, err error) error {
+	return fmt.Errorf("oidfed: the Trust Mark of the type %q of the Federation Entity %q is not valid or could not be validated: %w", markType, id, &quotedError{cause: err})
+}
+
+func (r *Resolver) trustAnchor(ctx context.Context, chain *federation.TrustChain) (anchor *federation.EntityStatement, err error) {
+	if last := chain.Statements[len(chain.Statements)-1]; last.Issuer == chain.TrustAnchor && last.Subject == chain.TrustAnchor {
+		return last, nil
+	}
+
+	var own *federation.TrustChain
+
+	if own, err = r.config.Chains.Resolve(ctx, chain.TrustAnchor, federation.WithTrustAnchors(chain.TrustAnchor), federation.WithFreshStatements(), federation.WithClock(r.provided(ctx))); err != nil {
+		return nil, refused(chain.Subject, err)
+	}
+
+	return own.Statements[0], nil
+}
+
+func (r *Resolver) store(ctx context.Context, a *admission, registration *oauth2.OpenIDFederationRegistration) (stored *oauth2.OpenIDFederationRegistration, err error) {
+	select {
+	case r.stores <- struct{}{}:
+		defer func() { <-r.stores }()
+	case <-ctx.Done():
+		return nil, errTemporary("The registration of the Federation Entity %q was not stored in time.", registration.ID)
+	}
+
+	// Another instance may store a registration between the read and the write, for which both are done again.
+	for range storeAttempts {
+		if stored, err = r.replace(ctx, a, registration); !oauth2.IsOutermostError(err, oauth2.ErrSerializationFailure) {
+			return stored, err
+		}
+	}
+
+	return nil, errTemporaryCause(errChanged, "The registration of the Federation Entity %q was not stored as other requests stored one each time.", registration.ID)
+}
+
+func (r *Resolver) replace(ctx context.Context, a *admission, registration *oauth2.OpenIDFederationRegistration) (stored *oauth2.OpenIDFederationRegistration, err error) {
+	var current *oauth2.OpenIDFederationRegistration
+
+	if current, err = r.load(ctx, registration.ID); err != nil {
+		return nil, err
+	}
+
+	var kept bool
+
+	if kept, err = r.isKept(ctx, a, registration, current); err != nil {
+		return nil, err
+	} else if kept {
+		return current, nil
+	}
+
+	registration.Version = 0
+
+	if current != nil {
+		registration.Version = current.Version
+	} else if err = r.checkDomainLimit(ctx, registration.ID); err != nil {
+		return nil, err
+	}
+
+	if err = r.config.Storage.SetOpenIDFederationRegistration(ctx, registration); err != nil {
+		if oauth2.IsOutermostError(err, oauth2.ErrSerializationFailure) {
+			return nil, err
+		}
+
+		return nil, errStorage(ctx, err, registration.ID, "written")
+	}
+
+	return registration, nil
+}
+
+func (r *Resolver) isKept(ctx context.Context, a *admission, registration, current *oauth2.OpenIDFederationRegistration) (kept bool, err error) {
+	if current == nil || registration.RegistrationType != oauth2.OpenIDFederationRegistrationTypeAutomatic {
+		return false, nil
+	}
+
+	// A resolution for an unknown 'kid' which obtained what is stored writes nothing.
+	if a.keys && r.isSameKeys(ctx, registration, current) {
+		return true, nil
+	}
+
+	issued := registration.IssuedAt
+
+	// The statements of the superiors are as old as the Entity Configuration which came with them.
+	if a.supplied != nil {
+		issued = time.Unix(a.supplied.IssuedAt, 0)
+	}
+
+	older := compareIssued(issued, current) < 0
+
+	if (older && a.supplied == nil || current.RegistrationType != registration.RegistrationType) && r.isUsable(ctx, current, registration.ID) {
+		return true, nil
+	}
+
+	if a.supplied != nil && (older || !r.config.RequireTrustChain) {
+		return false, errTemporaryCause(errChanged, "The Federation Entity %q was registered by another request.", registration.ID)
+	}
+
+	return false, nil
+}
+
+func isPermittedResponseType(responseType string) (permitted bool) {
+	return isUsableResponseType(responseType, []string{consts.GrantTypeAuthorizationCode})
+}

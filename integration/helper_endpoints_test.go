@@ -135,12 +135,16 @@ func authCallbackHandler(t *testing.T) func(rw http.ResponseWriter, req *http.Re
 
 //nolint:unparam
 func tokenEndpointHandler(t *testing.T, provider oauth2.Provider) func(rw http.ResponseWriter, req *http.Request) {
+	return tokenEndpointSessionHandler(provider, func() oauth2.Session { return &hoauth2.JWTSession{} })
+}
+
+func tokenEndpointSessionHandler(provider oauth2.Provider, session func() oauth2.Session) func(rw http.ResponseWriter, req *http.Request) {
 	return func(rw http.ResponseWriter, req *http.Request) {
 		_ = req.ParseMultipartForm(1 << 20)
 
 		ctx := oauth2.NewContext()
 
-		requester, err := provider.NewAccessRequest(ctx, req, &hoauth2.JWTSession{})
+		requester, err := provider.NewAccessRequest(ctx, req, session())
 		if err != nil {
 			provider.WriteAccessError(req.Context(), rw, requester, err)
 			return

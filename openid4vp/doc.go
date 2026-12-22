@@ -72,6 +72,20 @@
 // securely (OpenID4VP 1.0 Section 5.9.3). The chain is leaf first and excludes the trust anchor (HAIP 1.0 Section 5);
 // the Verifier cannot know the Wallet's trust anchors, so it does not validate its own chain beyond the checks above.
 //
+// # OpenID Federation
+//
+// Config.AllowOpenIDFederation opts into the openid_federation Client Identifier Prefix (OpenID4VP 1.0 Section 5.9.3).
+// The ClientIdentity then carries the Verifier's Entity Identifier, a signing key with a kid, and optionally a Trust
+// Chain sent in the trust_chain header of the Request Object. The Wallet takes the Verifier metadata from the Trust
+// Chain and ignores client_metadata, so none is sent, and the response is encrypted to a static key of the published
+// jwks: the ClientIdentityProvider implements ResponseDecryptionKeyProvider, and the application publishes the
+// output of Config.VerifierMetadata under its Entity Type, such as federation.EntityTypeOpenIDCredentialVerifier, in
+// its Entity Configuration. A retired decryption key must outlive Config.TransactionLifespan.
+//
+// FederationAuthorityMatcher matches the openid_federation Trusted Authorities Query type (OpenID4VP 1.0 Section
+// 6.1.1.3) through a federation.ChainResolver. The Entity Type names of the OpenID Federation for Wallet Architectures
+// draft are not final, so the application names the ones it trusts.
+//
 // # Transport
 //
 // Serve every endpoint over TLS following BCP 195 (RFC 9325), with certificate validation on both sides (OpenID4VP 1.0

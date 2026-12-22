@@ -29,8 +29,11 @@ import (
 // HandleResponse receives the Authorization Response of a transaction at the Response URI, by POST of an
 // application/x-www-form-urlencoded body (OpenID4VP 1.0 Section 8.2). An encrypted response (OpenID4VP 1.0 Section
 // 8.3.1) is located by the kid of its JWE, which is the state of the transaction, and decrypted with the transaction's
-// key; an unencrypted response or Wallet error response (OpenID4VP 1.0 Section 8.5) is located by its state. The
-// response is validated when it arrives and its outcome stored with the same write that erases the decryption key.
+// key; an unencrypted response or Wallet error response (OpenID4VP 1.0 Section 8.5) is located by its state. When
+// Config.AllowOpenIDFederation is set, an encrypted response whose kid is no state is decrypted with the key of that
+// kid from the ResponseDecryptionKeyProvider and located by the state of its payload, and must answer a request with
+// PrefixOpenIDFederation (OpenID4VP 1.0 Section 5.9.3). The response is validated when it arrives and its outcome
+// stored with the same write that erases the decryption key.
 //
 // A transaction accepts one response, and only once its request was delivered. A refused response which located its
 // transaction is stored as the rejected outcome, so the transaction is consumed and Complete reports the rejection.
@@ -39,9 +42,10 @@ import (
 // response_code query parameter; the cross-device flow answers 200 with an empty object (OpenID4VP 1.0 Section 14.2).
 //
 // A refused response answers 400 with {"error":"invalid_request"}, another method 405, a body over
-// Config.MaxResponseBytes 413, another content type 415, and a storage or configuration failure 500 with an empty
-// body. No response echoes a request value. The returned error is the cause for the application to log and wraps
-// ErrResponse for a refused response; the text of a decryption failure is cut at 256 bytes.
+// Config.MaxResponseBytes 413, another content type 415, and a storage, configuration or ResponseDecryptionKeyProvider
+// failure 500 with an empty body. No response echoes a request value. The returned error is the cause for the
+// application to log and wraps ErrResponse for a refused response; the text of a decryption failure is cut at 256
+// bytes.
 func (v *Verifier) HandleResponse(w http.ResponseWriter, r *http.Request) (err error) {
 	w.Header().Set(headerCacheControl, valueNoStore)
 
@@ -106,14 +110,21 @@ func (v *Verifier) response(w http.ResponseWriter, r *http.Request) (answer *res
 	ctx := r.Context()
 	now := clock.GetClock(ctx, config.Clock).NowUTC()
 
-	var record *Transaction
+	var (
+		record    *Transaction
+		plaintext []byte
+	)
 
-	if record, status, err = v.respondingTransaction(ctx, form, now); err != nil {
+	if record, plaintext, status, err = v.respondingTransaction(ctx, &config, form, now); err != nil {
 		return nil, status, err
 	}
 
-	params, reason, err := responseParametersOf(record, form)
-	if err != nil {
+	params, reason, err := config.responseParametersOf(ctx, record, form, plaintext)
+
+	switch {
+	case errors.Is(err, errDecryptionKeyProvider):
+		return nil, http.StatusInternalServerError, err
+	case err != nil:
 		return v.reject(ctx, record, &Outcome{Rejected: reason.Error()}, err, now)
 	}
 
@@ -167,44 +178,81 @@ func readResponseForm(w http.ResponseWriter, r *http.Request, limit int64) (form
 }
 
 // respondingTransaction locates the transaction by the kid of an encrypted response or the state of an unencrypted
-// one, and refuses one which is expired, of FlowDCAPI, or does not await a response. OpenID4VP 1.0 Section 8.3 and
+// one, and refuses one which is expired, of FlowDCAPI, or does not await a response. An encrypted response whose kid
+// is no state is decrypted with a static key, and its plaintext returned. OpenID4VP 1.0 Section 5.9.3, Section 8.3 and
 // Section 14.3.2.
-func (v *Verifier) respondingTransaction(ctx context.Context, form url.Values, now time.Time) (record *Transaction, status int, err error) {
+func (v *Verifier) respondingTransaction(ctx context.Context, config *Config, form url.Values, now time.Time) (record *Transaction, plaintext []byte, status int, err error) {
 	var key string
 
 	if form.Has(parameterResponse) {
 		// OpenID4VP 1.0 Section 8.3.1.
 		if form.Has(parameterVPToken) || form.Has(parameterError) {
-			return nil, http.StatusBadRequest, fmt.Errorf("%w: an encrypted response carries other response parameters", errResponseMalformed)
+			return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: an encrypted response carries other response parameters", errResponseMalformed)
 		}
 
 		if key, err = protectedKeyID(form.Get(parameterResponse)); err != nil {
-			return nil, http.StatusBadRequest, err
+			return nil, nil, http.StatusBadRequest, err
 		}
 	} else if key = form.Get(parameterState); key == "" {
-		return nil, http.StatusBadRequest, fmt.Errorf("%w: the state is missing", errResponseMalformed)
+		return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: the state is missing", errResponseMalformed)
 	}
 
-	if record, err = v.Store.GetVPTransactionByState(ctx, key); err != nil {
-		if errors.Is(err, ErrTransactionNotFound) {
-			return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, err)
-		}
+	record, err = v.Store.GetVPTransactionByState(ctx, key)
 
-		return nil, http.StatusInternalServerError, err
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrTransactionNotFound) && form.Has(parameterResponse) && config.AllowOpenIDFederation:
+		if record, plaintext, status, err = v.staticKeyTransaction(ctx, config, form.Get(parameterResponse)); err != nil {
+			return nil, nil, status, err
+		}
+	case errors.Is(err, ErrTransactionNotFound):
+		return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, err)
+	default:
+		return nil, nil, http.StatusInternalServerError, err
 	}
 
 	// A Digital Credentials API response is returned through the browser, never to the Response URI. OpenID4VP 1.0
 	// Appendix A.4.
 	if record.Flow == FlowDCAPI || !now.Before(record.ExpiresAt) {
-		return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, ErrTransactionNotFound)
+		return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, ErrTransactionNotFound)
 	}
 
 	// The request must have been delivered, and one response is accepted. OpenID4VP 1.0 Section 5.10.
 	if record.Status != StatusRequested {
-		return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseStatus, ErrTransactionState)
+		return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseStatus, ErrTransactionState)
 	}
 
-	return record, http.StatusOK, nil
+	return record, plaintext, http.StatusOK, nil
+}
+
+func (v *Verifier) staticKeyTransaction(ctx context.Context, config *Config, token string) (record *Transaction, plaintext []byte, status int, err error) {
+	// OpenID4VP 1.0 Section 5.9.3: the kid names a static key and the state locates the transaction.
+	if plaintext, err = config.decryptStaticResponse(ctx, token); err != nil {
+		if errors.Is(err, errDecryptionKeyProvider) {
+			return nil, nil, http.StatusInternalServerError, err
+		}
+
+		return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, &truncatedError{err: err})
+	}
+
+	params, err := parsePayload(plaintext)
+	if err != nil {
+		return nil, nil, http.StatusBadRequest, err
+	}
+
+	if params.state == "" {
+		return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: the state is missing", errResponseMalformed)
+	}
+
+	if record, err = v.Store.GetVPTransactionByState(ctx, params.state); err != nil {
+		if errors.Is(err, ErrTransactionNotFound) {
+			return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, err)
+		}
+
+		return nil, nil, http.StatusInternalServerError, err
+	}
+
+	return record, plaintext, http.StatusOK, nil
 }
 
 // protectedKeyID reads the kid of the protected header of a compact JWE without trusting it beyond the lookup.
@@ -237,17 +285,24 @@ func protectedKeyID(token string) (kid string, err error) {
 }
 
 // responseParametersOf reads the response parameters for the transaction: decrypted from the JWE of an encrypted
-// response, else from the form. A failure returns the fixed reason to store and the cause.
-func responseParametersOf(record *Transaction, form url.Values) (params *responseParameters, reason, err error) {
+// response, unless plaintext already holds it, else from the form. A failure returns the fixed reason to store and the
+// cause.
+func (c *Config) responseParametersOf(ctx context.Context, record *Transaction, form url.Values, plaintext []byte) (params *responseParameters, reason, err error) {
 	if form.Has(parameterResponse) {
 		if record.ResponseMode != ResponseModeDirectPostJWT {
 			return nil, errResponseMode, errResponseMode
 		}
 
-		var plaintext []byte
-
-		if plaintext, err = decryptResponse(record, form.Get(parameterResponse)); err != nil {
-			return nil, errResponseDecryption, fmt.Errorf("%w: %w", errResponseDecryption, &truncatedError{err: err})
+		switch {
+		case plaintext != nil && !record.federated():
+			// OpenID4VP 1.0 Section 8.3: the response is encrypted to the key the request conveyed.
+			return nil, errResponseDecryption, fmt.Errorf("%w: a static key decrypted the response to a request with an ephemeral key", errResponseDecryption)
+		case plaintext == nil:
+			if plaintext, err = c.decryptTransactionResponse(ctx, record, form.Get(parameterResponse)); errors.Is(err, errDecryptionKeyProvider) {
+				return nil, errResponseDecryption, err
+			} else if err != nil {
+				return nil, errResponseDecryption, fmt.Errorf("%w: %w", errResponseDecryption, &truncatedError{err: err})
+			}
 		}
 
 		if params, err = parsePayload(plaintext); err != nil {
@@ -275,15 +330,54 @@ func responseParametersOf(record *Transaction, form url.Values) (params *respons
 	return params, nil, nil
 }
 
-// decryptResponse decrypts an encrypted response with the key of the transaction: an unsigned encrypted JWT whose alg
-// is ECDH-ES, the alg of the key, whose kid names the key and whose enc is one of the advertised values, without
-// compression, and whose payload is a JSON object. OpenID4VP 1.0 Section 8.3, HAIP 1.0 Section 5.
+func (c *Config) decryptTransactionResponse(ctx context.Context, record *Transaction, token string) (plaintext []byte, err error) {
+	if !record.federated() {
+		return decryptResponse(record, token)
+	}
+
+	return c.decryptStaticResponse(ctx, token)
+}
+
+func (c *Config) decryptStaticResponse(ctx context.Context, token string) (plaintext []byte, err error) {
+	provider, ok := c.Identity.(ResponseDecryptionKeyProvider)
+	if !ok {
+		return nil, errNoDecryptionKey
+	}
+
+	kid, err := protectedKeyID(token)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := provider.GetResponseDecryptionKey(ctx, kid)
+
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("%w: %w", errDecryptionKeyProvider, err)
+	case key == nil:
+		return nil, errNoDecryptionKey
+	case key.KeyID != kid || !key.Valid() || key.IsPublic():
+		return nil, errInvalidDecryptionKey
+	case (key.Use != "" && key.Use != keyUseEncryption) || (key.Algorithm != "" && key.Algorithm != keyAlgorithmECDH):
+		// OpenID4VP 1.0 Section 8.3: the JWE alg equals the alg of the key, and only ECDH-ES is accepted.
+		return nil, errDecryptionKeyUsage
+	}
+
+	return decryptWithKey(key, token)
+}
+
+// decryptResponse decrypts an encrypted response with the key of the transaction. OpenID4VP 1.0 Section 8.3.
 func decryptResponse(record *Transaction, token string) (plaintext []byte, err error) {
 	if record.DecryptionKey == nil {
 		return nil, fmt.Errorf("%w: the transaction has no decryption key", ErrTransactionState)
 	}
 
-	_, plaintext, err = jwt.DecryptCompactJSON(token, []jose.JSONWebKey{*record.DecryptionKey}, []jose.KeyAlgorithm{jose.ECDH_ES}, []jose.ContentEncryption{jose.A128GCM, jose.A256GCM})
+	return decryptWithKey(record.DecryptionKey, token)
+}
+
+func decryptWithKey(key *jose.JSONWebKey, token string) (plaintext []byte, err error) {
+	// OpenID4VP 1.0 Section 8.3, HAIP 1.0 Section 5.
+	_, plaintext, err = jwt.DecryptCompactJSON(token, []jose.JSONWebKey{*key}, []jose.KeyAlgorithm{jose.ECDH_ES}, []jose.ContentEncryption{jose.A128GCM, jose.A256GCM})
 
 	return plaintext, err
 }

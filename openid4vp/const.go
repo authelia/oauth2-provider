@@ -12,6 +12,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/clock"
 	"authelia.com/provider/oauth2/openid4vp/dcql"
 	"authelia.com/provider/oauth2/token/sdjwt"
 	"authelia.com/provider/oauth2/token/sdjwtvc"
@@ -30,6 +31,10 @@ const (
 	// PrefixRedirectURI identifies the Verifier by its Response URI. Requests with this prefix are never signed.
 	// OpenID4VP 1.0 Section 5.9.3.
 	PrefixRedirectURI ClientIDPrefix = "redirect_uri"
+
+	// PrefixOpenIDFederation identifies the Verifier by its OpenID Federation 1.0 Entity Identifier. The Wallet takes
+	// the Verifier metadata from the Trust Chain and ignores client_metadata. OpenID4VP 1.0 Section 5.9.3.
+	PrefixOpenIDFederation ClientIDPrefix = "openid_federation"
 )
 
 const (
@@ -150,6 +155,7 @@ const (
 	randomBytes           = 32
 	keyAlgorithmECDH      = "ECDH-ES"
 	keyUseEncryption      = "enc"
+	keyUseSignature       = "sig"
 	responseTypeVPToken   = "vp_token"
 	requestURIMethodPost  = "post"
 	maxRequestBodyBytes   = 65536
@@ -157,6 +163,7 @@ const (
 
 	parameterClientID         = "client_id"
 	parameterClientMetadata   = "client_metadata"
+	parameterJWKS             = "jwks"
 	parameterDCQLQuery        = "dcql_query"
 	parameterNonce            = "nonce"
 	parameterRequestURI       = "request_uri"
@@ -178,6 +185,13 @@ const (
 	schemeHTTPS          = "https"
 	portHTTPS            = "443"
 
+	// maxTrustChainIntermediates is the limit of the federation package on the Intermediate Entities of a Trust Chain.
+	maxTrustChainIntermediates = 10
+
+	// maxTrustChainStatements bounds a trust_chain header before parsing: the Entity Configuration of the subject, a
+	// Subordinate Statement by each Intermediate Entity and the Trust Anchor, and the Trust Anchor Entity Configuration.
+	maxTrustChainStatements = maxTrustChainIntermediates + 3
+
 	maxKeyIDBytes                  = 128
 	maxWalletErrorCodeBytes        = 64
 	maxWalletErrorDescriptionBytes = 512
@@ -190,6 +204,7 @@ const (
 	reasonUnknown     = "openid4vp presentation failed validation"
 
 	headerX5C          = "x5c"
+	headerTrustChain   = "trust_chain"
 	headerCacheControl = "Cache-Control"
 	headerContentType  = "Content-Type"
 	headerAllow        = "Allow"
@@ -299,5 +314,15 @@ var (
 	errResponseStored     = fmt.Errorf("%w: another response was stored first", ErrResponse)
 )
 
+var (
+	errNilKey                = errors.New("openid4vp key is nil")
+	errDecryptionKeyProvider = errors.New("openid4vp response decryption key provider failed")
+	errNoDecryptionKey       = errors.New("openid4vp response decryption key is unknown")
+	errInvalidDecryptionKey  = errors.New("openid4vp response decryption key is not a private key with the kid of the response")
+	errDecryptionKeyUsage    = errors.New("openid4vp response decryption key is not an ecdh-es encryption key")
+)
+
 // responseMembers are the response parameters of a decrypted payload, each allowed at most once. RFC 6749 Section 3.1.
 var responseMembers = []string{parameterVPToken, parameterState, parameterError, parameterErrorDescription}
+
+var _ clock.Clock = instant{}

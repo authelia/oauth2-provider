@@ -153,7 +153,8 @@ type CredentialIssuerConfig struct {
 	Encryption *CredentialEncryptionConfig
 
 	// SignedMetadata signs the Credential Issuer metadata served to a Wallet which prefers 'application/jwt'. Has no
-	// default; nil serves only JSON. Build it with NewCredentialIssuerMetadataSigner.
+	// default; nil serves only JSON. Build it with NewCredentialIssuerMetadataSigner, or with
+	// NewCredentialIssuerMetadataTrustChainSigner for OpenID Federation 1.0.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
 	SignedMetadata *CredentialIssuerMetadataSigner

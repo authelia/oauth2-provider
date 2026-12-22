@@ -5,7 +5,9 @@
 package openid4vp
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -79,24 +81,30 @@ func (c *Config) clientMetadata(record *Transaction, keys bool) (metadata json.R
 // requestParameters are the Authorization Request parameters of the transport of the record, with dcql_query and
 // client_metadata as JSON. The redirect flows add client_id, response_uri and state (OpenID4VP 1.0 Section 5.1 and
 // Section 5.2). FlowDCAPI sends no response_uri and no state, and adds client_id and expected_origins only to a signed
-// request (OpenID4VP 1.0 Appendix A.2 and Appendix A.3).
+// request (OpenID4VP 1.0 Appendix A.2 and Appendix A.3). No client_metadata is sent with PrefixOpenIDFederation, since
+// the Wallet ignores it (OpenID4VP 1.0 Section 5.9.3).
 func (c *Config) requestParameters(record *Transaction) (parameters map[string]any, err error) {
-	var query, metadata json.RawMessage
+	var query json.RawMessage
 
 	if query, err = json.Marshal(record.Query); err != nil {
 		return nil, err
 	}
 
-	if metadata, err = c.clientMetadata(record, true); err != nil {
-		return nil, err
+	parameters = map[string]any{
+		parameterResponseType: responseTypeVPToken,
+		parameterResponseMode: record.ResponseMode,
+		parameterNonce:        record.Nonce,
+		parameterDCQLQuery:    query,
 	}
 
-	parameters = map[string]any{
-		parameterResponseType:   responseTypeVPToken,
-		parameterResponseMode:   record.ResponseMode,
-		parameterNonce:          record.Nonce,
-		parameterDCQLQuery:      query,
-		parameterClientMetadata: metadata,
+	if !record.federated() {
+		var metadata json.RawMessage
+
+		if metadata, err = c.clientMetadata(record, true); err != nil {
+			return nil, err
+		}
+
+		parameters[parameterClientMetadata] = metadata
 	}
 
 	switch {
@@ -112,8 +120,9 @@ func (c *Config) requestParameters(record *Transaction) (parameters map[string]a
 	return parameters, nil
 }
 
-// requestClaims are the claims of the Request Object. No iss is sent (OpenID4VP 1.0 Section 5) and no redirect_uri
-// (OpenID4VP 1.0 Section 8.2).
+// requestClaims are the claims of the Request Object. No redirect_uri is sent (OpenID4VP 1.0 Section 8.2). No iss is
+// sent (OpenID4VP 1.0 Section 5), except with PrefixOpenIDFederation, whose Request Object has iss as the Entity
+// Identifier and a jti (OpenID4VP 1.0 Section 5.9.3, OpenID Federation 1.0 Section 12.1.1.1).
 func (c *Config) requestClaims(record *Transaction, walletNonce string, now time.Time) (claims jwt.MapClaims, err error) {
 	var parameters map[string]any
 
@@ -133,6 +142,17 @@ func (c *Config) requestClaims(record *Transaction, walletNonce string, now time
 	claims[jwt.ClaimIssuedAt] = now.Unix()
 	claims[jwt.ClaimExpirationTime] = record.ExpiresAt.Unix()
 
+	if record.federated() {
+		var jti string
+
+		if jti, err = randomValue(); err != nil {
+			return nil, err
+		}
+
+		claims[jwt.ClaimIssuer] = strings.TrimPrefix(record.ClientID, string(PrefixOpenIDFederation)+clientIDSeparator)
+		claims[jwt.ClaimJWTID] = jti
+	}
+
 	// OpenID4VP 1.0 Section 5.10.
 	if walletNonce != "" {
 		claims[parameterWalletNonce] = walletNonce
@@ -142,8 +162,8 @@ func (c *Config) requestClaims(record *Transaction, walletNonce string, now time
 }
 
 // authorizationURI is the link to the Wallet: the request_uri reference with client_metadata for a signed request
-// (HAIP 1.0 Section 5.1), otherwise every parameter by value with dcql_query and client_metadata as JSON strings
-// (OpenID4VP 1.0 Section 5.1).
+// (HAIP 1.0 Section 5.1), without it for PrefixOpenIDFederation (OpenID4VP 1.0 Section 5.9.3), otherwise every
+// parameter by value with dcql_query and client_metadata as JSON strings (OpenID4VP 1.0 Section 5.1).
 func (c *Config) authorizationURI(record *Transaction, signed bool) (uri string, err error) {
 	values := url.Values{}
 
@@ -158,17 +178,21 @@ func (c *Config) authorizationURI(record *Transaction, signed bool) (uri string,
 		requestURI.Path = strings.TrimSuffix(requestURI.Path, "/") + "/" + record.RequestHandle
 		requestURI.RawPath = ""
 
-		var metadata json.RawMessage
-
-		// The link conveys the capabilities only; the ephemeral key travels in the signed Request Object.
-		if metadata, err = c.clientMetadata(record, false); err != nil {
-			return "", err
-		}
-
 		// OpenID4VP 1.0 Section 5.1 and Section 5.10. With request_uri_method post the Verifier SHOULD add
 		// client_metadata when it has no other means to convey its capabilities. OpenID4VP 1.0 Section 5.1.
 		values.Set(parameterClientID, record.ClientID)
-		values.Set(parameterClientMetadata, string(metadata))
+
+		if !record.federated() {
+			var metadata json.RawMessage
+
+			// The link conveys the capabilities only; the ephemeral key travels in the signed Request Object.
+			if metadata, err = c.clientMetadata(record, false); err != nil {
+				return "", err
+			}
+
+			values.Set(parameterClientMetadata, string(metadata))
+		}
+
 		values.Set(parameterRequestURI, requestURI.String())
 		values.Set(parameterRequestURIMethod, requestURIMethodPost)
 	} else {
@@ -199,13 +223,20 @@ func (c *Config) authorizationURI(record *Transaction, signed bool) (uri string,
 	return c.WalletScheme + separator + values.Encode(), nil
 }
 
-// signRequestObject signs the Request Object with the leaf key, typ oauth-authz-req+jwt (OpenID4VP 1.0 Section 5) and
-// the chain in x5c (OpenID4VP 1.0 Section 5.9.3).
+// signRequestObject signs the Request Object with the identity key and typ oauth-authz-req+jwt (OpenID4VP 1.0 Section
+// 5). The certificate chain goes in x5c, and with PrefixOpenIDFederation the Trust Chain, when set, in trust_chain
+// next to the kid (OpenID4VP 1.0 Section 5.9.3, OpenID Federation 1.0 Section 4.3).
 func signRequestObject(ctx context.Context, identity *ClientIdentity, claims jwt.MapClaims) (token string, err error) {
 	headers := &jwt.Headers{Extra: map[string]any{
 		jwt.JSONWebTokenHeaderType: jwt.JSONWebTokenTypeJWTSecuredAuthorizationRequest,
-		headerX5C:                  encodeChain(identity.Chain),
 	}}
+
+	switch {
+	case identity.Prefix != PrefixOpenIDFederation:
+		headers.Extra[headerX5C] = encodeChain(identity.Chain)
+	case len(identity.TrustChain) != 0:
+		headers.Extra[headerTrustChain] = slices.Clone(identity.TrustChain)
+	}
 
 	if token, _, err = jwt.EncodeCompactSigned(ctx, claims, headers, identity.Key); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrRequestObject, err)
@@ -223,6 +254,88 @@ func encodeChain(chain []*x509.Certificate) []string {
 	}
 
 	return encoded
+}
+
+// VerifierMetadata returns the Verifier metadata to publish with PrefixOpenIDFederation, under the Entity Type the
+// application chooses in its Entity Configuration, since the Wallet takes the metadata from the Trust Chain and ignores
+// client_metadata: vp_formats_supported, encrypted_response_enc_values_supported and the public form of keys as jwks.
+// The keys are the Request Object signing key and the response encryption keys, each with a unique kid, a use of sig or
+// enc and an alg, which is ECDH-ES for an encryption key. An encryption key is an elliptic curve key with a kid of at
+// most 128 bytes, the longest which a response is accepted with. OpenID4VP 1.0 Section 5.9.3, Section 8.3 and Section
+// 11.1.
+func (c *Config) VerifierMetadata(keys *jose.JSONWebKeySet) (metadata map[string]any, err error) {
+	config := *c
+	config.applyDefaults()
+
+	value := &clientMetadata{
+		JWKS:                                &jose.JSONWebKeySet{},
+		EncryptedResponseEncValuesSupported: slices.Clone(responseEncryptionValues),
+		VPFormatsSupported: map[string]*formatMetadata{
+			dcql.FormatSDJWTVC: {SDJWTAlgValues: config.issuerAlgorithms(), KBJWTAlgValues: algorithmNames(config.KeyBindingAlgs)},
+		},
+	}
+
+	if keys != nil {
+		kids := make(map[string]struct{}, len(keys.Keys))
+
+		for _, key := range keys.Keys {
+			public, err := verifierMetadataKey(key, kids)
+			if err != nil {
+				return nil, err
+			}
+
+			value.JWKS.Keys = append(value.JWKS.Keys, public)
+		}
+	}
+
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+
+	if err = decoder.Decode(&metadata); err != nil {
+		return nil, err
+	}
+
+	return metadata, nil
+}
+
+func verifierMetadataKey(key jose.JSONWebKey, kids map[string]struct{}) (public jose.JSONWebKey, err error) {
+	public = key.Public()
+
+	if !public.Valid() || public.KeyID == "" {
+		return public, fmt.Errorf("%w: a verifier metadata key is not an asymmetric key with a key id", ErrInvalidConfig)
+	}
+
+	if _, ok := kids[public.KeyID]; ok {
+		return public, fmt.Errorf("%w: a verifier metadata key id is not unique", ErrInvalidConfig)
+	}
+
+	kids[public.KeyID] = struct{}{}
+
+	_, ec := public.Key.(*ecdsa.PublicKey)
+
+	// OpenID4VP 1.0 Section 8.3: the Wallet selects the key by kty, use and alg, and alg is required.
+	switch {
+	case public.Algorithm == "":
+		return public, fmt.Errorf("%w: a verifier metadata key has no alg", ErrInvalidConfig)
+	case public.Use == keyUseSignature:
+		return public, nil
+	case public.Use != keyUseEncryption:
+		return public, fmt.Errorf("%w: a verifier metadata key has no use of sig or enc", ErrInvalidConfig)
+	case !ec:
+		// RFC 7518 Section 4.6: ECDH-ES requires an elliptic curve key.
+		return public, fmt.Errorf("%w: a verifier metadata encryption key is not an elliptic curve key", ErrInvalidConfig)
+	case len(public.KeyID) > maxKeyIDBytes:
+		return public, fmt.Errorf("%w: a verifier metadata encryption key has a key id of more than %d bytes", ErrInvalidConfig, maxKeyIDBytes)
+	case public.Algorithm != keyAlgorithmECDH:
+		return public, fmt.Errorf("%w: a verifier metadata encryption key has an alg other than ECDH-ES", ErrInvalidConfig)
+	default:
+		return public, nil
+	}
 }
 
 func algorithmNames(algorithms []jose.SignatureAlgorithm) []string {

@@ -6,6 +6,7 @@ package openid4vci
 
 import (
 	"crypto/sha256"
+	"errors"
 	"time"
 
 	"authelia.com/provider/oauth2"
@@ -41,11 +42,19 @@ const (
 	keyAttestationClaimUserAuthentication = "user_authentication"
 	keyAttestationClaimCertification      = "certification"
 	keyAttestationClaimStatus             = "status"
+
+	federationHeaderTrustChain = "trust_chain"
+	federationParameterJWKS    = "jwks"
+
+	// federationIssuerChainRefreshMargin is how long before its expiry a kept Trust Chain is resolved again.
+	federationIssuerChainRefreshMargin = time.Minute
 )
 
-// credentialProofRefusedHeaders is the key proof headers refused because only 'jwk' identifies the holder key, also
-// with a key attestation (OpenID4VCI 1.0 Appendix D.1). 'trust_chain' is refused until OpenID Federation is supported.
-var credentialProofRefusedHeaders = []string{consts.JSONWebTokenHeaderKeyIdentifier, "x5c", "trust_chain"}
+// credentialProofRefusedHeaders is the key proof headers refused because the holder key is bound by 'jwk' only, also
+// with a key attestation, which carries its own 'trust_chain' (OpenID4VCI 1.0 Appendix D.1 and Appendix F.1).
+var credentialProofRefusedHeaders = []string{consts.JSONWebTokenHeaderKeyIdentifier, "x5c", federationHeaderTrustChain}
+
+var errFederationNoChainResolver = errors.New("the federation helper has no chain resolver")
 
 // errInvalidIssuerState is the error for an 'issuer_state' which is unknown, expired or used.
 //
@@ -71,4 +80,6 @@ var (
 	_ oauth2.TokenEndpointHandler                      = (*PreAuthorizedCodeHandler)(nil)
 	_ oauth2.AuthorizationDetailsTokenEndpointHandler  = (*PreAuthorizedCodeHandler)(nil)
 	_ oauth2.AuthorizationDetailsTypeValidatingHandler = (*PreAuthorizedCodeHandler)(nil)
+	_ oauth2.KeyAttestationKeyResolver                 = (*FederationKeyAttestationResolver)(nil)
+	_ oauth2.CredentialIssuerTrustChainProvider        = (*FederationIssuerTrustChain)(nil)
 )

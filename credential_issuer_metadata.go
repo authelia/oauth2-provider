@@ -5,6 +5,7 @@
 package oauth2
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -188,6 +189,29 @@ func (f *Fosite) NewCredentialIssuerMetadata(ctx context.Context) (metadata *Cre
 	return metadata, nil
 }
 
+// Parameters returns the metadata as the JSON object of its parameters, numbers as [json.Number]: the claims of the
+// signed metadata, and the openid_credential_issuer metadata a Credential Issuer publishes in its OpenID Federation 1.0
+// Entity Configuration. Errors wrap ErrServerError.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+// See: https://openid.net/specs/openid-federation-wallet-1_0.html#section-6.3.1
+func (m *CredentialIssuerMetadata) Parameters() (parameters map[string]any, err error) {
+	var data []byte
+
+	if data, err = json.Marshal(m); err != nil {
+		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The Credential Issuer metadata could not be marshaled."))
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	if err = decoder.Decode(&parameters); err != nil {
+		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The Credential Issuer metadata could not be decoded."))
+	}
+
+	return parameters, nil
+}
+
 // WriteCredentialIssuerMetadata writes the Credential Issuer metadata as a 200 response with 'Cache-Control: no-store'
 // and 'Vary: Accept', or a 500 without a body when it is nil or cannot be marshaled or signed. The response is the
 // metadata signed by CredentialIssuerConfig.SignedMetadata as 'application/jwt' when it is configured and the 'Accept'
@@ -214,7 +238,7 @@ func (f *Fosite) WriteCredentialIssuerMetadata(ctx context.Context, rw http.Resp
 	if signer := f.credentialIssuerMetadataSigner(ctx); signer != nil && r != nil && credentialIssuerMetadataPrefersJWT(r.Header.Values(consts.HeaderAccept)) {
 		var token string
 
-		token, err = signer.sign(GetClock(ctx, f.Config).NowUTC(), metadata)
+		token, err = signer.sign(ctx, GetClock(ctx, f.Config).NowUTC(), metadata)
 		body, contentType = []byte(token), consts.ContentTypeApplicationJWT
 	} else {
 		body, err = json.Marshal(metadata)

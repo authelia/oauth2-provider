@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/base64"
@@ -24,15 +23,18 @@ import (
 )
 
 // CredentialIssuerMetadataSigner signs the Credential Issuer metadata with a dedicated key, carrying its certificate
-// chain in the 'x5c' header. Build it with NewCredentialIssuerMetadataSigner.
+// chain in the 'x5c' header, or its 'kid' and OpenID Federation 1.0 Trust Chain in the 'kid' and 'trust_chain' headers.
+// Build it with NewCredentialIssuerMetadataSigner or NewCredentialIssuerMetadataTrustChainSigner.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
 // See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0.html#section-4.1
 type CredentialIssuerMetadataSigner struct {
-	key      any
-	alg      jose.SignatureAlgorithm
-	x5c      []string
-	lifespan time.Duration
+	key        any
+	alg        jose.SignatureAlgorithm
+	x5c        []string
+	kid        string
+	trustChain CredentialIssuerTrustChainProvider
+	lifespan   time.Duration
 
 	notBefore time.Time
 	notAfter  time.Time
@@ -91,27 +93,78 @@ func NewCredentialIssuerMetadataSigner(ctx context.Context, clock clock.Clock, k
 	return signer, nil
 }
 
+// CredentialIssuerTrustChainProvider supplies the OpenID Federation 1.0 Trust Chain of the Credential Issuer for the
+// 'trust_chain' header of the signed metadata: the Entity Statements from the Entity Configuration of the Credential
+// Issuer Identifier to a Trust Anchor, which publishes the signing key under kid, and the expiration time of the chain,
+// the earliest 'exp' Claim of its statements. It is asked each time the metadata is signed.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-4.3
+// See: https://openid.net/specs/openid-federation-1_0.html#section-10.4
+type CredentialIssuerTrustChainProvider interface {
+	GetCredentialIssuerTrustChain(ctx context.Context, credentialIssuer, kid string) (chain []string, expiresAt time.Time, err error)
+}
+
+// NewCredentialIssuerMetadataTrustChainSigner checks and returns a signer of the Credential Issuer metadata which
+// conveys its key with the 'kid' and 'trust_chain' headers in place of 'x5c', for a Wallet which establishes trust in
+// the Credential Issuer through OpenID Federation 1.0; HAIP 1.0 Section 4.1 requires 'x5c', so this is outside HAIP.
+// The key and alg are as for NewCredentialIssuerMetadataSigner, kid names the public key in the jwks the Credential
+// Issuer publishes in its federation metadata, and chains supplies the Trust Chain. A lifespan greater than 0 sets
+// 'exp' that long after 'iat' and must be at least one second. The 'exp' is never after the expiration time of the
+// Trust Chain, and is that time when the lifespan is 0. Errors wrap ErrServerError.
+//
+// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
+// See: https://openid.net/specs/openid-federation-1_0.html#section-4.3
+func NewCredentialIssuerMetadataTrustChainSigner(key any, alg jose.SignatureAlgorithm, kid string, chains CredentialIssuerTrustChainProvider, lifespan time.Duration) (signer *CredentialIssuerMetadataSigner, err error) {
+	if err = checkCredentialIssuerMetadataSigning(key, alg, lifespan); err != nil {
+		return nil, err
+	}
+
+	if kid == "" {
+		return nil, errorsx.WithStack(ErrServerError.WithDebug("The signed metadata key id is empty."))
+	}
+
+	if reflection.IsNil(chains) {
+		return nil, errorsx.WithStack(ErrServerError.WithDebug("The signed metadata trust chain provider is nil."))
+	}
+
+	signer = &CredentialIssuerMetadataSigner{key: key, alg: alg, kid: kid, trustChain: chains, lifespan: lifespan}
+
+	if _, err = signer.signPayload(credentialIssuerMetadataSignerProbe, nil); err != nil {
+		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The signed metadata key cannot sign with the algorithm '%s'.", alg))
+	}
+
+	return signer, nil
+}
+
 // checkCredentialIssuerMetadataSignerArguments checks the arguments of NewCredentialIssuerMetadataSigner which need no
 // certificate parsing.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
 func checkCredentialIssuerMetadataSignerArguments(clock clock.Clock, key any, alg jose.SignatureAlgorithm, chain []*x509.Certificate, lifespan time.Duration) (err error) {
-	// OpenID4VCI 1.0 Section 12.2.3.
-	switch alg {
-	case "", consts.JSONWebTokenAlgNone, jose.HS256, jose.HS384, jose.HS512:
-		return errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata algorithm '%s' is not a digital signature algorithm.", alg))
+	if err = checkCredentialIssuerMetadataSigning(key, alg, lifespan); err != nil {
+		return err
 	}
 
 	if reflection.IsNil(clock) {
 		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata clock is nil."))
 	}
 
-	if key == nil {
-		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata signing key is nil."))
-	}
-
 	if len(chain) == 0 {
 		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata certificate chain is empty."))
+	}
+
+	return nil
+}
+
+func checkCredentialIssuerMetadataSigning(key any, alg jose.SignatureAlgorithm, lifespan time.Duration) (err error) {
+	// OpenID4VCI 1.0 Section 12.2.3.
+	switch alg {
+	case "", consts.JSONWebTokenAlgNone, jose.HS256, jose.HS384, jose.HS512:
+		return errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata algorithm '%s' is not a digital signature algorithm.", alg))
+	}
+
+	if key == nil {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata signing key is nil."))
 	}
 
 	if lifespan < 0 {
@@ -126,10 +179,11 @@ func checkCredentialIssuerMetadataSignerArguments(clock clock.Clock, key any, al
 	return nil
 }
 
-// validateCredentialIssuerSignedMetadata refuses a signer not built with NewCredentialIssuerMetadataSigner.
+// validateCredentialIssuerSignedMetadata refuses a signer not built with NewCredentialIssuerMetadataSigner or
+// NewCredentialIssuerMetadataTrustChainSigner.
 func validateCredentialIssuerSignedMetadata(config *CredentialIssuerConfig) error {
-	if config.SignedMetadata != nil && (config.SignedMetadata.key == nil || len(config.SignedMetadata.x5c) == 0) {
-		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata signer must be built with NewCredentialIssuerMetadataSigner."))
+	if signer := config.SignedMetadata; signer != nil && (signer.key == nil || (len(signer.x5c) == 0 && signer.trustChain == nil)) {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata signer must be built with NewCredentialIssuerMetadataSigner or NewCredentialIssuerMetadataTrustChainSigner."))
 	}
 
 	return nil
@@ -154,7 +208,7 @@ func checkCredentialIssuerMetadataChain(chain []*x509.Certificate) error {
 // checkKey requires the key to sign with the algorithm and to match the leaf certificate, by signing a probe payload
 // and verifying it under the leaf public key. HAIP 1.0 Section 4.1.
 func (s *CredentialIssuerMetadataSigner) checkKey(leaf *x509.Certificate) error {
-	token, err := s.signPayload(credentialIssuerMetadataSignerProbe)
+	token, err := s.signPayload(credentialIssuerMetadataSignerProbe, nil)
 	if err != nil {
 		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The signed metadata key cannot sign with the algorithm '%s'.", s.alg))
 	}
@@ -172,28 +226,31 @@ func (s *CredentialIssuerMetadataSigner) checkKey(leaf *x509.Certificate) error 
 }
 
 // sign returns the signed metadata: every member as a top-level claim, 'iss' and 'sub' as the Credential Issuer
-// identifier, 'iat' as now, and 'exp' when the lifespan is greater than 0.
+// identifier, 'iat' as now, and 'exp' when the lifespan is greater than 0, capped at the expiration time of the Trust
+// Chain of the 'trust_chain' header.
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
-func (s *CredentialIssuerMetadataSigner) sign(now time.Time, metadata *CredentialIssuerMetadata) (token string, err error) {
+func (s *CredentialIssuerMetadataSigner) sign(ctx context.Context, now time.Time, metadata *CredentialIssuerMetadata) (token string, err error) {
 	// HAIP 1.0 Section 4.1.
-	if now.Before(s.notBefore) || now.After(s.notAfter) {
+	if len(s.x5c) != 0 && (now.Before(s.notBefore) || now.After(s.notAfter)) {
 		return "", errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata certificate chain is not valid at '%s'; it is valid from '%s' to '%s'.", now.Format(time.RFC3339), s.notBefore.Format(time.RFC3339), s.notAfter.Format(time.RFC3339)))
 	}
 
-	var data []byte
+	var expiresAt time.Time
 
-	if data, err = json.Marshal(metadata); err != nil {
-		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The Credential Issuer metadata could not be marshaled."))
+	if s.lifespan > 0 {
+		expiresAt = now.Add(s.lifespan)
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
+	trustChain, expiresAt, err := s.getTrustChain(ctx, now, metadata.CredentialIssuer, expiresAt)
+	if err != nil {
+		return "", err
+	}
 
 	var claims map[string]any
 
-	if err = decoder.Decode(&claims); err != nil {
-		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The Credential Issuer metadata could not be decoded."))
+	if claims, err = metadata.Parameters(); err != nil {
+		return "", err
 	}
 
 	if err = checkCredentialIssuerMetadataClaims(claims); err != nil {
@@ -204,24 +261,68 @@ func (s *CredentialIssuerMetadataSigner) sign(now time.Time, metadata *Credentia
 	claims[consts.ClaimSubject] = metadata.CredentialIssuer
 	claims[consts.ClaimIssuedAt] = now.Unix()
 
-	if s.lifespan > 0 {
-		claims[consts.ClaimExpirationTime] = now.Add(s.lifespan).Unix()
+	if !expiresAt.IsZero() {
+		claims[consts.ClaimExpirationTime] = expiresAt.Unix()
 	}
+
+	var data []byte
 
 	if data, err = json.Marshal(claims); err != nil {
 		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The signed metadata claims could not be marshaled."))
 	}
 
-	if token, err = s.signPayload(data); err != nil {
+	if token, err = s.signPayload(data, trustChain); err != nil {
 		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebug("The signed metadata could not be signed."))
 	}
 
 	return token, nil
 }
 
-// signPayload signs the payload with the 'typ' and 'x5c' headers. OpenID4VCI 1.0 Section 12.2.3, HAIP 1.0 Section 4.1.
-func (s *CredentialIssuerMetadataSigner) signPayload(payload []byte) (token string, err error) {
-	opts := (&jose.SignerOptions{}).WithType(CredentialIssuerMetadataJWTType).WithHeader(vciHeaderX5C, s.x5c)
+// getTrustChain returns the Trust Chain of the 'trust_chain' header, if any, and expiresAt capped at its expiration
+// time, which must be after now.
+func (s *CredentialIssuerMetadataSigner) getTrustChain(ctx context.Context, now time.Time, credentialIssuer string, expiresAt time.Time) (trustChain []string, capped time.Time, err error) {
+	if s.trustChain == nil {
+		return nil, expiresAt, nil
+	}
+
+	var chainExpiresAt time.Time
+
+	if trustChain, chainExpiresAt, err = s.trustChain.GetCredentialIssuerTrustChain(ctx, credentialIssuer, s.kid); err != nil {
+		return nil, time.Time{}, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The signed metadata trust chain could not be obtained: %s.", err))
+	}
+
+	if len(trustChain) == 0 {
+		return nil, time.Time{}, errorsx.WithStack(ErrServerError.WithDebug("The signed metadata trust chain is empty."))
+	}
+
+	// OpenID Federation 1.0 Section 10.4: the key in the chain is trusted only until the chain expires.
+	if expiresAt.IsZero() || chainExpiresAt.Before(expiresAt) {
+		expiresAt = chainExpiresAt
+	}
+
+	if !expiresAt.Truncate(time.Second).After(now) {
+		return nil, time.Time{}, errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata trust chain expires at '%s', which is not after '%s'.", chainExpiresAt.Format(time.RFC3339), now.Format(time.RFC3339)))
+	}
+
+	return trustChain, expiresAt, nil
+}
+
+// signPayload signs the payload with the 'typ' header, and the 'x5c' header or the 'kid' and 'trust_chain' headers.
+// OpenID4VCI 1.0 Section 12.2.3, HAIP 1.0 Section 4.1, OpenID Federation 1.0 Section 4.3.
+func (s *CredentialIssuerMetadataSigner) signPayload(payload []byte, trustChain []string) (token string, err error) {
+	opts := (&jose.SignerOptions{}).WithType(CredentialIssuerMetadataJWTType)
+
+	if len(s.x5c) != 0 {
+		opts = opts.WithHeader(vciHeaderX5C, s.x5c)
+	}
+
+	if s.kid != "" {
+		opts = opts.WithHeader(jose.HeaderKey(consts.JSONWebTokenHeaderKeyIdentifier), s.kid)
+	}
+
+	if len(trustChain) != 0 {
+		opts = opts.WithHeader(vciHeaderTrustChain, trustChain)
+	}
 
 	var signer jose.Signer
 

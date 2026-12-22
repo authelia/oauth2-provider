@@ -326,7 +326,7 @@ func TestSignedMetadataFailures(t *testing.T) {
 		err := ValidateCredentialIssuerConfig(testCredentialIssuer, config)
 
 		assert.ErrorIs(t, err, ErrServerError)
-		assert.Equal(t, "The signed metadata signer must be built with NewCredentialIssuerMetadataSigner.", ErrorToRFC6749Error(err).Debug())
+		assert.Equal(t, "The signed metadata signer must be built with NewCredentialIssuerMetadataSigner or NewCredentialIssuerMetadataTrustChainSigner.", ErrorToRFC6749Error(err).Debug())
 	})
 }
 

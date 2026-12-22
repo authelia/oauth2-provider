@@ -17,6 +17,10 @@ const (
 	// 6.1.1.1.
 	AuthorityTypeAKI = "aki"
 
+	// AuthorityTypeOpenIDFederation is the Trusted Authorities Query type of an OpenID Federation 1.0 Entity
+	// Identifier. OpenID4VP 1.0 Section 6.1.1.3.
+	AuthorityTypeOpenIDFederation = "openid_federation"
+
 	// MetaVCTValues is the SD-JWT VC parameter of the meta object of a Credential Query. OpenID4VP 1.0 Appendix B.3.5.
 	MetaVCTValues = "vct_values"
 )

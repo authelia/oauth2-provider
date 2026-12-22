@@ -14,6 +14,13 @@ var (
 )
 
 const (
+	testFederationAnchor         = "https://ta.example.com"
+	testFederationOtherAnchor    = "https://other-ta.example.com"
+	testFederationWalletProvider = "https://wallet-provider.example.com"
+	testFederationIssuer         = "https://credential-issuer.example.com"
+)
+
+const (
 	testTxCode                  = "123456"
 	testKeyAttestationStatusURI = "https://status.example.com/statuslists/1"
 	testPreAuthorizedGrantType  = "urn:ietf:params:oauth:grant-type:pre-authorized_code"

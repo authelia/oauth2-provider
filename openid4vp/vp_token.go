@@ -266,6 +266,8 @@ func (p *presentationValidator) view(ctx context.Context, query *dcql.Credential
 		Claims:       credential.Payload,
 		Certificates: chain,
 		HolderBound:  credential.HolderKey != nil,
+		Issuer:       credential.Issuer.ClaimedIssuer,
+		IssuerKey:    credential.Issuer.Key,
 	}
 
 	var match *dcql.Match

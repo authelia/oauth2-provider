@@ -6,6 +6,7 @@ package dcql
 
 import (
 	"context"
+	"crypto"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
@@ -29,6 +30,13 @@ type Credential struct {
 
 	// HolderBound reports whether the presentation carries a Cryptographic Holder Binding proof.
 	HolderBound bool
+
+	// Issuer is the iss claim of the credential, empty when it has none. No key mechanism authenticates it by itself.
+	// OpenID4VP 1.0 Section 14.4.
+	Issuer string
+
+	// IssuerKey is the public key which verified the Issuer-signed part of the credential.
+	IssuerKey crypto.PublicKey
 }
 
 // MatchOptions configures CredentialQuery.Match.

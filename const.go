@@ -776,6 +776,7 @@ const (
 	CredentialIssuerMetadataJWTType = "openidvci-issuer-metadata+jwt" //nolint:gosec // G101: a media type, not a credential.
 
 	vciHeaderX5C            = "x5c"
+	vciHeaderTrustChain     = "trust_chain"
 	vciMediaRangeAny        = "*/*"
 	vciMediaRangeAnyApp     = "application/*"
 	vciMediaParameterWeight = "q"

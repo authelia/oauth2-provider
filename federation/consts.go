@@ -118,6 +118,25 @@ const (
 	EntityTypeOAuthResource = "oauth_resource"
 )
 
+// The Entity Type Identifiers of the OpenID Federation for Wallet Architectures 1.0 draft, which is not final. No
+// role of this module uses them by default: the application names the Entity Types it trusts.
+const (
+	// EntityTypeOpenIDWalletProvider is the Entity Type Identifier of a Wallet Provider.
+	//
+	// See: https://openid.net/specs/openid-federation-wallet-1_0.html#section-6.1
+	EntityTypeOpenIDWalletProvider = "openid_wallet_provider"
+
+	// EntityTypeOpenIDCredentialIssuer is the Entity Type Identifier of an OpenID4VCI Credential Issuer.
+	//
+	// See: https://openid.net/specs/openid-federation-wallet-1_0.html#section-6.3
+	EntityTypeOpenIDCredentialIssuer = "openid_credential_issuer" //nolint:gosec // G101: an Entity Type Identifier, not a credential.
+
+	// EntityTypeOpenIDCredentialVerifier is the Entity Type Identifier of an OpenID4VP Verifier.
+	//
+	// See: https://openid.net/specs/openid-federation-wallet-1_0.html#section-6.4
+	EntityTypeOpenIDCredentialVerifier = "openid_credential_verifier" //nolint:gosec // G101: an Entity Type Identifier, not a credential.
+)
+
 // The values of the 'status' Claim of a Trust Mark status response.
 const (
 	// StatusActive is the status of a Trust Mark which is active.

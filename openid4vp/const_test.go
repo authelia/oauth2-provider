@@ -9,6 +9,14 @@ import (
 )
 
 const (
+	testFederationAnchor       = "https://ta.example.com"
+	testFederationOtherAnchor  = "https://other-ta.example.com"
+	testFederationIntermediate = "https://intermediate.example.com"
+	testFederationIssuer       = "https://issuer.example.com"
+	testFederationVerifier     = "https://verifier.example.com"
+)
+
+const (
 	testPIDType   = "urn:eudi:pid:1"
 	testStatusURI = "https://status.example.com/statuslists/1"
 )

@@ -59,7 +59,8 @@ type TransactionHandle struct {
 	TransactionID string
 
 	// AuthorizationURI is the link which carries the request to the Wallet: client_id, client_metadata, request_uri
-	// and request_uri_method post for a signed request, every parameter by value for an unsigned one.
+	// and request_uri_method post for a signed request, every parameter by value for an unsigned one. No
+	// client_metadata is sent with PrefixOpenIDFederation, whose Wallet ignores it (OpenID4VP 1.0 Section 5.9.3).
 	AuthorizationURI string
 
 	// ExpiresAt is when the transaction expires.
@@ -106,7 +107,8 @@ type Transaction struct {
 	Query *dcql.Query `json:"query"`
 
 	// DecryptionKey is the ephemeral private key of the response encryption; nil for ResponseModeDirectPost and
-	// ResponseModeDCAPI, and once a response is stored.
+	// ResponseModeDCAPI, for PrefixOpenIDFederation, whose response is decrypted with a key of the
+	// ResponseDecryptionKeyProvider, and once a response is stored.
 	DecryptionKey *jose.JSONWebKey `json:"decryption_key"`
 
 	// Status is the state of the transaction.
@@ -295,6 +297,10 @@ func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams
 		return nil, err
 	}
 
+	if err = config.validateResponseKeys(record); err != nil {
+		return nil, err
+	}
+
 	if !signed {
 		record.Status, record.RequestedAt = StatusRequested, now
 	}
@@ -313,7 +319,8 @@ func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams
 }
 
 // initializeRecord sets the random values of a new record, with a request handle when handle is set, its IDSignature,
-// and for an encrypted response mode the ephemeral key, and returns the transaction ID.
+// and for an encrypted response mode the ephemeral key unless the Client Identifier has PrefixOpenIDFederation, and
+// returns the transaction ID.
 func initializeRecord(record *Transaction, handle bool) (id string, err error) {
 	values := []*string{&id, &record.Nonce, &record.State}
 
@@ -329,8 +336,8 @@ func initializeRecord(record *Transaction, handle bool) (id string, err error) {
 
 	record.IDSignature = Signature(id)
 
-	// OpenID4VP 1.0 Section 5.1, Section 8.3 and Appendix A.2, HAIP 1.0 Section 5.
-	if record.encrypted() {
+	// OpenID4VP 1.0 Section 5.1, Section 5.9.3, Section 8.3 and Appendix A.2, HAIP 1.0 Section 5.
+	if record.encrypted() && !record.federated() {
 		var key *ecdsa.PrivateKey
 
 		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
@@ -346,6 +353,23 @@ func initializeRecord(record *Transaction, handle bool) (id string, err error) {
 // encrypted reports whether the response mode of the transaction is encrypted.
 func (t *Transaction) encrypted() bool {
 	return t.ResponseMode == ResponseModeDirectPostJWT || t.ResponseMode == ResponseModeDCAPIJWT
+}
+
+func (t *Transaction) federated() bool {
+	return strings.HasPrefix(t.ClientID, string(PrefixOpenIDFederation)+clientIDSeparator)
+}
+
+func (c *Config) validateResponseKeys(record *Transaction) (err error) {
+	// OpenID4VP 1.0 Section 5.9.3 and Section 8.3.
+	if !record.encrypted() || !record.federated() {
+		return nil
+	}
+
+	if _, ok := c.Identity.(ResponseDecryptionKeyProvider); !ok {
+		return fmt.Errorf("%w: the identity provider supplies no response decryption keys for the openid_federation client identifier prefix", ErrInvalidConfig)
+	}
+
+	return nil
 }
 
 func (c *Config) validateParams(params *TransactionParams) (validated *TransactionParams, err error) {
@@ -458,6 +482,10 @@ func (c *Config) clientID(ctx context.Context, now time.Time) (clientID string, 
 	case PrefixX509SANDNS:
 		if !c.AllowX509SANDNS {
 			return "", false, fmt.Errorf("%w: the x509_san_dns client identifier prefix is not allowed", ErrInvalidConfig)
+		}
+	case PrefixOpenIDFederation:
+		if !c.AllowOpenIDFederation {
+			return "", false, fmt.Errorf("%w: the openid_federation client identifier prefix is not allowed", ErrInvalidConfig)
 		}
 	}
 

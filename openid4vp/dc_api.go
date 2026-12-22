@@ -26,8 +26,9 @@ type DCAPIParams struct {
 	// Origin is the origin of the page which calls the Digital Credentials API, one of Config.Origins. Required.
 	Origin string
 
-	// Signed selects a signed request with the x509_hash Client Identifier and expected_origins, else the request is
-	// unsigned. OpenID4VP 1.0 Appendix A.3, HAIP 1.0 Section 5 and Section 5.2.
+	// Signed selects a signed request with the x509_hash Client Identifier, or the openid_federation one when
+	// Config.AllowOpenIDFederation is set, and expected_origins, else the request is unsigned. OpenID4VP 1.0 Appendix
+	// A.2 and A.3, HAIP 1.0 Section 5 and Section 5.2.
 	Signed bool
 
 	// ResponseMode is ResponseModeDCAPIJWT (default) or ResponseModeDCAPI, which requires
@@ -60,7 +61,8 @@ type DCAPIHandle struct {
 // Verifier's page passes to the Digital Credentials API. OpenID4VP 1.0 Appendix A, HAIP 1.0 Section 5.2.
 //
 // An unsigned request carries no client_id (OpenID4VP 1.0 Appendix A.2). A signed request uses the x509_hash Client
-// Identifier Prefix only (HAIP 1.0 Section 5) and names the transaction's Origin in expected_origins. Neither carries
+// Identifier Prefix (HAIP 1.0 Section 5), or the openid_federation one when Config.AllowOpenIDFederation is set
+// (OpenID4VP 1.0 Appendix A.2), and names the transaction's Origin in expected_origins. Neither carries
 // a state or a response_uri, since the response returns through the browser (OpenID4VP 1.0 Appendix A.2 and A.4).
 func (v *Verifier) NewDCAPITransaction(ctx context.Context, params *DCAPIParams) (handle *DCAPIHandle, err error) {
 	config := v.Config
@@ -109,6 +111,10 @@ func (v *Verifier) NewDCAPITransaction(ctx context.Context, params *DCAPIParams)
 	var id string
 
 	if id, err = initializeRecord(record, false); err != nil {
+		return nil, err
+	}
+
+	if err = config.validateResponseKeys(record); err != nil {
 		return nil, err
 	}
 
@@ -243,14 +249,18 @@ func (c *Config) validateDCAPIParams(params *DCAPIParams) (validated *DCAPIParam
 	return validated, nil
 }
 
-// dcAPIIdentity returns the identity of a signed request and its Client Identifier. HAIP 1.0 Section 5.
+// dcAPIIdentity returns the identity of a signed request and its Client Identifier. HAIP 1.0 Section 5, OpenID4VP 1.0
+// Appendix A.2.
 func (c *Config) dcAPIIdentity(ctx context.Context, now time.Time) (identity *ClientIdentity, clientID string, err error) {
 	if identity, err = c.identity(ctx); err != nil {
 		return nil, "", err
 	}
 
-	if identity.Prefix != PrefixX509Hash {
-		return nil, "", fmt.Errorf("%w: a signed digital credentials api request requires the x509_hash client identifier prefix", ErrInvalidParams)
+	switch {
+	case identity.Prefix == PrefixX509Hash:
+	case identity.Prefix == PrefixOpenIDFederation && c.AllowOpenIDFederation:
+	default:
+		return nil, "", fmt.Errorf("%w: a signed digital credentials api request requires the x509_hash client identifier prefix, or the openid_federation one when allowed", ErrInvalidParams)
 	}
 
 	if clientID, err = c.validatedClientID(identity, now); err != nil {
@@ -287,10 +297,17 @@ func (c *Config) dcAPIData(ctx context.Context, identity *ClientIdentity, record
 }
 
 // dcAPIOutcome reads and validates the data of a response. A refused response gives the rejected outcome and its
-// cause; only an invalid configuration or transaction gives an error.
+// cause; only an invalid configuration or transaction, or a failure of the ResponseDecryptionKeyProvider, gives an
+// error.
 func (v *Verifier) dcAPIOutcome(ctx context.Context, config *Config, record *Transaction, data []byte) (outcome *Outcome, cause, err error) {
-	params, reason, cause := dcAPIResponseParameters(record, data, config.MaxResponseBytes)
-	if reason != nil {
+	params, reason, cause := dcAPIResponseParameters(record, data, config.MaxResponseBytes, func(token string) ([]byte, error) {
+		return config.decryptTransactionResponse(ctx, record, token)
+	})
+
+	switch {
+	case errors.Is(cause, errDecryptionKeyProvider):
+		return nil, nil, cause
+	case reason != nil:
 		return &Outcome{Rejected: reason.Error()}, cause, nil
 	}
 
@@ -309,9 +326,9 @@ func (v *Verifier) dcAPIOutcome(ctx context.Context, config *Config, record *Tra
 	return outcome, nil, nil
 }
 
-// dcAPIResponseParameters reads the response parameters of data, decrypting the response member, and returns the fixed
-// reason of a refusal and its cause. OpenID4VP 1.0 Section 8.3, Section 8.5 and Appendix A.4.
-func dcAPIResponseParameters(record *Transaction, data []byte, limit int64) (params *responseParameters, reason, cause error) {
+// dcAPIResponseParameters reads the response parameters of data, decrypting the response member with decrypt, and
+// returns the fixed reason of a refusal and its cause. OpenID4VP 1.0 Section 8.3, Section 8.5 and Appendix A.4.
+func dcAPIResponseParameters(record *Transaction, data []byte, limit int64, decrypt func(token string) ([]byte, error)) (params *responseParameters, reason, cause error) {
 	if int64(len(data)) > limit {
 		return nil, errResponseMalformed, fmt.Errorf("%w: the data is too large", errResponseMalformed)
 	}
@@ -341,8 +358,10 @@ func dcAPIResponseParameters(record *Transaction, data []byte, limit int64) (par
 			return nil, errResponseMalformed, fmt.Errorf("%w: the response is not a string", errResponseMalformed)
 		}
 
-		plaintext, err := decryptResponse(record, token)
-		if err != nil {
+		plaintext, err := decrypt(token)
+		if errors.Is(err, errDecryptionKeyProvider) {
+			return nil, errResponseDecryption, err
+		} else if err != nil {
 			return nil, errResponseDecryption, fmt.Errorf("%w: %w", errResponseDecryption, &truncatedError{err: err})
 		}
 

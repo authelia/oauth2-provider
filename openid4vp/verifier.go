@@ -69,8 +69,9 @@ type Config struct {
 	// Credential is the SD-JWT VC verification policy; the zero value is HAIP.
 	Credential sdjwtvc.Policy
 
-	// Authorities matches trusted_authorities types other than aki. A credential whose query names a type without a
-	// matcher is discarded. OpenID4VP 1.0 Section 6.1.1.
+	// Authorities matches trusted_authorities types other than aki, such as FederationAuthorityMatcher for
+	// openid_federation. A credential whose query names a type without a matcher is discarded. OpenID4VP 1.0 Section
+	// 6.1.1.
 	Authorities map[string]dcql.AuthorityMatcher
 
 	// Types decides type matches beyond vct and aka_vcts. Optional. OpenID4VP 1.0 Appendix B.3.5.
@@ -130,6 +131,12 @@ type Config struct {
 
 	// AllowX509SANDNS permits the x509_san_dns Client Identifier Prefix. Outside HAIP 1.0 Section 5.
 	AllowX509SANDNS bool
+
+	// AllowOpenIDFederation permits the openid_federation Client Identifier Prefix, for the redirect flows and for a
+	// signed Digital Credentials API request. An encrypted response then requires Identity to implement
+	// ResponseDecryptionKeyProvider, and the application publishes the Verifier metadata, see VerifierMetadata, in its
+	// Entity Configuration. Outside HAIP 1.0 Section 5. OpenID4VP 1.0 Section 5.9.3.
+	AllowOpenIDFederation bool
 
 	// AllowCrossDevice permits FlowCrossDevice, whose response is not bound to the End-User's browser session.
 	// OpenID4VP 1.0 Section 14.2.

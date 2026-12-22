@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // StatementSigning is what SignEntityStatement signs with an Entity Statement and which is not a field of it.
@@ -54,8 +55,12 @@ type StatementSigning struct {
 // signed. Options.CriticalClaims are the Claims of 'crit' which are understood, and a statement larger than
 // Options.MaxStatementBytes permits is refused. An Extra Claim which the specification defines, a statement which is
 // signed with a key which is not one of the public keys of the Signer, and an Entity Configuration or explicit
-// registration request which is signed with a key which is not in its own 'jwks' are refused. No statement of a
-// header parameter is parsed. The statement is not changed. Every error is an ErrServerError.
+// registration request which is signed with a key which is not in its own 'jwks' are refused. A 'jwks' Claim which
+// has a key of any type with a member of a private or symmetric key, which are 'd', 'p', 'q', 'dp', 'dq', 'qi',
+// 'oth', 'k' and 'priv', is refused, as is one with keys which are usable of which none verifies a signature: a key
+// verifies a signature unless it has a 'use' which is not 'sig', 'key_ops' without 'verify' or an 'alg' which is
+// 'none', an HMAC algorithm or an encryption algorithm. No statement of a header parameter is parsed. The statement is
+// not changed. Every error is an ErrServerError.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-3
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.1
@@ -158,5 +163,76 @@ func (s *EntityStatement) unsigned(kind StatementKind, parts *StatementSigning, 
 		return nil, nil, err
 	}
 
+	if err = p.statement.signedKeys(); err != nil {
+		return nil, nil, err
+	}
+
 	return claims, header, nil
 }
+
+func (s *EntityStatement) signedKeys() (err error) {
+	raw, ok := s.raw[claimJWKS]
+	if !ok {
+		return nil
+	}
+
+	var entries []json.RawMessage
+
+	if entries, err = jwkSetEntries(raw); err != nil {
+		return err
+	}
+
+	verifies := false
+
+	for i, entry := range entries {
+		var members map[string]json.RawMessage
+
+		if members, err = decodeObject(entry); err != nil {
+			return fmt.Errorf("the key at index %d of the Claim '%s' is not a JSON object: %w", i, claimJWKS, err)
+		}
+
+		for _, name := range jwkPrivateMembers {
+			if _, ok = members[name]; ok {
+				return fmt.Errorf("the key at index %d of the Claim '%s' has the member '%s' of a private or symmetric key", i, claimJWKS, name)
+			}
+		}
+
+		kid, _ := decodeString(members[jwkKeyID])
+
+		verifies = verifies || (len(s.JWKS.Key(kid)) != 0 && keyVerifies(members))
+	}
+
+	if !verifies && len(s.JWKS.Keys) != 0 {
+		return fmt.Errorf("the Claim '%s' has no key which is usable and verifies a signature", claimJWKS)
+	}
+
+	return nil
+}
+
+func keyVerifies(members map[string]json.RawMessage) (verifies bool) {
+	if raw, ok := members[jwkUse]; ok {
+		if use, err := decodeString(raw); err != nil || use != jwkUseSignature {
+			return false
+		}
+	}
+
+	if raw, ok := members[jwkKeyOperations]; ok {
+		if operations, err := decodeStrings(raw); err != nil || !slices.Contains(operations, jwkOperationVerify) {
+			return false
+		}
+	}
+
+	if raw, ok := members[jwkAlgorithm]; ok {
+		alg, err := decodeString(raw)
+
+		if err != nil || alg == algorithmNone || strings.HasPrefix(alg, algorithmPrefixSymmetric) {
+			return false
+		}
+
+		return !slices.ContainsFunc(encryptionAlgorithmPrefixes, func(prefix string) bool { return strings.HasPrefix(alg, prefix) })
+	}
+
+	return true
+}
+
+const algorithmPrefixSymmetric = "HS"

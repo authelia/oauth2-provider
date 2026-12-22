@@ -523,6 +523,118 @@ func TestSignEntityStatementSize(t *testing.T) {
 	assert.Equal(t, statement.Metadata, parsed.Metadata)
 }
 
+func TestSignEntityStatementKeys(t *testing.T) {
+	s := testNewSimple(t)
+
+	public, err := json.Marshal(s.rp.TrustAnchor().Keys.Keys[0])
+	require.NoError(t, err)
+
+	key := func(change func(members map[string]any)) (data string) {
+		members := map[string]any{}
+
+		require.NoError(t, json.Unmarshal(public, &members))
+
+		change(members)
+
+		changed, err := json.Marshal(members)
+		require.NoError(t, err)
+
+		return string(changed)
+	}
+
+	plain := string(public)
+
+	set := func(keys ...string) *federation.StatementSigning {
+		return &federation.StatementSigning{JWKS: json.RawMessage(`{"keys":[` + strings.Join(keys, ",") + `]}`)}
+	}
+
+	with := func(name string, value any) string {
+		return key(func(members map[string]any) { members[name] = value })
+	}
+
+	other := func(change func(members map[string]any)) string {
+		return key(func(members map[string]any) {
+			members["kid"] = "other"
+
+			change(members)
+		})
+	}
+
+	testCases := []struct {
+		name  string
+		parts *federation.StatementSigning
+		text  string
+	}{
+		{"ShouldSignAKeyWithoutAUse", set(plain), ""},
+		{"ShouldSignASignatureKey", set(with("use", "sig")), ""},
+		{"ShouldSignAKeyWhichVerifies", set(with("key_ops", []string{"verify"})), ""},
+		{"ShouldSignAKeyWithASignatureAlgorithm", set(with("alg", "EdDSA")), ""},
+		{"ShouldSignAKeyWithAFullySpecifiedSignatureAlgorithm", set(with("alg", "Ed25519")), ""},
+		{"ShouldSignAnEncryptionKeyBesideASignatureKey", set(other(func(m map[string]any) { m["use"] = "enc" }), with("use", "sig")), ""},
+		{"ShouldSignAKeyOfAnUnknownTypeBesideAKey", set(`{"kty":"FUTURE","kid":"future","pub":"AAAA"}`, plain), ""},
+		{"ShouldRefuseAnEncryptionKeyOnly", set(with("use", "enc")), "verifies a signature"},
+		{"ShouldRefuseAKeyWithAnotherUseOnly", set(with("use", "other")), "verifies a signature"},
+		{"ShouldRefuseAKeyWhichOnlyEncrypts", set(with("key_ops", []string{"encrypt"})), "verifies a signature"},
+		{"ShouldRefuseAKeyWhichOnlySigns", set(with("key_ops", []string{"sign"})), "verifies a signature"},
+		{"ShouldRefuseAKeyWithTheAlgorithmNoneOnly", set(with("alg", "none")), "verifies a signature"},
+		{"ShouldRefuseAKeyWithASymmetricAlgorithmOnly", set(with("alg", "HS256")), "verifies a signature"},
+		{"ShouldRefuseAKeyWithAnEncryptionAlgorithmOnly", set(with("alg", "ECDH-ES")), "verifies a signature"},
+		{"ShouldRefuseAKeyWhichVerifiesAndExpiredBesideAnEncryptionKey", set(other(func(m map[string]any) { m["exp"] = 1 }), with("use", "enc")), "verifies a signature"},
+		{"ShouldRefuseAKeyWhichVerifiesOfAnUnknownTypeBesideAnEncryptionKey", set(`{"kty":"FUTURE","kid":"future","use":"sig"}`, with("use", "enc")), "verifies a signature"},
+		{"ShouldRefuseAPrivateMemberOfAKeyOfAnUnknownType", set(`{"kty":"FUTURE","kid":"future","d":"AAAA"}`, plain), "private"},
+		{"ShouldRefuseASymmetricMemberOfAKeyOfAnUnknownType", set(`{"kty":"FUTURE","kid":"future","k":"AAAA"}`, plain), "private"},
+		{"ShouldRefuseAPrivateMemberOfAKeyWithoutAType", set(`{"kid":"future","priv":"AAAA"}`, plain), "private"},
+		{"ShouldRefuseAPrivateMemberOfAKeyWhichExpired", set(other(func(m map[string]any) { m["exp"], m["qi"] = 1, "AAAA" }), plain), "private"},
+		{"ShouldRefuseAPrivateMemberOfAKeyWhichIsRevoked", set(other(func(m map[string]any) { m["revoked"], m["oth"] = map[string]any{"revoked_at": 1}, []any{} }), plain), "private"},
+	}
+
+	for _, member := range []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"} {
+		t.Run("ShouldRefuseTheMember_"+member, func(t *testing.T) {
+			statement := testStatement(s.f, s.rp, testLeafID)
+
+			statement.Issuer, statement.JWKS = testIntermediateID, nil
+
+			_, err := federation.SignEntityStatement(t.Context(), s.im.Signer(), statement, federation.KindEntityStatement, set(`{"kty":"FUTURE","kid":"future","`+member+`":"AAAA"}`, plain), s.f.Options())
+
+			assert.ErrorIs(t, err, federation.ErrServerError)
+			assert.ErrorContains(t, err, "'"+member+"' of a private or symmetric key")
+		})
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			statement := testStatement(s.f, s.rp, testLeafID)
+
+			statement.Issuer, statement.JWKS = testIntermediateID, nil
+
+			compact, err := federation.SignEntityStatement(t.Context(), s.im.Signer(), statement, federation.KindEntityStatement, tc.parts, s.f.Options())
+
+			if tc.text == "" {
+				require.NoError(t, err)
+
+				_, err = federation.ParseEntityStatement(compact, federation.KindEntityStatement, s.f.Options())
+				require.NoError(t, err)
+
+				return
+			}
+
+			assert.Empty(t, compact)
+			assert.ErrorIs(t, err, federation.ErrServerError)
+			assert.ErrorContains(t, err, tc.text)
+		})
+	}
+
+	// Section 3.1.1: what another Entity signed is parsed as before.
+	for _, parts := range []*federation.StatementSigning{set(`{"kty":"FUTURE","kid":"future","d":"AAAA"}`, plain), set(with("use", "enc"))} {
+		claims := map[string]any{"iss": testIntermediateID, "sub": testLeafID, "iat": s.f.Now().Unix(), "exp": s.f.Now().Add(time.Hour).Unix(), "jwks": parts.JWKS}
+
+		compact := testSignTyped(t, s.im, federation.TypeEntityStatement, claims)
+
+		_, err = federation.ParseEntityStatement(compact, federation.KindEntityStatement, s.f.Options())
+		assert.NoError(t, err)
+	}
+}
+
 func TestParseRegistrationResponseKeys(t *testing.T) {
 	s := testNewSimple(t)
 

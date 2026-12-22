@@ -58,7 +58,9 @@ type Options struct {
 	PolicyOperators []PolicyOperator
 
 	// TrustMarkTypes are the values of the 'typ' header parameter which are accepted for a Trust Mark type identifier
-	// in addition to 'trust-mark+jwt'.
+	// in addition to 'trust-mark+jwt'. Each is a media type name which ends in '+jwt', with or without a top-level
+	// type, each name of at most 127 of the characters of a restricted name of RFC 6838, and is not the 'typ' of
+	// another JWT of this package: another value is an ErrServerError of every function which parses a Trust Mark.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-7
 	TrustMarkTypes map[string][]string
@@ -113,6 +115,15 @@ func (o *Options) statementLimit(kind StatementKind) (limit int64) {
 	}
 
 	return limit
+}
+
+// SignatureAlgorithms returns the values of the 'alg' header parameter which a function that takes the Options
+// accepts: those of Algorithms which are a digital signature, each once and in their order, and the default values
+// for Options which are nil or have none. It returns none for Options which every such function refuses.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8.1
+func (o *Options) SignatureAlgorithms() (algorithms []jose.SignatureAlgorithm) {
+	return o.algorithms()
 }
 
 func (o *Options) algorithms() (algorithms []jose.SignatureAlgorithm) {

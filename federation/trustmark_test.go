@@ -1412,6 +1412,53 @@ func TestValidateStatus(t *testing.T) {
 		assert.Equal(t, 0, status.calls)
 	})
 
+	t.Run("ShouldAskForTheStatusOfATrustMarkWhichExpiresWithAlwaysCheckStatus", func(t *testing.T) {
+		expiring := m.mark(t, m.tmi, testLeafID, testMarkListed)
+
+		for _, tc := range []struct {
+			name   string
+			status string
+			fail   error
+			err    *federation.Error
+		}{
+			{name: "ShouldAcceptStatusActive", status: federation.StatusActive},
+			{name: "ShouldRefuseStatusRevoked", status: federation.StatusRevoked, err: federation.ErrInvalidTrustChain},
+			{name: "ShouldRefuseTrustMarkWhichTheIssuerDoesNotKnow", fail: federation.ErrNotFound, err: federation.ErrInvalidTrustChain},
+			{name: "ShouldReturnTemporarilyUnavailableWhenTheStatusIsNotObtained", fail: errors.New("the connection was refused"), err: federation.ErrTemporarilyUnavailable},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				status := &testStatus{status: tc.status, err: tc.fail}
+
+				validator := &federation.TrustMarkValidator{Chains: m.validator.Chains, Status: status, Options: m.f.Options(), AlwaysCheckStatus: true}
+
+				mark, err := validator.Validate(t.Context(), expiring, testLeafID, m.anchor(t))
+
+				require.Equal(t, 1, status.calls)
+				assert.Equal(t, expiring, status.mark)
+
+				if tc.err != nil {
+					testAssertError(t, err, tc.err)
+					assert.NotContains(t, err.Error(), "does not expire")
+					assert.Nil(t, mark)
+
+					return
+				}
+
+				require.NoError(t, err)
+
+				assert.NotZero(t, mark.ExpiresAt)
+			})
+		}
+	})
+
+	t.Run("ShouldNotAskForAStatusWithAlwaysCheckStatusAndNoStatusClient", func(t *testing.T) {
+		validator := &federation.TrustMarkValidator{Chains: m.validator.Chains, Options: m.f.Options(), AlwaysCheckStatus: true}
+
+		_, err := validator.Validate(t.Context(), m.mark(t, m.tmi, testLeafID, testMarkListed), testLeafID, m.anchor(t))
+
+		assert.NoError(t, err)
+	})
+
 	t.Run("ShouldNotAskForTheStatusOfATrustMarkWhichIsRefused", func(t *testing.T) {
 		status := &testStatus{status: federation.StatusActive}
 

@@ -131,8 +131,11 @@ func TestOpenIDFederationRegistrationJSON(t *testing.T) {
 				},
 				Domain:       "rp.example",
 				IssuedAt:     time.Date(2026, 12, 13, 1, 2, 3, 0, time.UTC),
+				RequestedAt:  time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC),
 				RegisteredAt: time.Date(2026, 12, 13, 1, 2, 4, 123456789, time.UTC),
 				ExpiresAt:    time.Date(2026, 12, 14, 1, 2, 3, 0, time.UTC),
+
+				ClientSecretDigest: "digest",
 			},
 		},
 		{
@@ -162,7 +165,9 @@ func TestOpenIDFederationRegistrationJSON(t *testing.T) {
 			assert.Equal(t, tc.have.TrustChain, actual.TrustChain)
 			assert.Equal(t, tc.have.Metadata, actual.Metadata)
 			assert.Equal(t, tc.have.Domain, actual.Domain)
+			assert.Equal(t, tc.have.ClientSecretDigest, actual.ClientSecretDigest)
 			assert.True(t, tc.have.IssuedAt.Equal(actual.IssuedAt))
+			assert.True(t, tc.have.RequestedAt.Equal(actual.RequestedAt))
 			assert.True(t, tc.have.RegisteredAt.Equal(actual.RegisteredAt))
 			assert.True(t, tc.have.ExpiresAt.Equal(actual.ExpiresAt))
 			assert.Equal(t, tc.have.IssuedAt.IsZero(), actual.IssuedAt.IsZero())
@@ -190,7 +195,7 @@ func TestOpenIDFederationRegistrationJSON(t *testing.T) {
 			names = append(names, name)
 		}
 
-		assert.ElementsMatch(t, []string{"id", "registration_type", "trust_anchor", "trust_chain", "metadata", "domain", "issued_at", "registered_at", "expires_at", "version"}, names)
+		assert.ElementsMatch(t, []string{"id", "registration_type", "trust_anchor", "trust_chain", "metadata", "domain", "issued_at", "requested_at", "registered_at", "expires_at", "version", "client_secret_digest"}, names)
 	})
 }
 

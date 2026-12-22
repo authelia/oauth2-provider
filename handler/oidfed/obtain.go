@@ -6,6 +6,7 @@ package oidfed
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/federation"
+	"authelia.com/provider/oauth2/internal/consts"
 )
 
 // obtain returns the Trust Chain of the registration. The time of the Entity Configuration of the request is returned
@@ -204,17 +206,67 @@ func (r *Resolver) hasDocument(ctx context.Context, id string) (applies bool) {
 	return !complete
 }
 
+// storedKeys returns the keys of the statement which registered the entity which have not expired, until 24 hours after
+// the registration expired, also when the storage still has it after that. A key without an 'exp' which the entity has
+// replaced since is returned until then, as nothing which is stored tells that it was.
 func (r *Resolver) storedKeys(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (keys *jose.JSONWebKeySet) {
-	if len(registration.TrustChain) == 0 {
+	if len(registration.TrustChain) == 0 || !r.now(ctx).Before(r.expiry(registration).Add(evidenceLifespan)) {
 		return nil
 	}
 
-	statement, err := federation.ParseEntityStatement(registration.TrustChain[0], federation.KindEntityStatement, r.options(ctx))
-	if err != nil || statement.Subject != registration.ID {
+	kind := federation.KindEntityStatement
+
+	if registration.RegistrationType == oauth2.OpenIDFederationRegistrationTypeExplicit {
+		kind = federation.KindExplicitRegistrationRequest
+	}
+
+	opts := r.config.Chains.Options()
+
+	opts.Clock = fixedClock{now: registration.RegisteredAt}
+
+	statement, err := federation.ParseEntityStatement(registration.TrustChain[0], kind, opts)
+	if err != nil || statement.Subject != registration.ID || statement.VerifySignature(statement.JWKS) != nil {
 		return nil
 	}
 
-	return statement.JWKS
+	raw, _ := statement.RawClaim(consts.ClientMetadataJSONWebKeys)
+
+	return unexpiredKeys(statement.JWKS, raw, r.now(ctx))
+}
+
+// unexpiredKeys returns the keys without those whose 'exp' member in the raw JWK Set is not a number after the current
+// time.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
+func unexpiredKeys(keys *jose.JSONWebKeySet, raw json.RawMessage, now time.Time) (unexpired *jose.JSONWebKeySet) {
+	var members struct {
+		Keys []struct {
+			KeyID     string          `json:"kid"`
+			ExpiresAt json.RawMessage `json:"exp"`
+		} `json:"keys"`
+	}
+
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return nil
+	}
+
+	unexpired = &jose.JSONWebKeySet{Keys: slices.Clone(keys.Keys)}
+
+	for _, member := range members.Keys {
+		if member.ExpiresAt == nil {
+			continue
+		}
+
+		var expires *float64
+
+		if err := json.Unmarshal(member.ExpiresAt, &expires); err == nil && expires != nil && *expires > float64(now.Unix()) {
+			continue
+		}
+
+		unexpired.Keys = slices.DeleteFunc(unexpired.Keys, func(key jose.JSONWebKey) bool { return key.KeyID == member.KeyID })
+	}
+
+	return unexpired
 }
 
 func errPublished(id, reason string) error {

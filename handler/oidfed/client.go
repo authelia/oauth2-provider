@@ -51,9 +51,9 @@ func (c *Client) GetTokenExchangePermitted(client oauth2.Client, _ oauth2.RFC869
 type ClientStrategy interface {
 	// NewClient returns the client of the registration. The client must implement oauth2.OpenIDFederationClient and
 	// report the registration type of the registration, must have the identifier registration.ID, must not be a public
-	// client, must not have the implicit grant type, and must not have a client secret or an authentication method
-	// other than the one of the registration when the registration type is automatic. The registration is a copy the
-	// client may retain.
+	// client, must not have the implicit grant type, a rotated client secret or an authentication method other than the
+	// one of the registration, and must have a client secret when the registration has a ClientSecretDigest, which it
+	// compares with it, and none otherwise. The registration is a copy the client may retain.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 	NewClient(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (client oauth2.Client, err error)
@@ -65,11 +65,18 @@ type ClientStrategy interface {
 type DefaultClientStrategy struct{}
 
 // NewClient returns a *Client built from the registration with rfc7591.DefaultClientRegistrationStrategy. The client
-// has no secret.
+// has an *oauth2.BCryptClientSecret when the registration has a ClientSecretDigest, which expires when the registration
+// does, and no secret otherwise.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 func (DefaultClientStrategy) NewClient(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (client oauth2.Client, err error) {
-	if client, err = rfc7591.NewDefaultClientRegistrationStrategy().NewClient(ctx, registration.ID, nil, registration.Metadata); err != nil {
+	var secret oauth2.ClientSecret
+
+	if registration.ClientSecretDigest != "" {
+		secret = oauth2.NewBCryptClientSecret(registration.ClientSecretDigest)
+	}
+
+	if client, err = rfc7591.NewDefaultClientRegistrationStrategy().NewClient(ctx, registration.ID, secret, registration.Metadata); err != nil {
 		return nil, err
 	}
 
@@ -79,6 +86,10 @@ func (DefaultClientStrategy) NewClient(ctx context.Context, registration *oauth2
 	}
 
 	registered.ClientIDIssuedAt = registration.RegisteredAt
+
+	if secret != nil {
+		registered.ClientSecretExpiresAt = registration.ExpiresAt
+	}
 
 	if registered.AuthorizationDetailsTypes == nil {
 		registered.AuthorizationDetailsTypes = []string{}
@@ -108,13 +119,15 @@ func (r *Resolver) bounded(ctx context.Context, registration *oauth2.OpenIDFeder
 		return nil, err
 	}
 
-	if cloned.RegistrationType == oauth2.OpenIDFederationRegistrationTypeAutomatic {
-		if err = checkAuthMethods(cloned.Metadata, r.permittedAuthMethods(ctx)); err != nil {
-			return nil, err
-		}
+	if err = checkAuthMethods(cloned.Metadata, r.permittedAuthMethods(ctx, hasSecret(cloned))); err != nil {
+		return nil, err
 	}
 
 	return cloned, nil
+}
+
+func hasSecret(registration *oauth2.OpenIDFederationRegistration) (has bool) {
+	return registration.RegistrationType != oauth2.OpenIDFederationRegistrationTypeAutomatic && registration.ClientSecretDigest != ""
 }
 
 func (r *Resolver) newClient(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (client oauth2.Client, err error) {
@@ -156,9 +169,9 @@ func checkClient(client oauth2.Client, registration *oauth2.OpenIDFederationRegi
 		return "is a public client"
 	case client.GetGrantTypes().Has(consts.GrantTypeImplicit):
 		return "has the implicit grant type"
-	case registration.RegistrationType != oauth2.OpenIDFederationRegistrationTypeAutomatic:
-		return ""
-	case !reflection.IsNil(client.GetClientSecret()):
+	case hasSecret(registration) && reflection.IsNil(client.GetClientSecret()):
+		return "has no client secret"
+	case !hasSecret(registration) && !reflection.IsNil(client.GetClientSecret()):
 		return "has a client secret"
 	}
 

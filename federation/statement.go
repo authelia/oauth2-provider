@@ -271,11 +271,13 @@ type EntityStatement struct {
 // parsed. The 'iat' Claim is a number after the epoch which is not in the future, and the 'exp' Claim is a number
 // which is not in the past, within Options.ClockSkew. A key of a 'jwks' which is revoked, is expired, is not yet
 // valid or is an RSA key of fewer than 2048 bits is left out of it, and a 'jwks' without a key which remains is
-// refused, except the 'jwks' of a value of 'trust_mark_owners' and that of an Explicit Registration response, which
-// no signature of a Trust Chain is verified with and which is then the empty set. A 'trust_chain' or
-// 'peer_trust_chain' header parameter has at most 13 Entity Statements. A statement which is refused is an
-// ErrInvalidTrustChain, and a kind which is not known and an Options.Algorithms without an algorithm which is
-// accepted are an ErrServerError.
+// refused, except the 'jwks' of a value of 'trust_mark_owners' and that of an Explicit Registration response, which no
+// signature of a Trust Chain is verified with and which is then the empty set. The 'jwks' Claim of an Explicit
+// Registration request, of which the response has a copy, is refused when SignEntityStatement refuses it: it has a key
+// of any type with a member of a private or symmetric key, or no usable key which verifies a signature. A 'trust_chain'
+// or 'peer_trust_chain' header parameter has at most 13 Entity Statements. A statement which is refused is an
+// ErrInvalidTrustChain, and a kind which is not known and an Options.Algorithms without an algorithm which is accepted
+// are an ErrServerError.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-3.2
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.7.2
@@ -604,6 +606,13 @@ func (p *statementParser) registration() (err error) {
 	if p.kind == KindExplicitRegistrationRequest {
 		if !s.IsEntityConfiguration() {
 			return statementError(nil, "The Claim 'iss' is not the same as the Claim 'sub' in an Explicit Registration request.")
+		}
+
+		// The response has a verbatim copy of the keys.
+		//
+		// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
+		if err = s.signedKeys(); err != nil {
+			return statementError(err, "The Claim '%s' has a private or symmetric key, or no key which verifies a signature.", claimJWKS)
 		}
 
 		return nil

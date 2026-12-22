@@ -442,11 +442,28 @@ func (e *openIDFederationLookupError) Format(state fmt.State, verb rune) {
 }
 
 func openIDFederationLookupFailure(err error) (failure error) {
-	if !isOpenIDFederationTrustCode(err) {
+	if !isOpenIDFederationTrustCode(err) && !IsOutermostError(err, ErrInvalidClient) {
 		return err
 	}
 
 	return &openIDFederationLookupError{error: err}
+}
+
+func withOpenIDFederationLookupHint(err error, refusal *RFC6749Error) (out *RFC6749Error) {
+	lookup, ok := err.(*openIDFederationLookupError) //nolint:errorlint
+	if !ok || !IsOutermostError(lookup.error, ErrInvalidClient) {
+		return refusal
+	}
+
+	found := ErrorToRFC6749Error(lookup.error)
+	if found.HintField == "" {
+		return refusal
+	}
+
+	hinted := *refusal
+	hinted.HintField, hinted.hintIDField, hinted.hintArgs = found.HintField, found.hintIDField, found.hintArgs
+
+	return &hinted
 }
 
 func openIDFederationTrustFailure(ctx context.Context, config any, err error) (failure error, ok bool) {
@@ -460,7 +477,7 @@ func openIDFederationTrustFailure(ctx context.Context, config any, err error) (f
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.3
 	lookup, ok := errors.AsType[*openIDFederationLookupError](err)
-	if !ok || (!IsOutermostError(err, ErrInvalidClient) && !isOpenIDFederationTrustCode(err)) {
+	if !ok || !isOpenIDFederationTrustCode(lookup.error) || (!IsOutermostError(err, ErrInvalidClient) && !isOpenIDFederationTrustCode(err)) {
 		return nil, false
 	}
 

@@ -65,11 +65,3 @@ var softwareStatementExcludedClaims = []string{
 	consts.ClientRegistrationResponseRegistrationAccessToken,
 	consts.ClientRegistrationResponseRegistrationClientURI,
 }
-
-var humanReadableMetadata = []string{
-	consts.ClientMetadataClientName,
-	consts.ClientMetadataClientURI,
-	consts.ClientMetadataLogoURI,
-	consts.ClientMetadataPolicyURI,
-	consts.ClientMetadataTOSURI,
-}

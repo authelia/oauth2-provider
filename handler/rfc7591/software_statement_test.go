@@ -441,6 +441,44 @@ func TestApplySoftwareStatementTakesPrecedenceOverCaseVariants(t *testing.T) {
 	}
 }
 
+func TestApplySoftwareStatementCaseVariantClaim(t *testing.T) {
+	fixture := newSoftwareStatementFixture(t)
+
+	testCases := []struct {
+		name     string
+		claim    string
+		request  oauth2.ClientRegistrationMetadata
+		scope    string
+		expected map[string]any
+	}{
+		{
+			name:     "ShouldKeepTheRegisteredParameterOfTheRequest",
+			claim:    "Scope",
+			request:  oauth2.ClientRegistrationMetadata{Scope: "requested"},
+			scope:    "requested",
+			expected: map[string]any{"Scope": "statement"},
+		},
+		{
+			name:     "ShouldReplaceTheUnregisteredParameterOfTheRequest",
+			claim:    "client_name#fr",
+			request:  oauth2.ClientRegistrationMetadata{Extra: map[string]any{"client_name#FR": "requested"}},
+			expected: map[string]any{"client_name#fr": "statement"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := tc.request
+			metadata.SoftwareStatement = fixture.sign(t, jwt.MapClaims{tc.claim: "statement"})
+
+			require.NoError(t, applySoftwareStatement(t.Context(), fixture.config(nil), &jwksRefreshLimiter{}, &metadata))
+
+			assert.Equal(t, tc.scope, metadata.Scope)
+			assert.Equal(t, tc.expected, metadata.Extra)
+		})
+	}
+}
+
 func TestApplySoftwareStatementKeepsEmptyArrays(t *testing.T) {
 	fixture := newSoftwareStatementFixture(t)
 

@@ -65,6 +65,16 @@ func TestFositeNewRFC7591ClientRegistrationRequest(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("ShouldRejectRepeatedMember", func(t *testing.T) {
+		body := `{"redirect_uris":["https://example.com/cb"],"redirect_uris":["https://other.example.com/cb"]}`
+
+		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+
+		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
+		require.ErrorIs(t, err, ErrInvalidClientMetadata)
+	})
+
 	t.Run("ShouldRejectNullBody", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`null`))
 		r.Header.Set("Content-Type", "application/json")

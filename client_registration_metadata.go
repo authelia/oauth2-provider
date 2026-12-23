@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
 // ClientRegistrationMetadata is the client metadata wire format used by OAuth 2.0 Dynamic Client Registration
@@ -173,11 +175,12 @@ func (m *ClientRegistrationMetadata) GetScopes() (scopes Arguments) {
 type clientRegistrationMetadataAlias ClientRegistrationMetadata
 
 // UnmarshalJSON decodes the registered client metadata parameters into their typed fields and preserves every
-// unregistered parameter in Extra so it survives a registration round trip.
+// unregistered parameter in Extra so it survives a registration round trip. A parameter is registered only when its name
+// is an exact match, and a repeated member name at any depth is an error.
 func (m *ClientRegistrationMetadata) UnmarshalJSON(data []byte) (err error) {
 	alias := &clientRegistrationMetadataAlias{}
 
-	if err = json.Unmarshal(data, alias); err != nil {
+	if err = strictjson.Unmarshal(data, alias); err != nil {
 		return err
 	}
 

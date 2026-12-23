@@ -138,3 +138,58 @@ func TestClientRegistrationMetadataAuthorizationDetailsTypes(t *testing.T) {
 
 	assert.JSONEq(t, `{"authorization_details_types":["payment_initiation"]}`, string(encoded))
 }
+
+func TestClientRegistrationMetadataMatchesExactNames(t *testing.T) {
+	testCases := []struct {
+		name     string
+		raw      string
+		expected ClientRegistrationMetadata
+	}{
+		{
+			name:     "ShouldTreatCaseVariantAsUnregistered",
+			raw:      `{"JWKS_URI":"https://example.com/jwks.json"}`,
+			expected: ClientRegistrationMetadata{Extra: map[string]any{"JWKS_URI": "https://example.com/jwks.json"}},
+		},
+		{
+			name: "ShouldNotReplaceRegisteredWithCaseVariant",
+			raw:  `{"jwks_uri":"https://example.com/jwks.json","JWKS_URI":"https://other.example.com/jwks.json"}`,
+			expected: ClientRegistrationMetadata{
+				JSONWebKeysURI: "https://example.com/jwks.json",
+				Extra:          map[string]any{"JWKS_URI": "https://other.example.com/jwks.json"},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var metadata ClientRegistrationMetadata
+
+			require.NoError(t, json.Unmarshal([]byte(tc.raw), &metadata))
+
+			assert.Equal(t, tc.expected, metadata)
+		})
+	}
+}
+
+func TestClientRegistrationMetadataRejectsAmbiguousJSON(t *testing.T) {
+	testCases := []struct {
+		name string
+		raw  string
+	}{
+		{"ShouldRejectRepeatedRegisteredMember", `{"client_name":"a","client_name":"b"}`},
+		{"ShouldRejectRepeatedUnregisteredMember", `{"vendor":"a","vendor":"b"}`},
+		{"ShouldRejectRepeatedNestedMember", `{"vendor":{"a":1,"a":2}}`},
+		{"ShouldRejectRepeatedEscapedMember", `{"client_name":"a","client\u005fname":"b"}`},
+		{"ShouldRejectInvalidUTF8", "{\"client_name\":\"\xff\"}"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := ClientRegistrationMetadata{ClientName: "unchanged"}
+
+			require.Error(t, json.Unmarshal([]byte(tc.raw), &metadata))
+
+			assert.Equal(t, ClientRegistrationMetadata{ClientName: "unchanged"}, metadata)
+		})
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/claimvalue"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -228,7 +229,7 @@ func (s *DefaultStrategy) validateCredentialProof(ctx context.Context, config *o
 
 	claims := map[string]any{}
 
-	if err = json.Unmarshal(payload, &claims); err != nil {
+	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return nil, "", "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof claims could not be parsed.").WithWrap(err))
 	}
 

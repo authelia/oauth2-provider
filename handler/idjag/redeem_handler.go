@@ -22,6 +22,7 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc7523"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/jwtgrant"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -399,7 +400,7 @@ func authorizationDetailsClaim(assertion string) (claim []byte, err error) {
 		AuthorizationDetails json.RawMessage `json:"authorization_details"`
 	}
 
-	if err = json.Unmarshal(payload, &claims); err != nil {
+	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return nil, err
 	}
 

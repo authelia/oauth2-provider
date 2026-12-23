@@ -7,7 +7,6 @@ package ssfreceiver
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -336,7 +336,7 @@ func compactAlgorithm(token string) (alg string, ok bool) {
 		Algorithm string `json:"alg"`
 	}{}
 
-	if err = json.Unmarshal(data, &header); err != nil {
+	if err = strictjson.Unmarshal(data, &header); err != nil {
 		return "", false
 	}
 

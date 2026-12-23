@@ -1029,6 +1029,20 @@ func TestRedeemHandlerAuthorizationDetails(t *testing.T) {
 	}
 }
 
+func TestRedeemHandlerAuthorizationDetailsExactName(t *testing.T) {
+	fixture := newRedeemFixture(t, false)
+	fixture.config.AuthorizationDetailsTypeHandlers = []oauth2.AuthorizationDetailsTypeHandler{internal.PaymentInitiationTypeHandler{}}
+
+	claims := fixture.claims()
+	claims[consts.ClaimAuthorizationDetails] = []any{map[string]any{redeemMemberType: internal.AuthorizationDetailsTypePaymentInitiation, redeemMemberActions: []any{redeemActionInitiate}}}
+	claims["authorization_detail\u017f"] = []any{map[string]any{redeemMemberType: "unsupported"}}
+
+	request := newRedeemRequest(fixture.store.Clients[redeemClient], fixture.sign(t, claims, "", "", ""), nil)
+
+	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(fixture.handler.HandleTokenEndpointRequest(t.Context(), request)))
+	assert.Equal(t, oauth2.AuthorizationDetails{{Type: internal.AuthorizationDetailsTypePaymentInitiation, Actions: []string{redeemActionInitiate}}}, request.GetGrantedAuthorizationDetails())
+}
+
 func TestRedeemHandlerStorageOutcomes(t *testing.T) {
 	testCases := []struct {
 		name    string

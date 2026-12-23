@@ -223,6 +223,30 @@ func TestLongPollingTimeoutDPoPNonce(t *testing.T) {
 	}
 }
 
+func TestUnverifiedDPoPProofClaims(t *testing.T) {
+	testCases := []struct {
+		name     string
+		payload  string
+		expected dpopProofClaims
+		ok       bool
+	}{
+		{"ShouldIgnoreCaseVariant", `{"nonce":"a","NONCE":"b","iat":1}`, dpopProofClaims{Nonce: "a", IssuedAt: new(1.0)}, true},
+		{"ShouldRejectRepeatedMember", `{"nonce":"a","nonce":"b","iat":1}`, dpopProofClaims{}, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, ok := unverifiedDPoPProofClaims("e30." + base64.RawURLEncoding.EncodeToString([]byte(tc.payload)) + ".")
+
+			assert.Equal(t, tc.ok, ok)
+
+			if tc.ok {
+				assert.Equal(t, tc.expected, actual)
+			}
+		})
+	}
+}
+
 func TestLongPollDeadline(t *testing.T) {
 	testCases := []struct {
 		name    string

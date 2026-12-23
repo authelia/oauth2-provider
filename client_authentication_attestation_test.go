@@ -168,6 +168,8 @@ func TestClientAttestation_Rejects(t *testing.T) {
 		{"ShouldFailConfirmationMalformed", mutations{attestation: func(claims map[string]any) {
 			claims["cnf"] = map[string]any{"jwk": map[string]any{"kty": "EC", "crv": "P-256", "x": "abc"}}
 		}, contains: "'cnf'"}},
+		{"ShouldFailAttestationRepeatedMember", mutations{attestation: func(claims map[string]any) { claims["extra"] = json.RawMessage(`{"a":1,"a":2}`) }, contains: "claims could not be decoded"}},
+		{"ShouldFailPoPRepeatedMember", mutations{pop: func(claims map[string]any) { claims["extra"] = json.RawMessage(`{"a":1,"a":2}`) }, contains: "claims could not be decoded"}},
 		{"ShouldFailPoPTypeWrong", mutations{popHeader: func(header map[string]any) { header["typ"] = "JWT" }, contains: "'typ'"}},
 		{"ShouldFailPoPAlgorithmHS256", mutations{popHeader: func(header map[string]any) { header["alg"] = "HS256" }, contains: "proof of possession"}},
 		{"ShouldFailPoPSignedByAnotherKey", mutations{popKey: otherKey, contains: "signature"}},
@@ -351,6 +353,17 @@ func TestClientAttestation_Subject(t *testing.T) {
 	_, _, err = f.authenticate(f.request(f.attestation(func(claims map[string]any) { claims["sub"] = "https://unknown.example" }, nil), f.pop(nil, nil, nil), url.Values{"grant_type": {"client_credentials"}}))
 
 	assertAttestationError(t, err, "invalid_client", "")
+}
+
+func TestClientAttestation_SubjectExactName(t *testing.T) {
+	f := newAttestationTestFixture(t, nil, ClientAttestationDraft12)
+
+	attestation := f.attestation(func(claims map[string]any) { claims["\u017fub"] = "https://unknown.example" }, nil)
+
+	client, _, err := f.authenticate(f.request(attestation, f.pop(nil, nil, nil), url.Values{"grant_type": {"client_credentials"}}))
+
+	require.NoError(t, err)
+	assert.Equal(t, attestationTestClientID, client.GetID())
 }
 
 func TestClientAttestation_MaxAge(t *testing.T) {

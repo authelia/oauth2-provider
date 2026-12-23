@@ -6,6 +6,7 @@ package sdjwt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"strings"
@@ -94,6 +95,7 @@ func TestVerifyKeyBinding(t *testing.T) {
 		{"ShouldFailAudienceMissing", testKeyBinding(t, keys.holder, nil, bound, claims(map[string]any{"aud": nil})), nil, ErrKeyBindingInvalid},
 		{"ShouldFailNonceWrong", testKeyBinding(t, keys.holder, nil, bound, claims(map[string]any{"nonce": "n-2"})), nil, ErrKeyBindingInvalid},
 		{"ShouldFailNonceNumber", testKeyBinding(t, keys.holder, nil, bound, claims(map[string]any{"nonce": 1})), nil, ErrKeyBindingInvalid},
+		{"ShouldFailRepeatedMember", testKeyBinding(t, keys.holder, nil, bound, claims(map[string]any{"extra": json.RawMessage(`{"a":1,"a":2}`)})), nil, ErrMalformed},
 		{"ShouldFailIssuedAtMissing", testKeyBinding(t, keys.holder, nil, bound, claims(map[string]any{"iat": nil})), nil, ErrKeyBindingInvalid},
 		{"ShouldFailIssuedAtString", testKeyBinding(t, keys.holder, nil, bound, claims(map[string]any{"iat": "now"})), nil, ErrKeyBindingInvalid},
 		{"ShouldFailIssuedAtOld", testKeyBinding(t, keys.holder, nil, bound, claims(map[string]any{"iat": now.Add(-DefaultKeyBindingMaxAge - DefaultClockSkew - time.Second).Unix()})), nil, ErrKeyBindingInvalid},

@@ -761,6 +761,18 @@ func TestTxnTokenUnsignedJSONExpiry(t *testing.T) {
 	}
 }
 
+func TestTxnTokenUnsignedJSONSubjectTokenRepeatedMember(t *testing.T) {
+	for _, value := range []string{`{"sub":"alice","sub":"bob"}`, `{"sub":"alice","tenant":{"id":1,"id":2}}`} {
+		t.Run(value, func(t *testing.T) {
+			f := newTxnSubjectFixture(t)
+
+			_, err := f.exchange(t, f.unsignedClient(true), consts.TokenTypeRFC8693UnsignedJSON, value)
+
+			require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
+		})
+	}
+}
+
 func TestTxnTokenUnsignedJSONRefusesARealSignedToken(t *testing.T) {
 	f := newTxnSubjectFixture(t)
 

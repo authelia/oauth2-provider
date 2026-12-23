@@ -114,6 +114,7 @@ func TestVerify_Rejects(t *testing.T) {
 		{"ShouldRejectClosingBracketAfterClaims", func(m *mutation) { m.trailing = "]" }, []error{ErrTokenInvalid}},
 		{"ShouldRejectValueAfterClaims", func(m *mutation) { m.trailing = " x" }, []error{ErrTokenInvalid}},
 		{"ShouldRejectObjectAfterClaims", func(m *mutation) { m.trailing = "{}" }, []error{ErrTokenInvalid}},
+		{"ShouldRejectRepeatedMember", func(m *mutation) { m.raw = "repeated" }, []error{ErrTokenInvalid}},
 		{"ShouldRejectMissingIssuedAt", func(m *mutation) { delete(m.claims, "iat") }, []error{ErrTokenInvalid}},
 		{"ShouldRejectStringIssuedAt", func(m *mutation) { m.claims["iat"] = "1797724800" }, []error{ErrTokenInvalid}},
 		{"ShouldRejectStringExpiry", func(m *mutation) { m.claims["exp"] = "1797811200" }, []error{ErrTokenInvalid}},
@@ -174,6 +175,11 @@ func TestVerify_Rejects(t *testing.T) {
 			case "":
 			case "array":
 				compact = signTestTokenPayload(t, pki.leafKey, jose.ES256, m.header, []byte(`[1]`))
+			case "repeated":
+				payload, err := json.Marshal(m.claims)
+				require.NoError(t, err)
+
+				compact = signTestTokenPayload(t, pki.leafKey, jose.ES256, m.header, append([]byte(`{"ttl":1,"ttl":2,`), payload[1:]...))
 			default:
 				compact = m.raw
 			}

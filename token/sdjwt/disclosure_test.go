@@ -58,6 +58,7 @@ func TestDecodeDisclosure(t *testing.T) {
 		{"ShouldFailLengthFour", encode(`["s","n","v","x"]`), nil, ErrInvalidDisclosure},
 		{"ShouldFailSaltNumber", encode(`[1,"n","v"]`), nil, ErrInvalidDisclosure},
 		{"ShouldFailNameNumber", encode(`["s",1,"v"]`), nil, ErrInvalidDisclosure},
+		{"ShouldFailRepeatedMember", encode(`["s","n",{"a":1,"a":2}]`), nil, ErrInvalidDisclosure},
 		{"ShouldFailTrailingData", encode(`["s","n","v"] 1`), nil, ErrInvalidDisclosure},
 		{"ShouldFailTrailingCloseBracket", encode(`["s","n","v"]]`), nil, ErrInvalidDisclosure},
 		{"ShouldFailTrailingCloseBrace", encode(`["s","n","v"]}`), nil, ErrInvalidDisclosure},
@@ -108,6 +109,10 @@ func TestNewDisclosure(t *testing.T) {
 	}
 
 	_, err = NewDisclosure("", &name, "x")
+
+	assert.ErrorIs(t, err, ErrInvalidDisclosure)
+
+	_, err = NewDisclosure("salt", &name, json.RawMessage(`{"a":1,"a":2}`))
 
 	assert.ErrorIs(t, err, ErrInvalidDisclosure)
 

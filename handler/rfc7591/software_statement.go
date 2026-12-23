@@ -211,8 +211,11 @@ func mergeSoftwareStatement(metadata *oauth2.ClientRegistrationMetadata, claims 
 			continue
 		}
 
+		// A registered parameter is only replaced by a claim with its exact name.
 		maps.DeleteFunc(values, func(key string, _ any) bool {
-			return strings.EqualFold(key, name)
+			_, unregistered := metadata.Extra[key]
+
+			return key == name || (unregistered && strings.EqualFold(key, name))
 		})
 
 		members = append(members, name)

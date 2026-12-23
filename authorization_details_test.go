@@ -49,6 +49,9 @@ func TestParseAuthorizationDetails(t *testing.T) {
 		{name: "ShouldRejectNullActionsElement", raw: `[{"type":"a"},{"type":"b","actions":["read",null]}]`, err: "The 'authorization_details' parameter element at index 1 member 'actions' must not contain null."},
 		{name: "ShouldRejectNullDataTypesElement", raw: `[{"type":"a","datatypes":[null,"x"]}]`, err: "The 'authorization_details' parameter element at index 0 member 'datatypes' must not contain null."},
 		{name: "ShouldRejectNullPrivilegesElement", raw: `[{"type":"a","privileges":[null]}]`, err: "The 'authorization_details' parameter element at index 0 member 'privileges' must not contain null."},
+		{name: "ShouldRejectRepeatedType", raw: `[{"type":"a","type":"b"}]`, err: "The 'authorization_details' parameter element at index 0 is malformed."},
+		{name: "ShouldRejectRepeatedExtraMember", raw: `[{"type":"a"},{"type":"b","custom":1,"custom":2}]`, err: "The 'authorization_details' parameter element at index 1 is malformed."},
+		{name: "ShouldRejectRepeatedNestedMember", raw: `[{"type":"a","custom":{"amount":"1","amount":"2"}}]`, err: "The 'authorization_details' parameter element at index 0 is malformed."},
 		{name: "ShouldAcceptNullExtraMember", raw: `[{"type":"a","custom":null}]`, expected: oauth2.AuthorizationDetails{{Type: "a", Extra: map[string]any{testRARMemberCustom: nil}}}},
 		{name: "ShouldRejectWrongCommonMemberType", raw: `[{"type":"a"},{"type":"b","actions":"read"}]`, err: "The 'authorization_details' parameter element at index 1 is malformed."},
 		{

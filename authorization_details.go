@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -75,7 +76,7 @@ func (d AuthorizationDetail) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON decodes a JSON object, rejecting common fields of the wrong JSON type, including null members and
-// null array elements.
+// null array elements. A repeated member name at any depth is an error.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9396#section-2.2
 //
@@ -83,7 +84,7 @@ func (d AuthorizationDetail) MarshalJSON() ([]byte, error) {
 func (d *AuthorizationDetail) UnmarshalJSON(data []byte) (err error) {
 	var raw map[string]json.RawMessage
 
-	if err = json.Unmarshal(data, &raw); err != nil {
+	if err = strictjson.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 

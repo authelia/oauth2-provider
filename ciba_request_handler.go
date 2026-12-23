@@ -22,6 +22,7 @@ import (
 
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -477,12 +478,12 @@ func validateCIBARequestContext(request *BackChannelAuthenticationRequest) (err 
 
 	var object map[string]json.RawMessage
 
-	if err = json.Unmarshal([]byte(raw), &object); err != nil {
-		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'request_context' parameter must be a JSON object.").WithWrap(err).WithDebugError(err))
+	if err = strictjson.Unmarshal([]byte(raw), &object); err != nil {
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'request_context' parameter must be a JSON object without repeated members.").WithWrap(err).WithDebugError(err))
 	}
 
 	if object == nil {
-		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'request_context' parameter must be a JSON object."))
+		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'request_context' parameter must be a JSON object without repeated members."))
 	}
 
 	request.RequestContext = json.RawMessage(raw)

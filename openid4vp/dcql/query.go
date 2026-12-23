@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/claimspath"
 )
 
@@ -213,7 +214,8 @@ func (q *CredentialQuery) HolderBindingRequired() bool {
 	return q.RequireCryptographicHolderBinding == nil || *q.RequireCryptographicHolderBinding
 }
 
-// members are the members of a JSON object by their exact names. Unknown members are ignored. OpenID4VP 1.0 Section 6.
+// members are the members of a JSON object by their exact names. Unknown members are ignored, and a repeated
+// name at any depth is an error. OpenID4VP 1.0 Section 6.
 type members map[string]json.RawMessage
 
 func decodeMembers(data []byte) (m members, err error) {
@@ -221,7 +223,7 @@ func decodeMembers(data []byte) (m members, err error) {
 		return nil, errors.New("must be an object")
 	}
 
-	if err = json.Unmarshal(data, &m); err != nil {
+	if err = strictjson.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
 

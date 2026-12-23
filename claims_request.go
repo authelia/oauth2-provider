@@ -13,6 +13,7 @@ import (
 
 	"authelia.com/provider/oauth2/internal/claimvalue"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -43,7 +44,7 @@ func ParseRequestedClaims(ctx context.Context, config any, form url.Values) (cla
 }
 
 // ParseClaimsRequest parses the 'claims' request parameter. It returns nil when the parameter is absent or empty.
-// Members which are not understood are ignored.
+// Members which are not understood are ignored, and a repeated member name at any depth is an error.
 //
 // See: https://openid.net/specs/openid-connect-core-1_0.html#ClaimsParameter
 func ParseClaimsRequest(form url.Values) (claims *ClaimsRequest, err error) {
@@ -58,12 +59,12 @@ func ParseClaimsRequest(form url.Values) (claims *ClaimsRequest, err error) {
 
 	var members map[string]json.RawMessage
 
-	if err = json.Unmarshal([]byte(values[0]), &members); err != nil {
-		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'claims' parameter must be a JSON object.").WithWrap(err).WithDebugError(err))
+	if err = strictjson.Unmarshal([]byte(values[0]), &members); err != nil {
+		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'claims' parameter must be a JSON object without repeated members.").WithWrap(err).WithDebugError(err))
 	}
 
 	if members == nil {
-		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'claims' parameter must be a JSON object."))
+		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'claims' parameter must be a JSON object without repeated members."))
 	}
 
 	claims = &ClaimsRequest{}

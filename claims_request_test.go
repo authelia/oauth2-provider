@@ -20,7 +20,7 @@ import (
 
 func TestParseClaimsRequest(t *testing.T) {
 	const (
-		hintObject   = "The 'claims' parameter must be a JSON object."
+		hintObject   = "The 'claims' parameter must be a JSON object without repeated members."
 		hintRepeated = "The 'claims' parameter must not be included more than once."
 		hintIDToken  = "The 'claims' parameter member 'id_token' is malformed."
 		hintUserInfo = "The 'claims' parameter member 'userinfo' is malformed."
@@ -101,6 +101,9 @@ func TestParseClaimsRequest(t *testing.T) {
 		{name: "ShouldRejectString", raw: []string{`"id_token"`}, hint: hintObject},
 		{name: "ShouldRejectTruncated", raw: []string{`{"id_token":`}, hint: hintObject},
 		{name: "ShouldRejectTrailingData", raw: []string{`{} {}`}, hint: hintObject},
+		{name: "ShouldRejectRepeatedMember", raw: []string{`{"id_token":{"acr":null},"id_token":{"sub":null}}`}, hint: hintObject},
+		{name: "ShouldRejectRepeatedClaim", raw: []string{`{"id_token":{"acr":{"essential":true},"acr":null}}`}, hint: hintObject},
+		{name: "ShouldRejectRepeatedClaimRequestMember", raw: []string{`{"id_token":{"acr":{"essential":true,"essential":false}}}`}, hint: hintObject},
 		{name: "ShouldRejectNullIDToken", raw: []string{`{"id_token":null}`}, hint: hintIDToken},
 		{name: "ShouldRejectArrayIDToken", raw: []string{`{"id_token":[]}`}, hint: hintIDToken},
 		{name: "ShouldRejectNullUserInfo", raw: []string{`{"userinfo":null}`}, hint: hintUserInfo},

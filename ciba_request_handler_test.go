@@ -464,6 +464,12 @@ func TestNewBackChannelAuthenticationRequest(t *testing.T) {
 			hint: "'request_context'",
 		},
 		{
+			name: "ShouldRejectARequestContextWithARepeatedMember",
+			form: func(form url.Values) { form.Set(consts.FormParameterRequestContext, `{"a":{"b":1,"b":2}}`) },
+			err:  ErrInvalidRequest,
+			hint: "'request_context'",
+		},
+		{
 			name: "ShouldIgnoreAnUnrecognizedParameter",
 			form: func(form url.Values) { form.Set("foo", "bar") },
 		},

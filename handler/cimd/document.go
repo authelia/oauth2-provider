@@ -8,10 +8,7 @@
 package cimd
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
-	"io"
 	"net"
 	"net/url"
 	"reflect"
@@ -20,6 +17,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/internal/urls"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -28,18 +26,12 @@ import (
 func parseDocument(id string, body []byte) (metadata *oauth2.ClientRegistrationMetadata, err error) {
 	var raw map[string]json.RawMessage
 
-	decoder := json.NewDecoder(bytes.NewReader(body))
-
-	if err = decoder.Decode(&raw); err != nil {
-		return nil, errDocument("The Client ID Metadata Document is not a JSON object: %v.", err)
+	if err = strictjson.Unmarshal(body, &raw); err != nil {
+		return nil, errDocument("The Client ID Metadata Document is not a single JSON object without repeated members: %v.", err)
 	}
 
 	if raw == nil {
 		return nil, errDocument("The Client ID Metadata Document is not a JSON object.")
-	}
-
-	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, errDocument("The Client ID Metadata Document is followed by additional data.")
 	}
 
 	if err = validateRawDocument(id, raw); err != nil {
@@ -113,7 +105,7 @@ func buildKnownMembers() (members []string) {
 func validateRawDocument(id string, raw map[string]json.RawMessage) (err error) {
 	var clientID string
 
-	// Go decodes member names case-insensitively, so a case variant of a known name is rejected.
+	// A case variant of a known name is rejected rather than ignored.
 	for member := range raw {
 		for _, known := range knownMembers {
 			if member != known && strings.EqualFold(member, known) {

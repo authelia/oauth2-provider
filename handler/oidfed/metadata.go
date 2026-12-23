@@ -102,7 +102,7 @@ func decodeMetadata(chain *federation.TrustChain, registrationType string, scope
 	raw := make(map[string]any, len(parameters))
 
 	for name, value := range parameters {
-		// Go decodes member names case-insensitively, so a case variant of a known name is refused.
+		// A case variant of a known name is refused rather than ignored.
 		for _, known := range knownMembers {
 			if name != known && strings.EqualFold(name, known) {
 				return nil, errMetadata(nil, "The metadata parameter %q is a case variant of %q.", name, known)

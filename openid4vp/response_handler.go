@@ -15,7 +15,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -415,13 +414,9 @@ func (e *truncatedError) Unwrap() error {
 func parsePayload(plaintext []byte) (params *responseParameters, err error) {
 	var members map[string]json.RawMessage
 
-	if err = json.Unmarshal(plaintext, &members); err != nil {
-		return nil, fmt.Errorf("%w: the payload is not a json object", errResponseMalformed)
-	}
-
 	// RFC 6749 Section 3.1, OpenID4VP 1.0 Section 8.3.
-	if repeatedMember(plaintext) {
-		return nil, fmt.Errorf("%w: a payload member is repeated", errResponseMalformed)
+	if err = strictjson.Unmarshal(plaintext, &members); err != nil {
+		return nil, fmt.Errorf("%w: the payload is not a json object without repeated members", errResponseMalformed)
 	}
 
 	params = &responseParameters{}
@@ -442,41 +437,6 @@ func parsePayload(plaintext []byte) (params *responseParameters, err error) {
 	}
 
 	return params, nil
-}
-
-// repeatedMember reports whether a response parameter is a repeated top-level member of a valid JSON object, which
-// [json.Unmarshal] would resolve to its last value.
-func repeatedMember(plaintext []byte) bool {
-	decoder := json.NewDecoder(bytes.NewReader(plaintext))
-
-	if !nextDelim(decoder, '{') {
-		return false
-	}
-
-	seen := map[string]bool{}
-
-	for decoder.More() {
-		name, ok := nextString(decoder)
-		if !ok {
-			return false
-		}
-
-		if seen[name] {
-			return true
-		}
-
-		if slices.Contains(responseMembers, name) {
-			seen[name] = true
-		}
-
-		var value json.RawMessage
-
-		if decoder.Decode(&value) != nil {
-			return false
-		}
-	}
-
-	return false
 }
 
 // parseForm reads the response parameters of an unencrypted response, where vp_token is JSON in a form value.

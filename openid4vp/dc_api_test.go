@@ -587,6 +587,13 @@ func TestCompleteDCAPI_DataShapes(t *testing.T) {
 
 			return []byte(`{"response":"a","response":"` + data["response"] + `"}`)
 		}},
+		{"ShouldRejectRepeatedNestedMember", func(t *testing.T, fixture *dcAPIFixture) []byte {
+			var data map[string]string
+
+			require.NoError(t, json.Unmarshal(fixture.ValidData(t), &data))
+
+			return []byte(`{"response":"` + data["response"] + `","other":{"a":1,"a":2}}`)
+		}},
 		{"ShouldRejectResponseAndError", func(t *testing.T, fixture *dcAPIFixture) []byte {
 			var data map[string]string
 

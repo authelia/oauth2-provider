@@ -5,16 +5,15 @@
 package openid4vp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"time"
 
 	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/openid4vp/dcql"
 )
 
@@ -394,40 +393,9 @@ func dcAPIResponseParameters(record *Transaction, data []byte, limit int64, decr
 	}
 }
 
-// decodeDataMembers decodes a JSON object with a token stream, refusing a repeated member and trailing data.
+// decodeDataMembers decodes a JSON object, refusing a repeated member at any depth and trailing data.
 func decodeDataMembers(data []byte) (members map[string]json.RawMessage, ok bool) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-
-	if !nextDelim(decoder, '{') {
-		return nil, false
-	}
-
-	members = map[string]json.RawMessage{}
-
-	for decoder.More() {
-		name, ok := nextString(decoder)
-		if !ok {
-			return nil, false
-		}
-
-		if _, repeated := members[name]; repeated {
-			return nil, false
-		}
-
-		var value json.RawMessage
-
-		if decoder.Decode(&value) != nil {
-			return nil, false
-		}
-
-		members[name] = value
-	}
-
-	if !nextDelim(decoder, '}') {
-		return nil, false
-	}
-
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+	if strictjson.Unmarshal(data, &members) != nil || members == nil {
 		return nil, false
 	}
 

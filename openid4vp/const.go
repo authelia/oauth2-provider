@@ -322,7 +322,4 @@ var (
 	errDecryptionKeyUsage    = errors.New("openid4vp response decryption key is not an ecdh-es encryption key")
 )
 
-// responseMembers are the response parameters of a decrypted payload, each allowed at most once. RFC 6749 Section 3.1.
-var responseMembers = []string{parameterVPToken, parameterState, parameterError, parameterErrorDescription}
-
 var _ clock.Clock = instant{}

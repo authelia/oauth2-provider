@@ -185,6 +185,8 @@ func TestParseDocumentRejects(t *testing.T) {
 		{"ShouldRejectMixedCaseRedirectURIs", string(document(`"Redirect_URIs":["https://client.example.com/cb"]`))},
 		{"ShouldRejectMixedCaseClientIDMember", `{"Client_ID":"` + testClientID + `"}`},
 		{"ShouldRejectLongSFoldedMemberName", string(document(`"jwkſ":{"keys":[]}`))},
+		{"ShouldRejectRepeatedMember", string(document(`"client_name":"a","client_name":"b"`))},
+		{"ShouldRejectRepeatedUnknownNestedMember", string(document(`"other":{"a":1,"a":2}`))},
 		{"ShouldRejectWrongTypedMember", string(document(`"redirect_uris":"https://client.example.com/cb"`))},
 		{"ShouldRejectIDJAGProfileWithoutGrantTypes", string(document(`"authorization_grant_profiles_supported":["urn:ietf:params:oauth:grant-profile:id-jag"]`))},
 		{"ShouldRejectIDJAGProfileWithoutTokenExchange", string(document(`"authorization_grant_profiles_supported":["urn:ietf:params:oauth:grant-profile:id-jag"],"grant_types":["urn:ietf:params:oauth:grant-type:jwt-bearer"],"token_endpoint_auth_method":"private_key_jwt","jwks_uri":"https://client.example.com/jwks.json"`))},

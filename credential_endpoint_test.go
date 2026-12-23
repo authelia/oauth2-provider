@@ -286,6 +286,16 @@ func TestCredentialEndpoint(t *testing.T) {
 			status: http.StatusBadRequest,
 		},
 		{
+			name: "ShouldRejectARepeatedNestedMember",
+			request: func(h *credentialHarness, token string) *http.Request {
+				proof := h.keyProof(newCredentialHolderKey(h.t), h.nonce(), testCredentialIssuer)
+
+				return h.dpopRequest(token, `{"credential_configuration_id":"pid","proofs":{"jwt":["`+proof+`"]},"other":{"a":1,"a":2}}`, "")
+			},
+			code:   "invalid_credential_request",
+			status: http.StatusBadRequest,
+		},
+		{
 			name: "ShouldRejectAnEmptyProofArray",
 			request: func(h *credentialHarness, token string) *http.Request {
 				return h.dpopRequest(token, h.body(map[string]any{CredentialMemberConfigurationID: "pid", "proofs": map[string]any{"jwt": []string{}}}), "")

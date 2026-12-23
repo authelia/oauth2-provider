@@ -18,6 +18,7 @@ import (
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/reflection"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -476,48 +477,14 @@ func credentialIdentifiers(detail AuthorizationDetail) (identifiers []string) {
 	return identifiers
 }
 
-// decodeCredentialRequestObject decodes a JSON object, rejecting a repeated member or trailing data.
+// decodeCredentialRequestObject decodes a JSON object, rejecting a repeated member at any depth or trailing data.
 func decodeCredentialRequestObject(data []byte) (members map[string]json.RawMessage, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-
-	var token json.Token
-
-	if token, err = decoder.Token(); err != nil {
+	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return nil, err
 	}
 
-	if token != json.Delim('{') {
+	if members == nil {
 		return nil, errors.New("the value is not a JSON object")
-	}
-
-	members = map[string]json.RawMessage{}
-
-	for decoder.More() {
-		if token, err = decoder.Token(); err != nil {
-			return nil, err
-		}
-
-		name, _ := token.(string)
-
-		var value json.RawMessage
-
-		if err = decoder.Decode(&value); err != nil {
-			return nil, err
-		}
-
-		if _, ok := members[name]; ok {
-			return nil, errors.New("the member '" + name + "' is repeated")
-		}
-
-		members[name] = value
-	}
-
-	if _, err = decoder.Token(); err != nil {
-		return nil, err
-	}
-
-	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("the JSON object is followed by other data")
 	}
 
 	return members, nil

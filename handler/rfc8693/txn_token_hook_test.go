@@ -629,8 +629,8 @@ func TestTxnTokenHookClaimsKeepTheirTypes(t *testing.T) {
 	}
 }
 
-func TestTxnTokenParametersRefuseTrailingData(t *testing.T) {
-	values := []string{`{} x`, `{} {}`, `{}]`, `{"a":1}{"b":2}`}
+func TestTxnTokenParametersRefuseMalformedObjects(t *testing.T) {
+	values := []string{`{} x`, `{} {}`, `{}]`, `{"a":1}{"b":2}`, `{"a":1,"a":2}`, `{"a":{"b":1,"b":2}}`}
 
 	for name, store := range txnIssueStores() {
 		t.Run(name, func(t *testing.T) {

@@ -6,18 +6,15 @@ package rfc8693
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"io"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -447,15 +444,8 @@ func parseTxnTokenParameter(form url.Values, name string) (value map[string]any,
 		return nil, nil
 	}
 
-	decoder := json.NewDecoder(strings.NewReader(form.Get(name)))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&value); err != nil || value == nil {
-		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' parameter must be a JSON object.", name))
-	}
-
-	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' parameter must be a JSON object.", name))
+	if err = strictjson.UnmarshalUseNumber([]byte(form.Get(name)), &value); err != nil || value == nil {
+		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' parameter must be a JSON object without repeated members.", name))
 	}
 
 	return value, nil

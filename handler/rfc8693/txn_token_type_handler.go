@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"authelia.com/provider/oauth2/handler/txntoken"
 	"authelia.com/provider/oauth2/internal/claimvalue"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -950,15 +950,8 @@ func validateUnsignedJSON(client oauth2.Client, value string, now time.Time) (cl
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The OAuth 2.0 Client is not permitted to present an unsigned JSON subject token."))
 	}
 
-	decoder := json.NewDecoder(strings.NewReader(value))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&claims); err != nil || claims == nil {
-		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The unsigned JSON subject token must be a JSON object."))
-	}
-
-	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The unsigned JSON subject token must be a single JSON object."))
+	if err = strictjson.UnmarshalUseNumber([]byte(value), &claims); err != nil || claims == nil {
+		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The unsigned JSON subject token must be a single JSON object without repeated members."))
 	}
 
 	if err = validateUnsignedExpiry(claims, now); err != nil {

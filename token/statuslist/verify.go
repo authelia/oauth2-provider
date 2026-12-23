@@ -5,19 +5,17 @@
 package statuslist
 
 import (
-	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"time"
 
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/x5c"
 )
 
@@ -145,15 +143,8 @@ func (v *Verifier) checkTimes(token *Token, claims map[string]any) (err error) {
 }
 
 func decodeClaims(payload []byte) (claims map[string]any, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&claims); err != nil || claims == nil {
-		return nil, fmt.Errorf("%w: claims are not a JSON object", ErrTokenInvalid)
-	}
-
-	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%w: data after the claims", ErrTokenInvalid)
+	if err = strictjson.UnmarshalUseNumber(payload, &claims); err != nil || claims == nil {
+		return nil, fmt.Errorf("%w: claims are not a JSON object without repeated members", ErrTokenInvalid)
 	}
 
 	return claims, nil

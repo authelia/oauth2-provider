@@ -8,10 +8,9 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/claimspath"
 )
 
@@ -58,6 +57,10 @@ func NewDisclosure(salt string, name *string, value any) (disclosure *Disclosure
 
 	raw, err := marshalJSON(append(elements, value))
 	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDisclosure, err)
+	}
+
+	if _, err = unmarshalJSON(raw); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidDisclosure, err)
 	}
 
@@ -130,15 +133,8 @@ func marshalJSON(value any) (raw []byte, err error) {
 }
 
 func unmarshalJSON(raw []byte) (value any, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&value); err != nil {
+	if err = strictjson.UnmarshalUseNumber(raw, &value); err != nil {
 		return nil, err
-	}
-
-	if err = decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("trailing data")
 	}
 
 	return value, nil

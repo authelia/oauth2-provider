@@ -6,7 +6,6 @@ package rfc9449
 
 import (
 	"crypto/rsa"
-	"encoding/json"
 	"time"
 
 	"authelia.com/provider/jose"
@@ -14,6 +13,7 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/claimvalue"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -64,7 +64,7 @@ func ParseProof(proof string, algorithms []jose.SignatureAlgorithm) (parsed *oau
 
 	claims := map[string]any{}
 
-	if err = json.Unmarshal(payload, &claims); err != nil {
+	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof claims could not be parsed.").WithWrap(err))
 	}
 

@@ -259,6 +259,12 @@ func TestValidateCredentialProofs(t *testing.T) {
 			err:    oauth2.ErrInvalidProof,
 		},
 		{
+			name:   "ShouldFailWithARepeatedMember",
+			client: client,
+			proofs: []string{mintTestProof(t, jose.ES256, keyA, publicTestJWK(keyA), nil, claims(func(claims map[string]any) { claims["extra"] = json.RawMessage(`{"a":1,"a":2}`) }))},
+			err:    oauth2.ErrInvalidProof,
+		},
+		{
 			name:   "ShouldFailWithAMalformedProof",
 			client: client,
 			proofs: []string{"not-a-jwt"},

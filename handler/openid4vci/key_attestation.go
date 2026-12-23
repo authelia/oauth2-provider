@@ -5,7 +5,6 @@
 package openid4vci
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"authelia.com/provider/oauth2/internal/claimvalue"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/reflection"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
@@ -321,10 +321,7 @@ func keyAttestationNumericDate(raw any) (t time.Time, ok bool) {
 }
 
 func decodeKeyAttestationClaims(payload []byte) (claims map[string]any, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&claims); err != nil {
+	if err = strictjson.UnmarshalUseNumber(payload, &claims); err != nil {
 		return nil, err
 	}
 

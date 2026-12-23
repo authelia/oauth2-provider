@@ -455,6 +455,31 @@ func TestHandleResponse_DecryptionErrorTruncated(t *testing.T) {
 	}
 }
 
+func TestHandleResponse_KeyIDExactName(t *testing.T) {
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			fixture := newResponseFixture(t, store, nil, nil, true)
+
+			encrypter, err := jose.NewEncrypter(jose.A128GCM, jose.Recipient{Algorithm: jose.ECDH_ES, Key: fixture.PublicKey.Key, KeyID: fixture.PublicKey.KeyID}, (&jose.EncrypterOptions{}).WithHeader("\u212aid", "other"))
+			require.NoError(t, err)
+
+			payload, err := json.Marshal(fixture.Payload(t))
+			require.NoError(t, err)
+
+			jwe, err := encrypter.Encrypt(payload)
+			require.NoError(t, err)
+
+			compact, err := jwe.CompactSerialize()
+			require.NoError(t, err)
+
+			recorder := fixture.Post(t, url.Values{"response": {compact}})
+
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			assert.NoError(t, fixture.LastErr)
+		})
+	}
+}
+
 func TestHandleResponse_MalformedJWEHeader(t *testing.T) {
 	testCases := []struct {
 		name  string

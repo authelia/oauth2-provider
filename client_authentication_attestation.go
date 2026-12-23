@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -22,6 +21,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/token/statuslist"
 	"authelia.com/provider/oauth2/token/x5c"
@@ -91,7 +91,7 @@ func (r *clientAttestationRequest) subject() (sub string) {
 		Subject string `json:"sub"`
 	}
 
-	if err = json.Unmarshal(payload, &claims); err != nil {
+	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return ""
 	}
 
@@ -647,10 +647,7 @@ func clientAttestationNumericDate(claims map[string]any, name string) (t time.Ti
 }
 
 func decodeClientAttestationClaims(payload []byte) (claims map[string]any, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&claims); err != nil {
+	if err = strictjson.UnmarshalUseNumber(payload, &claims); err != nil {
 		return nil, err
 	}
 

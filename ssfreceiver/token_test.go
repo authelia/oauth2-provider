@@ -60,6 +60,28 @@ func TestDecryptFaultReportsAnIssuerKeySourceFailure(t *testing.T) {
 	}
 }
 
+func TestCompactAlgorithm(t *testing.T) {
+	testCases := []struct {
+		name     string
+		header   string
+		expected string
+		ok       bool
+	}{
+		{"ShouldReadAlgorithm", `{"alg":"ES256"}`, "ES256", true},
+		{"ShouldIgnoreCaseVariant", `{"alg":"ES256","ALG":"none"}`, "ES256", true},
+		{"ShouldRejectRepeatedMember", `{"alg":"ES256","alg":"none"}`, "", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, ok := compactAlgorithm(base64.RawURLEncoding.EncodeToString([]byte(tc.header)) + ".e30.")
+
+			assert.Equal(t, tc.ok, ok)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
 func TestReceiverValidate(t *testing.T) {
 	t.Run("ShouldAcceptSignedSET", func(t *testing.T) {
 		x := newTestTransmitter(t)

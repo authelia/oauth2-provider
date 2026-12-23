@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/openid4vp/dcql"
 )
 
@@ -29,13 +30,13 @@ type walletMetadata struct {
 func parseWalletMetadata(value string) (metadata *walletMetadata, err error) {
 	var members map[string]json.RawMessage
 
-	if err = json.Unmarshal([]byte(value), &members); err != nil || members == nil {
+	if err = strictjson.Unmarshal([]byte(value), &members); err != nil || members == nil {
 		return nil, fmt.Errorf("%w: the wallet metadata is not a json object", ErrRequestObject)
 	}
 
 	metadata = &walletMetadata{}
 
-	if err = json.Unmarshal([]byte(value), metadata); err != nil {
+	if err = strictjson.Unmarshal([]byte(value), metadata); err != nil {
 		return nil, fmt.Errorf("%w: the wallet metadata has a member of the wrong type", ErrRequestObject)
 	}
 

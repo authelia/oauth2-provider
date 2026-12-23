@@ -209,6 +209,11 @@ func TestKeyAttestation_Rejects(t *testing.T) {
 			hint:   "'nonce'",
 		},
 		{
+			name:   "ShouldFailWithARepeatedMember",
+			claims: func(claims map[string]any) { claims["extra"] = json.RawMessage(`{"a":1,"a":2}`) },
+			hint:   "claims could not be parsed",
+		},
+		{
 			name: "ShouldFailWhenThePolicyRefuses",
 			setup: func(config *oauth2.CredentialKeyAttestationConfig) {
 				config.Policy = &testKeyAttestationPolicy{err: errors.New("refused")}

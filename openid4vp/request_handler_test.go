@@ -257,6 +257,7 @@ func TestHandleRequestObject_Errors(t *testing.T) {
 		{"ShouldRejectNullWalletMetadata", false, "", http.MethodPost, "application/x-www-form-urlencoded", "wallet_metadata=null", http.StatusBadRequest},
 		{"ShouldRejectInvalidWalletMetadata", false, "", http.MethodPost, "application/x-www-form-urlencoded", "wallet_metadata=%7Bnope", http.StatusBadRequest},
 		{"ShouldRejectMistypedWalletMetadata", false, "", http.MethodPost, "application/x-www-form-urlencoded", "wallet_metadata=" + url.QueryEscape(`{"client_id_prefixes_supported":"x509_hash"}`), http.StatusBadRequest},
+		{"ShouldRejectRepeatedWalletMetadataMember", false, "", http.MethodPost, "application/x-www-form-urlencoded", "wallet_metadata=" + url.QueryEscape(`{"client_id_prefixes_supported":["redirect_uri"],"client_id_prefixes_supported":["x509_hash"]}`), http.StatusBadRequest},
 		{"ShouldRejectDuplicateWalletNonce", false, "", http.MethodPost, "application/x-www-form-urlencoded", "wallet_nonce=a&wallet_nonce=b", http.StatusBadRequest},
 		{"ShouldRejectOversizedWalletNonce", false, "", http.MethodPost, "application/x-www-form-urlencoded", "wallet_nonce=" + strings.Repeat("a", 257), http.StatusBadRequest},
 		{"ShouldRejectOversizedBody", false, "", http.MethodPost, "application/x-www-form-urlencoded", "wallet_nonce=" + strings.Repeat("a", 65536), http.StatusRequestEntityTooLarge},
@@ -313,6 +314,7 @@ func TestHandleRequestObject_WalletMetadata(t *testing.T) {
 		{"ShouldRejectClientIDPrefix", `{"client_id_prefixes_supported":["redirect_uri"]}`, http.StatusBadRequest},
 		{"ShouldRejectEncryptionAlgorithm", `{"authorization_encryption_alg_values_supported":["RSA-OAEP-256"]}`, http.StatusBadRequest},
 		{"ShouldRejectEncryptionEncoding", `{"authorization_encryption_enc_values_supported":["A256CBC-HS512"]}`, http.StatusBadRequest},
+		{"ShouldIgnoreCaseVariant", `{"CLIENT_ID_PREFIXES_SUPPORTED":["redirect_uri"]}`, http.StatusOK},
 		{"ShouldAcceptMatchingCapabilities", `{"vp_formats_supported":{"dc+sd-jwt":{"sd-jwt_alg_values":["ES256","ES384"],"kb-jwt_alg_values":["ES256"]},"mso_mdoc":{}},"request_object_signing_alg_values_supported":["ES256"],"client_id_prefixes_supported":["x509_hash"],"authorization_encryption_alg_values_supported":["ECDH-ES"],"authorization_encryption_enc_values_supported":["A256GCM"],"jwks":{"keys":[{"kty":"EC","crv":"P-256","x":"MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4","y":"4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM","use":"enc","kid":"wallet"}]},"unknown":{"x":1}}`, http.StatusOK},
 	}
 

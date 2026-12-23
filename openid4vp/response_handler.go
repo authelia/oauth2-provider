@@ -23,6 +23,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -272,7 +273,7 @@ func protectedKeyID(token string) (kid string, err error) {
 		KeyID string `json:"kid"`
 	}
 
-	if err = json.Unmarshal(decoded, &header); err != nil {
+	if err = strictjson.Unmarshal(decoded, &header); err != nil {
 		return "", fmt.Errorf("%w: the jwe protected header is not a json object", errResponseMalformed)
 	}
 

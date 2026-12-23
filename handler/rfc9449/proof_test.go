@@ -159,6 +159,25 @@ func TestParseProof(t *testing.T) {
 			wantErr: oauth2.ErrInvalidDPoPProof,
 		},
 		{
+			name: "RejectsRepeatedMember",
+			raw: func(t *testing.T, key *jose.JSONWebKey) string {
+				signer, err := jose.NewSigner(
+					jose.SigningKey{Algorithm: jose.ES256, Key: key},
+					(&jose.SignerOptions{EmbedJWK: true}).WithType(ijwt.JSONWebTokenTypeDPoP),
+				)
+				require.NoError(t, err)
+
+				jws, err := signer.Sign([]byte(`{"jti":"x","htm":"GET","htm":"POST","htu":"https://as/token","iat":1}`))
+				require.NoError(t, err)
+
+				raw, err := jws.CompactSerialize()
+				require.NoError(t, err)
+
+				return raw
+			},
+			wantErr: oauth2.ErrInvalidDPoPProof,
+		},
+		{
 			name: "RejectsJSONSerialization",
 			raw: func(t *testing.T, key *jose.JSONWebKey) string {
 				raw := signProof(t, key, ijwt.JSONWebTokenTypeDPoP, map[string]any{

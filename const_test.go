@@ -373,3 +373,5 @@ const (
 	testFederationSignedJWKS   = "https://auth.example.com/signed_jwks.jose"
 	testFederationNoMethod     = "requires TokenEndpointAuthMethods with 'self_signed_tls_client_auth' and MTLSEnabled, or with 'private_key_jwt' and an asymmetric algorithm in ClientAssertionSigningAlgValues"
 )
+
+const hintRequestTooLong = "The request query, body, or combined size was too large."

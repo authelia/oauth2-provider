@@ -29,8 +29,8 @@ func (f *Fosite) NewIntrospectionRequest(ctx context.Context, r *http.Request, s
 
 	if r.Method != http.MethodPost {
 		return &IntrospectionResponse{Active: false}, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s' but expected 'POST'.", r.Method))
-	} else if err := r.ParseForm(); err != nil {
-		return &IntrospectionResponse{Active: false}, errorsx.WithStack(ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body.").WithWrap(err).WithDebugError(err))
+	} else if err := f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, IntrospectionRequestMaxLengthProvider.GetIntrospectionRequestMaxLength, defaultIntrospectionRequestMaxLength), http.StatusBadRequest); err != nil {
+		return &IntrospectionResponse{Active: false}, err
 	} else if len(r.PostForm) == 0 {
 		return &IntrospectionResponse{Active: false}, errorsx.WithStack(ErrInvalidRequest.WithHint("The POST body can not be empty."))
 	} else if err = ValidateRequestParametersNotRepeated(r.PostForm); err != nil {

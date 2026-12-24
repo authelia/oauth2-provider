@@ -19,6 +19,10 @@ import (
 // the client's registration. Every RFC8628DeviceAuthorizeRequestValidator among the device authorization endpoint
 // binding handlers, device authorization endpoint handlers and user authorization endpoint handlers then checks the
 // request.
+//
+// A public client does not authenticate and the rate of requests is not limited. The application MUST limit it before
+// calling this method, as the sender could otherwise fill the storage and the user codes in use. See the Security
+// Considerations of the package.
 func (f *Fosite) NewRFC862DeviceAuthorizeRequest(ctx context.Context, r *http.Request) (requester DeviceAuthorizeRequester, err error) {
 	request := NewDeviceAuthorizeRequest()
 	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
@@ -28,8 +32,8 @@ func (f *Fosite) NewRFC862DeviceAuthorizeRequest(ctx context.Context, r *http.Re
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method))
 	}
 
-	if err = r.ParseForm(); err != nil {
-		return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body.").WithWrap(err).WithDebugError(err))
+	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, DeviceAuthorizeRequestMaxLengthProvider.GetDeviceAuthorizeRequestMaxLength, defaultDeviceAuthorizeRequestMaxLength), http.StatusBadRequest); err != nil {
+		return request, err
 	}
 
 	if err = ValidateRequestParametersNotRepeated(r.PostForm); err != nil {

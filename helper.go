@@ -7,7 +7,6 @@ package oauth2
 import (
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,26 +14,6 @@ import (
 
 	"authelia.com/provider/oauth2/internal/consts"
 )
-
-// StringInSlice returns true if needle exists in haystack.
-//
-// Deprecated: use [slices.Contains].
-func StringInSlice(needle string, haystack []string) bool {
-	return slices.Contains(haystack, needle)
-}
-
-// StringInSliceFold returns true if needle exists in haystack (case-insensitive).
-//
-// Deprecated: use [slices.ContainsFunc] with [strings.EqualFold].
-func StringInSliceFold(needle string, haystack []string) bool {
-	return slices.ContainsFunc(haystack, equalFold(needle))
-}
-
-func equalFold(needle string) func(string) bool {
-	return func(value string) bool {
-		return strings.EqualFold(value, needle)
-	}
-}
 
 // RemoveEmpty returns a new slice containing the non-empty, whitespace-trimmed entries of args. It is commonly used to
 // normalize space-delimited OAuth 2.0 parameters such as 'scope', 'audience', and 'prompt'.
@@ -47,29 +26,6 @@ func RemoveEmpty(args []string) (ret []string) {
 	}
 
 	return
-}
-
-func splitSpaceDelimited(value string) Arguments {
-	return RemoveEmpty(strings.Split(value, " "))
-}
-
-func positiveOr[T ~int | ~int64](value, fallback T) T {
-	if value <= 0 {
-		return fallback
-	}
-
-	return value
-}
-
-func setNoStoreHeaders(header http.Header) {
-	header.Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
-	header.Set(consts.HeaderPragma, consts.PragmaNoCache)
-}
-
-func setHeaders(dst, src http.Header) {
-	for key := range src {
-		dst.Set(key, src.Get(key))
-	}
 }
 
 // EscapeJSONString does a poor man's JSON encoding. Useful when we do not want to use full JSON encoding
@@ -108,31 +64,6 @@ func DeviceAuthorizeStatusToString(status DeviceAuthorizeStatus) string {
 	}
 }
 
-func boundedBackoff(backoff retryablehttp.Backoff) retryablehttp.Backoff {
-	if backoff == nil {
-		backoff = retryablehttp.DefaultBackoff
-	}
-
-	return func(minimum, maximum time.Duration, attempt int, response *http.Response) time.Duration {
-		wait := backoff(minimum, maximum, attempt, response)
-
-		if wait > maximum {
-			return maximum
-		}
-
-		return wait
-	}
-}
-
-// checkRetryOrDefault returns the policy of a retryablehttp.Client, which calls it for every response and must have one.
-func checkRetryOrDefault(policy retryablehttp.CheckRetry) retryablehttp.CheckRetry {
-	if policy == nil {
-		return retryablehttp.DefaultRetryPolicy
-	}
-
-	return policy
-}
-
 // HTTPClientWithoutRedirects returns a copy of client that refuses to follow HTTP redirects, returning the first
 // redirect response as-is. client itself, typically the shared instance, is not mutated: the copy is built from its
 // exported fields, and its unexported [sync.Once] guards are not copied. The wait between retries never exceeds
@@ -162,5 +93,52 @@ func HTTPClientWithoutRedirects(client *retryablehttp.Client) (scoped *retryable
 		Backoff:         boundedBackoff(client.Backoff),
 		ErrorHandler:    client.ErrorHandler,
 		PrepareRetry:    client.PrepareRetry,
+	}
+}
+
+func boundedBackoff(backoff retryablehttp.Backoff) retryablehttp.Backoff {
+	if backoff == nil {
+		backoff = retryablehttp.DefaultBackoff
+	}
+
+	return func(minimum, maximum time.Duration, attempt int, response *http.Response) time.Duration {
+		wait := backoff(minimum, maximum, attempt, response)
+
+		if wait > maximum {
+			return maximum
+		}
+
+		return wait
+	}
+}
+
+func checkRetryOrDefault(policy retryablehttp.CheckRetry) retryablehttp.CheckRetry {
+	if policy == nil {
+		return retryablehttp.DefaultRetryPolicy
+	}
+
+	return policy
+}
+
+func splitSpaceDelimited(value string) Arguments {
+	return RemoveEmpty(strings.Split(value, " "))
+}
+
+func positiveOr[T ~int | ~int64](value, fallback T) T {
+	if value <= 0 {
+		return fallback
+	}
+
+	return value
+}
+
+func setNoStoreHeaders(header http.Header) {
+	header.Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
+	header.Set(consts.HeaderPragma, consts.PragmaNoCache)
+}
+
+func setHeaders(dst, src http.Header) {
+	for key := range src {
+		dst.Set(key, src.Get(key))
 	}
 }

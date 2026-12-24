@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
 // WriteBearerAuthorizationChallenge sets the RFC 6750 Section 3 / RFC 9449 Section 7.1 'WWW-Authenticate' challenge
@@ -225,7 +225,7 @@ func presentedSchemes(schemes []string, dpop bool) (presented []string) {
 			continue
 		}
 
-		if !slices.ContainsFunc(presented, func(s string) bool { return strings.EqualFold(s, scheme) }) {
+		if !slicesx.ContainsFold(presented, scheme) {
 			if presented = append(presented, scheme); len(presented) == 2 {
 				break
 			}

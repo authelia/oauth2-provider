@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +25,7 @@ import (
 	"authelia.com/provider/oauth2/handler/rfc7591"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/iox"
+	"authelia.com/provider/oauth2/internal/slicesx"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -274,7 +274,7 @@ func applyClientDefaults(config *Config) (err error) {
 	}
 
 	for _, method := range config.TokenEndpointAuthMethods {
-		if slices.ContainsFunc(secretAuthMethods, func(m string) bool { return strings.EqualFold(m, method) }) {
+		if slicesx.ContainsFold(secretAuthMethods, method) {
 			return fmt.Errorf("cimd: the token endpoint authentication method '%s' requires a client secret", method)
 		}
 	}

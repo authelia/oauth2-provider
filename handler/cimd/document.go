@@ -17,6 +17,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/slicesx"
 	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/internal/urls"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -170,7 +171,7 @@ func validateRawAuthMethodsSupported(value, single json.RawMessage) (err error) 
 	}
 
 	for _, method := range methods {
-		if slices.ContainsFunc(secretAuthMethods, func(m string) bool { return strings.EqualFold(m, method) }) {
+		if slicesx.ContainsFold(secretAuthMethods, method) {
 			return errDocument("The Client ID Metadata Document member %q has the value %q which requires a client secret.", memberAuthMethodsSupported, method)
 		}
 	}
@@ -246,7 +247,7 @@ func validateRawJSONWebKeys(value json.RawMessage) (err error) {
 func isSecretAlgorithm(alg string) (secret bool) {
 	upper := strings.ToUpper(alg)
 
-	return strings.HasPrefix(upper, "HS") || strings.HasPrefix(upper, "PBES2-") || slices.ContainsFunc(secretKeyWrapAlgorithms, func(w string) bool { return strings.EqualFold(w, alg) })
+	return strings.HasPrefix(upper, "HS") || strings.HasPrefix(upper, "PBES2-") || slicesx.ContainsFold(secretKeyWrapAlgorithms, alg)
 }
 
 func validateAuthMethods(metadata *oauth2.ClientRegistrationMetadata) (err error) {
@@ -261,7 +262,7 @@ func validateAuthMethods(metadata *oauth2.ClientRegistrationMetadata) (err error
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1
 	for _, method := range methods {
-		if slices.ContainsFunc(secretAuthMethods, func(m string) bool { return strings.EqualFold(m, method.value) }) {
+		if slicesx.ContainsFold(secretAuthMethods, method.value) {
 			return errDocument("The Client ID Metadata Document member %q has the value %q which requires a client secret.", method.name, method.value)
 		}
 	}

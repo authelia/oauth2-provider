@@ -148,6 +148,9 @@ func TestValidateVPToken_Format(t *testing.T) {
 		{"NotAString", `{"pid":[1]}`},
 		{"ObjectElement", `{"pid":[{"a":"b"}]}`},
 		{"TwoWithoutMultiple", `{"pid":["a","b"]}`},
+		{"RepeatedKeyWithEscape", `{"pid":["a"],"\u0070id":["a"]}`},
+		{"InvalidUTF8", "{\"pid\":[\"\xff\"]}"},
+		{"UnpairedSurrogate", `{"pid":["\ud800"]}`},
 		{"TooMany", `{"many":[` + strings.Join(seventeen, ",") + `]}`},
 	}
 

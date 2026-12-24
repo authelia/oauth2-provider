@@ -6,7 +6,6 @@ package ssfreceiver
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/iox"
 	"authelia.com/provider/oauth2/internal/ssfjson"
+	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
 // Discover returns the Transmitter Configuration Metadata of the issuer, which must come from a trusted source such as
@@ -115,7 +115,7 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 	configuration = &oauth2.SSFConfiguration{}
 
 	// SSF Section 7.2.3: members that are not understood are ignored.
-	if err = json.Unmarshal(data, configuration); err != nil {
+	if err = strictjson.Unmarshal(data, configuration); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata is not valid: a member has the wrong type: %w", err)
 	}
 

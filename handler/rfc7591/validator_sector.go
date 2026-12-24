@@ -6,7 +6,6 @@ package rfc7591
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -16,6 +15,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -86,9 +86,16 @@ func (v *SectorIdentifierValidator) ValidateClientRegistrationMetadata(ctx conte
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' returned HTTP status code %d instead of the expected 200.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI, response.StatusCode))
 	}
 
-	var redirectURIs []string
+	var (
+		body         []byte
+		redirectURIs []string
+	)
 
-	if err = json.NewDecoder(io.LimitReader(response.Body, SectorIdentifierMaxBodyBytes)).Decode(&redirectURIs); err != nil {
+	if body, err = io.ReadAll(io.LimitReader(response.Body, SectorIdentifierMaxBodyBytes)); err != nil {
+		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' could not be fetched.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI).WithWrap(err).WithDebugError(err))
+	}
+
+	if err = strictjson.Unmarshal(body, &redirectURIs); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' did not return a JSON array of redirect URI strings.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI).WithWrap(err).WithDebugError(err))
 	}
 

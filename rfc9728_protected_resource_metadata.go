@@ -5,7 +5,6 @@
 package oauth2
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +15,7 @@ import (
 	"strings"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
 // ProtectedResourcesProvider is optionally implemented by the Configurator to list the protected resources advertised
@@ -96,13 +96,13 @@ func (m ProtectedResourceMetadata) MarshalJSON() (data []byte, err error) {
 }
 
 // UnmarshalJSON implements [json.Unmarshaler]. A member this type does not define is stored in Extra, with numbers
-// decoded as [json.Number].
+// decoded as [json.Number]. A repeated member name at any depth is an error.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9728#section-2
 func (m *ProtectedResourceMetadata) UnmarshalJSON(data []byte) (err error) {
 	var members map[string]json.RawMessage
 
-	if err = json.Unmarshal(data, &members); err != nil {
+	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return err
 	}
 
@@ -126,10 +126,7 @@ func (m *ProtectedResourceMetadata) UnmarshalJSON(data []byte) (err error) {
 
 		var value any
 
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.UseNumber()
-
-		if err = decoder.Decode(&value); err != nil {
+		if err = strictjson.UnmarshalUseNumber(raw, &value); err != nil {
 			return err
 		}
 
@@ -144,7 +141,7 @@ func (m *ProtectedResourceMetadata) UnmarshalJSON(data []byte) (err error) {
 		return err
 	}
 
-	if err = json.Unmarshal(data, &metadata); err != nil {
+	if err = strictjson.Unmarshal(data, &metadata); err != nil {
 		return err
 	}
 

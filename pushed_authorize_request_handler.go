@@ -15,6 +15,9 @@ import (
 
 // NewPushedAuthorizeRequest validates the request and produces an AuthorizeRequester object that can be stored.
 //
+// A public client does not authenticate and the rate of requests is not limited. The application MUST limit it before
+// calling this method, as the sender could otherwise fill the storage. See the Security Considerations of the package.
+//
 // A client registered through OpenID Federation automatic registration must authenticate with private_key_jwt or
 // self_signed_tls_client_auth, or send no client credentials and a Request Object which one of its keys signed,
 // otherwise the error is ErrInvalidClient. A request without client credentials has the 'client_id' and 'request'
@@ -41,8 +44,8 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method))
 	}
 
-	if err = r.ParseForm(); err != nil {
-		return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body.").WithWrap(err).WithDebugError(err))
+	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, PushedAuthorizeRequestMaxLengthProvider.GetPushedAuthorizeRequestMaxLength, defaultPushedAuthorizeRequestMaxLength), http.StatusRequestEntityTooLarge); err != nil {
+		return request, err
 	}
 
 	if err = ValidateRequestParametersNotRepeated(r.Form); err != nil {

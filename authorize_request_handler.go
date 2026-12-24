@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -22,6 +21,7 @@ import (
 
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/iox"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -32,6 +32,10 @@ import (
 // response type. Every AuthorizeRequestValidator among the authorize endpoint binding handlers and authorize endpoint
 // handlers is run before the request is returned, as OAuth 2.1 Section 4.1.1 validates the request before the resource
 // owner is authenticated. Errors from this method should be sent to the client via WriteAuthorizeError.
+//
+// The sender is not authenticated and the rate of requests is not limited. The application MUST limit it before calling
+// this method, in particular when it stores the request while the resource owner is authenticated, as the sender could
+// otherwise fill the storage. See the Security Considerations of the package.
 //
 // The Request Object of a client registered through OpenID Federation automatic registration is not used up by this
 // method, so it can be called again with the same parameters after the resource owner is authenticated.
@@ -71,8 +75,10 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, authe
 	ctx = context.WithValue(ctx, RequestContextKey, r)
 	ctx = context.WithValue(ctx, AuthorizeRequestContextKey, request)
 
-	if err = r.ParseForm(); err != nil {
-		return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body.").WithWrap(err).WithDebugError(err))
+	if !isPARRequest {
+		if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, AuthorizeRequestMaxLengthProvider.GetAuthorizeRequestMaxLength, defaultAuthorizeRequestMaxLength), http.StatusBadRequest); err != nil {
+			return request, err
+		}
 	}
 
 	if err = validateRequestParametersNotRepeated(r.Form, authorizeRedirectRequestParameters); err != nil {
@@ -439,6 +445,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 
 	var assertion string
 
+	maximum := RequestObjectMaxLength(ctx, f.Config)
+
 	if nrequestURI > 0 {
 		// Reject the request if the "request_uri" authorization request parameter is provided.
 		if isPARRequest {
@@ -481,14 +489,22 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 			return errorsx.WithStack(ErrInvalidRequestURI.WithHintf(hintRequestObjectFetchRequestURI, hintRequestObjectPrefix(openid)).WithDebugf("The OAuth 2.0 client with id '%s' failed to fetch the request object as the response code was %d %s but a 200 OK is expected.", request.GetClient().GetID(), response.StatusCode, http.StatusText(response.StatusCode)))
 		}
 
-		body, err := io.ReadAll(io.LimitReader(response.Body, MaxFetchedBodyBytes))
+		body, large, err := iox.ReadLimited(response.Body, int64(maximum))
 		if err != nil {
 			return errorsx.WithStack(ErrInvalidRequestURI.WithHintf(hintRequestObjectFetchRequestURI, hintRequestObjectPrefix(openid)).WithWrap(err).WithDebugf("The OAuth 2.0 client with id '%s' provided a response body that could not be read with error: %+v.", request.GetClient().GetID(), err))
+		}
+
+		if large {
+			return errorsx.WithStack(ErrInvalidRequestURI.WithHintf(hintRequestObjectTooLong, hintRequestObjectPrefix(openid), maximum).WithDebugf("The OAuth 2.0 client with id '%s' provided the 'request_uri' parameter with value '%s' which returned a longer request object.", request.GetClient().GetID(), requestURI))
 		}
 
 		assertion = string(body)
 	} else {
 		assertion = request.Form.Get(consts.FormParameterRequest)
+
+		if len(assertion) > maximum {
+			return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectTooLong, hintRequestObjectPrefix(openid), maximum).WithDebugf("The OAuth 2.0 client with id '%s' provided a request object with a length of %d bytes.", request.GetClient().GetID(), len(assertion)))
+		}
 	}
 
 	issuer := f.Config.GetIssuer(ctx)

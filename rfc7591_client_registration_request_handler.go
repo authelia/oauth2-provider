@@ -22,6 +22,10 @@ import (
 // NewRFC7591ClientRegistrationRequest validates the request and produces a ClientRegistrationRequester that can be
 // passed to NewRFC7591ClientRegistrationResponse.
 //
+// The rate of requests is not limited. The application should limit it, and MUST do so before calling this method when
+// the ClientRegistrationEndpointAuthStrategy accepts a request which is not authenticated, as anyone could otherwise fill
+// the storage. See the Security Considerations of the package.
+//
 // See: https://datatracker.ietf.org/doc/html/rfc7591#section-3.1
 func (f *Fosite) NewRFC7591ClientRegistrationRequest(ctx context.Context, r *http.Request) (requester ClientRegistrationRequester, err error) {
 	request := NewClientRegistrationRequest()

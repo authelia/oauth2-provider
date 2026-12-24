@@ -171,6 +171,8 @@ func TestOpenIDFederationTrustChainHint(t *testing.T) {
 
 			config := &Config{Issuer: federationTestIssuer, OpenIDFederationClientResolver: resolver, OpenIDFederationClientRegistrationTypes: automatic}
 
+			config.AuthorizeRequestMaxLength, config.PushedAuthorizeRequestMaxLength = 16<<20, 16<<20
+
 			if tc.types != nil {
 				config.OpenIDFederationClientRegistrationTypes = tc.types
 			}

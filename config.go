@@ -101,6 +101,127 @@ type ClaimsParameterMaxLengthProvider interface {
 	GetClaimsParameterMaxLength(ctx context.Context) (maximum int)
 }
 
+// AuthorizeRequestMaxLengthProvider returns the provider for configuring the maximum length of the RFC 6749
+// authorization request. It is not part of the Configurator; a configuration which does not implement it accepts the
+// default of 10240 bytes.
+//
+// It limits the size of one request and not how many are sent, which the application must limit. See the Security
+// Considerations of the package.
+type AuthorizeRequestMaxLengthProvider interface {
+	// GetAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body of an
+	// authorization request. A value which is not positive selects the default.
+	GetAuthorizeRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// PushedAuthorizeRequestMaxLengthProvider returns the provider for configuring the maximum length of the RFC 9126
+// pushed authorization request. It is not part of the Configurator; a configuration which does not implement it
+// accepts the default of 65536 bytes.
+type PushedAuthorizeRequestMaxLengthProvider interface {
+	// GetPushedAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body
+	// of a pushed authorization request. A value which is not positive selects the default.
+	GetPushedAuthorizeRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// DeviceAuthorizeRequestMaxLengthProvider returns the provider for configuring the maximum length of the RFC 8628
+// device authorization request. It is not part of the Configurator; a configuration which does not implement it
+// accepts the default of 32768 bytes.
+type DeviceAuthorizeRequestMaxLengthProvider interface {
+	// GetDeviceAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body
+	// of a device authorization request. A value which is not positive selects the default.
+	GetDeviceAuthorizeRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// DeviceUserAuthorizeRequestMaxLengthProvider returns the provider for configuring the maximum length of the RFC 8628
+// device user authorization request. It is not part of the Configurator; a configuration which does not implement it
+// accepts the default of 8192 bytes.
+type DeviceUserAuthorizeRequestMaxLengthProvider interface {
+	// GetDeviceUserAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form
+	// body of a device user authorization request. A value which is not positive selects the default.
+	GetDeviceUserAuthorizeRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// BackChannelAuthenticationRequestMaxLengthProvider returns the provider for configuring the maximum length of the
+// CIBA backchannel authentication request. It is not part of the Configurator; a configuration which does not
+// implement it accepts the default of 65536 bytes.
+type BackChannelAuthenticationRequestMaxLengthProvider interface {
+	// GetBackChannelAuthenticationRequestMaxLength returns the maximum combined length in bytes of the query and the
+	// form body of a backchannel authentication request. A value which is not positive selects the default.
+	GetBackChannelAuthenticationRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// AccessRequestMaxLengthProvider returns the provider for configuring the maximum length of the token endpoint
+// request. It is not part of the Configurator; a configuration which does not implement it accepts the default of
+// 65536 bytes.
+type AccessRequestMaxLengthProvider interface {
+	// GetAccessRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
+	// token request. A value which is not positive selects the default.
+	GetAccessRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// RevocationRequestMaxLengthProvider returns the provider for configuring the maximum length of the RFC 7009
+// revocation request. It is not part of the Configurator; a configuration which does not implement it accepts the
+// default of 32768 bytes.
+type RevocationRequestMaxLengthProvider interface {
+	// GetRevocationRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
+	// revocation request. A value which is not positive selects the default.
+	GetRevocationRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// IntrospectionRequestMaxLengthProvider returns the provider for configuring the maximum length of the RFC 7662
+// introspection request. It is not part of the Configurator; a configuration which does not implement it accepts the
+// default of 32768 bytes.
+type IntrospectionRequestMaxLengthProvider interface {
+	// GetIntrospectionRequestMaxLength returns the maximum combined length in bytes of the query and the form body
+	// of an introspection request. A value which is not positive selects the default.
+	GetIntrospectionRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// UserinfoRequestMaxLengthProvider returns the provider for configuring the maximum length of the OpenID Connect 1.0
+// UserInfo request. It is not part of the Configurator; a configuration which does not implement it accepts the
+// default of 16384 bytes.
+type UserinfoRequestMaxLengthProvider interface {
+	// GetUserinfoRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
+	// UserInfo request. A value which is not positive selects the default.
+	GetUserinfoRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// RPInitiatedLogoutRequestMaxLengthProvider returns the provider for configuring the maximum length of the OpenID
+// Connect 1.0 RP-Initiated Logout request. It is not part of the Configurator; a configuration which does not
+// implement it accepts the default of 16384 bytes.
+type RPInitiatedLogoutRequestMaxLengthProvider interface {
+	// GetRPInitiatedLogoutRequestMaxLength returns the maximum combined length in bytes of the query and the form
+	// body of a logout request. A value which is not positive selects the default.
+	GetRPInitiatedLogoutRequestMaxLength(ctx context.Context) (maximum int)
+}
+
+// DisableRequestQueryEncodingValidationProvider returns the provider for disabling the validation of the encoding of the
+// query of a request. It is not part of the Configurator; the validation is enabled for a configuration which does not
+// implement it.
+type DisableRequestQueryEncodingValidationProvider interface {
+	// GetDisableRequestQueryEncodingValidation returns true if a request whose query has characters which must be
+	// percent-encoded is accepted.
+	GetDisableRequestQueryEncodingValidation(ctx context.Context) (disable bool)
+}
+
+// EnforceStrictRequestQueryEncodingValidationProvider returns the provider for enforcing the encoding which RFC 6749
+// requires of the query of a request. It is not part of the Configurator; the encoding is not enforced for a
+// configuration which does not implement it.
+type EnforceStrictRequestQueryEncodingValidationProvider interface {
+	// GetEnforceStrictRequestQueryEncodingValidation returns true if a request whose query is not encoded in the
+	// 'application/x-www-form-urlencoded' format is refused.
+	GetEnforceStrictRequestQueryEncodingValidation(ctx context.Context) (enforce bool)
+}
+
+// RequestObjectMaxLengthProvider returns the provider for configuring the maximum length of the RFC 9101 Request
+// Object of an authorization request. It is not part of the Configurator; a configuration which does not implement it
+// accepts the default of 65536 bytes.
+type RequestObjectMaxLengthProvider interface {
+	// GetRequestObjectMaxLength returns the maximum length in bytes of a Request Object, provided by either the
+	// 'request' parameter or the location in the 'request_uri' parameter. A value which is not positive selects the
+	// default.
+	GetRequestObjectMaxLength(ctx context.Context) (maximum int)
+}
+
 // ClientCredentialsImplicitProvider describes the provider of the Client Credentials Flow Implicit actions.
 type ClientCredentialsImplicitProvider interface {
 	// GetClientCredentialsFlowImplicitGrantRequested returns true if the PopulateTokenEndpointResponse portion of the

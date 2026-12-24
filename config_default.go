@@ -186,6 +186,102 @@ type Config struct {
 	// Defaults to 8192.
 	ClaimsParameterMaxLength int
 
+	// AuthorizeRequestMaxLength sets the maximum combined length in bytes of the query and the form body of an
+	// authorization request. The parameters of a pushed authorization request and the contents of a Request Object
+	// fetched from a 'request_uri' are not counted. Defaults to 10240, as a larger request is better pushed. A Request
+	// Object which has the Trust Chains of OpenID Federation in its header can be larger, so a provider which accepts
+	// one here should set a larger value.
+	//
+	// This limits the size of one request and not how many are sent, which the application must limit. See the Security
+	// Considerations of the package.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.1
+	AuthorizeRequestMaxLength int
+
+	// PushedAuthorizeRequestMaxLength sets the maximum combined length in bytes of the query and the form body of a
+	// pushed authorization request. Defaults to 65536.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9126#section-2.3
+	PushedAuthorizeRequestMaxLength int
+
+	// DeviceAuthorizeRequestMaxLength sets the maximum combined length in bytes of the query and the form body of a
+	// device authorization request. Defaults to 32768.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.1
+	DeviceAuthorizeRequestMaxLength int
+
+	// DeviceUserAuthorizeRequestMaxLength sets the maximum combined length in bytes of the query and the form body
+	// of a device user authorization request. Defaults to 8192.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.3
+	DeviceUserAuthorizeRequestMaxLength int
+
+	// BackChannelAuthenticationRequestMaxLength sets the maximum combined length in bytes of the query and the form
+	// body of a backchannel authentication request. Defaults to 65536.
+	//
+	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
+	BackChannelAuthenticationRequestMaxLength int
+
+	// AccessRequestMaxLength sets the maximum combined length in bytes of the query and the form body of a token
+	// request. Defaults to 65536.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.2
+	AccessRequestMaxLength int
+
+	// RevocationRequestMaxLength sets the maximum combined length in bytes of the query and the form body of a
+	// revocation request. Defaults to 32768.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc7009#section-2.1
+	RevocationRequestMaxLength int
+
+	// IntrospectionRequestMaxLength sets the maximum combined length in bytes of the query and the form body of an
+	// introspection request. Defaults to 32768.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc7662#section-2.1
+	IntrospectionRequestMaxLength int
+
+	// UserinfoRequestMaxLength sets the maximum combined length in bytes of the query and the form body of a
+	// UserInfo request. Defaults to 16384.
+	//
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoRequest
+	UserinfoRequestMaxLength int
+
+	// RPInitiatedLogoutRequestMaxLength sets the maximum combined length in bytes of the query and the form body of
+	// a logout request. Defaults to 16384.
+	//
+	// See: https://openid.net/specs/openid-connect-rpinitiated-1_0.html#RPLogout
+	RPInitiatedLogoutRequestMaxLength int
+
+	// RequestObjectMaxLength sets the maximum length in bytes of the encoded Request Object of an authorization
+	// request or a pushed authorization request, provided by either the 'request' parameter or the location in the
+	// 'request_uri' parameter. One in the 'request' parameter also counts towards the maximum length of the request.
+	// Defaults to 65536.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
+	RequestObjectMaxLength int
+
+	// DisableRequestQueryEncodingValidation accepts a request whose query has characters which RFC 3986 requires to be
+	// percent-encoded, being '"', '#', '<', '>', '[', '\', ']', '^', '`', '{', '|', '}' and any which is not ASCII.
+	// Defaults to false, which refuses it with 'invalid_request' at each endpoint which has a maximum length for its
+	// requests. Browsers send some of these as they are written in a link or a redirect, such as the JSON of an
+	// unencoded 'claims' parameter, so this should be enabled only for clients which do not encode their parameters and
+	// can not be changed. A space, a control character and an incomplete percent-encoding are refused in either case.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc3986#section-3.4
+	DisableRequestQueryEncodingValidation bool
+
+	// EnforceStrictRequestQueryEncodingValidation refuses a request whose query is not encoded in the
+	// 'application/x-www-form-urlencoded' format which RFC 6749 requires, with 'invalid_request' at each endpoint which
+	// has a maximum length for its requests. In addition to what is refused by default, this refuses the characters
+	// '!', '$', "'", '(', ')', ',', '/', ':', ';', '?' and '@' when they are not percent-encoded, and a name or value
+	// which is not UTF-8. The characters '-', '.', '_', '~' and '*' are accepted as common encoders do not encode them,
+	// and a space can be '%20' or '+'. Defaults to false, as clients commonly send a 'redirect_uri' or a scope without
+	// encoding its ':' and '/'. It takes precedence over DisableRequestQueryEncodingValidation.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.1
+	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-B
+	EnforceStrictRequestQueryEncodingValidation bool
+
 	ClientCredentialsFlowImplicitGrantRequested bool
 
 	// EnforcePKCE, if set to true, requires clients to perform authorize code flows with PKCE, which RFC 9700 Section
@@ -992,7 +1088,9 @@ type Config struct {
 
 	// DPoPNonceStateless issues DPoP server nonces that carry the time at the server and are authenticated with a key
 	// derived from GlobalSecret, so they are validated without storage. Proofs verify against RotatedGlobalSecrets too.
-	// Every server must share GlobalSecret. Defaults to false, which stores each nonce.
+	// Every server must share GlobalSecret. Defaults to false, which stores each nonce until it expires. A nonce can be
+	// issued to a sender which is not authenticated, so without this the application must limit the rate of requests
+	// which are issued one, see the Security Considerations of the package.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9449#section-11.1
 	DPoPNonceStateless bool
@@ -1766,6 +1864,84 @@ func (c *Config) GetAuthorizationDetailsMaxObjects(_ context.Context) int {
 // parameter. Defaults to 8192.
 func (c *Config) GetClaimsParameterMaxLength(_ context.Context) int {
 	return positiveOr(c.ClaimsParameterMaxLength, defaultClaimsParameterMaxLength)
+}
+
+// GetAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body of an
+// authorization request. Defaults to 10240.
+func (c *Config) GetAuthorizeRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.AuthorizeRequestMaxLength, defaultAuthorizeRequestMaxLength)
+}
+
+// GetPushedAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
+// pushed authorization request. Defaults to 65536.
+func (c *Config) GetPushedAuthorizeRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.PushedAuthorizeRequestMaxLength, defaultPushedAuthorizeRequestMaxLength)
+}
+
+// GetDeviceAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
+// device authorization request. Defaults to 32768.
+func (c *Config) GetDeviceAuthorizeRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.DeviceAuthorizeRequestMaxLength, defaultDeviceAuthorizeRequestMaxLength)
+}
+
+// GetDeviceUserAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body
+// of a device user authorization request. Defaults to 8192.
+func (c *Config) GetDeviceUserAuthorizeRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.DeviceUserAuthorizeRequestMaxLength, defaultDeviceUserAuthorizeRequestMaxLength)
+}
+
+// GetBackChannelAuthenticationRequestMaxLength returns the maximum combined length in bytes of the query and the form
+// body of a backchannel authentication request. Defaults to 65536.
+func (c *Config) GetBackChannelAuthenticationRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.BackChannelAuthenticationRequestMaxLength, defaultBackChannelAuthenticationRequestMaxLength)
+}
+
+// GetAccessRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a token
+// request. Defaults to 65536.
+func (c *Config) GetAccessRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.AccessRequestMaxLength, defaultAccessRequestMaxLength)
+}
+
+// GetRevocationRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
+// revocation request. Defaults to 32768.
+func (c *Config) GetRevocationRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.RevocationRequestMaxLength, defaultRevocationRequestMaxLength)
+}
+
+// GetIntrospectionRequestMaxLength returns the maximum combined length in bytes of the query and the form body of an
+// introspection request. Defaults to 32768.
+func (c *Config) GetIntrospectionRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.IntrospectionRequestMaxLength, defaultIntrospectionRequestMaxLength)
+}
+
+// GetUserinfoRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
+// UserInfo request. Defaults to 16384.
+func (c *Config) GetUserinfoRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.UserinfoRequestMaxLength, defaultUserinfoRequestMaxLength)
+}
+
+// GetRPInitiatedLogoutRequestMaxLength returns the maximum combined length in bytes of the query and the form body of
+// a logout request. Defaults to 16384.
+func (c *Config) GetRPInitiatedLogoutRequestMaxLength(_ context.Context) int {
+	return positiveOr(c.RPInitiatedLogoutRequestMaxLength, defaultRPInitiatedLogoutRequestMaxLength)
+}
+
+// GetDisableRequestQueryEncodingValidation returns true if a request whose query has characters which must be
+// percent-encoded is accepted.
+func (c *Config) GetDisableRequestQueryEncodingValidation(_ context.Context) (disable bool) {
+	return c.DisableRequestQueryEncodingValidation
+}
+
+// GetEnforceStrictRequestQueryEncodingValidation returns true if a request whose query is not encoded in the
+// 'application/x-www-form-urlencoded' format is refused.
+func (c *Config) GetEnforceStrictRequestQueryEncodingValidation(_ context.Context) (enforce bool) {
+	return c.EnforceStrictRequestQueryEncodingValidation
+}
+
+// GetRequestObjectMaxLength returns the maximum length in bytes of the Request Object of an authorization request.
+// Defaults to 65536.
+func (c *Config) GetRequestObjectMaxLength(_ context.Context) int {
+	return positiveOr(c.RequestObjectMaxLength, defaultRequestObjectMaxLength)
 }
 
 // GetClientCredentialsFlowImplicitGrantRequested returns true if the client credentials grant should implicitly grant
@@ -3035,6 +3211,19 @@ var (
 	_ CIBAConfigProvider                                       = (*Config)(nil)
 	_ BackChannelNotifierProvider                              = (*Config)(nil)
 	_ ClaimsParameterMaxLengthProvider                         = (*Config)(nil)
+	_ AuthorizeRequestMaxLengthProvider                        = (*Config)(nil)
+	_ PushedAuthorizeRequestMaxLengthProvider                  = (*Config)(nil)
+	_ DeviceAuthorizeRequestMaxLengthProvider                  = (*Config)(nil)
+	_ DeviceUserAuthorizeRequestMaxLengthProvider              = (*Config)(nil)
+	_ BackChannelAuthenticationRequestMaxLengthProvider        = (*Config)(nil)
+	_ AccessRequestMaxLengthProvider                           = (*Config)(nil)
+	_ RevocationRequestMaxLengthProvider                       = (*Config)(nil)
+	_ IntrospectionRequestMaxLengthProvider                    = (*Config)(nil)
+	_ UserinfoRequestMaxLengthProvider                         = (*Config)(nil)
+	_ RPInitiatedLogoutRequestMaxLengthProvider                = (*Config)(nil)
+	_ DisableRequestQueryEncodingValidationProvider            = (*Config)(nil)
+	_ EnforceStrictRequestQueryEncodingValidationProvider      = (*Config)(nil)
+	_ RequestObjectMaxLengthProvider                           = (*Config)(nil)
 	_ ClientAssertionClientSecretEncryptionDisabledProvider    = (*Config)(nil)
 	_ AllowedIntrospectionAudiencesProvider                    = (*Config)(nil)
 	_ AllowedIntrospectionScopesProvider                       = (*Config)(nil)

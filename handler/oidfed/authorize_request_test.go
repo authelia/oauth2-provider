@@ -141,6 +141,8 @@ func testAuthorizeRequestOfAutomaticRegistration(t *testing.T, store func() oaut
 			}
 		})
 
+		e.provider.AuthorizeRequestMaxLength, e.provider.PushedAuthorizeRequestMaxLength, e.provider.RequestObjectMaxLength = 1<<20, 1<<20, 1<<20
+
 		header := map[string]any{"trust_chain": e.rp.Chain(testA), "peer_trust_chain": e.op.Chain(testA)}
 
 		for _, statement := range []string{e.rp.Chain(testA)[0], e.op.Chain(testA)[0], e.a.Configuration()} {
@@ -199,6 +201,8 @@ func testAuthorizeRequestOfAutomaticRegistration(t *testing.T, store func() oaut
 
 		chain := e.rp.Chain(testA)
 		require.Len(t, chain, 13)
+
+		e.provider.AuthorizeRequestMaxLength = 32 << 10
 
 		_, err := e.authorize(e.object(t, map[string]any{"trust_chain": chain}, nil))
 		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))

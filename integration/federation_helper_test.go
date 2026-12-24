@@ -193,6 +193,8 @@ func newFederationEnv(t *testing.T, store federationStore, options ...federation
 
 	env.config.OpenIDFederationClientResolver = env.registration.Resolver
 
+	env.config.AuthorizeRequestMaxLength = 32 << 10
+
 	env.serve()
 
 	return env

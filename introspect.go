@@ -44,7 +44,10 @@ func AuthorizationCredentialFromRequest(r *http.Request) (scheme, token string, 
 type AccessTokenFromRequestOption func(opts *accessTokenFromRequestOptions)
 
 type accessTokenFromRequestOptions struct {
-	query bool
+	query                          bool
+	maximum                        int
+	disableQueryEncodingValidation bool
+	strictQueryEncodingValidation  bool
 }
 
 // WithAccessTokenURIQueryParameter permits AccessTokenFromRequest to read the token from the RFC 6750 Section 2.3
@@ -59,10 +62,42 @@ func WithAccessTokenURIQueryParameter(enabled bool) AccessTokenFromRequestOption
 	}
 }
 
+// WithAccessTokenRequestMaxLength sets the maximum combined length in bytes of the query and the form body of a request
+// which AccessTokenFromRequest parses the form of. A value which is not positive selects the default of 16384.
+func WithAccessTokenRequestMaxLength(maximum int) AccessTokenFromRequestOption {
+	return func(opts *accessTokenFromRequestOptions) {
+		opts.maximum = maximum
+	}
+}
+
+// WithAccessTokenDisableRequestQueryEncodingValidation makes AccessTokenFromRequest accept a request whose query has
+// characters which must be percent-encoded when disable is true, see Config.DisableRequestQueryEncodingValidation.
+func WithAccessTokenDisableRequestQueryEncodingValidation(disable bool) AccessTokenFromRequestOption {
+	return func(opts *accessTokenFromRequestOptions) {
+		opts.disableQueryEncodingValidation = disable
+	}
+}
+
+// WithAccessTokenEnforceStrictRequestQueryEncodingValidation makes AccessTokenFromRequest refuse a request whose query is
+// not encoded in the format RFC 6749 requires when enforce is true, see
+// Config.EnforceStrictRequestQueryEncodingValidation.
+func WithAccessTokenEnforceStrictRequestQueryEncodingValidation(enforce bool) AccessTokenFromRequestOption {
+	return func(opts *accessTokenFromRequestOptions) {
+		opts.strictQueryEncodingValidation = enforce
+	}
+}
+
 // AccessTokenFromRequest extracts a bearer access token from an HTTP request: the RFC 6750 Section 2.1 Authorization
 // header (Bearer scheme), then the RFC 6750 Section 2.2 'access_token' parameter of a form-encoded body. The URI query
 // is ignored per OAuth 2.1 Section 5.1 unless WithAccessTokenURIQueryParameter enables it. Returns the empty string if
 // no token can be located.
+//
+// The form is parsed when the header has no Bearer token. The empty string is also returned when the query and the form
+// body are together longer than 16384 bytes, or the maximum of WithAccessTokenRequestMaxLength, and no more of the body
+// than that can be read afterwards. It is returned too when the query has a character which must be percent-encoded,
+// unless WithAccessTokenDisableRequestQueryEncodingValidation disables that, and for more queries with
+// WithAccessTokenEnforceStrictRequestQueryEncodingValidation. None of this applies to a request whose form was parsed
+// before.
 //
 // See: https://www.rfc-editor.org/rfc/rfc6750#section-2
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-5.1
@@ -80,7 +115,15 @@ func AccessTokenFromRequest(r *http.Request, opts ...AccessTokenFromRequestOptio
 		opt(options)
 	}
 
-	if err := r.ParseForm(); err != nil {
+	// The form of a request which was parsed before was subject to the limit of whatever parsed it.
+	if r.PostForm == nil {
+		if err := ParseRequestForm(r, positiveOr(options.maximum, defaultAccessTokenFromRequestMaxLength), http.StatusBadRequest,
+			WithDisableRequestQueryEncodingValidation(options.disableQueryEncodingValidation),
+			WithEnforceStrictRequestQueryEncodingValidation(options.strictQueryEncodingValidation),
+		); err != nil {
+			return ""
+		}
+	} else if err := r.ParseForm(); err != nil {
 		return ""
 	}
 

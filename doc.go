@@ -51,6 +51,43 @@
 // attempts. See ClientSecret for the endpoints which accept a client secret, and RFC8628UserCodeRateLimiter for the
 // device authorization verification page.
 //
+// Rate limit the authorization endpoint, and bound what is stored for it. Anyone who knows a client ID and a redirect URI
+// of that client, neither of which is a secret, can send any number of valid authorization requests without
+// authenticating. No endpoint limits the rate of requests, and NewAuthorizeRequest does not store the request, but an
+// application which stores it while the user authenticates and consents writes a record for each one, of a size the
+// sender chooses. Without a rate limit that fills the storage. An application MUST limit the rate of requests per source
+// before it calls NewAuthorizeRequest, and SHOULD also:
+//
+//   - Store nothing for a request which NewAuthorizeRequest refuses.
+//   - Expire a pending request after a short time, and delete the expired ones rather than only ignoring them.
+//   - Limit how many requests are pending for each user agent or source.
+//   - Keep Config.AuthorizeRequestMaxLength and Config.RequestObjectMaxLength as low as its clients allow. They limit the
+//     size of one request and not how many are sent. The form of a request can be larger than AuthorizeRequestMaxLength,
+//     as it includes the parameters of a pushed request or of a Request Object fetched from a 'request_uri'.
+//
+// Rate limit the other endpoints which store a record for a request. Where the sender does not have to authenticate, the
+// application MUST limit the rate of requests per source, and otherwise SHOULD limit it per client:
+//
+//   - Pushed authorization requests are stored with their whole form through PARStorage. A public client does not
+//     authenticate, so anyone can send them as one. See Config.PushedAuthorizeRequestMaxLength and
+//     Config.PushedAuthorizeContextLifespan.
+//   - Device authorization requests are stored with their whole form, and a public client does not authenticate, which is
+//     the usual kind of client for this grant. Each one also holds a user code: the more of them are pending the more
+//     likely a guessed code is to match one, and the harder it is to generate one which is not in use. The rate limit of
+//     RFC8628UserCodeRateLimiter is for the page where the user enters the code and does not cover this. See
+//     Config.DeviceAuthorizeRequestMaxLength, Config.RFC8628CodeLifespan and the Storage of the handler/rfc8628 package,
+//     which describes how long a session is kept.
+//   - Backchannel authentication requests always need an authenticated client, but each one is stored and can prompt a
+//     user on their device. Limit them per user as well as per client, before the user is contacted.
+//   - Client registration requests store a client which does not expire. The default strategy of the handler/rfc7591
+//     package needs an access token, and a ClientRegistrationEndpointAuthStrategy which accepts a request without one lets
+//     anyone store clients. Remove the clients which are not used.
+//   - DPoP nonces are each stored until they expire, and are issued to senders which are not authenticated, such as with
+//     the 'use_dpop_nonce' error. Set Config.DPoPNonceStateless to store none.
+//   - A Client ID Metadata Document or an OpenID Federation registration is fetched and stored for a client ID which the
+//     sender chooses, at any endpoint which looks up a client. The resolvers of the handler/cimd and handler/oidfed
+//     packages limit how many are stored for each domain, but not in total, and one party can control many domains.
+//
 // # Browser-Based and Native Applications
 //
 // RFC 10017 and RFC 8252 add the following.

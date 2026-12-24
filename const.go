@@ -224,6 +224,57 @@ const (
 	defaultCIBAMaximumBindingMessageLen   = 64
 )
 
+// The default maximum lengths in bytes of the requests, each for the largest parameters the operation has a use for.
+const (
+	// A front-channel request, which browsers, proxies and servers commonly limit to 8 KiB in a URL. A larger one is pushed.
+	defaultAuthorizeRequestMaxLength = 10 << 10
+
+	// Carries a Request Object, authorization details and a client assertion.
+	defaultPushedAuthorizeRequestMaxLength = 64 << 10
+
+	// The largest which can be pushed, and the same when it is fetched.
+	defaultRequestObjectMaxLength = 64 << 10
+
+	// Carries authorization details and a client assertion.
+	defaultDeviceAuthorizeRequestMaxLength = 32 << 10
+
+	// Carries a user code and the fields of the form of the application.
+	defaultDeviceUserAuthorizeRequestMaxLength = 8 << 10
+
+	// Carries a signed request, a hint and a client assertion.
+	defaultBackChannelAuthenticationRequestMaxLength = 64 << 10
+
+	// Carries up to two tokens to exchange, or an assertion, and a client assertion.
+	defaultAccessRequestMaxLength = 64 << 10
+
+	// Carries one token and a client assertion.
+	defaultRevocationRequestMaxLength = 32 << 10
+
+	// Carries one token and a client assertion.
+	defaultIntrospectionRequestMaxLength = 32 << 10
+
+	// Carries one access token.
+	defaultUserinfoRequestMaxLength = 16 << 10
+
+	// Carries one access token, as a UserInfo request does.
+	defaultAccessTokenFromRequestMaxLength = 16 << 10
+
+	// Carries an ID Token hint, a redirect URI and a state.
+	defaultRPInitiatedLogoutRequestMaxLength = 16 << 10
+)
+
+// queryCharacters are the characters other than letters and digits which a query can have without percent-encoding.
+//
+// See: https://www.rfc-editor.org/rfc/rfc3986#section-3.4
+const queryCharacters = "-._~!$&'()*+,;=:@/?"
+
+// queryFormCharacters are the characters other than letters and digits which a query in the
+// 'application/x-www-form-urlencoded' format can have without percent-encoding: the ones of the format itself, and the
+// ones which the common encoders of it do not encode.
+//
+// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-B
+const queryFormCharacters = "&=+-._~*"
+
 const (
 	defaultClientAttestationPoPMaxAge         = 5 * time.Minute
 	defaultClientAttestationChallengeLifespan = 5 * time.Minute
@@ -395,6 +446,9 @@ const (
 	hintRequestObjectPrefixJAR                      = "OAuth 2.0 JWT-Secured Authorization Request"
 	hintRequestObjectRequiredRequestSyntaxParameter = "%s parameter '%s' must be accompanied by the '%s' parameter in the request syntax."
 	hintRequestObjectFetchRequestURI                = "%s request failed to fetch request parameters from the provided 'request_uri'."
+	hintQueryFormEncoding                           = "The request query is not encoded in the 'application/x-www-form-urlencoded' format."
+	hintQueryEncoding                               = "The request query has a character which must be percent-encoded."
+	hintRequestObjectTooLong                        = "%s request object must not be longer than %d bytes."
 	hintRequestObjectRequired                       = "%s requests must be protected as a Request Object provided by either the 'request' or 'request_uri' parameter, but neither parameter was included in this request."
 	hintRequestObjectRequiredSigned                 = "%s requests must be protected as a signed Request Object, but the OAuth 2.0 Client is registered with a 'request_object_signing_alg' value of 'none'."
 	hintRequestObjectValidate                       = "%s request failed with an error attempting to validate the request object."
@@ -511,9 +565,10 @@ const (
 	grantUpdateMaxDelay = 50 * time.Millisecond
 )
 
-// MaxFetchedBodyBytes bounds the number of bytes read from a response to a fetch of a client-supplied URI, being a
-// 'jwks_uri' or a 'request_uri'. RFC 9101 Section 10.4.1 names a "request_uri" returning "extremely large content" as
-// a denial of service against the authorization server; the same reasoning covers a 'jwks_uri'.
+// MaxFetchedBodyBytes bounds the number of bytes read from a response to a fetch of a client-supplied URI such as a
+// 'jwks_uri'. RFC 9101 Section 10.4.1 names a "request_uri" returning "extremely large content" as a denial of service
+// against the authorization server; the same reasoning covers a 'jwks_uri'. A 'request_uri' is bounded by
+// RequestObjectMaxLengthProvider instead.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
 const MaxFetchedBodyBytes = 1 << 20

@@ -44,8 +44,8 @@ func (f *Fosite) NewRPInitiatedLogoutRequest(ctx context.Context, r *http.Reques
 
 	ctx = context.WithValue(ctx, RequestContextKey, r)
 
-	if err = r.ParseForm(); err != nil {
-		return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body.").WithWrap(err).WithDebugError(err))
+	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, RPInitiatedLogoutRequestMaxLengthProvider.GetRPInitiatedLogoutRequestMaxLength, defaultRPInitiatedLogoutRequestMaxLength), http.StatusBadRequest); err != nil {
+		return request, err
 	}
 
 	if err = validateRequestQueryAndBodyParametersNotRepeated(r); err != nil {

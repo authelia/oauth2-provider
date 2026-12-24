@@ -53,8 +53,8 @@ func (f *Fosite) NewUserinfoRequest(ctx context.Context, r *http.Request, sessio
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'GET' or 'POST'.", r.Method).WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodGet, http.MethodPost))
 	}
 
-	if err = r.ParseForm(); err != nil {
-		return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body.").WithWrap(err).WithDebugError(err))
+	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, UserinfoRequestMaxLengthProvider.GetUserinfoRequestMaxLength, defaultUserinfoRequestMaxLength), http.StatusBadRequest); err != nil {
+		return request, err
 	}
 
 	var token string

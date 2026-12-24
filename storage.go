@@ -19,6 +19,10 @@ type PARStorage interface {
 	// request form is stored whole, with the parameters which the store does not know: without them the request_uri of a
 	// client registered through OpenID Federation automatic registration is ErrInvalidRequestURI. A request which
 	// Provider.NewAuthorizeRequest returned is not one to store here.
+	//
+	// The form can be as large as the maximum lengths of the request and its Request Object permit, and a public client
+	// does not authenticate, so the store should delete the sessions which expired without being redeemed. See the
+	// Security Considerations of the oauth2 package.
 	CreatePARSession(ctx context.Context, requestURI string, request AuthorizeRequester) (err error)
 
 	// GetPARSession gets the push authorization request context. The caller is expected to merge the AuthorizeRequest.

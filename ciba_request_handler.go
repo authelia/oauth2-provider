@@ -34,6 +34,10 @@ import (
 // The application then resolves the end user from the hint, verifies the 'user_code' when one is present, and sets
 // the subject on the session before calling NewBackChannelAuthenticationResponse.
 //
+// The rate of requests is not limited. The application should limit it per client before calling this method, and per
+// end user once the end user is resolved and before they are contacted, as a client could otherwise fill the storage or
+// prompt an end user repeatedly. See the Security Considerations of the package.
+//
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7
 //
 //nolint:gocyclo
@@ -49,8 +53,8 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method))
 	}
 
-	if err = r.ParseForm(); err != nil {
-		return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body.").WithWrap(err).WithDebugError(err))
+	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, BackChannelAuthenticationRequestMaxLengthProvider.GetBackChannelAuthenticationRequestMaxLength, defaultBackChannelAuthenticationRequestMaxLength), http.StatusBadRequest); err != nil {
+		return request, err
 	}
 
 	// The OP ignores the parameters it does not recognize, repeated or not.

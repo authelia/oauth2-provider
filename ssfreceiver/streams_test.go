@@ -80,7 +80,7 @@ func TestStreamConfiguration(t *testing.T) {
 			expected: &ssfreceiver.StreamConfiguration{Delivery: oauth2.SSFDelivery{Method: oauth2.SSFDeliveryMethodPush}},
 		},
 		{name: "ShouldRefuseRepeatedMember", have: `{"iss":"https://tx.example.com","iss":"https://other.example.com"}`, err: "not a JSON object"},
-		{name: "ShouldRefuseRepeatedDeliveryMember", have: `{"delivery":{"method":"a","method":"b"}}`, err: "'delivery'"},
+		{name: "ShouldRefuseRepeatedDeliveryMember", have: `{"delivery":{"method":"a","method":"b"}}`, err: "/delivery"},
 		{name: "ShouldRefuseArray", have: `[]`, err: "not a JSON object"},
 		{name: "ShouldRefuseStreamIDNumber", have: `{"stream_id":1}`, err: "'stream_id'"},
 		{name: "ShouldRefuseIssuerArray", have: `{"iss":["https://tx.example.com"]}`, err: "'iss'"},

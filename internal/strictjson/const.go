@@ -18,5 +18,6 @@ var (
 		json.MatchCaseInsensitiveNames(false),
 	)
 
-	numberUnmarshaler = json.UnmarshalFromFunc(unmarshalNumber)
+	numberUnmarshaler     = json.UnmarshalFromFunc(unmarshalNumber)
+	intOrFloatUnmarshaler = json.UnmarshalFromFunc(unmarshalIntOrFloat)
 )

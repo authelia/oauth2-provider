@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"strings"
 
-	jjson "authelia.com/provider/jose/json"
+	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
 // SubjectIdentifierComplexMembers are the members of a complex subject (SSF 1.0 Section 3.3). At least one is required.
@@ -123,9 +123,9 @@ func (s *SubjectIdentifier) decodeNested(data []byte, receiver bool, parent stri
 		return nil
 	}
 
-	var members map[string]jjson.RawMessage
+	var members map[string]json.RawMessage
 
-	if err = jjson.Unmarshal(data, &members); err != nil {
+	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSubjectIdentifier, err)
 	}
 
@@ -138,7 +138,7 @@ func (s *SubjectIdentifier) decodeNested(data []byte, receiver bool, parent stri
 	defined, known := subjectIdentifierMembers(format)
 
 	decoded := SubjectIdentifier{Format: format}
-	simple := map[string]jjson.RawMessage{}
+	simple := map[string]json.RawMessage{}
 
 	for _, member := range slices.Sorted(maps.Keys(members)) {
 		switch {
@@ -163,13 +163,13 @@ func (s *SubjectIdentifier) decodeNested(data []byte, receiver bool, parent stri
 		}
 	}
 
-	if data, err = jjson.Marshal(simple); err != nil {
+	if data, err = json.Marshal(simple); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSubjectIdentifier, err)
 	}
 
 	type subjectIdentifier SubjectIdentifier
 
-	if err = jjson.Unmarshal(data, (*subjectIdentifier)(&decoded)); err != nil {
+	if err = strictjson.Unmarshal(data, (*subjectIdentifier)(&decoded)); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSubjectIdentifier, err)
 	}
 
@@ -178,9 +178,9 @@ func (s *SubjectIdentifier) decodeNested(data []byte, receiver bool, parent stri
 	return nil
 }
 
-func subjectIdentifierNestedFormat(members map[string]jjson.RawMessage, parent string) (format string, err error) {
+func subjectIdentifierNestedFormat(members map[string]json.RawMessage, parent string) (format string, err error) {
 	if raw, ok := members[subjectIdentifierMemberFormat]; ok {
-		if err = jjson.Unmarshal(raw, &format); err != nil {
+		if err = strictjson.Unmarshal(raw, &format); err != nil {
 			return "", fmt.Errorf("%w: the 'format' member is not a string", ErrInvalidSubjectIdentifier)
 		}
 	}
@@ -198,7 +198,7 @@ func subjectIdentifierNestedFormat(members map[string]jjson.RawMessage, parent s
 	}
 }
 
-func (s *SubjectIdentifier) decodeUndefinedMember(name string, raw jjson.RawMessage, receiver, known bool, simple map[string]jjson.RawMessage) (err error) {
+func (s *SubjectIdentifier) decodeUndefinedMember(name string, raw json.RawMessage, receiver, known bool, simple map[string]json.RawMessage) (err error) {
 	switch {
 	case receiver:
 		var value any
@@ -221,7 +221,7 @@ func (s *SubjectIdentifier) decodeUndefinedMember(name string, raw jjson.RawMess
 	return nil
 }
 
-func (s *SubjectIdentifier) decodeComplexMember(name string, raw jjson.RawMessage, receiver bool) (err error) {
+func (s *SubjectIdentifier) decodeComplexMember(name string, raw json.RawMessage, receiver bool) (err error) {
 	if string(bytes.TrimSpace(raw)) == jsonNull {
 		return nil
 	}
@@ -237,10 +237,10 @@ func (s *SubjectIdentifier) decodeComplexMember(name string, raw jjson.RawMessag
 	return nil
 }
 
-func (s *SubjectIdentifier) decodeAliases(raw jjson.RawMessage, receiver bool) (err error) {
-	var identifiers []jjson.RawMessage
+func (s *SubjectIdentifier) decodeAliases(raw json.RawMessage, receiver bool) (err error) {
+	var identifiers []json.RawMessage
 
-	if err = jjson.Unmarshal(raw, &identifiers); err != nil {
+	if err = strictjson.Unmarshal(raw, &identifiers); err != nil {
 		return err
 	}
 
@@ -267,10 +267,7 @@ func isSubjectIdentifierNestingMember(name string) bool {
 
 // decodeJSONValue decodes a JSON value without losing the precision of an integer.
 func decodeJSONValue(data []byte) (value any, err error) {
-	decoder := jjson.NewDecoder(bytes.NewReader(data))
-	decoder.SetNumberType(jjson.UnmarshalJSONNumber)
-
-	if err = decoder.Decode(&value); err != nil {
+	if err = strictjson.UnmarshalUseNumber(data, &value); err != nil {
 		return nil, err
 	}
 

@@ -5,12 +5,10 @@
 package jwt
 
 import (
-	"bytes"
 	"fmt"
 
-	jjson "authelia.com/provider/jose/json"
-
 	"authelia.com/provider/oauth2/internal/claimvalue"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -203,12 +201,9 @@ func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
 
 // UnmarshalJSON decodes the JSON data into the map, with each number decoded as either an integer or a float.
 func (m MapClaims) UnmarshalJSON(data []byte) error {
-	decoder := jjson.NewDecoder(bytes.NewReader(data))
-	decoder.SetNumberType(jjson.UnmarshalIntOrFloat)
-
 	mp := map[string]any(m)
 
-	if err := decoder.Decode(&mp); err != nil {
+	if err := strictjson.UnmarshalIntOrFloat(data, &mp); err != nil {
 		return errorsx.WithStack(err)
 	}
 

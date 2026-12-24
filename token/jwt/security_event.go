@@ -5,7 +5,6 @@
 package jwt
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +16,7 @@ import (
 
 	"golang.org/x/text/language"
 
-	jjson "authelia.com/provider/jose/json"
+	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
 // SecurityEvent is the payload of one event in the events claim of a SET (RFC 8417 Section 2.2). An event type an
@@ -157,10 +156,7 @@ func decodeSecurityEventPayload(uri string, payload map[string]any) (event Secur
 // decodeSecurityEventInto decodes the payload into the event. A number decoded into an interface value is converted as
 // ParseSecurityEventTokenClaims converts the numbers of an event payload (RFC 8259 Section 6).
 func decodeSecurityEventInto(data []byte, event SecurityEvent) (err error) {
-	decoder := jjson.NewDecoder(bytes.NewReader(data))
-	decoder.SetNumberType(jjson.UnmarshalJSONNumber)
-
-	if err = decoder.Decode(event); err != nil {
+	if err = strictjson.UnmarshalUseNumber(data, event); err != nil {
 		return err
 	}
 

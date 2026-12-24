@@ -222,7 +222,9 @@ func TestSubjectIdentifierDecodeNesting(t *testing.T) {
 }
 
 func TestSubjectIdentifierDecodeNestingCost(t *testing.T) {
-	const depth = 1000
+	// The decoder reuses its state between calls up to a depth of about 1000, so a smaller depth would compare the
+	// allocations of reused state with those of new state.
+	const depth = 2000
 
 	testCases := []struct {
 		name  string

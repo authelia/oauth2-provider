@@ -9,6 +9,7 @@ package ssfjson
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -18,9 +19,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
-// ParseObject returns the members of a single JSON object by their exact names. A repeated name is an error.
+// ParseObject returns the members of a single JSON object by their exact names. A repeated name at any depth and invalid
+// UTF-8 are errors.
 func ParseObject(data []byte) (members map[string]json.RawMessage, err error) {
 	_, members, err = ParseOrderedObject(data)
 
@@ -28,58 +32,60 @@ func ParseObject(data []byte) (members map[string]json.RawMessage, err error) {
 }
 
 // ParseOrderedObject returns the members of a single JSON object by their exact names, and the names in the order of
-// the object. A repeated name is an error.
+// the object. A repeated name at any depth and invalid UTF-8 are errors.
 func ParseOrderedObject(data []byte) (names []string, members map[string]json.RawMessage, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder := jsontext.NewDecoder(bytes.NewBuffer(data))
 
-	var token json.Token
+	var token jsontext.Token
 
-	if token, err = decoder.Token(); err != nil {
+	if token, err = decoder.ReadToken(); err != nil {
 		return nil, nil, err
 	}
 
-	if token != json.Delim('{') {
+	if token.Kind() != '{' {
 		return nil, nil, errors.New("the value is not a JSON object")
 	}
 
 	members = map[string]json.RawMessage{}
 
-	for decoder.More() {
-		if token, err = decoder.Token(); err != nil {
-			return nil, nil, err
+	for decoder.PeekKind() != '}' {
+		if token, err = decoder.ReadToken(); err != nil {
+			return nil, nil, memberError(err)
 		}
 
-		name, ok := token.(string)
-		if !ok {
-			return nil, nil, errors.New("the member name is not a string")
+		name := token.String()
+
+		var value jsontext.Value
+
+		if value, err = decoder.ReadValue(); err != nil {
+			return nil, nil, memberError(err)
 		}
 
-		if _, ok = members[name]; ok {
-			return nil, nil, errors.New("a member name is repeated")
-		}
-
-		var value json.RawMessage
-
-		if err = decoder.Decode(&value); err != nil {
-			return nil, nil, err
-		}
-
-		names, members[name] = append(names, name), value
+		// The decoder reuses the memory of the value.
+		names, members[name] = append(names, name), value.Clone()
 	}
 
-	if _, err = decoder.Token(); err != nil {
+	if _, err = decoder.ReadToken(); err != nil {
 		return nil, nil, err
 	}
 
-	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
+	if _, err = decoder.ReadToken(); !errors.Is(err, io.EOF) {
 		return nil, nil, errors.New("the value is followed by more data")
 	}
 
 	return names, members, nil
 }
 
+func memberError(err error) error {
+	if errors.Is(err, jsontext.ErrDuplicateName) {
+		return fmt.Errorf("a member name is repeated: %w", err)
+	}
+
+	return err
+}
+
 // UnmarshalMembers decodes the members of a single JSON object into the targets by their exact names, in the order of
-// the names. A repeated name is an error, whether or not it has a target, and a member without a target is ignored. A
+// the names. A repeated name is an error at any depth, whether or not it has a target, and a member without a target is ignored. A
 // null in place of the object decodes nothing, as [json.Unmarshal] does.
 func UnmarshalMembers(data []byte, targets map[string]any) (err error) {
 	if string(bytes.TrimSpace(data)) == jsonNull {
@@ -98,7 +104,7 @@ func UnmarshalMembers(data []byte, targets map[string]any) (err error) {
 			continue
 		}
 
-		if err = json.Unmarshal(value, targets[name]); err != nil {
+		if err = strictjson.Unmarshal(value, targets[name]); err != nil {
 			return fmt.Errorf("the '%s' member is not valid: %w", name, err)
 		}
 	}

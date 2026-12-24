@@ -9,7 +9,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"authelia.com/provider/oauth2/clock"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/openid4vp/dcql"
 	"authelia.com/provider/oauth2/token/claimspath"
 	"authelia.com/provider/oauth2/token/sdjwt"
@@ -238,7 +239,7 @@ func keyBindingNonceMismatch(kbjwt, nonce string) bool {
 
 	var claims map[string]any
 
-	if err = json.Unmarshal(payload, &claims); err != nil {
+	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return false
 	}
 
@@ -327,9 +328,10 @@ func (p *presentationValidator) check(ctx context.Context, result *presentationR
 	return nil
 }
 
-// decodeVPToken decodes the VP Token with a token stream so that a repeated key is refused. OpenID4VP 1.0 Section 8.1.
+// decodeVPToken decodes the VP Token with a token stream so that a repeated key is refused and the presentations are
+// limited as they are read. Invalid UTF-8 is refused. OpenID4VP 1.0 Section 8.1.
 func decodeVPToken(token []byte, query *dcql.Query, limit int) (entries map[string][]string, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(token))
+	decoder := jsontext.NewDecoder(bytes.NewBuffer(token))
 
 	if !nextDelim(decoder, '{') {
 		return nil, fmt.Errorf("%w: the vp token is not a json object", ErrVPTokenFormat)
@@ -344,19 +346,21 @@ func decodeVPToken(token []byte, query *dcql.Query, limit int) (entries map[stri
 	entries = map[string][]string{}
 	total := 0
 
-	for decoder.More() {
-		key, ok := nextString(decoder)
-		if !ok {
+	for decoder.PeekKind() != '}' {
+		name, err := decoder.ReadToken()
+
+		switch {
+		case errors.Is(err, jsontext.ErrDuplicateName):
+			return nil, fmt.Errorf("%w: a key is repeated", ErrVPTokenFormat)
+		case err != nil:
 			return nil, fmt.Errorf("%w: the vp token is not a json object", ErrVPTokenFormat)
 		}
 
-		credential, ok := queries[key]
+		key := name.String()
 
-		switch _, repeated := entries[key]; {
-		case !ok:
+		credential, ok := queries[key]
+		if !ok {
 			return nil, fmt.Errorf("%w: a key is not the id of a credential query", ErrVPTokenFormat)
-		case repeated:
-			return nil, fmt.Errorf("%w: a key is repeated", ErrVPTokenFormat)
 		}
 
 		if entries[key], err = decodeVPTokenEntry(decoder, credential, &total, limit); err != nil {
@@ -368,7 +372,7 @@ func decodeVPToken(token []byte, query *dcql.Query, limit int) (entries map[stri
 		return nil, fmt.Errorf("%w: the vp token is not a json object", ErrVPTokenFormat)
 	}
 
-	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
+	if _, err = decoder.ReadToken(); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: the vp token has trailing data", ErrVPTokenFormat)
 	}
 
@@ -377,14 +381,14 @@ func decodeVPToken(token []byte, query *dcql.Query, limit int) (entries map[stri
 
 // decodeVPTokenEntry decodes the array of one Credential Query: non-empty, of strings, and of one element unless
 // multiple is set. OpenID4VP 1.0 Section 8.1.
-func decodeVPTokenEntry(decoder *json.Decoder, credential *dcql.CredentialQuery, total *int, limit int) (presentations []string, err error) {
+func decodeVPTokenEntry(decoder *jsontext.Decoder, credential *dcql.CredentialQuery, total *int, limit int) (presentations []string, err error) {
 	if !nextDelim(decoder, '[') {
 		return nil, fmt.Errorf("%w: a value is not an array", ErrVPTokenFormat)
 	}
 
-	for decoder.More() {
-		presentation, ok := nextString(decoder)
-		if !ok {
+	for decoder.PeekKind() != ']' {
+		presentation, err := decoder.ReadToken()
+		if err != nil || presentation.Kind() != '"' {
 			return nil, fmt.Errorf("%w: a presentation is not a string", ErrVPTokenFormat)
 		}
 
@@ -392,7 +396,7 @@ func decodeVPTokenEntry(decoder *json.Decoder, credential *dcql.CredentialQuery,
 			return nil, fmt.Errorf("%w: the vp token holds more presentations than permitted", ErrVPTokenFormat)
 		}
 
-		presentations = append(presentations, presentation)
+		presentations = append(presentations, presentation.String())
 	}
 
 	switch {
@@ -407,21 +411,10 @@ func decodeVPTokenEntry(decoder *json.Decoder, credential *dcql.CredentialQuery,
 	return presentations, nil
 }
 
-func nextDelim(decoder *json.Decoder, delim json.Delim) bool {
-	token, err := decoder.Token()
+func nextDelim(decoder *jsontext.Decoder, delim jsontext.Kind) bool {
+	token, err := decoder.ReadToken()
 
-	return err == nil && token == delim
-}
-
-func nextString(decoder *json.Decoder) (value string, ok bool) {
-	token, err := decoder.Token()
-	if err != nil {
-		return "", false
-	}
-
-	value, ok = token.(string)
-
-	return value, ok
+	return err == nil && token.Kind() == delim
 }
 
 // rejected returns the outcome of a rejected VP Token, which keeps the discards and no presentation.

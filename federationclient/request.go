@@ -23,6 +23,7 @@ import (
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/jwkset"
+	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
 const (
@@ -366,7 +367,7 @@ func (as *identity) parameter(name string, value any) (raw json.RawMessage, err 
 		if value != any(as.id) {
 			return nil, errServer(errors.New("federationclient: the Claim 'client_id' is not the Client ID of the Relying Party"))
 		}
-	case slices.ContainsFunc(refusedParameters, func(refused string) bool { return strings.EqualFold(refused, name) }):
+	case slicesx.ContainsFold(refusedParameters, name):
 		return nil, errServer(fmt.Errorf("federationclient: the Claim %q is not permitted in the Claims of a Request Object", name))
 	}
 

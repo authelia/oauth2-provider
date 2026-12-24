@@ -22,6 +22,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/federation"
+	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
 const (
@@ -511,7 +512,7 @@ func (e *Entity) trustMark(ctx context.Context, markType, subject string) (compa
 		switch {
 		case !isPrintable(name):
 			return "", 0, fault("the grant of the Trust Mark %q of %q has the Claim %q, whose name is empty, is not valid UTF-8 or has whitespace or a control character", markType, subject, name)
-		case slices.ContainsFunc(markClaims, func(defined string) bool { return strings.EqualFold(name, defined) }):
+		case slicesx.ContainsFold(markClaims, name):
 			return "", 0, fault("the grant of the Trust Mark %q of %q has the Claim %q, which is a Claim that the specification defines for a Trust Mark, in any case", markType, subject, name)
 		}
 

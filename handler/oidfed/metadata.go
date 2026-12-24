@@ -25,6 +25,7 @@ import (
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/iox"
+	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
 const (
@@ -215,7 +216,7 @@ func stringsOf(value any) (values []string, ok bool) {
 func isSecretAlgorithm(alg string) (secret bool) {
 	upper := strings.ToUpper(alg)
 
-	return strings.HasPrefix(upper, "HS") || strings.HasPrefix(upper, "PBES2-") || slices.ContainsFunc(secretKeyWrapAlgorithms, func(w string) bool { return strings.EqualFold(w, alg) })
+	return strings.HasPrefix(upper, "HS") || strings.HasPrefix(upper, "PBES2-") || slicesx.ContainsFold(secretKeyWrapAlgorithms, alg)
 }
 
 func validateURIs(metadata *oauth2.ClientRegistrationMetadata) (err error) {

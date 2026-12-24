@@ -20,6 +20,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/slicesx"
 	"authelia.com/provider/oauth2/internal/urls"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -560,7 +561,7 @@ func matchTLSClientAuthSubject(client TLSClientAuthClient, cert *x509.Certificat
 	if dns := client.GetTLSClientAuthSANDNS(); dns != "" {
 		count, parameter = count+1, "tls_client_auth_san_dns"
 		match = func() bool {
-			return slices.ContainsFunc(cert.DNSNames, func(name string) bool { return strings.EqualFold(name, dns) })
+			return slicesx.ContainsFold(cert.DNSNames, dns)
 		}
 	}
 

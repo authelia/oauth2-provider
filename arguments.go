@@ -32,44 +32,10 @@ func (r Arguments) Matches(items ...string) bool {
 	return len(found) == len(r)
 }
 
-// MatchesFold performs an case-insensitive, out-of-order check that the items
-// provided exist and equal all of the args in arguments.
-// Note:
-//   - Providing a list that includes duplicate string-case items will return not
-//     matched.
-func (r Arguments) MatchesFold(items ...string) bool {
-	if len(r) != len(items) {
-		return false
-	}
-
-	found := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		if !slices.ContainsFunc(r, equalFold(item)) {
-			return false
-		}
-
-		found[item] = struct{}{}
-	}
-
-	return len(found) == len(r)
-}
-
 // Has checks, in a case-sensitive manner, that all of the items
 // provided exists in arguments.
 func (r Arguments) Has(items ...string) bool {
 	return slicesx.Subset(r, items)
-}
-
-// HasFold checks, in a case-insensitive manner, that all of the items
-// provided exists in arguments.
-func (r Arguments) HasFold(items ...string) bool {
-	for _, item := range items {
-		if !slices.ContainsFunc(r, equalFold(item)) {
-			return false
-		}
-	}
-
-	return true
 }
 
 // HasOneOf checks, in a case-sensitive manner, that one of the items
@@ -77,18 +43,6 @@ func (r Arguments) HasFold(items ...string) bool {
 func (r Arguments) HasOneOf(items ...string) bool {
 	for _, item := range items {
 		if slices.Contains(r, item) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// HasOneOfFold checks, in a case-sensitive manner, that one of the items
-// provided exists in arguments.
-func (r Arguments) HasOneOfFold(items ...string) bool {
-	for _, item := range items {
-		if slices.ContainsFunc(r, equalFold(item)) {
 			return true
 		}
 	}

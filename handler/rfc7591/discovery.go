@@ -5,9 +5,7 @@
 package rfc7591
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +17,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
 // jwksURIDiscovery caches the outcome of each issuer's discovery, a failure briefly and a success for longer, and merges
@@ -172,7 +171,7 @@ func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, is
 		return "", oauth2.ErrTemporarilyUnavailable.WithWrap(err).WithDebugf("Unable to read the discovery metadata of the issuer '%s' from '%s': %s.", issuer, location, err)
 	}
 
-	if err = json.NewDecoder(bytes.NewReader(body)).Decode(&metadata); err != nil {
+	if err = strictjson.Unmarshal(body, &metadata); err != nil {
 		return "", fmt.Errorf("unable to decode the discovery metadata of the issuer '%s' at '%s': %w", issuer, location, err)
 	}
 

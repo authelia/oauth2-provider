@@ -586,6 +586,18 @@ func TestDefaultJWKSFetcherStrategyResolveErrors(t *testing.T) {
 			},
 			expected: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request.",
 		},
+		{
+			name: "ShouldFailWhenResponseBodyHasTrailingData",
+			setup: func(t *testing.T) string {
+				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = w.Write([]byte(`{"keys":[]} {}`))
+				}))
+				t.Cleanup(ts.Close)
+
+				return ts.URL
+			},
+			expected: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request.",
+		},
 	}
 
 	for _, tc := range testCases {

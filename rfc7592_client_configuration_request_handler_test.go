@@ -108,6 +108,21 @@ func TestFositeNewRFC7592ClientConfigurationRequest(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("ShouldRejectBodyThatIsNotASingleObjectForPUT", func(t *testing.T) {
+		provider := &Fosite{Config: &Config{
+			RFC7591ClientRegistrationEndpointAuthStrategy: &staticEndpointAuth{requester: NewRequest()},
+		}}
+
+		for _, body := range []string{`null`, `{"client_name":"a"} x`, `{"client_name":"a"} {"client_name":"b"}`, `{"client_name":"a","client_name":"b"}`} {
+			r := httptest.NewRequest(http.MethodPut, "https://auth.example.com/register/client-1", strings.NewReader(body))
+			r.Header.Set("Content-Type", "application/json")
+
+			requester, err := provider.NewRFC7592ClientConfigurationRequest(ctx, r)
+			assert.ErrorIs(t, err, ErrInvalidClientMetadata, body)
+			assert.Nil(t, requester.GetMetadata(), body)
+		}
+	})
+
 	t.Run("ShouldNotDecodeBodyForGET", func(t *testing.T) {
 		provider := &Fosite{Config: &Config{
 			RFC7591ClientRegistrationEndpointAuthStrategy: &staticEndpointAuth{requester: NewRequest()},

@@ -30,6 +30,9 @@ func TestSectorIdentifierValidator(t *testing.T) {
 		case "/bad-json":
 			rw.Header().Set("Content-Type", "application/json")
 			_, _ = rw.Write([]byte(`{"not":"an array"}`))
+		case "/trailing":
+			rw.Header().Set("Content-Type", "application/json")
+			_, _ = rw.Write([]byte(`["https://example.com/cb"] []`))
 		case "/redirect":
 			http.Redirect(rw, r, "/good", http.StatusFound)
 		default:
@@ -58,6 +61,7 @@ func TestSectorIdentifierValidator(t *testing.T) {
 		{"ShouldAcceptContainedRedirectURIs", server.URL + "/good", "https://example.com/cb", ""},
 		{"ShouldRejectUncontainedRedirectURI", server.URL + "/good", "https://example.com/elsewhere", "The value of one of the client metadata fields is invalid and the server has rejected this request. The 'sector_identifier_uri' document does not contain the 'redirect_uris' value 'https://example.com/elsewhere'."},
 		{"ShouldRejectNonArrayDocument", server.URL + "/bad-json", "https://example.com/cb", fmt.Sprintf("The value of one of the client metadata fields is invalid and the server has rejected this request. The 'sector_identifier_uri' value '%s/bad-json' did not return a JSON array of redirect URI strings. json: cannot unmarshal object into Go value of type []string", server.URL)},
+		{"ShouldRejectTrailingData", server.URL + "/trailing", "https://example.com/cb", fmt.Sprintf("The value of one of the client metadata fields is invalid and the server has rejected this request. The 'sector_identifier_uri' value '%s/trailing' did not return a JSON array of redirect URI strings. invalid character '[' after top-level value", server.URL)},
 		{"ShouldRejectNonOKStatus", server.URL + "/missing", "https://example.com/cb", fmt.Sprintf("The value of one of the client metadata fields is invalid and the server has rejected this request. The 'sector_identifier_uri' value '%s/missing' returned HTTP status code 404 instead of the expected 200.", server.URL)},
 		{"ShouldRejectNonHTTPSSectorIdentifierURI", "ftp://example.com/sector", "https://example.com/cb", "The value of one of the client metadata fields is invalid and the server has rejected this request. The 'sector_identifier_uri' value 'ftp://example.com/sector' must use the 'https' scheme."},
 		{"ShouldRejectPlainHTTPLoopbackSectorIdentifierURI", "http://127.0.0.1:8080/sector", "https://example.com/cb", "The value of one of the client metadata fields is invalid and the server has rejected this request. The 'sector_identifier_uri' value 'http://127.0.0.1:8080/sector' must use the 'https' scheme."},

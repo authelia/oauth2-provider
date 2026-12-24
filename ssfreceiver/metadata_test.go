@@ -292,6 +292,20 @@ func TestReceiverDiscover(t *testing.T) {
 			hits: 1,
 		},
 		{
+			name: "ShouldIgnoreMemberNameInAnotherCase",
+			handler: func(t *testing.T, issuer string, hits *atomic.Int32) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					hits.Add(1)
+
+					writeTestJSON(w, fmt.Appendf(nil, `{"issuer":%q,"jwks_uri":%q,"JWKS_URI":"https://other.example.com/jwks.json"}`, issuer, issuer+"/jwks.json"))
+				}
+			},
+			hits: 1,
+			check: func(t *testing.T, issuer string, configuration *oauth2.SSFConfiguration) {
+				assert.Equal(t, issuer+"/jwks.json", configuration.JWKSURI)
+			},
+		},
+		{
 			name: "ShouldRejectMemberOfWrongType",
 			handler: func(t *testing.T, issuer string, hits *atomic.Int32) http.HandlerFunc {
 				return func(w http.ResponseWriter, r *http.Request) {

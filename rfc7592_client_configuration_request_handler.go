@@ -6,8 +6,6 @@ package oauth2
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -47,13 +45,9 @@ func (f *Fosite) NewRFC7592ClientConfigurationRequest(ctx context.Context, r *ht
 			return request, errorsx.WithStack(ErrInvalidClientMetadata.WithHint("The Content-Type header must be 'application/json'."))
 		}
 
-		metadata := &ClientRegistrationMetadata{}
-
-		if err = json.NewDecoder(io.LimitReader(r.Body, maxClientRegistrationRequestBodyBytes)).Decode(metadata); err != nil {
-			return request, errorsx.WithStack(ErrInvalidClientMetadata.WithHint("Unable to parse HTTP body, make sure to send a properly formatted JSON request body.").WithWrap(err).WithDebugError(err))
+		if request.Metadata, err = decodeClientRegistrationRequestBody(r); err != nil {
+			return request, err
 		}
-
-		request.Metadata = metadata
 	}
 
 	strategy := f.Config.GetRFC7591ClientRegistrationEndpointAuthStrategy(ctx)

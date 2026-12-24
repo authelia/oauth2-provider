@@ -182,6 +182,16 @@ func TestProtectedResourceMetadataUnmarshalJSON(t *testing.T) {
 			have: `["https://rs.example.com"]`,
 			err:  "json: cannot unmarshal array",
 		},
+		{
+			name: "ShouldErrorOnRepeatedMember",
+			have: `{"resource":"https://rs.example.com","resource":"https://other.example.com"}`,
+			err:  "duplicate object member name",
+		},
+		{
+			name: "ShouldErrorOnRepeatedNestedMemberOfExtra",
+			have: `{"resource":"https://rs.example.com","custom":{"a":1,"a":2}}`,
+			err:  "duplicate object member name",
+		},
 	}
 
 	for _, tc := range testCases {

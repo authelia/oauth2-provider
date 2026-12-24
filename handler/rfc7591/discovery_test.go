@@ -6,6 +6,7 @@ package rfc7591
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -169,6 +170,41 @@ func TestTrustedIssuerDiscoveryFallsBackPastAnUnusableInsertedDocument(t *testin
 			uri, err := discoverJWKSURI(t.Context(), &oauth2.Config{}, server.URL+"/tenant")
 			require.NoError(t, err)
 
+			assert.Equal(t, server.URL+"/jwks", uri)
+		})
+	}
+}
+
+func TestTrustedIssuerDiscoveryDecodesTheDocumentStrictly(t *testing.T) {
+	testCases := []struct {
+		name     string
+		document string
+		err      string
+	}{
+		{"ShouldIgnoreAMemberNameInAnotherCase", `{"issuer":"%[1]s","jwks_uri":"%[1]s/jwks","JWKS_URI":"%[1]s/other"}`, ""},
+		{"ShouldRejectARepeatedMember", `{"issuer":"%[1]s","jwks_uri":"%[1]s/other","jwks_uri":"%[1]s/jwks"}`, "unable to decode the discovery metadata"},
+		{"ShouldRejectTrailingData", `{"issuer":"%[1]s","jwks_uri":"%[1]s/jwks"} {}`, "unable to decode the discovery metadata"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var server *httptest.Server
+
+			server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(w, tc.document, server.URL)
+			}))
+
+			t.Cleanup(server.Close)
+
+			uri, err := discoverJWKSURI(t.Context(), &oauth2.Config{}, server.URL)
+
+			if tc.err != "" {
+				assert.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
 			assert.Equal(t, server.URL+"/jwks", uri)
 		})
 	}

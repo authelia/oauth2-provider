@@ -5,9 +5,7 @@
 package oauth2
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -21,6 +19,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/httpguard"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -296,7 +295,7 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 
 	var set jose.JSONWebKeySet
 
-	if err = json.NewDecoder(bytes.NewReader(body)).Decode(&set); err != nil {
+	if err = strictjson.Unmarshal(body, &set); err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to decode JSON Web Keys from location '%s'. Please check for typos and if the URL returns valid JSON.", location).WithWrap(err).WithDebugError(err))
 	}
 

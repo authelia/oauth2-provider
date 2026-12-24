@@ -5,11 +5,8 @@
 package jwt
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"math/big"
 	"reflect"
@@ -20,9 +17,8 @@ import (
 
 	"github.com/google/uuid"
 
-	jjson "authelia.com/provider/jose/json"
-
 	"authelia.com/provider/oauth2/internal/claimvalue"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -101,10 +97,7 @@ func securityEventPayload(event SecurityEvent) (payload map[string]any, err erro
 		return nil, errorsx.WithStack(err)
 	}
 
-	decoder := jjson.NewDecoder(bytes.NewReader(data))
-	decoder.SetNumberType(jjson.UnmarshalJSONNumber)
-
-	if err = decoder.Decode(&payload); err != nil {
+	if err = strictjson.UnmarshalUseNumber(data, &payload); err != nil {
 		return nil, errorsx.WithStack(err)
 	}
 
@@ -133,7 +126,7 @@ func securityEventNumbers(value any) (converted any, err error) {
 				return nil, err
 			}
 		}
-	case jjson.Number:
+	case json.Number:
 		return securityEventNumber(string(v))
 	}
 
@@ -374,24 +367,17 @@ func (c *SecurityEventTokenClaims) UnmarshalJSON(data []byte) (err error) {
 func (c *SecurityEventTokenClaims) decode(data []byte, receiver bool) (err error) {
 	claims := map[string]any{}
 
-	decoder := jjson.NewDecoder(bytes.NewReader(data))
+	unmarshal := strictjson.UnmarshalIntOrFloat
 
 	if receiver {
-		decoder.SetNumberType(jjson.UnmarshalJSONNumber)
-	} else {
-		decoder.SetNumberType(jjson.UnmarshalIntOrFloat)
+		unmarshal = strictjson.UnmarshalUseNumber
 	}
 
-	if err = decoder.Decode(&claims); err != nil {
+	if err = unmarshal(data, &claims); err != nil {
 		return errorsx.WithStack(err)
 	}
 
 	if receiver {
-		// RFC 8259 Section 2: a JSON text is one value with optional whitespace around it.
-		if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
-			return errorsx.WithStack(errors.New("the claims are followed by further data"))
-		}
-
 		if _, err = securityEventNumbers(claims); err != nil {
 			return err
 		}

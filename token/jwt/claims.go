@@ -5,15 +5,13 @@
 package jwt
 
 import (
-	"bytes"
 	"maps"
 	"time"
 
 	"github.com/google/uuid"
 
-	jjson "authelia.com/provider/jose/json"
-
 	"authelia.com/provider/oauth2/internal/claimvalue"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -155,10 +153,7 @@ func decodeClaimNumericDate(value any) (date *NumericDate, ok bool) {
 func decodeMapClaims(data []byte) (claims MapClaims, err error) {
 	claims = MapClaims{}
 
-	decoder := jjson.NewDecoder(bytes.NewReader(data))
-	decoder.SetNumberType(jjson.UnmarshalIntOrFloat)
-
-	if err = decoder.Decode(&claims); err != nil {
+	if err = strictjson.UnmarshalIntOrFloat(data, &claims); err != nil {
 		return nil, errorsx.WithStack(err)
 	}
 

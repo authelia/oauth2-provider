@@ -7,6 +7,7 @@ package oauth2
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,10 +17,9 @@ import (
 	"strings"
 	"time"
 
-	jjson "authelia.com/provider/jose/json"
-
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/reflection"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -106,7 +106,7 @@ func openIDFederationTrustChainHint(ctx context.Context, config any, form url.Va
 	return WithOpenIDFederationTrustChain(ctx, chain, peer)
 }
 
-func openIDFederationHintMembers(part string) (members map[string]jjson.RawMessage) {
+func openIDFederationHintMembers(part string) (members map[string]json.RawMessage) {
 	if len(part) > base64.RawURLEncoding.EncodedLen(openIDFederationHintMaximumPartBytes) {
 		return nil
 	}
@@ -117,19 +117,19 @@ func openIDFederationHintMembers(part string) (members map[string]jjson.RawMessa
 	}
 
 	// The decoder is case-sensitive and refuses a duplicate member.
-	if err = jjson.Unmarshal(data, &members); err != nil {
+	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return nil
 	}
 
 	return members
 }
 
-func openIDFederationHintStatements(raw jjson.RawMessage) (statements []string) {
+func openIDFederationHintStatements(raw json.RawMessage) (statements []string) {
 	if len(raw) == 0 {
 		return nil
 	}
 
-	if err := jjson.Unmarshal(raw, &statements); err != nil || len(statements) == 0 || len(statements) > openIDFederationHintMaximumStatements || slices.Contains(statements, "") {
+	if err := strictjson.Unmarshal(raw, &statements); err != nil || len(statements) == 0 || len(statements) > openIDFederationHintMaximumStatements || slices.Contains(statements, "") {
 		return nil
 	}
 

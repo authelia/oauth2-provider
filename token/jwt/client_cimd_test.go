@@ -45,17 +45,22 @@ func TestClientJWKSFetcherStrategy(t *testing.T) {
 	shared := &clientStubFetcher{name: "shared"}
 	guarded := &clientStubFetcher{name: "guarded"}
 
-	t.Run("ShouldUseSharedFetcherForRegisteredClient", func(t *testing.T) {
-		config := &stubFetcherConfig{shared: shared, guarded: guarded}
+	testCases := []struct {
+		name     string
+		client   markedClient
+		expected *clientStubFetcher
+	}{
+		{"ShouldUseSharedFetcherForRegisteredClient", false, shared},
+		{"ShouldUseGuardedFetcherForDocumentClient", true, guarded},
+	}
 
-		assert.Same(t, shared, ClientJWKSFetcherStrategy(t.Context(), config, markedClient(false)))
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &stubFetcherConfig{shared: shared, guarded: guarded}
 
-	t.Run("ShouldUseGuardedFetcherForDocumentClient", func(t *testing.T) {
-		config := &stubFetcherConfig{shared: shared, guarded: guarded}
-
-		assert.Same(t, guarded, ClientJWKSFetcherStrategy(t.Context(), config, markedClient(true)))
-	})
+			assert.Same(t, tc.expected, ClientJWKSFetcherStrategy(t.Context(), config, tc.client))
+		})
+	}
 
 	t.Run("ShouldFailClosedWithoutGuardedFetcher", func(t *testing.T) {
 		config := &stubFetcherConfig{shared: shared}

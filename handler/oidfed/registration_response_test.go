@@ -31,16 +31,10 @@ import (
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/federation/federationtest"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-var explicitStores = map[string]func() oauth2.Storage{
-	"Memory":          func() oauth2.Storage { return storage.NewMemoryStore() },
-	"HydratingMemory": func() oauth2.Storage { return storage.NewHydratingMemoryStore() },
-}
-
-// TestExplicitRegistrationResponse reads the response of Section 12.2.3.
+// Section 12.2.3.
 func TestExplicitRegistrationResponse(t *testing.T) {
 	t.Run("ShouldAnswerWithARegistrationEntityStatement", func(t *testing.T) {
 		hints := func(id string) func(claims map[string]any) {
@@ -113,7 +107,6 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 		}
 	})
 
-	// Nobody makes the response larger than the request by the characters of a name.
 	t.Run("ShouldNotEscapeTheCharactersOfHTML", func(t *testing.T) {
 		sizes := map[string]int{}
 
@@ -130,7 +123,7 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 		assert.Equal(t, sizes["a"], sizes["<"])
 	})
 
-	// The shape is that of Figure 76.
+	// Figure 76.
 	t.Run("ShouldTellTheMetadataWhichIsRegistered", func(t *testing.T) {
 		e := newExplicitEnv(t, func(e *testEnv) {
 			e.config.Scopes = []string{"openid", "profile"}
@@ -141,7 +134,6 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 					metadata.Extra = map[string]any{}
 				}
 
-				// The entity is told what its superiors left of these, and nothing of the operator.
 				metadata.Extra["operator_note"] = "internal"
 				metadata.Extra["organization_name"] = "internal"
 				metadata.Extra["keywords"] = []any{"internal"}
@@ -298,7 +290,6 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 		assert.Nil(t, e.record(t, testRP))
 	})
 
-	// No Trust Chain which begins with a request has only that statement.
 	t.Run("ShouldRequireASuperior", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -306,7 +297,6 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 		require.ErrorIs(t, err, oauth2.ErrServerError)
 	})
 
-	// The policy of the superiors decides after the request was made.
 	t.Run("ShouldTellWhatThePolicyLeft", func(t *testing.T) {
 		e := newExplicitEnv(t)
 		e.a.SetPolicyFor(testRP, redirectPolicy(testTailored))
@@ -315,7 +305,6 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 		assert.Equal(t, []any{testTailored}, response.Metadata[federation.EntityTypeOpenIDRelyingParty]["redirect_uris"])
 	})
 
-	// A Filter which takes a value away takes it out of the response.
 	t.Run("ShouldNotTellAnInformationalParameterWhichIsNotRegistered", func(t *testing.T) {
 		e := newExplicitEnv(t, func(e *testEnv) {
 			e.config.Filter = filterFunc(func(metadata *oauth2.ClientRegistrationMetadata) error {
@@ -334,7 +323,6 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 		assert.Equal(t, testRP+"/policy", metadata["policy_uri"])
 	})
 
-	// A superior does not permit the entity to be a Relying Party.
 	t.Run("ShouldNotRegisterMetadataOfAnotherEntityType", func(t *testing.T) {
 		e := newExplicitEnv(t)
 		e.rp.SetMetadata(federation.Metadata{
@@ -350,7 +338,7 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationResponseProcessing has a Relying Party which follows Section 12.2.5.
+// Section 12.2.5.
 func TestExplicitRegistrationResponseProcessing(t *testing.T) {
 	raw := func(value string) json.RawMessage { return json.RawMessage(value) }
 
@@ -417,7 +405,6 @@ func TestExplicitRegistrationResponseProcessing(t *testing.T) {
 		}
 	})
 
-	// A signed_jwks_uri which a superior requires.
 	t.Run("ShouldAcceptTheResponseWithASignedJWKS", func(t *testing.T) {
 		e := newExplicitEnv(t)
 		e.setMetadata(map[string]any{"jwks": nil, "signed_jwks_uri": "https://keys.example/jwks.jose"})
@@ -471,9 +458,7 @@ func TestExplicitRegistrationResponseProcessing(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationResponseKeys compares the 'jwks' Claim of the response with that of the request.
 func TestExplicitRegistrationResponseKeys(t *testing.T) {
-	// A key has members which a jose.JSONWebKey does not keep, and the set has a key of a type which is not known.
 	t.Run("ShouldCopyTheKeysOfTheRequest", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -490,7 +475,6 @@ func TestExplicitRegistrationResponseKeys(t *testing.T) {
 		assert.Equal(t, testClaim(t, request, "jwks"), testClaim(t, recorder.Body.String(), "jwks"))
 	})
 
-	// A response with such a key can not be signed, so the request is refused before anything is fetched.
 	t.Run("ShouldRefuseKeysWhichCanNotBeCopied", func(t *testing.T) {
 		for name, mutate := range map[string]func(claims map[string]any){
 			"PrivateMemberOfAnUnknownKeyType": func(claims map[string]any) {
@@ -512,7 +496,6 @@ func TestExplicitRegistrationResponseKeys(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationResponseExpiry compares the three times at which the registration ends.
 func TestExplicitRegistrationResponseExpiry(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -526,7 +509,6 @@ func TestExplicitRegistrationResponseExpiry(t *testing.T) {
 		{name: "OfTheMaxLifespan", mutate: func(e *testEnv) { e.config.MaxLifespan = 3 * time.Minute }, want: 3 * time.Minute},
 		{name: "OfTheMaxLifespanWithinASecond", mutate: func(e *testEnv) { e.config.MaxLifespan = 3*time.Minute + 400*time.Millisecond }, want: 3 * time.Minute},
 	} {
-		// The time of a server is not a whole number of seconds.
 		for _, fraction := range []time.Duration{0, 700 * time.Millisecond} {
 			t.Run(tc.name+"/"+fraction.String(), func(t *testing.T) {
 				var mutate []func(e *testEnv)
@@ -602,7 +584,6 @@ func TestExplicitRegistrationResponseExpiry(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationSigner has a response which can not be signed, for which nothing is stored.
 func TestExplicitRegistrationSigner(t *testing.T) {
 	other := testSigningKey(t, "other")
 
@@ -678,7 +659,6 @@ func TestExplicitRegistrationSigner(t *testing.T) {
 
 				request := e.request(t, e.rp, redirect(testTailored), nil)
 
-				// Only a signer which waits for the end of the time needs a short one.
 				timeout := e.resolver.config.ResolutionTimeout
 
 				if tc.slow {
@@ -697,7 +677,6 @@ func TestExplicitRegistrationSigner(t *testing.T) {
 					assert.Len(t, l.take(), 1)
 				}
 
-				// Nothing was registered, so that the same request is no replay.
 				e.handler.config.Signer, e.resolver.config.ResolutionTimeout = signer, timeout
 
 				e.accept(t, request)
@@ -747,7 +726,6 @@ func TestExplicitRegistrationSigner(t *testing.T) {
 		assert.Nil(t, e.record(t, testRP))
 	})
 
-	// The steps of the replacement of a Federation Entity Key, which entity.Config describes.
 	t.Run("ShouldSignWithTheKeyWhichTheSignerSelects", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -775,7 +753,6 @@ func TestExplicitRegistrationSigner(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationSecret reads the client secret of the response.
 func TestExplicitRegistrationSecret(t *testing.T) {
 	for name, newStore := range explicitStores {
 		for _, method := range []string{"client_secret_basic", "client_secret_post", ""} {
@@ -818,7 +795,6 @@ func TestExplicitRegistrationSecret(t *testing.T) {
 		}
 	}
 
-	// A Policy is given the Trust Chain before there is a secret, and may keep it.
 	t.Run("ShouldNotTellTheSecretToAPolicy", func(t *testing.T) {
 		e := newExplicitEnv(t)
 		e.handler.config.AllowClientSecret = true
@@ -861,7 +837,6 @@ func TestExplicitRegistrationSecret(t *testing.T) {
 		}
 	})
 
-	// Another instance stores a registration between the read and the write each time.
 	t.Run("ShouldTellTheSecretWhichIsStoredAfterTheWriteWasRepeated", func(t *testing.T) {
 		for name, newStore := range explicitStores {
 			t.Run(name, func(t *testing.T) {
@@ -904,7 +879,6 @@ func TestExplicitRegistrationSecret(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationReplaces registers an entity more than once.
 func TestExplicitRegistrationReplaces(t *testing.T) {
 	for name, newStore := range explicitStores {
 		t.Run(name, func(t *testing.T) {
@@ -934,7 +908,6 @@ func TestExplicitRegistrationReplaces(t *testing.T) {
 		})
 	}
 
-	// A response which was lost is followed by another request.
 	t.Run("ShouldAcceptALaterRequestAfterALostResponse", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -953,7 +926,6 @@ func TestExplicitRegistrationReplaces(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationWithoutATimeOfTheRequest has a storage which lost the RequestedAt of an explicit registration.
 func TestExplicitRegistrationWithoutATimeOfTheRequest(t *testing.T) {
 	e := newExplicitEnv(t)
 
@@ -970,12 +942,9 @@ func TestExplicitRegistrationWithoutATimeOfTheRequest(t *testing.T) {
 	e.accept(t, e.request(t, e.rp, nil, nil))
 }
 
-// TestExplicitRegistrationWithoutATimeOfTheRequestThenAutomatic has a storage which lost the RequestedAt of an explicit
-// registration which an automatic one then replaces.
 func TestExplicitRegistrationWithoutATimeOfTheRequestThenAutomatic(t *testing.T) {
 	both := func(e *testEnv) { e.types, e.config.MaxLifespan = []string{"automatic", "explicit"}, time.Minute }
 
-	// The Entity Configuration of the second case is older than the request.
 	for name, older := range map[string]bool{"ShouldRefuseTheRequestAgain": false, "ShouldRefuseTheRequestAgainAfterAnOlderEntityConfiguration": true} {
 		t.Run(name, func(t *testing.T) {
 			e := newExplicitEnv(t, both)
@@ -1025,7 +994,6 @@ func TestExplicitRegistrationWithoutATimeOfTheRequestThenAutomatic(t *testing.T)
 		assert.True(t, e.record(t, testRP).RequestedAt.Equal(requested))
 	})
 
-	// The IssuedAt of an automatic registration is not the time of a request.
 	t.Run("ShouldNotCarryTheTimeOfAnAutomaticRegistration", func(t *testing.T) {
 		e := newExplicitEnv(t, both)
 
@@ -1051,7 +1019,6 @@ func TestExplicitRegistrationWithoutATimeOfTheRequestThenAutomatic(t *testing.T)
 	})
 }
 
-// TestExplicitRegistrationLookup resolves the client of an explicit registration.
 func TestExplicitRegistrationLookup(t *testing.T) {
 	for name, newStore := range explicitStores {
 		t.Run(name+"/ShouldReturnTheClientWithoutARequest", func(t *testing.T) {
@@ -1081,7 +1048,6 @@ func TestExplicitRegistrationLookup(t *testing.T) {
 
 			e.f.SetNow(e.f.Now().Add(time.Minute))
 
-			// The identifier is known as that of a Federation Entity.
 			_, err := e.resolve(t)
 			requireUnregistered(t, err)
 
@@ -1111,11 +1077,43 @@ func TestExplicitRegistrationLookup(t *testing.T) {
 	}
 }
 
-// TestExplicitRegistrationClient uses the client of a response at the endpoints of package oauth2.
 func TestExplicitRegistrationClient(t *testing.T) {
 	for name, newStore := range explicitStores {
 		t.Run(name, func(t *testing.T) { testExplicitRegistrationClient(t, newStore) })
 	}
+}
+
+// Section 12.2.4.
+func TestExplicitRegistrationErrorBody(t *testing.T) {
+	e := newExplicitEnv(t)
+
+	testCases := []struct {
+		name   string
+		method string
+	}{
+		{"ShouldRefuseOptions", http.MethodOptions},
+		{"ShouldRefuseHead", http.MethodHead},
+		{"ShouldRefuseGet", http.MethodGet},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequestWithContext(t.Context(), tc.method, testOP+"/federation/register", http.NoBody)
+			r.Header.Set("Origin", testRP)
+
+			recorder := httptest.NewRecorder()
+
+			e.handler.ServeHTTP(recorder, r)
+
+			assert.Equal(t, http.StatusMethodNotAllowed, recorder.Code)
+			assert.Equal(t, http.MethodPost, recorder.Header().Get("Allow"))
+			assert.Empty(t, recorder.Header().Get("Access-Control-Allow-Origin"))
+		})
+	}
+
+	recorder := e.refused(t, "a.b.c", http.StatusBadRequest, "invalid_request")
+	assert.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
 }
 
 func testExplicitRegistrationClient(t *testing.T, newStore func() oauth2.Storage) {
@@ -1125,7 +1123,7 @@ func testExplicitRegistrationClient(t *testing.T, newStore func() oauth2.Storage
 
 			secret := e.register(t)
 
-			// The rules of Section 12.1.1 are those of Automatic Registration.
+			// Section 12.1.1.
 			access, err := e.exchange(t, e.code(t), func(r *http.Request, form url.Values) {
 				switch method {
 				case "client_secret_basic":
@@ -1227,7 +1225,6 @@ func testExplicitRegistrationClient(t *testing.T, newStore func() oauth2.Storage
 		requireUnregistered(t, err)
 		assert.Equal(t, "explicit", e.record(t, testRP).RegistrationType)
 
-		// Nothing is left which tells that the identifier is that of a Federation Entity.
 		e.f.SetNow(expires.Add(48 * time.Hour))
 		require.NoError(t, e.store.DeleteExpiredOpenIDFederationRegistrations(t.Context(), e.f.Now().Add(-evidenceLifespan)))
 		require.Nil(t, e.record(t, testRP))
@@ -1250,12 +1247,11 @@ func testExplicitRegistrationClient(t *testing.T, newStore func() oauth2.Storage
 		_, err := e.exchange(t, code, func(r *http.Request, _ url.Values) { r.SetBasicAuth(url.QueryEscape(testRP), former) })
 		require.ErrorIs(t, err, oauth2.ErrInvalidClient)
 
-		// A code of before the replacement is one of the same client.
 		_, err = e.exchange(t, code, func(r *http.Request, _ url.Values) { r.SetBasicAuth(url.QueryEscape(testRP), current) })
 		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 	})
 
-	// The client has no secret once it is automatic, and the rules of Section 12.1.1 apply to it.
+	// Section 12.1.1.
 	t.Run("ShouldApplyTheRulesOfAutomaticRegistrationOnceTheClientIsAutomatic", func(t *testing.T) {
 		e := newExplicitClientEnv(t, newStore(), "client_secret_basic")
 
@@ -1280,29 +1276,6 @@ func testExplicitRegistrationClient(t *testing.T, newStore func() oauth2.Storage
 	})
 }
 
-// TestExplicitRegistrationErrorBody reads the errors of Section 12.2.4, and the methods which have no response.
-func TestExplicitRegistrationErrorBody(t *testing.T) {
-	e := newExplicitEnv(t)
-
-	for _, method := range []string{http.MethodOptions, http.MethodHead, http.MethodGet} {
-		r := httptest.NewRequestWithContext(t.Context(), method, testOP+"/federation/register", http.NoBody)
-		r.Header.Set("Origin", testRP)
-
-		recorder := httptest.NewRecorder()
-
-		e.handler.ServeHTTP(recorder, r)
-
-		assert.Equal(t, http.StatusMethodNotAllowed, recorder.Code)
-		assert.Equal(t, http.MethodPost, recorder.Header().Get("Allow"))
-		assert.Empty(t, recorder.Header().Get("Access-Control-Allow-Origin"))
-	}
-
-	recorder := e.refused(t, "a.b.c", http.StatusBadRequest, "invalid_request")
-	assert.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
-	assert.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
-}
-
-// send sends the body to the endpoint.
 func (e *explicitEnv) send(t *testing.T, contentType, body string) (recorder *httptest.ResponseRecorder) {
 	t.Helper()
 
@@ -1320,7 +1293,6 @@ func (e *explicitEnv) sendWith(ctx context.Context, contentType, body string) (r
 	return recorder
 }
 
-// accept sends the request, which is accepted, and returns the response.
 func (e *explicitEnv) accept(t *testing.T, compact string) (response *federation.EntityStatement, recorder *httptest.ResponseRecorder) {
 	t.Helper()
 
@@ -1347,7 +1319,6 @@ func (e *explicitEnv) refused(t *testing.T, compact string, status int, code str
 	return recorder
 }
 
-// parse returns the response after its signature is verified with the published keys of the OP.
 func (e *explicitEnv) parse(t *testing.T, compact string) (response *federation.EntityStatement) {
 	t.Helper()
 
@@ -1361,8 +1332,7 @@ func (e *explicitEnv) parse(t *testing.T, compact string) (response *federation.
 	return response
 }
 
-// follow processes the response as the Relying Party which sent the request, by the steps of Section 12.2.5. The policy
-// changes nothing, as it was applied before.
+// Section 12.2.5.
 func (e *explicitEnv) follow(t *testing.T, compact string, response *federation.EntityStatement) {
 	t.Helper()
 
@@ -1400,8 +1370,6 @@ func (e *explicitEnv) follow(t *testing.T, compact string, response *federation.
 	require.Equal(t, response.Metadata, applied)
 }
 
-// explicitClientEnv is an authorization server with the registration endpoint. Its federation and its protocol store
-// are the same.
 type explicitClientEnv struct {
 	*explicitEnv
 
@@ -1428,7 +1396,6 @@ func newExplicitClientEnv(t *testing.T, store oauth2.Storage, method string, typ
 	return &explicitClientEnv{explicitEnv: &explicitEnv{testEnv: server.testEnv, handler: handler}, server: server, method: method}
 }
 
-// register registers the RP and returns its client secret, which is empty without one.
 func (e *explicitClientEnv) register(t *testing.T) (secret string) {
 	t.Helper()
 
@@ -1441,7 +1408,6 @@ func (e *explicitClientEnv) register(t *testing.T) (secret string) {
 	return secret
 }
 
-// authorize sends an authorization request without a Request Object.
 func (e *explicitClientEnv) authorize() (requester oauth2.AuthorizeRequester, err error) {
 	return e.server.send(e.server.server.NewAuthorizeRequest, url.Values{
 		"client_id":     {testRP},
@@ -1482,7 +1448,6 @@ func (e *explicitClientEnv) exchange(t *testing.T, code string, authenticate fun
 	return e.server.server.NewAccessRequest(r.Context(), r, &oauth2.DefaultSession{})
 }
 
-// testSecretAssertion returns a client assertion which is signed with HS256 and the secret.
 func testSecretAssertion(t *testing.T, secret string) (form url.Values) {
 	t.Helper()
 
@@ -1500,7 +1465,6 @@ func testSecretAssertion(t *testing.T, secret string) (form url.Values) {
 	}
 }
 
-// testSigner calls before ahead of each signature and signs with the key when it is not nil.
 type testSigner struct {
 	federation.Signer
 
@@ -1548,7 +1512,6 @@ func (w *brokenWriter) Write([]byte) (n int, err error) {
 	return 0, errors.New("the connection is closed")
 }
 
-// testParts returns the header and the payload of the JWT.
 func testParts(t *testing.T, compact string) (header, payload map[string]any) {
 	t.Helper()
 
@@ -1564,7 +1527,6 @@ func testParts(t *testing.T, compact string) (header, payload map[string]any) {
 	return header, payload
 }
 
-// testClaim returns the Claim as the JWT has it.
 func testClaim(t *testing.T, compact, name string) (raw string) {
 	t.Helper()
 

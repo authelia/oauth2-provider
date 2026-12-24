@@ -540,14 +540,25 @@ func TestWriteBearerAuthorizationChallengePromotesResourceStatuses(t *testing.T)
 	config := &Config{DPoPEnabled: true, DPoPAllowedJWSAlgorithms: []string{"ES256"}}
 	f := &Fosite{Config: config}
 
-	for _, err := range []*RFC6749Error{ErrInvalidDPoPProof, ErrUseDPoPNonce, ErrInsufficientUserAuthentication} {
-		rw := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "https://as.example.com/introspect", nil)
+	testCases := []struct {
+		name string
+		have *RFC6749Error
+	}{
+		{"ShouldPromoteInvalidDPoPProof", ErrInvalidDPoPProof},
+		{"ShouldPromoteUseDPoPNonce", ErrUseDPoPNonce},
+		{"ShouldPromoteInsufficientUserAuthentication", ErrInsufficientUserAuthentication},
+	}
 
-		rfc := f.WriteBearerAuthorizationChallenge(ctx, rw, r, errorsx.WithStack(err))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			rw := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPost, "https://as.example.com/introspect", nil)
 
-		assert.Equal(t, http.StatusUnauthorized, rfc.CodeField)
-		assert.Equal(t, http.StatusBadRequest, err.CodeField)
+			rfc := f.WriteBearerAuthorizationChallenge(ctx, rw, r, errorsx.WithStack(tc.have))
+
+			assert.Equal(t, http.StatusUnauthorized, rfc.CodeField)
+			assert.Equal(t, http.StatusBadRequest, tc.have.CodeField)
+		})
 	}
 }
 

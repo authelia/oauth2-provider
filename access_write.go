@@ -12,7 +12,7 @@ import (
 	"authelia.com/provider/oauth2/internal/reflection"
 )
 
-// WriteAccessResponse writes the successful token endpoint response per RFC 6749 section 5.1 as JSON with the required
+// WriteAccessResponse writes the successful token endpoint response per RFC 6749 Section 5.1 as JSON with the required
 // cache-control headers. Use WriteAccessError to send error responses.
 func (f *Fosite) WriteAccessResponse(ctx context.Context, rw http.ResponseWriter, request AccessRequester, response AccessResponder) {
 	setNoStoreHeaders(rw.Header())

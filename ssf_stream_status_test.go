@@ -132,6 +132,9 @@ func TestSSFStreamStatusPolicy(t *testing.T) {
 	})
 
 	t.Run("ShouldFailOnMissingPolicy", func(t *testing.T) {
+		policy := h.config.Policy
+		defer func() { h.config.Policy = policy }()
+
 		h.config.Policy = nil
 
 		rw := h.doStatus(t, "a", http.MethodPost, ssfStatusURL, "application/json", `{"stream_id":"`+id+`","status":"paused"}`)

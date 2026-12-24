@@ -232,9 +232,9 @@ func TestAuthorizeResponseModes(t *testing.T) {
 			}
 
 			var (
-				code, state, iDToken string
-				token                xoauth2.Token
-				errResp              map[string]string
+				code, returnedState, iDToken string
+				token                        xoauth2.Token
+				errResp                      map[string]string
 			)
 
 			resp, err := client.Get(authURL)
@@ -252,23 +252,23 @@ func TestAuthorizeResponseModes(t *testing.T) {
 				fragment, parseErr := url.ParseQuery(callbackURL.Fragment)
 				require.NoError(t, parseErr)
 
-				code, state, iDToken, token, errResp = getParameters(t, fragment)
+				code, returnedState, iDToken, token, errResp = getParameters(t, fragment)
 			case oauth2.ResponseModeQuery:
 				require.EqualError(t, errors.Unwrap(err), redirErr.Error())
 
 				query, parseErr := url.ParseQuery(callbackURL.RawQuery)
 				require.NoError(t, parseErr)
 
-				code, state, iDToken, token, errResp = getParameters(t, query)
+				code, returnedState, iDToken, token, errResp = getParameters(t, query)
 			case oauth2.ResponseModeFormPost:
 				require.NoError(t, err)
-				code, state, iDToken, token, _, errResp, err = internal.ParseFormPostResponse(store.Clients[testClientIDResponseMode].GetRedirectURIs()[0], resp.Body)
+				code, returnedState, iDToken, token, _, errResp, err = internal.ParseFormPostResponse(store.Clients[testClientIDResponseMode].GetRedirectURIs()[0], resp.Body)
 				assert.NoError(t, err)
 			default:
 				t.FailNow()
 			}
 
-			tc.check(t, state, code, token, iDToken, errResp)
+			tc.check(t, returnedState, code, token, iDToken, errResp)
 		})
 	}
 }

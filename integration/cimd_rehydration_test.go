@@ -25,7 +25,7 @@ import (
 
 func TestClientIDMetadataDocumentClientRebuiltByTheStore(t *testing.T) {
 	t.Run("ShouldRefreshAndIntrospectWithAFreshRecord", func(t *testing.T) {
-		env, store, id, token := newCIMDRehydrationEnv(t)
+		env, cimdStore, id, token := newCIMDRehydrationEnv(t)
 
 		refreshed := env.token(t, http.StatusOK, url.Values{
 			consts.FormParameterGrantType:    {consts.GrantTypeRefreshToken},
@@ -42,13 +42,13 @@ func TestClientIDMetadataDocumentClientRebuiltByTheStore(t *testing.T) {
 		assert.Equal(t, id, introspected["client_id"])
 
 		assert.Equal(t, int64(1), env.documentHits("/public.json"))
-		assert.Positive(t, store.rebuilt.Load())
+		assert.Positive(t, cimdStore.rebuilt.Load())
 	})
 
 	t.Run("ShouldRefetchOnceAndRefreshWithAnExpiredRecord", func(t *testing.T) {
-		env, store, id, token := newCIMDRehydrationEnv(t)
+		env, cimdStore, id, token := newCIMDRehydrationEnv(t)
 
-		store.expireDocument(t, id)
+		cimdStore.expireDocument(t, id)
 
 		refreshed := env.token(t, http.StatusOK, url.Values{
 			consts.FormParameterGrantType:    {consts.GrantTypeRefreshToken},
@@ -67,14 +67,14 @@ func TestClientIDMetadataDocumentClientRebuiltByTheStore(t *testing.T) {
 	})
 
 	t.Run("ShouldRefuseRefreshAndNotReportActiveWithAnExpiredRecordAndNoDocument", func(t *testing.T) {
-		env, store, id, token := newCIMDRehydrationEnv(t)
+		env, cimdStore, id, token := newCIMDRehydrationEnv(t)
 
 		status, introspected := env.introspect(t, token["access_token"].(string))
 
 		require.Equal(t, http.StatusOK, status)
 		require.Equal(t, true, introspected["active"])
 
-		store.expireDocument(t, id)
+		cimdStore.expireDocument(t, id)
 		env.removeDocument("/public.json")
 
 		status, refused := env.form(t, tokenRelativePath, url.Values{
@@ -93,7 +93,7 @@ func TestClientIDMetadataDocumentClientRebuiltByTheStore(t *testing.T) {
 
 		assert.NotEqual(t, true, introspected["active"])
 
-		_, err := store.GetClientIDMetadataDocument(t.Context(), id)
+		_, err := cimdStore.GetClientIDMetadataDocument(t.Context(), id)
 
 		assert.ErrorIs(t, err, oauth2.ErrNotFound)
 	})

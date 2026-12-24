@@ -1052,9 +1052,21 @@ func TestSSFPushOutcome(t *testing.T) {
 func TestSSFDeliveryShouldRedactAuthorizationHeader(t *testing.T) {
 	delivery := oauth2.SSFDelivery{Method: "urn:ietf:rfc:8935", EndpointURL: "https://example.com/push", AuthorizationHeader: ssfPushSecret}
 
-	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
-		assert.NotContains(t, fmt.Sprintf(format, delivery), "super-secret-value", format)
-		assert.NotContains(t, fmt.Sprintf(format, &delivery), "super-secret-value", format)
+	testCases := []struct {
+		name   string
+		format string
+	}{
+		{"ShouldFormatWithValueVerb", "%v"},
+		{"ShouldFormatWithPlusValueVerb", "%+v"},
+		{"ShouldFormatWithGoValueVerb", "%#v"},
+		{"ShouldFormatWithStringVerb", "%s"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.NotContains(t, fmt.Sprintf(tc.format, delivery), "super-secret-value")
+			assert.NotContains(t, fmt.Sprintf(tc.format, &delivery), "super-secret-value")
+		})
 	}
 
 	assert.Contains(t, fmt.Sprintf("%+v", delivery), "https://example.com/push")

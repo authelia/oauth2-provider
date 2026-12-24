@@ -249,8 +249,10 @@ func (r *Receiver) accept(ctx context.Context, event *ReceivedEvent) (handed *Re
 		return handed, nil, err
 	}
 
-	if err = handlerFault(perr); errors.As(err, &serr) {
-		return nil, serr, nil
+	err = handlerFault(perr)
+
+	if fault, ok := errors.AsType[*SetError](err); ok {
+		return nil, fault, nil
 	}
 
 	return nil, nil, err

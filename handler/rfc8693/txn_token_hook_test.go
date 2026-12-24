@@ -219,12 +219,12 @@ func TestTxnTokenHookProtectedClaims(t *testing.T) {
 				f.txnDomain.TranscribeClaims = func(_ context.Context, _ oauth2.AccessRequester, input *TxnTokenClaimsInput) error {
 					draft = map[string]any{}
 
-					for name, value := range input.Claims {
-						draft[name] = value
+					for claim, value := range input.Claims {
+						draft[claim] = value
 					}
 
-					for _, name := range txnHookProtectedClaims() {
-						input.Claims[name] = "forged"
+					for _, claim := range txnHookProtectedClaims() {
+						input.Claims[claim] = "forged"
 					}
 
 					return nil
@@ -253,8 +253,8 @@ func TestTxnTokenHookProtectedClaims(t *testing.T) {
 				f.client.allowActor = true
 
 				f.txnDomain.TranscribeClaims = func(_ context.Context, _ oauth2.AccessRequester, input *TxnTokenClaimsInput) error {
-					for _, name := range txnHookProtectedClaims() {
-						delete(input.Claims, name)
+					for _, claim := range txnHookProtectedClaims() {
+						delete(input.Claims, claim)
 					}
 
 					return nil
@@ -268,8 +268,8 @@ func TestTxnTokenHookProtectedClaims(t *testing.T) {
 
 				claims := txnPayload(t, response)
 
-				for _, name := range txnHookProtectedClaims() {
-					assert.Contains(t, claims, name)
+				for _, claim := range txnHookProtectedClaims() {
+					assert.Contains(t, claims, claim)
 				}
 			})
 

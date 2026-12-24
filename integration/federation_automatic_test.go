@@ -71,7 +71,6 @@ func TestFederationAutomaticLogin(t *testing.T) {
 
 		request := env.byValue(env.requestObject(nil, nil))
 
-		// The resource owner opens the login page, loads it again, signs in, and is sent back with the form of the page.
 		form := env.login(request)
 		assert.Equal(t, form, env.login(request))
 		assert.Equal(t, form, env.login(form))
@@ -95,8 +94,6 @@ func TestFederationAutomaticLogin(t *testing.T) {
 	})
 }
 
-// TestFederationAutomaticPARLogin stores the pushed authorization request again after each time the login page read it,
-// as it is removed when it is read.
 func TestFederationAutomaticPARLogin(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, tc := range []struct {
@@ -180,7 +177,6 @@ func TestFederationAutomaticPARRequestObject(t *testing.T) {
 
 		env.tokens(env.authenticated(env.exchange(env.code(env.pushed(env.authenticated(form))))))
 
-		// The push used up the Request Object.
 		assertFederationRefusal(t, env.post("/par", env.authenticated(form)), http.StatusBadRequest, "invalid_request_object")
 
 		replayed := env.get("/auth", form)
@@ -259,7 +255,6 @@ func TestFederationAutomaticTrustChainHeader(t *testing.T) {
 
 		peer := []string{configuration, env.anchor.SubordinateStatement(federationOP), env.anchor.Configuration()}
 
-		// The entity and the Intermediate Entity confirm the Trust Chain at their own locations.
 		env.federation.Fail(federationHostAnchor, http.StatusServiceUnavailable)
 
 		// Section 4.4: the 'peer_trust_chain' begins at the recipient.
@@ -280,13 +275,10 @@ func TestFederationAutomaticTrustChainHeader(t *testing.T) {
 	})
 }
 
-// TestFederationAutomaticPARTrustChain pushes a Request Object with a Trust Chain, which is the registration of an entity
-// whose Trust Anchor does not answer.
 func TestFederationAutomaticPARTrustChain(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env := newFederationEnv(t, store())
 
-		// The entity and the Intermediate Entity confirm the Trust Chain at their own locations.
 		env.federation.Fail(federationHostAnchor, http.StatusServiceUnavailable)
 
 		form := env.byValue(env.requestObject(nil, map[string]any{"trust_chain": env.rp.Chain(federationAnchor)}))
@@ -331,8 +323,6 @@ func TestFederationAutomaticUntrusted(t *testing.T) {
 	})
 }
 
-// TestFederationAutomaticPolicyWithoutAValue has a policy of a superior which leaves no value of a parameter, for which
-// the default is not used.
 func TestFederationAutomaticPolicyWithoutAValue(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, tc := range []struct {
@@ -415,7 +405,6 @@ func TestFederationAutomaticRefreshAfterExpiry(t *testing.T) {
 
 		env.federation.Fail(federationHostIntermediate, 0)
 
-		// The failure did not use up the refresh token.
 		tokens = env.tokens(env.authenticated(env.refresh(tokens.text("refresh_token"))))
 
 		env.federation.SetNow(env.federation.Now().Add(federationtest.DefaultLifetime))
@@ -429,7 +418,6 @@ func TestFederationAutomaticRefreshAfterExpiry(t *testing.T) {
 
 func TestFederationAutomaticClientAssertion(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		// An ordinary client may use the URL of the endpoint as the audience.
 		env := newFederationEnv(t, store(), func(_ *federationEnv, config *oauth2.Config, _ *oidfed.Config) {
 			config.DisableClientAssertionIssuerAudience = true
 		})
@@ -462,7 +450,6 @@ func TestFederationAutomaticTemporaryFailure(t *testing.T) {
 		wait time.Duration
 	}{
 		{"ShouldResolveAsSoonAsTheSuperiorAnswers", federationHostIntermediate, 0},
-		// An entity which was never seen and does not answer is not asked again for 30 seconds.
 		{"ShouldResolveLaterWhenTheEntityAnswers", federationHostRP, 30 * time.Second},
 	}
 
@@ -566,7 +553,6 @@ func TestFederationProviderEntityConfiguration(t *testing.T) {
 
 				published, resolved := chain.Statements[0].Metadata, chain.Metadata[federation.EntityTypeOpenIDProvider]
 
-				// The document and the Entity Configuration tell the same.
 				document := env.send(http.MethodGet, federationDiscoveryPath, nil)
 				require.Equal(t, http.StatusOK, document.status, document.raw)
 
@@ -586,7 +572,6 @@ func TestFederationProviderEntityConfiguration(t *testing.T) {
 				assert.ElementsMatch(t, []string{consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodSelfSignedTLSClientAuth}, resolved["token_endpoint_auth_methods_supported"])
 				assert.Equal(t, "Example", chain.Metadata[federation.EntityTypeFederationEntity]["organization_name"])
 
-				// The endpoints do what the document tells.
 				automatic := env.get("/auth", env.byValue(env.requestObject(nil, nil)))
 
 				if tc.automatic {
@@ -627,7 +612,6 @@ func TestFederationAndClientIDMetadataDocument(t *testing.T) {
 		documents = "documents"
 	)
 
-	// The stored client, the Entity Configuration and the document of one identifier differ in the redirect URI.
 	const (
 		ofStored   = root + "/stored"
 		ofEntity   = root + "/entity"
@@ -714,7 +698,6 @@ func TestFederationAndClientIDMetadataDocument(t *testing.T) {
 					require.NoError(t, env.store.CreateClient(t.Context(), &oauth2.DefaultClient{ID: tc.id, RedirectURIs: []string{ofStored}, ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow}, GrantTypes: []string{consts.GrantTypeAuthorizationCode}, Scopes: []string{consts.ScopeOpenID}}))
 				}
 
-				// Each client is the one whose redirect URI is accepted, with the request which it has to make.
 				for _, callback := range []string{ofStored, ofDocument, ofEntity} {
 					request := env.parameters()
 					request.Set(consts.FormParameterClientID, tc.id)
@@ -800,7 +783,6 @@ func TestFederationDisabled(t *testing.T) {
 	})
 }
 
-// assertFederationRefusal asserts an error which is answered without a redirection.
 func assertFederationRefusal(t *testing.T, response *federationResponse, status int, code string) {
 	t.Helper()
 

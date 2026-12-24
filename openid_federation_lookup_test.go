@@ -594,16 +594,6 @@ func TestGetClientOpenIDFederationReadsTheRegistrationTypesOnce(t *testing.T) {
 	assert.Equal(t, 1, config.reads)
 }
 
-type stubReservingResolver struct {
-	*stubFederationResolver
-
-	reserved []string
-}
-
-func (r *stubReservingResolver) GetOpenIDFederationReservedIdentifiers(_ context.Context) (identifiers []string) {
-	return r.reserved
-}
-
 func TestGetClientOpenIDFederationReservedIdentifierSpellings(t *testing.T) {
 	const reserved = "https://as.example.com/oauth2"
 
@@ -917,14 +907,34 @@ func TestGetClientOpenIDFederationConfigProviderWithoutAnIssuer(t *testing.T) {
 	resolver := &stubFederationResolver{client: newStubFederationClient(id, OpenIDFederationRegistrationTypeAutomatic)}
 	provider := &stubFederationConfig{resolver: resolver, types: []string{OpenIDFederationRegistrationTypeAutomatic}}
 
-	for _, config := range []any{provider, struct{ OpenIDFederationConfigProvider }{provider}} {
-		client, err := GetClient(t.Context(), config, stubClientGetter{}, id)
+	testCases := []struct {
+		name   string
+		config any
+	}{
+		{"ShouldFailWithAnEmptyIssuer", provider},
+		{"ShouldFailWithoutAnIssuerProvider", struct{ OpenIDFederationConfigProvider }{provider}},
+	}
 
-		require.True(t, IsOutermostError(err, ErrServerError), "%v", err)
-		assert.Nil(t, client)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := GetClient(t.Context(), tc.config, stubClientGetter{}, id)
+
+			require.True(t, IsOutermostError(err, ErrServerError), "%v", err)
+			assert.Nil(t, client)
+		})
 	}
 
 	assert.Equal(t, 0, resolver.calls)
+}
+
+type stubReservingResolver struct {
+	*stubFederationResolver
+
+	reserved []string
+}
+
+func (r *stubReservingResolver) GetOpenIDFederationReservedIdentifiers(_ context.Context) (identifiers []string) {
+	return r.reserved
 }
 
 func assertFederationResolverError(t *testing.T, have error, final bool) {
@@ -962,8 +972,6 @@ func assertFederationResolverError(t *testing.T, have error, final bool) {
 	assert.Same(t, document, client)
 	assert.Equal(t, 1, documents.calls)
 }
-
-const testFederationIssuer = "https://op.example.net"
 
 type stubFederationResolver struct {
 	client Client

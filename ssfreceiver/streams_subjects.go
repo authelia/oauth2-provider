@@ -99,8 +99,8 @@ func (r *Receiver) changeSubject(ctx context.Context, issuer string, body stream
 
 // subjectHasAdditional reports whether the subject, or a subject its format marshals, has members that are not
 // marshaled. Only the members of the format are followed, which for a valid subject is at most a complex subject of
-// 'aliases' of simple subjects, as neither format nests in itself and an alias is not complex (RFC 9493 §3.2.8, SSF
-// 1.0 §3.3).
+// 'aliases' of simple subjects, as neither format nests in itself and an alias is not complex (RFC 9493 Section 3.2.8,
+// SSF 1.0 Section 3.3).
 func subjectHasAdditional(subject *jwt.SubjectIdentifier) bool {
 	if subject == nil {
 		return false

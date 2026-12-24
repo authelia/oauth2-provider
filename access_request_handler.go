@@ -19,9 +19,10 @@ import (
 
 // NewAccessRequest parses and validates a token endpoint request, authenticating the client.
 //
-// See: https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1 and https://www.rfc-editor.org/rfc/rfc6749#section-3.2.1
-//
 // TODO: Refactor time permitting.
+//
+// See: https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1
+// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.2.1
 func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session Session) (ar AccessRequester, err error) {
 	requester := NewAccessRequest(session)
 	requester.RequestedAt = GetClock(ctx, f.Config).NowUTC()

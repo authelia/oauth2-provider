@@ -1156,12 +1156,6 @@ func TestApplySuperiorMetadata(t *testing.T) {
 	assert.JSONEq(t, `{"openid_relying_party":{"b":{"c":["superior"]}}}`, encodeJSON(t, superior))
 }
 
-const (
-	testLeaf         = "https://rp.example.org"
-	testIntermediate = "https://org.example.org"
-	testAnchor       = "https://ta.example.org"
-)
-
 type testOperator struct {
 	name     string
 	modifies bool

@@ -45,7 +45,7 @@ func NewAuthorizeRequest() *AuthorizeRequest {
 }
 
 // IsRedirectURIValid reports whether the request's redirect_uri matches one of the registered redirect URIs of the
-// associated client and conforms to the redirect URI rules in RFC 6749 section 3.1.2. Returns false when either the
+// associated client and conforms to the redirect URI rules in RFC 6749 Section 3.1.2. Returns false when either the
 // redirect URI or client is unset.
 func (d *AuthorizeRequest) IsRedirectURIValid() bool {
 	if d.GetRedirectURI() == nil {

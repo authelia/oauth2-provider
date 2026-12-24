@@ -15,7 +15,7 @@ const (
 
 // OAuth 2.0 Token Exchange (RFC 8693) token type identifiers.
 //
-// See https://datatracker.ietf.org/doc/html/rfc8693#section-3.
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-3
 const (
 	TokenTypeRFC8693AccessToken  = "urn:ietf:params:oauth:token-type:access_token"
 	TokenTypeRFC8693RefreshToken = "urn:ietf:params:oauth:token-type:refresh_token"

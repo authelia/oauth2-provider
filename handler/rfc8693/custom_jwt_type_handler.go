@@ -50,7 +50,9 @@ type CustomJWTTypeHandler struct {
 	Storage
 }
 
-// HandleTokenEndpointRequest implements https://www.rfc-editor.org/rfc/rfc8693#section-2.1
+// HandleTokenEndpointRequest implements RFC 8693 Section 2.1.
+//
+// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.1
 func (c *CustomJWTTypeHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -110,7 +112,9 @@ func (c *CustomJWTTypeHandler) HandleTokenEndpointRequest(ctx context.Context, r
 	return nil
 }
 
-// PopulateTokenEndpointResponse implements https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
+// PopulateTokenEndpointResponse implements RFC 8693 Section 2.2.1.
+//
+// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
 func (c *CustomJWTTypeHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -454,7 +458,7 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 		return err
 	}
 
-	// The issued JWT's audience MUST reflect THIS exchange's audience/resource parameters per RFC 8693 §2.1, not
+	// The issued JWT's audience MUST reflect THIS exchange's audience/resource parameters per RFC 8693 Section 2.1, not
 	// any audience that happened to be on the session from a prior OIDC flow. Replace rather than append.
 	switch {
 	case len(request.GetGrantedAudience()) > 0 || len(request.GetGrantedResource()) > 0:

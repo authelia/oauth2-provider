@@ -1184,13 +1184,6 @@ func TestEntityConfigurationBuild(t *testing.T) {
 	})
 }
 
-const (
-	testFails = iota + 1
-	testPanics
-	testIgnores
-	testWaits
-)
-
 func testBreak(config *entity.Config, function string, way int, broken *atomic.Bool, release chan struct{}) {
 	act := func(ctx context.Context) (err error) {
 		if !broken.Load() {

@@ -33,12 +33,7 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	testTailored = testRP + "/tailored"
-	testEndpoint = testOP + "/federation/register"
-)
-
-// TestExplicitRegistrationRequest processes the requests of Section 12.2.1.
+// Section 12.2.1.
 func TestExplicitRegistrationRequest(t *testing.T) {
 	chain := func(anchor string) func(t *testing.T, e *explicitEnv) (contentType string, body []byte) {
 		return func(t *testing.T, e *explicitEnv) (contentType string, body []byte) {
@@ -81,8 +76,7 @@ func TestExplicitRegistrationRequest(t *testing.T) {
 		detail   string
 		anchor   string
 		requests int
-		// cheap is a refusal before a row is read.
-		cheap bool
+		cheap    bool
 	}{
 		{name: "ShouldDiscoverFromTheAuthorityHintsOfTheRequest", have: claims(nil), anchor: testA, requests: 3},
 		{name: "ShouldAcceptParameterOfMediaType", have: func(t *testing.T, e *explicitEnv) (string, []byte) {
@@ -322,8 +316,6 @@ func TestExplicitRegistrationRequest(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationOfAnEntity is the table of who may register or replace a client.
-//
 //nolint:gocyclo
 func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 	stores := map[string]func() testStore{
@@ -338,11 +330,9 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 	}
 
 	locations := []struct {
-		name  string
-		serve func(e *explicitEnv) http.HandlerFunc
-		// The error for another key whose superior is not trusted, whatever is stored.
-		want string
-		// Whether a key of the stored registration confirms the request.
+		name   string
+		serve  func(e *explicitEnv) http.HandlerFunc
+		want   string
 		stored bool
 	}{
 		{"WhichPublishesItsKey", published, "invalid_trust_chain", false},
@@ -359,7 +349,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		}, "invalid_trust_chain", true},
 	}
 
-	// The attacker is a leaf of A which made itself the superior of the RP.
 	forms := map[string]func(t *testing.T, e *explicitEnv, rogue *federationtest.Entity) (contentType string, body []byte){
 		"Discovery": func(t *testing.T, e *explicitEnv, rogue *federationtest.Entity) (string, []byte) {
 			return federation.MediaTypeEntityStatement, []byte(e.request(t, rogue, nil, nil))
@@ -411,7 +400,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 
 						requireFederationError(t, err, location.want)
 
-						// Another party does not learn what is stored or published.
 						if location.want == "invalid_trust_chain" {
 							requireFederationError(t, err, location.want, "The entity does not confirm the key which signed the request.")
 						}
@@ -446,7 +434,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 					_, _, _, err := e.post(t, e.request(t, e.rp, redirect(testTailored), map[string]any{"trust_chain": e.rp.Chain(testA)}))
 					require.NoError(t, err)
 
-					// The superiors are asked anew.
 					assert.Equal(t, before+3, e.f.Requests(""))
 					assert.Equal(t, "explicit", e.record(t, testRP).RegistrationType)
 					assert.Equal(t, []string{testTailored}, e.record(t, testRP).Metadata.RedirectURIs)
@@ -455,7 +442,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		}
 	}
 
-	// The registration ended because its first statement did.
 	for _, location := range locations {
 		for _, stored := range []string{"automatic", "explicit"} {
 			t.Run(strings.Join([]string{"ShouldReplaceAfterTheStatementExpired", location.name, stored}, "/"), func(t *testing.T) {
@@ -483,7 +469,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		}
 	}
 
-	// The request names the Trust Anchor B, below which the Intermediate Entity is not trusted.
 	for _, tc := range endedKeys {
 		for _, location := range locations {
 			if !location.stored {
@@ -521,7 +506,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		}
 	}
 
-	// The entity replaced its key, and its superiors still have the former one, which signs the request.
 	t.Run("ShouldNotAcceptAKeyOfTheRegistrationWhichTheEntityNoLongerPublishes", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -546,7 +530,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		request, err := federation.Sign(t.Context(), former, federation.TypeEntityStatement, claims, nil)
 		require.NoError(t, err)
 
-		// The superiors vouch for the key, and the registration has it.
 		_, err = e.config.Chains.Resolve(t.Context(), testRP, federation.WithRegistrationRequest(request), federation.WithFreshStatements())
 		require.NoError(t, err)
 		require.True(t, e.resolver.isSignedByStoredKey(t.Context(), e.parseRequest(t, request), e.record(t, testRP)))
@@ -555,7 +538,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		requireFederationError(t, err, "invalid_trust_chain")
 		assert.Equal(t, []string{testCallback}, e.record(t, testRP).Metadata.RedirectURIs)
 
-		// The request which the new key signed is accepted.
 		_, _, _, err = e.post(t, e.request(t, e.rp, redirect(testTailored), nil))
 		require.NoError(t, err)
 		assert.Equal(t, []string{testTailored}, e.record(t, testRP).Metadata.RedirectURIs)
@@ -603,8 +585,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		requireFederationError(t, err, "invalid_trust_chain")
 	})
 
-	// A chain which was valid for the registration of an identifier of a Client ID Metadata Document would take its
-	// place in oauth2.GetClient.
 	for _, tc := range []struct {
 		name     string
 		location http.HandlerFunc
@@ -647,7 +627,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		requireFederationError(t, err, "invalid_client")
 		assert.Nil(t, e.record(t, testRP))
 
-		// Another party does not learn that there is one.
 		_, _, _, err = e.post(t, e.request(t, e.rogue(t, testRP), nil, nil))
 		requireFederationError(t, err, "invalid_trust_chain")
 	})
@@ -686,8 +665,6 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationSuperiors has requests of entities which do not confirm their key at their own location.
-//
 // See: https://openid.net/specs/openid-federation-1_0.html#section-9
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 func TestExplicitRegistrationSuperiors(t *testing.T) {
@@ -701,7 +678,6 @@ func TestExplicitRegistrationSuperiors(t *testing.T) {
 		{"WhichFails", func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(http.StatusServiceUnavailable) }, "temporarily_unavailable"},
 	}
 
-	// The Intermediate Entity is the superior of the RP in the Trust Chain to the Trust Anchor B.
 	testCases := []struct {
 		name     string
 		anchor   string
@@ -718,7 +694,6 @@ func TestExplicitRegistrationSuperiors(t *testing.T) {
 		{"ShouldCompareATrustedIntermediateAsAWhole", testB, []string{testIM + "/im", "https://sub." + testHostIM}, false},
 	}
 
-	// The Trust Chain is discovered up to the Trust Anchor of the 'peer_trust_chain', or is that of the request.
 	forms := map[string]func(e *explicitEnv, anchor string) (header map[string]any){
 		"Discovery": func(e *explicitEnv, anchor string) map[string]any {
 			return map[string]any{"peer_trust_chain": e.op.Chain(anchor)}
@@ -764,7 +739,6 @@ func TestExplicitRegistrationSuperiors(t *testing.T) {
 		}
 	})
 
-	// The operator trusts the leaf, which made itself the superior of the RP.
 	t.Run("ShouldRegisterWhatATrustedIntermediateVouchesForOnlyWhileTheEntityDoesNotConfirm", func(t *testing.T) {
 		for _, published := range []bool{true, false} {
 			e := newExplicitEnv(t, func(e *testEnv) { e.config.TrustedIntermediates = []string{testLeaf} })
@@ -789,7 +763,6 @@ func TestExplicitRegistrationSuperiors(t *testing.T) {
 		}
 	})
 
-	// The Trust Anchor vouches for the request, and the entity for another key.
 	t.Run("ShouldRefuseAKeyWhichAnEntityBelowATrustAnchorDoesNotPublish", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -803,7 +776,6 @@ func TestExplicitRegistrationSuperiors(t *testing.T) {
 		assert.Nil(t, e.record(t, testRP))
 	})
 
-	// The registration was made while the entity published, below the Intermediate Entity which is not trusted.
 	t.Run("ShouldRenewBelowAnIntermediateWhichIsNotTrustedOnlyWithTheKeyOfTheRegistration", func(t *testing.T) {
 		for _, location := range locations {
 			for _, stored := range []string{"automatic", "explicit"} {
@@ -830,7 +802,6 @@ func TestExplicitRegistrationSuperiors(t *testing.T) {
 
 					_, _, _, err = e.post(t, e.request(t, e.rp, redirect(testTailored), map[string]any{"trust_chain": e.rp.Chain(testB)}))
 
-					// An entity which publishes nothing is not one which does not answer.
 					if location.refusal == "invalid_trust_chain" {
 						requireFederationError(t, err, location.refusal)
 						assert.Equal(t, []string{testCallback}, e.record(t, testRP).Metadata.RedirectURIs)
@@ -846,7 +817,6 @@ func TestExplicitRegistrationSuperiors(t *testing.T) {
 		}
 	})
 
-	// A domain has no place left when it has 100 registrations.
 	t.Run("ShouldNotFillTheDomainOfAnEntityWithMadeUpNames", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -875,8 +845,6 @@ func TestExplicitRegistrationSuperiors(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationTrustedSuperiors has requests which only the superiors of the entity vouch for.
-//
 // See: https://openid.net/specs/openid-federation-1_0.html#section-9
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
@@ -890,7 +858,6 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 		{"WhichFails", func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(http.StatusServiceUnavailable) }, "temporarily_unavailable"},
 	}
 
-	// The leaf made the keys of the Intermediate Entity which is trusted, and that host confirms them.
 	t.Run("ShouldRefuseATrustedIntermediateBelowAMemberWhichIsNotTrusted", func(t *testing.T) {
 		for _, location := range locations {
 			e := newExplicitEnv(t, func(e *testEnv) { e.config.TrustedIntermediates = []string{testIM} })
@@ -929,7 +896,6 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 		}
 	})
 
-	// The Trust Chain has two Intermediate Entities below the Trust Anchor B.
 	t.Run("ShouldRefuseWhenOneOfTwoIntermediatesIsNotTrusted", func(t *testing.T) {
 		const second, deep = "https://second.example", "https://deep.example"
 
@@ -967,7 +933,6 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 		}
 	})
 
-	// The stored registration has the keys which the entity published, and the request has others.
 	t.Run("ShouldReplaceARegistrationWithOtherKeysBelowTrustedSuperiors", func(t *testing.T) {
 		for _, tc := range []struct {
 			name    string
@@ -1011,7 +976,6 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 		}
 	})
 
-	// Anyone can send a request which names an entity that does not answer, and the hosts of a Trust Chain.
 	t.Run("ShouldAskNoSuperiorOfATrustChainWhichIsNotTrusted", func(t *testing.T) {
 		for _, tc := range []struct {
 			name    string
@@ -1031,7 +995,6 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 
 					_, _, _, err := e.post(t, request)
 
-					// The entity is asked, and a superior which is trusted for its Entity Configuration.
 					assert.Equal(t, tc.asked, e.f.Requests(testHostLeaf))
 					assert.Equal(t, before+1+tc.asked, e.f.Requests(""))
 
@@ -1050,7 +1013,6 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationReplay sends requests which were seen before.
 func TestExplicitRegistrationReplay(t *testing.T) {
 	t.Run("ShouldRefuseARequestWhichIsNotLater", func(t *testing.T) {
 		e := newExplicitEnv(t)
@@ -1071,16 +1033,13 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 			requireFederationError(t, err, "invalid_request", "not issued later")
 		}
 
-		// It is refused before anything is fetched.
 		assert.Equal(t, before, e.f.Requests(""))
 		assert.Equal(t, []string{testCallback}, e.record(t, testRP).Metadata.RedirectURIs)
 
-		// The clock of the RP went back: its registration stays.
 		_, err = e.resolve(t)
 		require.NoError(t, err)
 	})
 
-	// Anyone can have the Entity Configuration of an automatic registration renewed, which is no request.
 	t.Run("ShouldAcceptAFirstRequestWhichIsOlderThanAnAutomaticRegistration", func(t *testing.T) {
 		e := newExplicitEnv(t, func(e *testEnv) { e.types = []string{"automatic", "explicit"} })
 
@@ -1108,12 +1067,10 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 		assert.Equal(t, "explicit", record.RegistrationType)
 		assert.Equal(t, []string{testTailored}, record.Metadata.RedirectURIs)
 
-		// It is the last request from then on.
 		_, _, _, err = e.post(t, request)
 		requireFederationError(t, err, "invalid_request", "not issued later")
 	})
 
-	// The Entity Configuration is often made for the answer, and is no request.
 	t.Run("ShouldAcceptARequestOfTheSecondOfAnAutomaticRegistration", func(t *testing.T) {
 		e := newExplicitEnv(t, func(e *testEnv) { e.types = []string{"automatic", "explicit"} })
 
@@ -1127,12 +1084,10 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 		assert.Equal(t, "explicit", record.RegistrationType)
 		assert.Equal(t, []string{testTailored}, record.Metadata.RedirectURIs)
 
-		// Another request of that second is not later than the one which registered the entity.
 		_, _, _, err = e.post(t, e.request(t, e.rp, nil, nil))
 		requireFederationError(t, err, "invalid_request", "not issued later")
 	})
 
-	// The caller was told that nothing was registered.
 	t.Run("ShouldNotStoreAfterTheRequestEnded", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -1192,8 +1147,6 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 		}
 	})
 
-	// The automatic registration which replaced the explicit one has an Entity Configuration which is older than the
-	// request.
 	t.Run("ShouldRefuseAReplayAfterTheClockOfTheEntityWentBack", func(t *testing.T) {
 		e := newExplicitEnv(t, func(e *testEnv) {
 			e.types, e.config.MaxLifespan = []string{"automatic", "explicit"}, time.Minute
@@ -1237,7 +1190,6 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 		requireFederationError(t, err, "invalid_request", "24 hours")
 	})
 
-	// With two instances and one store, the second request is processed while the first one is about to be stored.
 	for _, tc := range []struct {
 		name          string
 		first, second time.Duration
@@ -1287,8 +1239,6 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 		})
 	}
 
-	// The entity does not answer, so that only the stored registration tells its key, and a request of its new key
-	// which the Trust Anchor vouches for is registered in the meantime.
 	t.Run("ShouldNotReplaceARegistrationWhichWasMadeInTheMeantime", func(t *testing.T) {
 		e := newExplicitEnv(t)
 
@@ -1314,7 +1264,6 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 
 		claims["iat"], claims["exp"] = e.f.Now().Unix(), e.f.Now().Add(time.Hour).Unix()
 
-		// The key of the stored registration signs the later request.
 		attack, signed := federation.Sign(t.Context(), former, federation.TypeEntityStatement, claims, nil)
 		require.NoError(t, signed)
 
@@ -1336,7 +1285,6 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 		assert.Equal(t, []string{testCallback}, e.record(t, testRP).Metadata.RedirectURIs)
 	})
 
-	// An earlier request of the same entity was stored in the meantime, and tells the key as well.
 	t.Run("ShouldRegisterTheLatestRequestOfAnEntityWhichPublishesNothing", func(t *testing.T) {
 		for _, stored := range []bool{false, true} {
 			e := newExplicitEnv(t)
@@ -1405,7 +1353,6 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationCeiling compares what an explicit client may have with an automatic one.
 func TestExplicitRegistrationCeiling(t *testing.T) {
 	register := func(t *testing.T, e *explicitEnv, overrides map[string]any) (registration *oauth2.OpenIDFederationRegistration, secret string, err error) {
 		t.Helper()
@@ -1417,7 +1364,6 @@ func TestExplicitRegistrationCeiling(t *testing.T) {
 		return registration, secret, err
 	}
 
-	// The URL is one which the entity chose, so that the answer would tell it what this server reaches.
 	t.Run("ShouldNotTellWhatASectorIdentifierAnswered", func(t *testing.T) {
 		for _, serve := range []http.HandlerFunc{
 			http.NotFound,
@@ -1568,7 +1514,6 @@ func TestExplicitRegistrationCeiling(t *testing.T) {
 			t.Fatal("the request did not end")
 		}
 
-		// The place is kept until the hook returns.
 		assert.Equal(t, 1, e.active())
 
 		end()
@@ -1782,15 +1727,9 @@ func TestExplicitRegistrationCeiling(t *testing.T) {
 	})
 }
 
-// testVisible has every character of a client secret.
-//
-// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A.2
-const testVisible = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
-
 func TestExplicitRegistrationEvidence(t *testing.T) {
 	const host = "client.example"
 
-	// setup returns a client which publishes a document and the Entity Configuration.
 	setup := func(t *testing.T, configuration func(entity *federationtest.Entity) string, mutate ...func(e *testEnv)) (e *explicitEnv, entity *federationtest.Entity) {
 		t.Helper()
 
@@ -1854,7 +1793,6 @@ func TestExplicitRegistrationEvidence(t *testing.T) {
 	automatic := func(e *testEnv) { e.types = []string{"automatic"} }
 	required := func(e *testEnv) { e.config.RequireTrustChain = true }
 
-	// refuse sends a lookup with the Trust Chain, which is refused.
 	refuse := func(t *testing.T, e *explicitEnv, id string, chain []string, expected *oauth2.RFC6749Error) {
 		t.Helper()
 
@@ -1883,7 +1821,6 @@ func TestExplicitRegistrationEvidence(t *testing.T) {
 			assert.Equal(t, before, lookup(t, e, entity.ID()))
 		})
 
-		// The lookup without a Trust Chain does not ask again for what was not published a moment ago.
 		t.Run("ShouldLeaveNoneForATrustChainOfAnotherPartyWhichIsNotRequired/"+name, func(t *testing.T) {
 			e, entity := setup(t, configuration, automatic)
 
@@ -1904,7 +1841,6 @@ func TestExplicitRegistrationEvidence(t *testing.T) {
 		})
 	}
 
-	// Anyone can obtain the statements of the Trust Chain of an entity.
 	t.Run("ShouldLeaveNoneForTheTrustChainOfTheEntity", func(t *testing.T) {
 		e, entity := setup(t, func(entity *federationtest.Entity) string {
 			entity.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: {"client_registration_types": []string{"explicit"}}})
@@ -1933,7 +1869,6 @@ func TestExplicitRegistrationEvidence(t *testing.T) {
 	})
 }
 
-// TestExplicitRegistrationEndpoint sends requests with HTTP.
 func TestExplicitRegistrationEndpoint(t *testing.T) {
 	serve := func(t *testing.T, e *explicitEnv, method, contentType string, body io.Reader) (response *httptest.ResponseRecorder) {
 		t.Helper()
@@ -1981,7 +1916,6 @@ func TestExplicitRegistrationEndpoint(t *testing.T) {
 		requireError(t, serve(t, e, http.MethodPost, federation.MediaTypeEntityStatement, body), http.StatusRequestEntityTooLarge, "invalid_request")
 		assert.Equal(t, 101, body.read)
 
-		// The body is not read when the content type is not accepted.
 		body = &countingReader{}
 
 		requireError(t, serve(t, e, http.MethodPost, "text/plain", body), http.StatusBadRequest, "invalid_request")
@@ -1994,7 +1928,6 @@ func TestExplicitRegistrationEndpoint(t *testing.T) {
 		requireError(t, serve(t, e, http.MethodPost, federation.MediaTypeEntityStatement, io.MultiReader(strings.NewReader("a"), failingReader{})), http.StatusBadRequest, "invalid_request")
 	})
 
-	// The metadata of the authorization server can not be built without the URL, which nobody could find.
 	t.Run("ShouldRegisterNothingWithoutTheURLOfTheEndpoint", func(t *testing.T) {
 		l := &testErrors{}
 
@@ -2020,7 +1953,6 @@ func TestExplicitRegistrationEndpoint(t *testing.T) {
 		assert.Zero(t, e.reads())
 		assert.Zero(t, e.f.Requests(""))
 
-		// Explicit Registration which is not configured is no failure of the configuration.
 		e.provider.OpenIDFederationClientRegistrationTypes = []string{"automatic"}
 		requireError(t, serve(t, e, http.MethodPost, federation.MediaTypeEntityStatement, strings.NewReader(request)), http.StatusBadRequest, "invalid_request")
 		assert.Empty(t, l.take())
@@ -2034,7 +1966,6 @@ func TestExplicitRegistrationEndpoint(t *testing.T) {
 		e := newExplicitEnv(t, func(e *testEnv) { e.config.RegistrationTypes = testExplicitTypes{} })
 		e.provider.EndpointURLs.FederationRegistration = ""
 
-		// Such a configuration also does not tell whether an identifier may be that of a Client ID Metadata Document.
 		assert.Equal(t, http.StatusOK, serve(t, e, http.MethodPost, federation.MediaTypeEntityStatement, strings.NewReader(e.request(t, e.rp, nil, nil))).Code)
 	})
 
@@ -2140,7 +2071,6 @@ func (e *explicitEnv) renew(t *testing.T) {
 	e.handler.config.Resolver = e.resolver
 }
 
-// active returns the number of pools which are not empty.
 func (e *explicitEnv) active() (active int) {
 	for _, l := range []*limiter{e.resolver.limits, e.resolver.explicit} {
 		l.mu.Lock()
@@ -2161,7 +2091,6 @@ func (e *explicitEnv) reads() (reads int64) {
 	return s.gets.Load() + s.counts.Load()
 }
 
-// fill stores a registration of another entity of the domain.
 func (e *explicitEnv) fill(domain string) {
 	if err := e.store.SetOpenIDFederationRegistration(context.Background(), &oauth2.OpenIDFederationRegistration{ID: "https://other." + domain, Domain: domain, ExpiresAt: e.f.Now().Add(time.Hour)}); err != nil {
 		panic(err)
@@ -2174,7 +2103,6 @@ func (e *explicitEnv) post(t *testing.T, compact string) (registration *oauth2.O
 	return e.process(t.Context(), e.handler, federation.MediaTypeEntityStatement, []byte(compact))
 }
 
-// process returns the stored registration, the request and the client secret of the response.
 func (e *explicitEnv) process(ctx context.Context, handler *RegistrationHandler, contentType string, body []byte) (registration *oauth2.OpenIDFederationRegistration, request *federation.EntityStatement, secret string, err error) {
 	var compact string
 
@@ -2209,7 +2137,6 @@ func (e *explicitEnv) body(t *testing.T, raw []string) (contentType string, body
 	return federation.MediaTypeTrustChain, body
 }
 
-// request returns the Explicit Registration request of the entity, which has the claims of its Entity Configuration.
 func (e *explicitEnv) request(t *testing.T, entity *federationtest.Entity, mutate func(claims map[string]any), header map[string]any) (compact string) {
 	t.Helper()
 
@@ -2262,8 +2189,6 @@ func testObject(value any) (members map[string]any) {
 	return members
 }
 
-// requireFederationError requires the error an anonymous caller is answered with, which has the detail and nothing that
-// is hidden.
 func requireFederationError(t *testing.T, err error, code string, detail ...string) {
 	t.Helper()
 
@@ -2280,7 +2205,6 @@ func requireFederationError(t *testing.T, err error, code string, detail ...stri
 	}
 }
 
-// endingStorage ends the request after the second count, which is the last query before the write.
 type endingStorage struct {
 	oauth2.OpenIDFederationStorage
 

@@ -170,32 +170,42 @@ func TestIntrospectionCallerAuthorizationUsesTheCurrentRegistration(t *testing.T
 }
 
 func TestIntrospectionCallerAuthorizationWithoutAClient(t *testing.T) {
-	for _, enforce := range []bool{false, true} {
-		config := &oauth2.Config{
-			GlobalSecret:                   []byte("some-cool-secret-that-is-32bytes"),
-			EnforceIntrospectionPermission: enforce,
-		}
+	testCases := []struct {
+		name    string
+		enforce bool
+	}{
+		{"ShouldPermitWithoutEnforcement", false},
+		{"ShouldRejectWithEnforcement", true},
+	}
 
-		store := storage.NewMemoryStore()
-		strategy := NewOAuth2HMACStrategy(config)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &oauth2.Config{
+				GlobalSecret:                   []byte("some-cool-secret-that-is-32bytes"),
+				EnforceIntrospectionPermission: tc.enforce,
+			}
 
-		provider := Compose(config, store, strategy, OAuth2TokenIntrospectionFactory)
+			store := storage.NewMemoryStore()
+			strategy := NewOAuth2HMACStrategy(config)
 
-		credential := newIntrospectionTestToken(t, store, strategy, "caller", &oauth2.DefaultClient{}, []string{testIntrospectionEndpoint}, []string{consts.ScopeIntrospection})
-		token := newIntrospectionTestToken(t, store, strategy, "introspected", &oauth2.DefaultClient{ID: testIntrospectedClientID}, nil, nil)
+			provider := Compose(config, store, strategy, OAuth2TokenIntrospectionFactory)
 
-		r := httptest.NewRequest(http.MethodPost, testIntrospectionEndpoint, strings.NewReader(url.Values{consts.FormParameterToken: {token}}.Encode()))
-		r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
-		r.Header.Set(consts.HeaderAuthorization, "Bearer "+credential)
+			credential := newIntrospectionTestToken(t, store, strategy, "caller", &oauth2.DefaultClient{}, []string{testIntrospectionEndpoint}, []string{consts.ScopeIntrospection})
+			token := newIntrospectionTestToken(t, store, strategy, "introspected", &oauth2.DefaultClient{ID: testIntrospectedClientID}, nil, nil)
 
-		responder, err := provider.NewIntrospectionRequest(t.Context(), r, &oauth2.DefaultSession{})
+			r := httptest.NewRequest(http.MethodPost, testIntrospectionEndpoint, strings.NewReader(url.Values{consts.FormParameterToken: {token}}.Encode()))
+			r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+			r.Header.Set(consts.HeaderAuthorization, "Bearer "+credential)
 
-		if enforce {
-			assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
-		} else {
-			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
-			assert.True(t, responder.IsActive())
-		}
+			responder, err := provider.NewIntrospectionRequest(t.Context(), r, &oauth2.DefaultSession{})
+
+			if tc.enforce {
+				assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
+			} else {
+				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+				assert.True(t, responder.IsActive())
+			}
+		})
 	}
 }
 

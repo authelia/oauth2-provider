@@ -40,7 +40,7 @@ func TestDefaultStrategyDecryptPasswordBasedAlgorithmRegistration(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			client := &testClient{id: "client-id", alg: string(jose.HS256), csigned: true, secret: secret, encAlg: tc.encAlg, enc: string(jose.A256GCM)}
 
-			_, _, _, err = strategy.Decrypt(t.Context(), token, WithClient(client))
+			_, _, _, err := strategy.Decrypt(t.Context(), token, WithClient(client))
 
 			if tc.err == "" {
 				assert.NoError(t, err)

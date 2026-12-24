@@ -7,6 +7,7 @@ package oauth2_test
 import (
 	"errors"
 	"flag"
+	"sync"
 	"time"
 
 	. "authelia.com/provider/oauth2"
@@ -328,3 +329,47 @@ var ssfPushClient = &DefaultClient{ID: "a"}
 var errSSFDriver = errors.New("driver failure with secret dsn")
 
 var errSSFSign = errors.New("sign failed")
+
+const (
+	federationTestIssuer   = "https://op.example"
+	federationTestEndpoint = "https://op.example/authorize"
+	federationTestEntity   = "https://rp.example/entity"
+	federationTestOrdinary = "ordinary"
+	federationTestCallback = "https://rp.example/callback"
+	federationTestHostile  = "https://attacker.example/callback"
+	federationTestState    = "a-state-of-some-length"
+	federationTestPAR      = "urn:ietf:params:oauth:request_uri:"
+
+	federationTestParameter = "openid_federation_request_object"
+)
+
+const federationTestJTI = "a-jti"
+
+var federationTestDecryptionKey = sync.OnceValue(gen.MustRSAKey)
+
+const federationTestCertificateHeader = "X-Forwarded-Client-Cert"
+
+const (
+	federationTestToken         = "Token"
+	federationTestPushed        = "Pushed"
+	federationTestIntrospection = "Introspection"
+	federationTestRevocation    = "Revocation"
+	federationTestDevice        = "Device"
+	federationTestBackChannel   = "BackChannel"
+)
+
+var federationTestEndpoints = []string{federationTestToken, federationTestPushed, federationTestIntrospection, federationTestRevocation, federationTestDevice, federationTestBackChannel}
+
+var errTestDeferredDenied = errors.New("the review rejected the application")
+
+var errTestDeferredDelete = errors.New("the deferred transaction store is unavailable")
+
+var errTestNotificationHook = errors.New("the notification queue is unavailable")
+
+var errTestNotificationCreate = errors.New("the notification store is unavailable")
+
+const (
+	testFederationRegistration = "https://auth.example.com/federation/register"
+	testFederationSignedJWKS   = "https://auth.example.com/signed_jwks.jose"
+	testFederationNoMethod     = "requires TokenEndpointAuthMethods with 'self_signed_tls_client_auth' and MTLSEnabled, or with 'private_key_jwt' and an asymmetric algorithm in ClientAssertionSigningAlgValues"
+)

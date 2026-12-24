@@ -26,6 +26,7 @@ import (
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
+	"authelia.com/provider/oauth2/token/jwt"
 )
 
 func TestEqualDistinguishedNames(t *testing.T) {
@@ -341,121 +342,66 @@ func TestMatchSelfSignedCertificate(t *testing.T) {
 	registered := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: "registered"}})
 	other := gen.MustCertificate(gen.CertificateOptions{Subject: pkix.Name{CommonName: "other"}, SerialNumber: 2})
 
-	t.Run("ShouldMatchARegisteredCertificate", func(t *testing.T) {
-		assert.NoError(t, matchSelfSignedCertificate(t.Context(), newMTLSJWKSClient([]*x509.Certificate{other, registered}, ""), registered, nil, "token"))
-	})
+	const location = "https://client.example.com/jwks.json"
 
-	t.Run("ShouldNotMatchAnUnregisteredCertificate", func(t *testing.T) {
-		err := matchSelfSignedCertificate(t.Context(), newMTLSJWKSClient([]*x509.Certificate{other}, ""), registered, nil, "token")
+	jwks := func(cert *x509.Certificate) *jose.JSONWebKeySet {
+		return &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: cert.PublicKey, Certificates: []*x509.Certificate{cert}}}}
+	}
 
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
-	})
+	inline := func(certs ...*x509.Certificate) AuthenticationMethodClient { return newMTLSJWKSClient(certs, "") }
+	remote := newMTLSJWKSClient(nil, location)
 
-	t.Run("ShouldErrorWhenNoKeysAreRegistered", func(t *testing.T) {
-		err := matchSelfSignedCertificate(t.Context(), newMTLSJWKSClient(nil, ""), registered, nil, "token")
+	without := &mtlsJWKSClient{DefaultJARClient: &DefaultJARClient{
+		DefaultClient: &DefaultClient{ID: "test"},
+		JSONWebKeys:   &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Certificates: []*x509.Certificate{nil}}}},
+	}}
 
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "has no 'jwks' or 'jwks_uri'")
-	})
+	testCases := []struct {
+		name        string
+		client      AuthenticationMethodClient
+		certificate *x509.Certificate
+		fetcher     *staticJWKSFetcher
+		refreshes   int
+		err         string
+	}{
+		{name: "ShouldMatchARegisteredCertificate", client: inline(other, registered), certificate: registered},
+		{name: "ShouldNotMatchAnUnregisteredCertificate", client: inline(other), certificate: registered, err: "does not match any certificate"},
+		{name: "ShouldErrorWhenNoKeysAreRegistered", client: inline(), certificate: registered, err: "has no 'jwks' or 'jwks_uri'"},
+		{name: "ShouldResolveFromTheJWKSURI", client: remote, certificate: registered, fetcher: &staticJWKSFetcher{jwks: jwks(registered)}},
+		{name: "ShouldNotRefreshTheJWKSURIForACertificateInTheCachedSet", client: remote, certificate: registered, fetcher: &staticJWKSFetcher{jwks: jwks(registered)}},
+		{name: "ShouldRefreshTheJWKSURIForACertificateAbsentFromTheCachedSet", client: remote, certificate: registered, fetcher: &staticJWKSFetcher{jwks: jwks(other), refreshed: jwks(registered)}, refreshes: 1},
+		{name: "ShouldNotMatchACertificateAbsentFromTheRefreshedSet", client: remote, certificate: registered, fetcher: &staticJWKSFetcher{jwks: jwks(other)}, refreshes: 1, err: "does not match any certificate"},
+		{name: "ShouldRejectANilCertificate", client: inline(registered), err: "did not include a client certificate"},
+		{name: "ShouldNotMatchWhenARegisteredCertificateIsNil", client: without, certificate: registered, err: "does not match any certificate"},
+		{name: "ShouldRejectWhenBothThePresentedAndARegisteredCertificateAreNil", client: without, err: "did not include a client certificate"},
+		{name: "ShouldRejectWhenNoFetcherIsConfigured", client: remote, certificate: registered, err: "no JWKS fetcher strategy"},
+		{name: "ShouldPropagateAJWKSResolutionError", client: remote, certificate: registered, fetcher: &staticJWKSFetcher{err: errors.New("network unreachable")}, err: "could not be resolved"},
+		{name: "ShouldRejectWhenTheResolvedJWKSHasNoKeys", client: remote, certificate: registered, fetcher: &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{}}, refreshes: 1, err: "has no 'jwks' or 'jwks_uri' keys"},
+	}
 
-	t.Run("ShouldResolveFromTheJWKSURI", func(t *testing.T) {
-		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
-		fetcher := &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: registered.PublicKey, Certificates: []*x509.Certificate{registered}}}}}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var fetcher jwt.JWKSFetcherStrategy
 
-		assert.NoError(t, matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token"))
-		assert.Equal(t, "https://client.example.com/jwks.json", fetcher.location)
-	})
+			if tc.fetcher != nil {
+				fetcher = tc.fetcher
+			}
 
-	t.Run("ShouldRefreshTheJWKSURIForACertificateAbsentFromTheCachedSet", func(t *testing.T) {
-		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
-		fetcher := &staticJWKSFetcher{
-			jwks:      &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: other.PublicKey, Certificates: []*x509.Certificate{other}}}},
-			refreshed: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: registered.PublicKey, Certificates: []*x509.Certificate{registered}}}},
-		}
+			err := matchSelfSignedCertificate(t.Context(), tc.client, tc.certificate, fetcher, "token")
 
-		assert.NoError(t, matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token"))
-		assert.Equal(t, 1, fetcher.refreshes)
-	})
+			if tc.err == "" {
+				assert.NoError(t, err)
+			} else {
+				require.Error(t, err)
+				assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.err)
+			}
 
-	t.Run("ShouldNotRefreshTheJWKSURIForACertificateInTheCachedSet", func(t *testing.T) {
-		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
-		fetcher := &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: registered.PublicKey, Certificates: []*x509.Certificate{registered}}}}}
-
-		assert.NoError(t, matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token"))
-		assert.Equal(t, 0, fetcher.refreshes)
-	})
-
-	t.Run("ShouldNotMatchACertificateAbsentFromTheRefreshedSet", func(t *testing.T) {
-		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
-		fetcher := &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: other.PublicKey, Certificates: []*x509.Certificate{other}}}}}
-
-		err := matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token")
-
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
-		assert.Equal(t, 1, fetcher.refreshes)
-	})
-
-	t.Run("ShouldRejectANilCertificate", func(t *testing.T) {
-		err := matchSelfSignedCertificate(t.Context(), newMTLSJWKSClient([]*x509.Certificate{registered}, ""), nil, nil, "token")
-
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "did not include a client certificate")
-	})
-
-	t.Run("ShouldNotMatchWhenARegisteredCertificateIsNil", func(t *testing.T) {
-		client := &mtlsJWKSClient{DefaultJARClient: &DefaultJARClient{
-			DefaultClient: &DefaultClient{ID: "test"},
-			JSONWebKeys:   &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Certificates: []*x509.Certificate{nil}}}},
-		}}
-
-		err := matchSelfSignedCertificate(t.Context(), client, registered, nil, "token")
-
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "does not match any certificate")
-	})
-
-	t.Run("ShouldRejectWhenBothThePresentedAndARegisteredCertificateAreNil", func(t *testing.T) {
-		client := &mtlsJWKSClient{DefaultJARClient: &DefaultJARClient{
-			DefaultClient: &DefaultClient{ID: "test"},
-			JSONWebKeys:   &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Certificates: []*x509.Certificate{nil}}}},
-		}}
-
-		err := matchSelfSignedCertificate(t.Context(), client, nil, nil, "token")
-
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "did not include a client certificate")
-	})
-
-	t.Run("ShouldRejectWhenNoFetcherIsConfigured", func(t *testing.T) {
-		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
-
-		err := matchSelfSignedCertificate(t.Context(), client, registered, nil, "token")
-
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "no JWKS fetcher strategy")
-	})
-
-	t.Run("ShouldPropagateAJWKSResolutionError", func(t *testing.T) {
-		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
-		fetcher := &staticJWKSFetcher{err: errors.New("network unreachable")}
-
-		err := matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token")
-
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "could not be resolved")
-	})
-
-	t.Run("ShouldRejectWhenTheResolvedJWKSHasNoKeys", func(t *testing.T) {
-		client := newMTLSJWKSClient(nil, "https://client.example.com/jwks.json")
-		fetcher := &staticJWKSFetcher{jwks: &jose.JSONWebKeySet{}}
-
-		err := matchSelfSignedCertificate(t.Context(), client, registered, fetcher, "token")
-
-		require.Error(t, err)
-		assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), "has no 'jwks' or 'jwks_uri' keys")
-	})
+			if tc.fetcher != nil && tc.fetcher.err == nil {
+				assert.Equal(t, location, tc.fetcher.location)
+				assert.Equal(t, tc.refreshes, tc.fetcher.refreshes)
+			}
+		})
+	}
 }
 
 func TestAuthenticateClientMTLS(t *testing.T) {

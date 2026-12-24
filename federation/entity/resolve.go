@@ -836,9 +836,7 @@ func (r *resolving) forget(element *list.Element) {
 }
 
 func resolveRefusal(key resolveKey, err error) (refused *federation.Error, reported error) {
-	var own *resolveError
-
-	if errors.As(err, &own) {
+	if own, ok := errors.AsType[*resolveError](err); ok {
 		return own.refused, nil
 	}
 
@@ -857,16 +855,15 @@ func resolveRefusal(key resolveKey, err error) (refused *federation.Error, repor
 }
 
 func codeOf(err error) (code string) {
-	var coded *federation.Error
-
-	switch {
-	case errors.As(err, &coded) && coded != nil:
+	if coded, ok := errors.AsType[*federation.Error](err); ok && coded != nil {
 		return coded.Code
-	case errors.Is(err, context.DeadlineExceeded):
-		return federation.ErrTemporarilyUnavailable.Code
-	default:
-		return federation.ErrServerError.Code
 	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return federation.ErrTemporarilyUnavailable.Code
+	}
+
+	return federation.ErrServerError.Code
 }
 
 func (e *Entity) attemptResolution(ctx context.Context, key resolveKey) (resolution *Resolution, err error) {
@@ -985,9 +982,7 @@ func (e *Entity) anchor(ctx context.Context, chain *federation.TrustChain) (conf
 	var own *federation.TrustChain
 
 	if own, err = e.chain(ctx, chain.TrustAnchor, chain.TrustAnchor); err != nil {
-		var coded *federation.Error
-
-		if errors.As(err, &coded) && coded != nil && coded.Code != federation.ErrServerError.Code {
+		if coded, ok := errors.AsType[*federation.Error](err); ok && coded != nil && coded.Code != federation.ErrServerError.Code {
 			return nil, federation.ErrTemporarilyUnavailable.WithCause(fmt.Errorf("entity: the Entity Configuration of the Trust Anchor %q, which its Trust Marks are validated with, was not obtained: %w", chain.TrustAnchor, err))
 		}
 

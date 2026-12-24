@@ -45,8 +45,8 @@ type Session interface {
 	// token, including its identifier, client, scopes and RFC 9396 authorization details.
 	GetSubjectRequester() oauth2.Requester
 
-	// SetClaimActor records the RFC 8693 §4.1 'act' claim describing the actor in a delegation flow. A nil act removes
-	// the claim.
+	// SetClaimActor records the RFC 8693 Section 4.1 'act' claim describing the actor in a delegation flow. A nil act
+	// removes the claim.
 	SetClaimActor(act map[string]any)
 
 	// AccessTokenClaimsMap returns the claims to include in the exchanged access token.
@@ -140,7 +140,7 @@ func (s *DefaultSession) GetSubjectRequester() oauth2.Requester {
 	return s.subjectRequester
 }
 
-// SetClaimActor records the RFC 8693 §4.1 'act' claim describing the actor in a delegation flow.
+// SetClaimActor records the RFC 8693 Section 4.1 'act' claim describing the actor in a delegation flow.
 //
 // The claim is written to two places so it propagates through both opaque and JWT token issuance paths:
 //

@@ -66,14 +66,14 @@ func TestDecoyKeyReachesSignatureVerification(t *testing.T) {
 			raw, err := jwt.Signed(signer).Claims(jwt.Claims{Issuer: "trusted_issuer", Subject: "some_ro"}).Serialize()
 			require.NoError(t, err)
 
-			token, err := jwt.ParseSigned(raw, algs)
+			parsed, err := jwt.ParseSigned(raw, algs)
 			require.NoError(t, err)
 
 			decoy := decoyKey(alg)
 			require.NotNil(t, decoy)
 
-			assert.ErrorIs(t, token.Claims(decoy, &jwt.Claims{}), jose.ErrCryptoFailure)
-			assert.NotPanics(t, func() { verifyDecoy(token) })
+			assert.ErrorIs(t, parsed.Claims(decoy, &jwt.Claims{}), jose.ErrCryptoFailure)
+			assert.NotPanics(t, func() { verifyDecoy(parsed) })
 		})
 	}
 }

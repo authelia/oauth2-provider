@@ -220,23 +220,23 @@ func TestConfigRFC7591ClientRegistrationEndpointAudiencesAndScopes(t *testing.T)
 func TestConfigAllowedIntrospectionScopes(t *testing.T) {
 	ctx := t.Context()
 
-	t.Run("Defaults", func(t *testing.T) {
-		config := &Config{}
+	testCases := []struct {
+		name     string
+		have     []string
+		expected []string
+	}{
+		{"Defaults", nil, []string{"authelia:oauth2:token_introspection"}},
+		{"Configured", []string{"urn:example:introspect"}, []string{"urn:example:introspect"}},
+		{"ExplicitlyEmptyStillDefaults", []string{}, []string{"authelia:oauth2:token_introspection"}},
+	}
 
-		assert.Equal(t, []string{"authelia:oauth2:token_introspection"}, config.GetAllowedIntrospectionScopes(ctx))
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &Config{AllowedIntrospectionScopes: tc.have}
 
-	t.Run("Configured", func(t *testing.T) {
-		config := &Config{AllowedIntrospectionScopes: []string{"urn:example:introspect"}}
-
-		assert.Equal(t, []string{"urn:example:introspect"}, config.GetAllowedIntrospectionScopes(ctx))
-	})
-
-	t.Run("ExplicitlyEmptyStillDefaults", func(t *testing.T) {
-		config := &Config{AllowedIntrospectionScopes: []string{}}
-
-		assert.Equal(t, []string{"authelia:oauth2:token_introspection"}, config.GetAllowedIntrospectionScopes(ctx))
-	})
+			assert.Equal(t, tc.expected, config.GetAllowedIntrospectionScopes(ctx))
+		})
+	}
 }
 
 func TestConfigIntrospectionEndpointClientAuthDisabled(t *testing.T) {

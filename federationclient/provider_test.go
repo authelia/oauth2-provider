@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -30,21 +29,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 	"authelia.com/provider/oauth2/federationclient"
 )
-
-const (
-	testClientID       = "https://rp.example"
-	testProviderID     = "https://op.example"
-	testProviderHost   = "op.example"
-	testIntermediateID = "https://im.example"
-	testAnchorID       = "https://ta.example"
-	testOtherAnchorID  = "https://tb.example"
-	testThirdAnchorID  = "https://tc.example"
-	testEvilID         = "https://evil.example"
-
-	testMemoryLifespan = 30 * time.Second
-)
-
-var errTest = errors.New("the storage is not available")
 
 func TestNew(t *testing.T) {
 	dial := (&net.Dialer{}).DialContext
@@ -309,7 +293,6 @@ func TestProviderKept(t *testing.T) {
 		e.f.SetNow(first.ExpiresAt.Add(-time.Minute))
 		e.f.Fail("im.example", http.StatusServiceUnavailable)
 
-		// The last valid Trust Chain is used by the Client which resolved it, and by no other.
 		second, err := client.Provider(t.Context(), testProviderID)
 
 		require.NoError(t, err)
@@ -337,7 +320,6 @@ func TestProviderKept(t *testing.T) {
 			require.NoError(t, err)
 		}
 
-		// The one which was used least recently is removed, and is resolved again when it is used.
 		_, err := client.Provider(t.Context(), id(0))
 		require.NoError(t, err)
 
@@ -358,7 +340,6 @@ func TestProviderKept(t *testing.T) {
 	t.Run("ShouldRefuseProviderWhichLeftTheFederation", func(t *testing.T) {
 		e := newTestEnvironment(t)
 
-		// The Entity Configuration expires first, while the StatementCache still has the Subordinate Statement.
 		e.cache = federation.NewMemoryStatementCache()
 		e.f.Entity(testProviderID).SetLifetime(time.Minute)
 
@@ -609,7 +590,6 @@ func TestProviderConcurrent(t *testing.T) {
 		assert.Nil(t, provider)
 		assert.Zero(t, e.f.Requests("oq.example"))
 
-		// A provider which was resolved before has no part in the limit, expired or not.
 		_, err = client.Provider(t.Context(), testProviderID)
 		require.NoError(t, err)
 
@@ -827,7 +807,6 @@ func TestProviderRenewal(t *testing.T) {
 					assert.Equal(t, first, provider)
 				}
 
-				// One attempt is made and told of for every 30 seconds.
 				require.ErrorIs(t, testReceived(t, reported), tc.refusal)
 				assert.Empty(t, reported)
 
@@ -873,7 +852,6 @@ func TestProviderRenewal(t *testing.T) {
 		assert.Equal(t, first, second)
 		assert.GreaterOrEqual(t, time.Since(started), 1500*time.Millisecond)
 
-		// The time which is waited is that from the start of the resolution, which goes on.
 		started = time.Now()
 
 		third, err := client.Provider(t.Context(), testProviderID)
@@ -938,7 +916,6 @@ func TestProviderRenewal(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, first, second)
 
-		// The other one is used from the time at which the kept one is expired.
 		requests := e.f.Requests("")
 		e.f.SetNow(first.ExpiresAt)
 
@@ -989,7 +966,6 @@ func TestProviderRenewal(t *testing.T) {
 		assert.Nil(t, e.kept(e.anchorIDs()...))
 	})
 
-	// The Trust Chain never has the RequestObjectLifespan of 5 minutes left.
 	t.Run("ShouldRestForHalfOfWhatIsLeftOfShortTrustChain", func(t *testing.T) {
 		e := newTestEnvironment(t)
 		e.f.Entity(testAnchorID).SetLifetime(4 * time.Minute)
@@ -1037,7 +1013,6 @@ func TestProviderRenewal(t *testing.T) {
 		call(8*time.Minute, 1)
 		call(5*time.Minute+time.Second, 1)
 
-		// The rest is half of what is left, and at least 30 seconds.
 		call(5*time.Minute, 2)
 		call(4*time.Minute+30*time.Second, 2)
 		call(2*time.Minute+31*time.Second, 2)
@@ -1050,7 +1025,6 @@ func TestProviderRenewal(t *testing.T) {
 		call(7*time.Second, 6)
 	})
 
-	// Anyone can cause a call with WithRefresh.
 	for name, fail := range map[string]func(e *testEnvironment){
 		"ShouldKeepLongerRestAfterRefreshWhichFailed":         func(e *testEnvironment) { e.f.Fail(testProviderHost, http.StatusServiceUnavailable) },
 		"ShouldKeepLongerRestAfterRefreshOfProviderWhichLeft": func(e *testEnvironment) { e.f.Entity(testIntermediateID).RemoveSubordinate(testProviderID) },
@@ -1090,7 +1064,6 @@ func TestProviderRenewal(t *testing.T) {
 			assert.Equal(t, requests, e.f.Requests(""))
 			assert.Never(t, func() bool { return len(reported) != 0 }, 50*time.Millisecond, 5*time.Millisecond)
 
-			// Half of the 4 minutes is over.
 			e.f.SetNow(e.f.Now().Add(testMemoryLifespan))
 
 			_, err = client.Provider(t.Context(), testProviderID)
@@ -1101,7 +1074,6 @@ func TestProviderRenewal(t *testing.T) {
 		})
 	}
 
-	// The leeway for a time in the future is 10 seconds, so that the kept Trust Chain is still valid.
 	t.Run("ShouldNotRestForLongerAfterClockWasSetBack", func(t *testing.T) {
 		e := newTestEnvironment(t)
 		e.f.Entity(testAnchorID).SetLifetime(4 * time.Minute)
@@ -1156,7 +1128,6 @@ func TestProviderRefresh(t *testing.T) {
 
 		change(e, "changed")
 
-		// What was resolved less than 30 seconds ago is returned.
 		for _, after := range []time.Duration{0, testMemoryLifespan - time.Second} {
 			e.f.SetNow(e.f.Now().Add(after))
 
@@ -1238,7 +1209,6 @@ func TestProviderTrustAnchors(t *testing.T) {
 		}
 	}
 
-	// The Trust Chains to the Trust Anchors ta, tb and tc have none, one and two Intermediate Entities.
 	testCases := []struct {
 		name     string
 		hints    []string
@@ -1351,7 +1321,6 @@ func TestProviderTrustAnchors(t *testing.T) {
 
 		require.ErrorIs(t, err, federation.ErrInvalidMetadata)
 
-		// Each resolution after the first fetches the statements of the Trust Anchors which are left, as nothing is cached.
 		assert.Equal(t, 2*(6+5+4+3)+1, f.Requests(""))
 	})
 
@@ -1396,7 +1365,6 @@ func TestProviderTrustAnchors(t *testing.T) {
 }
 
 func TestProviderWithoutHintedTrustAnchor(t *testing.T) {
-	// The hints are the Trust Anchors which the OP trusts. It is a member of ta alone, and one superior never answers.
 	for _, status := range []int{http.StatusServiceUnavailable, http.StatusForbidden} {
 		t.Run(fmt.Sprintf("ShouldReturnFirstTrustChainWhileSuperiorAnswers%d", status), func(t *testing.T) {
 			e := newTestEnvironment(t, testEvilID)
@@ -1644,7 +1612,6 @@ func TestProviderOnError(t *testing.T) {
 			e := newTestAnchorsEnvironment(t, testOtherAnchorID)
 			e.concurrent = 1
 
-			// The hook is told of the hinted Trust Anchor which does not answer.
 			e.f.Fail("tb.example", http.StatusServiceUnavailable)
 
 			var client *federationclient.Client
@@ -1656,7 +1623,6 @@ func TestProviderOnError(t *testing.T) {
 
 				entered <- struct{}{}
 
-				// The place of the resolution is free while the hook runs.
 				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
 

@@ -16,8 +16,8 @@ import (
 // ClientRegistrationResponder is the response object for the RFC 7591 client registration endpoint and the RFC 7592
 // client configuration endpoint.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc7591#section-3.2.1 and
-// https://datatracker.ietf.org/doc/html/rfc7592#section-3
+// See: https://datatracker.ietf.org/doc/html/rfc7591#section-3.2.1
+// See: https://datatracker.ietf.org/doc/html/rfc7592#section-3
 type ClientRegistrationResponder interface {
 	// SetMetadata sets the client metadata to be returned to the client.
 	SetMetadata(metadata *ClientRegistrationMetadata)

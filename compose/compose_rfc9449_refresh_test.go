@@ -51,16 +51,16 @@ func TestDPoPIsEnforcedOnRefreshTokenRequests(t *testing.T) {
 	})
 
 	t.Run("ShouldAcceptRefreshWithTheBoundKeyAndStayBound", func(t *testing.T) {
-		response, err := tokenRequest(t, provider, url.Values{
+		refreshed, err := tokenRequest(t, provider, url.Values{
 			consts.FormParameterGrantType:    []string{consts.GrantTypeRefreshToken},
 			consts.FormParameterRefreshToken: []string{refreshToken},
 		}, signPARProof(t, key, "rt-2", testTokenEndpoint, nil))
 
 		require.NoError(t, err)
 
-		assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
+		assert.Equal(t, oauth2.DPoPAccessToken, refreshed.GetTokenType())
 
-		rotated, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
+		rotated, _ := refreshed.ToMap()[consts.AccessResponseRefreshToken].(string)
 		require.NotEmpty(t, rotated)
 
 		_, err = tokenRequest(t, provider, url.Values{

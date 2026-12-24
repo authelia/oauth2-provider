@@ -311,9 +311,7 @@ func (t *tokenClaims) resolvedChain(response *ResolveResponse, bound *int64) (er
 }
 
 func (t *tokenClaims) chainFault(err error) (converted error) {
-	var e *Error
-
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*Error](err); ok {
 		return t.kind.refuse(e.cause, "The Claim '%s' of the %s is not a Trust Chain: %s", claimTrustChain, t.kind.name, e.Description)
 	}
 

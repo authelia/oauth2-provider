@@ -31,13 +31,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testSecondIntermediateID = "https://int2.example"
-	testDeepLeafID           = "https://deep.example"
-	testOperatorName         = "test_check"
-	testExtraClaim           = "https://ta.example/claims/tier"
-)
-
 func TestServeFetch(t *testing.T) {
 	t.Run("ShouldServeTheSubordinateStatement", func(t *testing.T) {
 		f := federationtest.New(t)

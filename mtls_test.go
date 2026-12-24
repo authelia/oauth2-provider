@@ -136,57 +136,37 @@ func TestClientCertificateFromRequest(t *testing.T) {
 		return r
 	}
 
-	t.Run("ShouldReturnThePeerCertificateWhenNoHeaderIsConfigured", func(t *testing.T) {
-		actual, err := ClientCertificateFromRequest(newRequest(cert, "", ""), "")
+	testCases := []struct {
+		name     string
+		request  *http.Request
+		header   string
+		expected *x509.Certificate
+	}{
+		{"ShouldReturnThePeerCertificateWhenNoHeaderIsConfigured", newRequest(cert, "", ""), "", cert},
+		{"ShouldPreferTheHeaderOverThePeerCertificate", newRequest(other, header, encodeTraefikV3(cert)), header, cert},
+		{"ShouldIgnoreThePeerCertificateWhenAHeaderIsConfiguredButAbsent", newRequest(other, "", ""), header, nil},
+		{"ShouldReadTheHeaderWhenThereIsNoPeerCertificate", newRequest(nil, header, encodeTraefikV3(cert)), header, cert},
+		{"ShouldIgnoreTheHeaderWhenNoHeaderIsConfigured", newRequest(nil, header, encodeTraefikV3(cert)), "", nil},
+		{"ShouldReturnNothingWhenNoCertificateIsPresented", newRequest(nil, "", ""), header, nil},
+		{"ShouldReturnNothingForANilRequest", nil, header, nil},
+	}
 
-		require.NoError(t, err)
-		require.NotNil(t, actual)
-		assert.Equal(t, cert.Raw, actual.Raw)
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, err := ClientCertificateFromRequest(tc.request, tc.header)
 
-	t.Run("ShouldPreferTheHeaderOverThePeerCertificate", func(t *testing.T) {
-		actual, err := ClientCertificateFromRequest(newRequest(other, header, encodeTraefikV3(cert)), header)
+			require.NoError(t, err)
 
-		require.NoError(t, err)
-		require.NotNil(t, actual)
-		assert.Equal(t, cert.Raw, actual.Raw)
-	})
+			if tc.expected == nil {
+				assert.Nil(t, actual)
 
-	t.Run("ShouldIgnoreThePeerCertificateWhenAHeaderIsConfiguredButAbsent", func(t *testing.T) {
-		actual, err := ClientCertificateFromRequest(newRequest(other, "", ""), header)
+				return
+			}
 
-		require.NoError(t, err)
-		assert.Nil(t, actual)
-	})
-
-	t.Run("ShouldReadTheHeaderWhenThereIsNoPeerCertificate", func(t *testing.T) {
-		actual, err := ClientCertificateFromRequest(newRequest(nil, header, encodeTraefikV3(cert)), header)
-
-		require.NoError(t, err)
-		require.NotNil(t, actual)
-		assert.Equal(t, cert.Raw, actual.Raw)
-	})
-
-	t.Run("ShouldIgnoreTheHeaderWhenNoHeaderIsConfigured", func(t *testing.T) {
-		actual, err := ClientCertificateFromRequest(newRequest(nil, header, encodeTraefikV3(cert)), "")
-
-		require.NoError(t, err)
-		assert.Nil(t, actual)
-	})
-
-	t.Run("ShouldReturnNothingWhenNoCertificateIsPresented", func(t *testing.T) {
-		actual, err := ClientCertificateFromRequest(newRequest(nil, "", ""), header)
-
-		require.NoError(t, err)
-		assert.Nil(t, actual)
-	})
-
-	t.Run("ShouldReturnNothingForANilRequest", func(t *testing.T) {
-		actual, err := ClientCertificateFromRequest(nil, header)
-
-		require.NoError(t, err)
-		assert.Nil(t, actual)
-	})
+			require.NotNil(t, actual)
+			assert.Equal(t, tc.expected.Raw, actual.Raw)
+		})
+	}
 
 	t.Run("ShouldErrorOnAMalformedHeader", func(t *testing.T) {
 		actual, err := ClientCertificateFromRequest(newRequest(nil, header, "!!!"), header)
@@ -528,26 +508,24 @@ func TestValidateClientCertificateBinding(t *testing.T) {
 		assert.Equal(t, cert.Raw, actual.Raw)
 	})
 
-	t.Run("ShouldRejectADifferentCertificate", func(t *testing.T) {
-		actual, err := ValidateClientCertificateBinding(newRequest(other), "", X509CertificateSHA256Thumbprint(cert))
+	testCases := []struct {
+		name       string
+		peer       *x509.Certificate
+		thumbprint string
+	}{
+		{"ShouldRejectADifferentCertificate", other, X509CertificateSHA256Thumbprint(cert)},
+		{"ShouldRejectNoCertificate", nil, X509CertificateSHA256Thumbprint(cert)},
+		{"ShouldRejectAnEmptyBinding", cert, ""},
+	}
 
-		assert.Nil(t, actual)
-		assert.ErrorIs(t, err, ErrInvalidToken)
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, err := ValidateClientCertificateBinding(newRequest(tc.peer), "", tc.thumbprint)
 
-	t.Run("ShouldRejectNoCertificate", func(t *testing.T) {
-		actual, err := ValidateClientCertificateBinding(newRequest(nil), "", X509CertificateSHA256Thumbprint(cert))
-
-		assert.Nil(t, actual)
-		assert.ErrorIs(t, err, ErrInvalidToken)
-	})
-
-	t.Run("ShouldRejectAnEmptyBinding", func(t *testing.T) {
-		actual, err := ValidateClientCertificateBinding(newRequest(cert), "", "")
-
-		assert.Nil(t, actual)
-		assert.ErrorIs(t, err, ErrInvalidToken)
-	})
+			assert.Nil(t, actual)
+			assert.ErrorIs(t, err, ErrInvalidToken)
+		})
+	}
 
 	t.Run("ShouldReadTheConfiguredHeader", func(t *testing.T) {
 		r := &http.Request{Header: http.Header{}}

@@ -288,3 +288,44 @@ var cibaPushStores = []struct {
 		return s, s.Clients
 	}},
 }
+
+const (
+	federationFetcherClient      = "client"
+	federationFetcherApplication = "application"
+
+	federationShortLifetime = 30 * time.Second
+)
+
+const federationAttacker = "https://attacker.example/callback"
+
+const (
+	federationOP           = "https://op.example"
+	federationAnchor       = "https://anchor.example"
+	federationOtherAnchor  = "https://other.example"
+	federationIntermediate = "https://intermediate.example"
+	federationRP           = "https://rp.example"
+
+	federationHostOP           = "op.example"
+	federationHostAnchor       = "anchor.example"
+	federationHostIntermediate = "intermediate.example"
+	federationHostRP           = "rp.example"
+
+	federationCallback = federationRP + "/callback"
+	federationSubject  = "peter"
+	federationKeyID    = "rp"
+
+	federationRegisterPath  = "/federation/register"
+	federationDiscoveryPath = "/.well-known/openid-configuration"
+
+	federationFormType = "application/x-www-form-urlencoded"
+
+	federationVerifier = "somechallengesomechallengesomechallengesomechallengesomechallengesomechallenge"
+
+	federationFetcherStatements   = "statements"
+	federationFetcherRegistration = "registration"
+	federationFetcherRequest      = "request"
+	federationFetcherJWKS         = "jwks"
+	federationFetcherOrdinary     = "ordinary"
+
+	federationFetcherParty = "party"
+)

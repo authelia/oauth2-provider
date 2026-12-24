@@ -35,22 +35,8 @@ import (
 	. "authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/par"
 	"authelia.com/provider/oauth2/internal/consts"
-	"authelia.com/provider/oauth2/internal/gen"
 	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
-)
-
-const (
-	federationTestIssuer   = "https://op.example"
-	federationTestEndpoint = "https://op.example/authorize"
-	federationTestEntity   = "https://rp.example/entity"
-	federationTestOrdinary = "ordinary"
-	federationTestCallback = "https://rp.example/callback"
-	federationTestHostile  = "https://attacker.example/callback"
-	federationTestState    = "a-state-of-some-length"
-	federationTestPAR      = "urn:ietf:params:oauth:request_uri:"
-
-	federationTestParameter = "openid_federation_request_object"
 )
 
 func TestOpenIDFederationTrustChainHint(t *testing.T) {
@@ -79,7 +65,6 @@ func TestOpenIDFederationTrustChainHint(t *testing.T) {
 		longest[i] = fmt.Sprintf("s%d", i)
 	}
 
-	// The largest part: each of the two Trust Chains with 13 statements of 65536 bytes, and as much for the rest.
 	const limit = (2*13 + 1) * (64 << 10)
 
 	large := func(n, size int) (values []string) {
@@ -97,7 +82,6 @@ func TestOpenIDFederationTrustChainHint(t *testing.T) {
 		return string(data)
 	}
 
-	// A 'peer_trust_chain' which is not usable is one which no resolver accepts.
 	refused := []string{""}
 
 	automatic := []string{OpenIDFederationRegistrationTypeAutomatic}
@@ -625,6 +609,266 @@ func TestAutomaticRegistrationAuthorizeResponse(t *testing.T) {
 	}
 }
 
+func TestAutomaticRegistrationRequestObjectStoreFailure(t *testing.T) {
+	testCases := []struct {
+		name       string
+		valid, set error
+		err        *RFC6749Error
+	}{
+		{"ShouldReportAFailureToCheck", errors.New("the store is gone"), nil, ErrServerError},
+		{"ShouldReportATemporaryFailureToCheck", ErrTemporarilyUnavailable, nil, ErrTemporarilyUnavailable},
+		{"ShouldReportAFailureToRecord", nil, errors.New("the store is gone"), ErrServerError},
+		{"ShouldReportATemporaryFailureToRecord", nil, ErrTemporarilyUnavailable, ErrTemporarilyUnavailable},
+		{"ShouldReportAnotherErrorToRecord", nil, ErrInvalidRequest, ErrServerError},
+		{"ShouldReportAnIdentifierWhichIsKnown", ErrJTIKnown, nil, ErrInvalidRequestObject},
+		{"ShouldReportAnIdentifierWhichBecameKnown", nil, ErrJTIKnown, ErrInvalidRequestObject},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newFederationTestEnv(t, storage.NewMemoryStore())
+			env.provider.Store = &federationTestFaultyStore{MemoryStore: env.memory, valid: tc.valid, set: tc.set}
+
+			form := url.Values{"client_id": {federationTestEntity}, "request": {env.sign(t, nil, nil, nil, "")}}
+
+			requester, err := env.authorize(t, form)
+
+			if tc.valid != nil {
+				assert.Equal(t, tc.err.ErrorField, ErrorToRFC6749Error(err).ErrorField)
+			} else {
+				require.NoError(t, ErrorToDebugRFC6749Error(err))
+			}
+
+			_, err = env.respond(t, requester)
+			assert.Equal(t, tc.err.ErrorField, ErrorToRFC6749Error(err).ErrorField)
+			assert.Zero(t, env.issuance.issued.Load())
+
+			_, err = env.push(t, form)
+			assert.Equal(t, tc.err.ErrorField, ErrorToRFC6749Error(err).ErrorField)
+		})
+	}
+}
+
+func TestAutomaticRegistrationPushedAuthorizeRequest(t *testing.T) {
+	plain := func() url.Values {
+		return url.Values{
+			"client_id":     {federationTestEntity},
+			"scope":         {"openid"},
+			"response_type": {"code"},
+			"redirect_uri":  {federationTestCallback},
+			"state":         {federationTestState},
+		}
+	}
+
+	for name, store := range federationTestStores() {
+		t.Run(name, func(t *testing.T) {
+			for _, object := range []bool{false, true} {
+				env := newFederationTestEnv(t, store())
+				form := plain()
+
+				if object {
+					form = url.Values{"client_id": {federationTestEntity}, "request": {env.sign(t, nil, nil, nil, "")}}
+				}
+
+				pushed, err := env.push(t, form)
+				require.NoError(t, ErrorToDebugRFC6749Error(err))
+
+				uri := federationTestPAR + "abc"
+				session := &DefaultSession{}
+				session.SetExpiresAt(PushedAuthorizeRequestContext, time.Now().Add(time.Minute))
+				pushed.SetSession(session)
+
+				require.NoError(t, env.memory.CreatePARSession(t.Context(), uri, pushed))
+
+				requester, err := env.authorize(t, url.Values{"client_id": {federationTestEntity}, "request_uri": {uri}})
+				require.NoError(t, ErrorToDebugRFC6749Error(err))
+				assert.Equal(t, federationTestCallback, requester.GetRedirectURI().String())
+
+				_, err = env.authorize(t, url.Values{"client_id": {federationTestEntity}, "request_uri": {uri}})
+				require.ErrorIs(t, err, ErrInvalidRequestURI)
+			}
+		})
+	}
+
+	methods := []struct {
+		method string
+		proves bool
+	}{
+		{"private_key_jwt", true},
+		{"self_signed_tls_client_auth", true},
+		{"tls_client_auth", false},
+		{"client_secret_basic", false},
+		{"client_secret_post", false},
+		{"client_secret_jwt", false},
+		{"none", false},
+		{"", false},
+	}
+
+	for _, tc := range methods {
+		t.Run("ShouldHoldTheMethodToTheProofOfAKey/"+tc.method, func(t *testing.T) {
+			env := newFederationTestEnv(t, storage.NewMemoryStore())
+			env.authentication.method = tc.method
+
+			_, err := env.pushAuthenticated(t, plain())
+
+			if tc.proves {
+				require.NoError(t, ErrorToDebugRFC6749Error(err))
+			} else {
+				require.ErrorIs(t, err, ErrInvalidClient)
+			}
+
+			_, err = env.pushAuthenticated(t, url.Values{"client_id": {federationTestEntity}, "request": {env.sign(t, nil, nil, nil, "")}})
+
+			if tc.proves {
+				require.NoError(t, ErrorToDebugRFC6749Error(err))
+			} else {
+				require.ErrorIs(t, err, ErrInvalidClient)
+				assert.Empty(t, env.memory.ClientAssertionJTIs)
+			}
+		})
+	}
+
+	t.Run("ShouldHoldTheClientWhichIsUsedToTheProofOfAKey", func(t *testing.T) {
+		env := newFederationTestEnv(t, storage.NewMemoryStore())
+		env.authentication.client = &federationTestDocumentClient{DefaultRegisteredClient: env.client.DefaultRegisteredClient}
+
+		for _, method := range []string{"none", "client_secret_basic", "private_key_jwt", "self_signed_tls_client_auth"} {
+			env.authentication.method = method
+
+			_, err := env.push(t, plain())
+			require.ErrorIs(t, err, ErrInvalidClient, method)
+		}
+
+		requester, err := env.pushAuthenticated(t, url.Values{"client_id": {federationTestEntity}, "request": {env.sign(t, nil, nil, nil, "")}})
+		require.NoError(t, ErrorToDebugRFC6749Error(err))
+		assert.Same(t, env.client, requester.GetClient())
+	})
+
+	t.Run("ShouldRefuseAClientWhichIsNotAuthenticated", func(t *testing.T) {
+		env := newFederationTestEnv(t, storage.NewMemoryStore())
+		env.config.ClientAuthenticationStrategy = nil
+
+		_, err := env.push(t, plain())
+		require.ErrorIs(t, err, ErrInvalidClient)
+		assert.Empty(t, env.memory.ClientAssertionJTIs)
+	})
+}
+
+func TestPushedAuthorizeRequestOfAClientWhichChanges(t *testing.T) {
+	stores := federationTestStores()
+
+	stores["SerializingStore"] = func() Storage { return &federationTestSerializingStore{MemoryStore: storage.NewMemoryStore()} }
+
+	for name, store := range stores {
+		for _, disabled := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/RefetchDisabled=%t", name, disabled), func(t *testing.T) {
+				testPushedAuthorizeRequestOfAClientWhichChanges(t, store, disabled)
+			})
+		}
+	}
+}
+
+func TestRequestObjectOfOtherClients(t *testing.T) {
+	const signed, unsigned = "ES256", "none"
+
+	accepted := federationUnchangedResult{Redirect: federationTestCallback, State: federationTestState, Mode: "query", Scope: "openid"}
+	refused := func(name string) federationUnchangedResult { return federationUnchangedResult{Error: name} }
+
+	outer := url.Values{"scope": {"openid"}, "response_type": {"code"}, "redirect_uri": {federationTestCallback}, "state": {federationTestState}}
+
+	testCases := []struct {
+		name      string
+		claims    map[string]any
+		alg       jose.SignatureAlgorithm
+		outer     url.Values
+		without   bool
+		again     bool
+		authorize federationUnchangedResult
+		push      federationUnchangedResult
+	}{
+		{name: "ShouldAcceptWithoutAnObject", without: true, outer: outer, authorize: accepted, push: accepted},
+		{name: "ShouldAcceptTheObject", authorize: accepted, push: accepted},
+		{name: "ShouldAcceptASubject", claims: map[string]any{"sub": "a"}, authorize: accepted, push: accepted},
+		{name: "ShouldAcceptWithoutAnIdentifier", claims: map[string]any{"jti": nil}, authorize: accepted, push: accepted},
+		{name: "ShouldAcceptWithoutAnExpiration", claims: map[string]any{"exp": nil}, authorize: accepted, push: accepted},
+		{name: "ShouldAcceptALateExpiration", claims: map[string]any{"exp": 1 << 40}, authorize: accepted, push: accepted},
+		{name: "ShouldAcceptWithoutAnIssuer", claims: map[string]any{"iss": nil}, authorize: accepted, push: accepted},
+		{name: "ShouldAcceptWithoutAnAudience", claims: map[string]any{"aud": nil}, authorize: accepted, push: accepted},
+		{name: "ShouldAcceptTheAudienceWithAnother", claims: map[string]any{"aud": []string{federationTestIssuer, "a"}}, authorize: accepted, push: accepted},
+		{name: "ShouldAcceptTheObjectTwice", again: true, authorize: accepted, push: accepted},
+		{name: "ShouldMergeTheParametersOutside", claims: map[string]any{"scope": nil, "state": nil}, outer: outer, authorize: accepted, push: federationUnchangedResult{Redirect: federationTestCallback, Mode: "query"}},
+		{name: "ShouldMergeANonceOutside", outer: url.Values{"scope": {"openid"}, "response_type": {"code"}, "nonce": {"a-nonce-of-some-length"}}, authorize: federationUnchangedResult{Redirect: federationTestCallback, State: federationTestState, Mode: "query", Scope: "openid", Nonce: "a-nonce-of-some-length"}, push: accepted},
+		{name: "ShouldRefuseAnotherIssuer", claims: map[string]any{"iss": "a"}, authorize: refused("invalid_request_object"), push: refused("invalid_request_object")},
+		{name: "ShouldRefuseAnotherAudience", claims: map[string]any{"aud": "a"}, authorize: refused("invalid_request_object"), push: refused("invalid_request_object")},
+		{name: "ShouldRefuseAnExpiredObject", claims: map[string]any{"exp": 1}, authorize: refused("invalid_request_object"), push: refused("invalid_request_object")},
+		{name: "ShouldRefuseAnObjectWithoutASignature", alg: unsigned, outer: outer, authorize: federationUnchangedResult{Error: "invalid_request_object", State: federationTestState}, push: federationUnchangedResult{Error: "invalid_request_object", State: federationTestState}},
+		{name: "ShouldRefuseAHostileRedirectURI", claims: map[string]any{"redirect_uri": federationTestHostile}, authorize: federationUnchangedResult{Error: "invalid_request", State: federationTestState}, push: federationUnchangedResult{Error: "invalid_request", State: federationTestState}},
+		{name: "ShouldRedirectAnInvalidScope", claims: map[string]any{"scope": "openid other"}, authorize: federationUnchangedResult{Error: "invalid_scope", Redirect: federationTestCallback, State: federationTestState}, push: federationUnchangedResult{Error: "invalid_scope", Redirect: federationTestCallback, State: federationTestState}},
+	}
+
+	for _, kind := range []string{"Ordinary", "OrdinaryWithAURL", "ClientIDMetadataDocument", "Explicit", "FederationDisabled"} {
+		t.Run(kind, func(t *testing.T) {
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					env := newFederationTestEnv(t, storage.NewMemoryStore())
+					id := env.become(t, kind)
+
+					form := maps.Clone(tc.outer)
+					if form == nil {
+						form = url.Values{}
+					}
+
+					form.Set("client_id", id)
+
+					if !tc.without {
+						claims := map[string]any{"iss": id, "client_id": id}
+
+						maps.Copy(claims, tc.claims)
+
+						alg := jose.SignatureAlgorithm(signed)
+						if tc.alg != "" {
+							alg = tc.alg
+						}
+
+						form.Set("request", env.sign(t, claims, map[string]any{"trust_chain": []string{"a"}}, nil, alg))
+					}
+
+					requester, err := env.authorize(t, form)
+					assert.Equal(t, tc.authorize, federationUnchanged(requester, err))
+
+					requester, err = env.push(t, form)
+					assert.Equal(t, tc.push, federationUnchanged(requester, err))
+
+					if tc.again {
+						requester, err = env.authorize(t, form)
+						assert.Equal(t, tc.authorize, federationUnchanged(requester, err))
+					}
+
+					assert.Empty(t, env.memory.ClientAssertionJTIs)
+
+					if tc.authorize.Error != "" {
+						return
+					}
+
+					for range 2 {
+						requester, err = env.authorize(t, form)
+						require.NoError(t, ErrorToDebugRFC6749Error(err))
+						assert.NotContains(t, requester.GetRequestForm(), federationTestParameter)
+
+						for range 2 {
+							responder, err := env.respond(t, requester)
+							require.NoError(t, ErrorToDebugRFC6749Error(err))
+							assert.Equal(t, "a", responder.GetCode())
+						}
+					}
+
+					assert.Empty(t, env.memory.ClientAssertionJTIs)
+				})
+			}
+		})
+	}
+}
+
 func testAutomaticRegistrationAuthorizeResponse(t *testing.T, store func() Storage) {
 	t.Run("ShouldRespondOnceAfterALogin", func(t *testing.T) {
 		env := newFederationTestEnv(t, store())
@@ -636,7 +880,6 @@ func testAutomaticRegistrationAuthorizeResponse(t *testing.T, store func() Stora
 		_, err = env.authorize(t, form)
 		require.NoError(t, ErrorToDebugRFC6749Error(err))
 
-		// An integrator may send the browser back with the form of the request.
 		requester, err := env.authorize(t, first.GetRequestForm())
 		require.NoError(t, ErrorToDebugRFC6749Error(err))
 		assert.Empty(t, env.memory.ClientAssertionJTIs)
@@ -786,7 +1029,6 @@ func testAutomaticRegistrationAuthorizeResponse(t *testing.T, store func() Stora
 		})
 	})
 
-	// The store may forget the first record at the expiration.
 	t.Run("ShouldRefuseAnObjectWhichExpiresWhileItIsRecorded", func(t *testing.T) {
 		env := newFederationTestEnv(t, store())
 
@@ -903,7 +1145,6 @@ func testAutomaticRegistrationAuthorizeResponseState(t *testing.T, store func() 
 		}
 	})
 
-	// The request was made by a client of another kind, so it was not held to the profile.
 	t.Run("ShouldRefuseAClientWhichBecameAutomatic", func(t *testing.T) {
 		for _, object := range []bool{false, true} {
 			for _, value := range []string{"pushed", "proved", "4102444800 another"} {
@@ -978,7 +1219,6 @@ func testAutomaticRegistrationAuthorizeResponseState(t *testing.T, store func() 
 
 				known := maps.Clone(env.memory.ClientAssertionJTIs)
 
-				// Only a request which the authorization endpoint resolved is answered.
 				_, err = env.respond(t, pushed)
 				require.ErrorIs(t, err, ErrServerError)
 
@@ -1029,168 +1269,7 @@ func federationTestRebuild(t *testing.T, requester AuthorizeRequester, client Cl
 	return request
 }
 
-func TestAutomaticRegistrationRequestObjectStoreFailure(t *testing.T) {
-	testCases := []struct {
-		name       string
-		valid, set error
-		err        *RFC6749Error
-	}{
-		{"ShouldReportAFailureToCheck", errors.New("the store is gone"), nil, ErrServerError},
-		{"ShouldReportATemporaryFailureToCheck", ErrTemporarilyUnavailable, nil, ErrTemporarilyUnavailable},
-		{"ShouldReportAFailureToRecord", nil, errors.New("the store is gone"), ErrServerError},
-		{"ShouldReportATemporaryFailureToRecord", nil, ErrTemporarilyUnavailable, ErrTemporarilyUnavailable},
-		{"ShouldReportAnotherErrorToRecord", nil, ErrInvalidRequest, ErrServerError},
-		{"ShouldReportAnIdentifierWhichIsKnown", ErrJTIKnown, nil, ErrInvalidRequestObject},
-		{"ShouldReportAnIdentifierWhichBecameKnown", nil, ErrJTIKnown, ErrInvalidRequestObject},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			env := newFederationTestEnv(t, storage.NewMemoryStore())
-			env.provider.Store = &federationTestFaultyStore{MemoryStore: env.memory, valid: tc.valid, set: tc.set}
-
-			form := url.Values{"client_id": {federationTestEntity}, "request": {env.sign(t, nil, nil, nil, "")}}
-
-			requester, err := env.authorize(t, form)
-
-			if tc.valid != nil {
-				assert.Equal(t, tc.err.ErrorField, ErrorToRFC6749Error(err).ErrorField)
-			} else {
-				require.NoError(t, ErrorToDebugRFC6749Error(err))
-			}
-
-			_, err = env.respond(t, requester)
-			assert.Equal(t, tc.err.ErrorField, ErrorToRFC6749Error(err).ErrorField)
-			assert.Zero(t, env.issuance.issued.Load())
-
-			_, err = env.push(t, form)
-			assert.Equal(t, tc.err.ErrorField, ErrorToRFC6749Error(err).ErrorField)
-		})
-	}
-}
-
-func TestAutomaticRegistrationPushedAuthorizeRequest(t *testing.T) {
-	plain := func() url.Values {
-		return url.Values{
-			"client_id":     {federationTestEntity},
-			"scope":         {"openid"},
-			"response_type": {"code"},
-			"redirect_uri":  {federationTestCallback},
-			"state":         {federationTestState},
-		}
-	}
-
-	for name, store := range federationTestStores() {
-		t.Run(name, func(t *testing.T) {
-			for _, object := range []bool{false, true} {
-				env := newFederationTestEnv(t, store())
-				form := plain()
-
-				if object {
-					form = url.Values{"client_id": {federationTestEntity}, "request": {env.sign(t, nil, nil, nil, "")}}
-				}
-
-				pushed, err := env.push(t, form)
-				require.NoError(t, ErrorToDebugRFC6749Error(err))
-
-				uri := federationTestPAR + "abc"
-				session := &DefaultSession{}
-				session.SetExpiresAt(PushedAuthorizeRequestContext, time.Now().Add(time.Minute))
-				pushed.SetSession(session)
-
-				require.NoError(t, env.memory.CreatePARSession(t.Context(), uri, pushed))
-
-				requester, err := env.authorize(t, url.Values{"client_id": {federationTestEntity}, "request_uri": {uri}})
-				require.NoError(t, ErrorToDebugRFC6749Error(err))
-				assert.Equal(t, federationTestCallback, requester.GetRedirectURI().String())
-
-				_, err = env.authorize(t, url.Values{"client_id": {federationTestEntity}, "request_uri": {uri}})
-				require.ErrorIs(t, err, ErrInvalidRequestURI)
-			}
-		})
-	}
-
-	methods := []struct {
-		method string
-		proves bool
-	}{
-		{"private_key_jwt", true},
-		{"self_signed_tls_client_auth", true},
-		{"tls_client_auth", false},
-		{"client_secret_basic", false},
-		{"client_secret_post", false},
-		{"client_secret_jwt", false},
-		{"none", false},
-		{"", false},
-	}
-
-	for _, tc := range methods {
-		t.Run("ShouldHoldTheMethodToTheProofOfAKey/"+tc.method, func(t *testing.T) {
-			env := newFederationTestEnv(t, storage.NewMemoryStore())
-			env.authentication.method = tc.method
-
-			_, err := env.pushAuthenticated(t, plain())
-
-			if tc.proves {
-				require.NoError(t, ErrorToDebugRFC6749Error(err))
-			} else {
-				require.ErrorIs(t, err, ErrInvalidClient)
-			}
-
-			_, err = env.pushAuthenticated(t, url.Values{"client_id": {federationTestEntity}, "request": {env.sign(t, nil, nil, nil, "")}})
-
-			if tc.proves {
-				require.NoError(t, ErrorToDebugRFC6749Error(err))
-			} else {
-				require.ErrorIs(t, err, ErrInvalidClient)
-				assert.Empty(t, env.memory.ClientAssertionJTIs)
-			}
-		})
-	}
-
-	t.Run("ShouldHoldTheClientWhichIsUsedToTheProofOfAKey", func(t *testing.T) {
-		env := newFederationTestEnv(t, storage.NewMemoryStore())
-		env.authentication.client = &federationTestDocumentClient{DefaultRegisteredClient: env.client.DefaultRegisteredClient}
-
-		for _, method := range []string{"none", "client_secret_basic", "private_key_jwt", "self_signed_tls_client_auth"} {
-			env.authentication.method = method
-
-			_, err := env.push(t, plain())
-			require.ErrorIs(t, err, ErrInvalidClient, method)
-		}
-
-		// The Request Object proves possession of a key of the registration which is used.
-		requester, err := env.pushAuthenticated(t, url.Values{"client_id": {federationTestEntity}, "request": {env.sign(t, nil, nil, nil, "")}})
-		require.NoError(t, ErrorToDebugRFC6749Error(err))
-		assert.Same(t, env.client, requester.GetClient())
-	})
-
-	t.Run("ShouldRefuseAClientWhichIsNotAuthenticated", func(t *testing.T) {
-		env := newFederationTestEnv(t, storage.NewMemoryStore())
-		env.config.ClientAuthenticationStrategy = nil
-
-		_, err := env.push(t, plain())
-		require.ErrorIs(t, err, ErrInvalidClient)
-		assert.Empty(t, env.memory.ClientAssertionJTIs)
-	})
-}
-
-func TestPushedAuthorizeRequestOfAClientWhichChanges(t *testing.T) {
-	stores := federationTestStores()
-
-	stores["SerializingStore"] = func() Storage { return &federationTestSerializingStore{MemoryStore: storage.NewMemoryStore()} }
-
-	for name, store := range stores {
-		for _, disabled := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/RefetchDisabled=%t", name, disabled), func(t *testing.T) {
-				testPushedAuthorizeRequestOfAClientWhichChanges(t, store, disabled)
-			})
-		}
-	}
-}
-
 func testPushedAuthorizeRequestOfAClientWhichChanges(t *testing.T, store func() Storage, disabled bool) {
-	// The client of a memory store is the one which pushed the request, and it is used when it is not fetched again.
 	current := func(env *federationTestEnv) bool {
 		_, serializing := env.provider.Store.(*federationTestSerializingStore)
 
@@ -1208,7 +1287,6 @@ func testPushedAuthorizeRequestOfAClientWhichChanges(t *testing.T, store func() 
 
 		form.Set(federationTestParameter, value)
 
-		// The client authentication of the environment decides on a request with a credential.
 		form.Set("client_assertion_type", consts.ClientAssertionTypeJWTBearer)
 		form.Set("client_assertion", "a")
 
@@ -1308,114 +1386,9 @@ func testPushedAuthorizeRequestOfAClientWhichChanges(t *testing.T, store func() 
 	}
 }
 
-// federationUnchangedResult is the outcome of a request in the notation of TestRequestObjectOfOtherClients.
 type federationUnchangedResult struct {
 	Error, Redirect, State, Mode, Scope, Nonce string
 }
-
-// The expected values are those of the commit before the profile was added.
-func TestRequestObjectOfOtherClients(t *testing.T) {
-	const signed, unsigned = "ES256", "none"
-
-	accepted := federationUnchangedResult{Redirect: federationTestCallback, State: federationTestState, Mode: "query", Scope: "openid"}
-	refused := func(name string) federationUnchangedResult { return federationUnchangedResult{Error: name} }
-
-	outer := url.Values{"scope": {"openid"}, "response_type": {"code"}, "redirect_uri": {federationTestCallback}, "state": {federationTestState}}
-
-	testCases := []struct {
-		name      string
-		claims    map[string]any
-		alg       jose.SignatureAlgorithm
-		outer     url.Values
-		without   bool
-		again     bool
-		authorize federationUnchangedResult
-		push      federationUnchangedResult
-	}{
-		{name: "ShouldAcceptWithoutAnObject", without: true, outer: outer, authorize: accepted, push: accepted},
-		{name: "ShouldAcceptTheObject", authorize: accepted, push: accepted},
-		{name: "ShouldAcceptASubject", claims: map[string]any{"sub": "a"}, authorize: accepted, push: accepted},
-		{name: "ShouldAcceptWithoutAnIdentifier", claims: map[string]any{"jti": nil}, authorize: accepted, push: accepted},
-		{name: "ShouldAcceptWithoutAnExpiration", claims: map[string]any{"exp": nil}, authorize: accepted, push: accepted},
-		{name: "ShouldAcceptALateExpiration", claims: map[string]any{"exp": 1 << 40}, authorize: accepted, push: accepted},
-		{name: "ShouldAcceptWithoutAnIssuer", claims: map[string]any{"iss": nil}, authorize: accepted, push: accepted},
-		{name: "ShouldAcceptWithoutAnAudience", claims: map[string]any{"aud": nil}, authorize: accepted, push: accepted},
-		{name: "ShouldAcceptTheAudienceWithAnother", claims: map[string]any{"aud": []string{federationTestIssuer, "a"}}, authorize: accepted, push: accepted},
-		{name: "ShouldAcceptTheObjectTwice", again: true, authorize: accepted, push: accepted},
-		{name: "ShouldMergeTheParametersOutside", claims: map[string]any{"scope": nil, "state": nil}, outer: outer, authorize: accepted, push: federationUnchangedResult{Redirect: federationTestCallback, Mode: "query"}},
-		{name: "ShouldMergeANonceOutside", outer: url.Values{"scope": {"openid"}, "response_type": {"code"}, "nonce": {"a-nonce-of-some-length"}}, authorize: federationUnchangedResult{Redirect: federationTestCallback, State: federationTestState, Mode: "query", Scope: "openid", Nonce: "a-nonce-of-some-length"}, push: accepted},
-		{name: "ShouldRefuseAnotherIssuer", claims: map[string]any{"iss": "a"}, authorize: refused("invalid_request_object"), push: refused("invalid_request_object")},
-		{name: "ShouldRefuseAnotherAudience", claims: map[string]any{"aud": "a"}, authorize: refused("invalid_request_object"), push: refused("invalid_request_object")},
-		{name: "ShouldRefuseAnExpiredObject", claims: map[string]any{"exp": 1}, authorize: refused("invalid_request_object"), push: refused("invalid_request_object")},
-		{name: "ShouldRefuseAnObjectWithoutASignature", alg: unsigned, outer: outer, authorize: federationUnchangedResult{Error: "invalid_request_object", State: federationTestState}, push: federationUnchangedResult{Error: "invalid_request_object", State: federationTestState}},
-		{name: "ShouldRefuseAHostileRedirectURI", claims: map[string]any{"redirect_uri": federationTestHostile}, authorize: federationUnchangedResult{Error: "invalid_request", State: federationTestState}, push: federationUnchangedResult{Error: "invalid_request", State: federationTestState}},
-		{name: "ShouldRedirectAnInvalidScope", claims: map[string]any{"scope": "openid other"}, authorize: federationUnchangedResult{Error: "invalid_scope", Redirect: federationTestCallback, State: federationTestState}, push: federationUnchangedResult{Error: "invalid_scope", Redirect: federationTestCallback, State: federationTestState}},
-	}
-
-	for _, kind := range []string{"Ordinary", "OrdinaryWithAURL", "ClientIDMetadataDocument", "Explicit", "FederationDisabled"} {
-		t.Run(kind, func(t *testing.T) {
-			for _, tc := range testCases {
-				t.Run(tc.name, func(t *testing.T) {
-					env := newFederationTestEnv(t, storage.NewMemoryStore())
-					id := env.become(t, kind)
-
-					form := maps.Clone(tc.outer)
-					if form == nil {
-						form = url.Values{}
-					}
-
-					form.Set("client_id", id)
-
-					if !tc.without {
-						claims := map[string]any{"iss": id, "client_id": id}
-
-						maps.Copy(claims, tc.claims)
-
-						alg := jose.SignatureAlgorithm(signed)
-						if tc.alg != "" {
-							alg = tc.alg
-						}
-
-						form.Set("request", env.sign(t, claims, map[string]any{"trust_chain": []string{"a"}}, nil, alg))
-					}
-
-					requester, err := env.authorize(t, form)
-					assert.Equal(t, tc.authorize, federationUnchanged(requester, err))
-
-					requester, err = env.push(t, form)
-					assert.Equal(t, tc.push, federationUnchanged(requester, err))
-
-					if tc.again {
-						requester, err = env.authorize(t, form)
-						assert.Equal(t, tc.authorize, federationUnchanged(requester, err))
-					}
-
-					assert.Empty(t, env.memory.ClientAssertionJTIs)
-
-					if tc.authorize.Error != "" {
-						return
-					}
-
-					for range 2 {
-						requester, err = env.authorize(t, form)
-						require.NoError(t, ErrorToDebugRFC6749Error(err))
-						assert.NotContains(t, requester.GetRequestForm(), federationTestParameter)
-
-						for range 2 {
-							responder, err := env.respond(t, requester)
-							require.NoError(t, ErrorToDebugRFC6749Error(err))
-							assert.Equal(t, "a", responder.GetCode())
-						}
-					}
-
-					assert.Empty(t, env.memory.ClientAssertionJTIs)
-				})
-			}
-		})
-	}
-}
-
-const federationTestJTI = "a-jti"
 
 type federationTestEnv struct {
 	config         *Config
@@ -1428,8 +1401,6 @@ type federationTestEnv struct {
 	decryption     *rsa.PrivateKey
 	issuance       *federationTestIssuance
 }
-
-var federationTestDecryptionKey = sync.OnceValue(gen.MustRSAKey)
 
 func newFederationTestEnv(t *testing.T, store Storage) (env *federationTestEnv) {
 	t.Helper()
@@ -1489,7 +1460,6 @@ func newFederationTestEnv(t *testing.T, store Storage) (env *federationTestEnv) 
 	return env
 }
 
-// become replaces the automatic registration with a client of another kind and returns its identifier.
 func (e *federationTestEnv) become(t *testing.T, kind string) (id string) {
 	t.Helper()
 
@@ -1628,8 +1598,6 @@ func (e *federationTestEnv) push(t *testing.T, form url.Values) (requester Autho
 	return e.provider.NewPushedAuthorizeRequest(t.Context(), federationTestRequest(http.MethodPost, form))
 }
 
-// pushAuthenticated sends the request with a client credential, which the client authentication of the environment
-// decides on.
 func (e *federationTestEnv) pushAuthenticated(t *testing.T, form url.Values) (requester AuthorizeRequester, err error) {
 	t.Helper()
 
@@ -1646,7 +1614,6 @@ func (e *federationTestEnv) respond(t *testing.T, requester AuthorizeRequester) 
 	return e.provider.NewAuthorizeResponse(t.Context(), requester, &DefaultSession{})
 }
 
-// replace makes client the current registration.
 func (e *federationTestEnv) replace(client Client) {
 	delete(e.memory.Clients, client.GetID())
 
@@ -1819,7 +1786,6 @@ type federationTestWrapper struct {
 	AuthorizeRequester
 }
 
-// federationTestSerializingStore stores a pushed request as JSON and looks its client up when it is loaded.
 type federationTestSerializingStore struct {
 	*storage.MemoryStore
 

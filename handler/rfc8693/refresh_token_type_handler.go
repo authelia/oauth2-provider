@@ -78,7 +78,9 @@ type RefreshTokenTypeHandler struct {
 	TokenRevocationStorage hoauth2.TokenRevocationStorage
 }
 
-// HandleTokenEndpointRequest implements https://www.rfc-editor.org/rfc/rfc8693#section-2.1
+// HandleTokenEndpointRequest implements RFC 8693 Section 2.1.
+//
+// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.1
 func (c *RefreshTokenTypeHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -146,7 +148,9 @@ func (c *RefreshTokenTypeHandler) HandleTokenEndpointRequest(ctx context.Context
 	return nil
 }
 
-// PopulateTokenEndpointResponse implements https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
+// PopulateTokenEndpointResponse implements RFC 8693 Section 2.2.1.
+//
+// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
 func (c *RefreshTokenTypeHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)

@@ -28,7 +28,6 @@ import (
 //
 // See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#ThirdPartyContent
 // See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#Security
-//
 // See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#RPLogout
 // See: https://openid.net/specs/openid-connect-frontchannel-1_0.html#OPLogout
 func (f *Fosite) BuildFrontChannelLogout(ctx context.Context, requester FrontChannelLogoutRequester) (results []FrontChannelLogoutResult) {

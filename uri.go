@@ -373,7 +373,8 @@ func (BestPracticeURIComparisonStrategy) UseSimpleStringComparison() bool {
 // path and query on that origin, so an open redirector or attacker-controlled page anywhere on it can receive the
 // authorization response. Use it only for clients that cannot register exact redirect URIs.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1 and https://www.rfc-editor.org/rfc/rfc9700#section-4.1.3
+// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1
+// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.1.3
 type OriginURIComparisonStrategy struct{}
 
 // Compare returns true if the requested URI matches the registered URI. When the registered URI is an Origin URI only

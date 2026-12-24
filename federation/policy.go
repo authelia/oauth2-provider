@@ -151,9 +151,7 @@ func ApplyMetadataPolicy(metadata Metadata, policy MetadataPolicy, opts *Options
 	}
 
 	if resolved, err = copyMetadata(metadata); err != nil {
-		var e *parameterError
-
-		if errors.As(err, &e) {
+		if e, ok := errors.AsType[*parameterError](err); ok {
 			return nil, ErrInvalidMetadata.WithDescription("The metadata parameter %s of the Entity Type %s is null or is not a JSON value.", quoteName(e.parameter), quoteName(e.entityType)).WithCause(e.cause)
 		}
 
@@ -551,9 +549,7 @@ func operatorFailure(cause error, operator, entityType, parameter, reason string
 }
 
 func combinationFailure(cause error, entityType, parameter string) (err error) {
-	var e *operatorError
-
-	if errors.As(cause, &e) {
+	if e, ok := errors.AsType[*operatorError](cause); ok {
 		return operatorFailure(cause, e.operator, entityType, parameter, reasonNotValid)
 	}
 

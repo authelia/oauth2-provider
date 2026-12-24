@@ -41,7 +41,9 @@ type TokenExchangeGrantHandler struct {
 	ResourceStrategy oauth2.ResourceStrategy
 }
 
-// HandleTokenEndpointRequest implements https://www.rfc-editor.org/rfc/rfc8693#section-2.1
+// HandleTokenEndpointRequest implements RFC 8693 Section 2.1.
+//
+// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.1
 //
 //nolint:gocyclo
 func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
@@ -58,6 +60,7 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 		}
 
 		// A request without client authentication is 'invalid_client'.
+		//
 		// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.1
 		// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
 		return errors.WithStack(oauth2.ErrInvalidClient.WithHint("The OAuth 2.0 Client is marked as public and is thus not allowed to use authorization grant 'urn:ietf:params:oauth:grant-type:token-exchange'."))
@@ -318,7 +321,7 @@ func resourceStrategy(ctx context.Context, config oauth2.RFC8693ConfigProvider, 
 	return oauth2.DefaultAudienceStrategy
 }
 
-// PopulateTokenEndpointResponse implements https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1.
+// PopulateTokenEndpointResponse implements RFC 8693 Section 2.2.1.
 //
 // When the token exchange request includes an 'actor_token' (delegation), this handler is responsible for setting the
 // 'act' claim on the issued token's session per RFC 8693 Section 4.1. Pure impersonation (no actor_token) leaves the
@@ -334,7 +337,8 @@ func resourceStrategy(ctx context.Context, config oauth2.RFC8693ConfigProvider, 
 // An 'actor_token' with neither a 'sub' nor a 'client_id' claim does not identify the actor, and is rejected with
 // 'invalid_request' per RFC 8693 Section 2.2.2.
 //
-// See https://datatracker.ietf.org/doc/html/rfc8693#section-4.1.
+// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-4.1
 func (c *TokenExchangeGrantHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -490,7 +494,7 @@ func validatesJTI(tokenType oauth2.RFC8693TokenType) bool {
 	}
 }
 
-// buildActClaim derives the RFC 8693 §4.1 'act' claim for the issued token from the actor_token's 'sub' and
+// buildActClaim derives the RFC 8693 Section 4.1 'act' claim for the issued token from the actor_token's 'sub' and
 // 'client_id' claims, nesting any 'act' claim the subject_token already carried. It returns nil when no actor_token
 // was supplied (impersonation), and an error when the actor_token has neither claim. The input maps are not mutated.
 func buildActClaim(session Session) (map[string]any, error) {
@@ -1263,8 +1267,8 @@ func carryIDTokenSubject(session any, claims map[string]any) {
 // derived from it convey with requested. OpenID Connect Core 1.0 Section 12.2 requires the 'auth_time' claim of a
 // refreshed ID Token to be the original one.
 //
-// See: https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse and
-// https://datatracker.ietf.org/doc/html/rfc9068#section-2.2.1
+// See: https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse
+// See: https://datatracker.ietf.org/doc/html/rfc9068#section-2.2.1
 func carryAuthenticationContext(session any, login *jwt.IDTokenClaims, requested []string) {
 	if target, ok := session.(oauth2.AuthenticationContextSession); ok {
 		target.SetRequestedAuthenticationContextClaims(requested)

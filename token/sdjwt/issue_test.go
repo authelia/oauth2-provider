@@ -241,18 +241,29 @@ func TestIssueMergedPointers(t *testing.T) {
 func TestIssueRandomFailure(t *testing.T) {
 	keys := newTestKeys(t)
 
-	for _, limit := range []int{0, saltBytes, saltBytes + decoyBytes} {
-		actual, err := Issue(t.Context(), &IssueOptions{
-			Claims:      map[string]any{"a": 1, "b": []any{1, 2}},
-			Disclosable: []claimspath.Pointer{{claimspath.Key("b"), claimspath.Index(0)}},
-			Decoys:      DecoyPolicy{Min: 2, Max: 3},
-			Key:         keys.issuer,
-			Algorithm:   jose.ES256,
-			Rand:        &testLimitedReader{remaining: limit},
-		})
+	testCases := []struct {
+		name  string
+		limit int
+	}{
+		{"ShouldFailOnTheFirstSalt", 0},
+		{"ShouldFailAfterTheFirstSalt", saltBytes},
+		{"ShouldFailAfterTheFirstDecoy", saltBytes + decoyBytes},
+	}
 
-		assert.ErrorContains(t, err, "random")
-		assert.Nil(t, actual)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, err := Issue(t.Context(), &IssueOptions{
+				Claims:      map[string]any{"a": 1, "b": []any{1, 2}},
+				Disclosable: []claimspath.Pointer{{claimspath.Key("b"), claimspath.Index(0)}},
+				Decoys:      DecoyPolicy{Min: 2, Max: 3},
+				Key:         keys.issuer,
+				Algorithm:   jose.ES256,
+				Rand:        &testLimitedReader{remaining: tc.limit},
+			})
+
+			assert.ErrorContains(t, err, "random")
+			assert.Nil(t, actual)
+		})
 	}
 }
 

@@ -31,7 +31,6 @@ type RFC8628DeviceAuthorizationMetadata struct {
 // metadata.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8705#section-3.3
-//
 // See: https://datatracker.ietf.org/doc/html/rfc8705#section-5
 type RFC8705MutualTLSMetadata struct {
 	TLSClientCertificateBoundAccessTokens bool                             `json:"tls_client_certificate_bound_access_tokens,omitempty"`

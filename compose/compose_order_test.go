@@ -118,24 +118,31 @@ func TestValidateHandlerOrderOpenIDConnect(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Run("ShouldPassInTheDocumentedOrder", func(t *testing.T) {
-				assert.NoError(t, ValidateHandlerOrder(&oauth2.Config{TokenEndpointHandlers: oauth2.TokenEndpointHandlers{tc.grant, tc.oidc}}))
-			})
+			orders := []struct {
+				name     string
+				handlers oauth2.TokenEndpointHandlers
+				valid    bool
+			}{
+				{"ShouldPassInTheDocumentedOrder", oauth2.TokenEndpointHandlers{tc.grant, tc.oidc}, true},
+				{"ShouldPassWithTheOpenIDConnectHandlerAlone", oauth2.TokenEndpointHandlers{tc.oidc}, true},
+				{"ShouldPassWithTheGrantHandlerAlone", oauth2.TokenEndpointHandlers{tc.grant}, true},
+				{"ShouldFailWhenTheOpenIDConnectHandlerIsRegisteredFirst", oauth2.TokenEndpointHandlers{tc.oidc, tc.grant}, false},
+			}
 
-			t.Run("ShouldPassWithTheOpenIDConnectHandlerAlone", func(t *testing.T) {
-				assert.NoError(t, ValidateHandlerOrder(&oauth2.Config{TokenEndpointHandlers: oauth2.TokenEndpointHandlers{tc.oidc}}))
-			})
+			for _, order := range orders {
+				t.Run(order.name, func(t *testing.T) {
+					err := ValidateHandlerOrder(&oauth2.Config{TokenEndpointHandlers: order.handlers})
 
-			t.Run("ShouldPassWithTheGrantHandlerAlone", func(t *testing.T) {
-				assert.NoError(t, ValidateHandlerOrder(&oauth2.Config{TokenEndpointHandlers: oauth2.TokenEndpointHandlers{tc.grant}}))
-			})
+					if order.valid {
+						assert.NoError(t, err)
 
-			t.Run("ShouldFailWhenTheOpenIDConnectHandlerIsRegisteredFirst", func(t *testing.T) {
-				err := ValidateHandlerOrder(&oauth2.Config{TokenEndpointHandlers: oauth2.TokenEndpointHandlers{tc.oidc, tc.grant}})
+						return
+					}
 
-				require.ErrorIs(t, err, ErrHandlerOrder)
-				assert.Contains(t, err.Error(), tc.kind)
-			})
+					require.ErrorIs(t, err, ErrHandlerOrder)
+					assert.Contains(t, err.Error(), tc.kind)
+				})
+			}
 		})
 	}
 }

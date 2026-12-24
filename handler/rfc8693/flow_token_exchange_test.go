@@ -24,14 +24,26 @@ import (
 )
 
 func TestIsIssuable(t *testing.T) {
-	assert.False(t, IsIssuable(nil))
-	assert.False(t, IsIssuable(&SelfSignedTokenType{}))
-	assert.False(t, IsIssuable(&UnsignedJSONTokenType{}))
-	assert.False(t, IsIssuable(&JWTType{}))
-	assert.False(t, IsIssuable((*JWTType)(nil)))
-	assert.True(t, IsIssuable(&JWTType{Issue: &JWTIssueConfig{}}))
-	assert.False(t, IsIssuable((*DefaultTokenType)(nil)))
-	assert.True(t, IsIssuable(&DefaultTokenType{}))
+	testCases := []struct {
+		name     string
+		have     oauth2.RFC8693TokenType
+		expected bool
+	}{
+		{"ShouldRefuseNil", nil, false},
+		{"ShouldRefuseSelfSigned", &SelfSignedTokenType{}, false},
+		{"ShouldRefuseUnsignedJSON", &UnsignedJSONTokenType{}, false},
+		{"ShouldRefuseJWTWithoutIssue", &JWTType{}, false},
+		{"ShouldRefuseTypedNilJWT", (*JWTType)(nil), false},
+		{"ShouldAcceptJWTWithIssue", &JWTType{Issue: &JWTIssueConfig{}}, true},
+		{"ShouldRefuseTypedNilDefault", (*DefaultTokenType)(nil), false},
+		{"ShouldAcceptDefault", &DefaultTokenType{}, true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, IsIssuable(tc.have))
+		})
+	}
 }
 
 func TestTokenExchangeGrantHandlerGrantTypesSupported(t *testing.T) {
@@ -71,78 +83,59 @@ func TestHandleTokenEndpointRequest_TokenTypeRegistration(t *testing.T) {
 	handler := newTokenExchangeHandler()
 	client := newConfidentialClient()
 
-	t.Run("ShouldFailWhenSubjectTokenTypeUnknown", func(t *testing.T) {
-		req := baseRequest(t, client, url.Values{
-			consts.FormParameterSubjectTokenType: {"urn:example:unknown"},
+	testCases := []struct {
+		name     string
+		form     url.Values
+		expected error
+	}{
+		{"ShouldFailWhenSubjectTokenTypeUnknown", url.Values{consts.FormParameterSubjectTokenType: {"urn:example:unknown"}}, oauth2.ErrInvalidRequest},
+		{"ShouldFailWhenRequestedTokenTypeUnknown", url.Values{consts.FormParameterRequestedTokenType: {"urn:example:unknown"}}, oauth2.ErrInvalidRequest},
+		{"ShouldDefaultRequestedTokenTypeFromConfig", url.Values{}, nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.HandleTokenEndpointRequest(t.Context(), baseRequest(t, client, tc.form))
+
+			if tc.expected == nil {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, tc.expected)
 		})
-
-		err := handler.HandleTokenEndpointRequest(t.Context(), req)
-		require.Error(t, err)
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	})
-
-	t.Run("ShouldFailWhenRequestedTokenTypeUnknown", func(t *testing.T) {
-		req := baseRequest(t, client, url.Values{
-			consts.FormParameterRequestedTokenType: {"urn:example:unknown"},
-		})
-
-		err := handler.HandleTokenEndpointRequest(t.Context(), req)
-		require.Error(t, err)
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	})
-
-	t.Run("ShouldDefaultRequestedTokenTypeFromConfig", func(t *testing.T) {
-		req := baseRequest(t, client, url.Values{})
-
-		err := handler.HandleTokenEndpointRequest(t.Context(), req)
-		require.NoError(t, err)
-	})
+	}
 }
 
 func TestHandleTokenEndpointRequest_ActorTokenPair(t *testing.T) {
 	handler := newTokenExchangeHandler()
 	client := newConfidentialClient()
 
-	t.Run("ShouldFailWhenActorTokenWithoutType", func(t *testing.T) {
-		req := baseRequest(t, client, url.Values{
-			consts.FormParameterActorToken: {"actor-token"},
+	testCases := []struct {
+		name     string
+		form     url.Values
+		expected error
+	}{
+		{"ShouldFailWhenActorTokenWithoutType", url.Values{consts.FormParameterActorToken: {"actor-token"}}, oauth2.ErrInvalidRequest},
+		{"ShouldFailWhenActorTokenTypeWithoutActorToken", url.Values{consts.FormParameterActorTokenType: {consts.TokenTypeRFC8693AccessToken}}, oauth2.ErrInvalidRequest},
+		{"ShouldFailWhenActorTokenTypeUnknown", url.Values{consts.FormParameterActorToken: {"actor-token"}, consts.FormParameterActorTokenType: {"urn:example:unknown"}}, oauth2.ErrInvalidRequest},
+		{"ShouldPassWithBothActorTokenAndType", url.Values{consts.FormParameterActorToken: {"actor-token"}, consts.FormParameterActorTokenType: {consts.TokenTypeRFC8693AccessToken}}, nil},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := handler.HandleTokenEndpointRequest(t.Context(), baseRequest(t, client, tc.form))
+
+			if tc.expected == nil {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, tc.expected)
 		})
-
-		err := handler.HandleTokenEndpointRequest(t.Context(), req)
-		require.Error(t, err)
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	})
-
-	t.Run("ShouldFailWhenActorTokenTypeWithoutActorToken", func(t *testing.T) {
-		req := baseRequest(t, client, url.Values{
-			consts.FormParameterActorTokenType: {consts.TokenTypeRFC8693AccessToken},
-		})
-
-		err := handler.HandleTokenEndpointRequest(t.Context(), req)
-		require.Error(t, err)
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	})
-
-	t.Run("ShouldFailWhenActorTokenTypeUnknown", func(t *testing.T) {
-		req := baseRequest(t, client, url.Values{
-			consts.FormParameterActorToken:     {"actor-token"},
-			consts.FormParameterActorTokenType: {"urn:example:unknown"},
-		})
-
-		err := handler.HandleTokenEndpointRequest(t.Context(), req)
-		require.Error(t, err)
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-	})
-
-	t.Run("ShouldPassWithBothActorTokenAndType", func(t *testing.T) {
-		req := baseRequest(t, client, url.Values{
-			consts.FormParameterActorToken:     {"actor-token"},
-			consts.FormParameterActorTokenType: {consts.TokenTypeRFC8693AccessToken},
-		})
-
-		err := handler.HandleTokenEndpointRequest(t.Context(), req)
-		require.NoError(t, err)
-	})
+	}
 }
 
 func TestHandleTokenEndpointRequest_ClientTokenTypeRestrictions(t *testing.T) {
@@ -412,39 +405,31 @@ func TestHandleTokenEndpointRequest_PerClientIssuerEndToEnd(t *testing.T) {
 }
 
 func TestValidateIssuer(t *testing.T) {
-	t.Run("ShouldMatchAgainstPerClientAllowList", func(t *testing.T) {
-		matched, ok := ValidateIssuer("https://b.example.com", "https://other.example.com",
-			[]string{"https://a.example.com", "https://b.example.com"})
-		require.True(t, ok)
-		assert.Equal(t, "https://b.example.com", matched)
-	})
+	testCases := []struct {
+		name     string
+		issuer   string
+		fallback string
+		allowed  []string
+		expected bool
+	}{
+		{"ShouldMatchAgainstPerClientAllowList", "https://b.example.com", "https://other.example.com", []string{"https://a.example.com", "https://b.example.com"}, true},
+		{"ShouldRejectIssuerNotInAllowList", "https://c.example.com", "https://c.example.com", []string{"https://a.example.com", "https://b.example.com"}, false},
+		{"ShouldFallBackToTokenTypeIssuerWhenAllowListEmpty", "https://idp.example.com", "https://idp.example.com", nil, true},
+		{"ShouldRejectFallbackMismatch", "https://idp.example.com", "https://other.example.com", nil, false},
+		{"ShouldRejectWhenNoIssuerConfigured", "https://anything.example.com", "", nil, false},
+		{"ShouldRejectAnEmptyIssuerWhenNoIssuerConfigured", "", "", nil, false},
+	}
 
-	t.Run("ShouldRejectIssuerNotInAllowList", func(t *testing.T) {
-		_, ok := ValidateIssuer("https://c.example.com", "https://c.example.com",
-			[]string{"https://a.example.com", "https://b.example.com"})
-		assert.False(t, ok)
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			matched, ok := ValidateIssuer(tc.issuer, tc.fallback, tc.allowed)
+			require.Equal(t, tc.expected, ok)
 
-	t.Run("ShouldFallBackToTokenTypeIssuerWhenAllowListEmpty", func(t *testing.T) {
-		matched, ok := ValidateIssuer("https://idp.example.com", "https://idp.example.com", nil)
-		require.True(t, ok)
-		assert.Equal(t, "https://idp.example.com", matched)
-	})
-
-	t.Run("ShouldRejectFallbackMismatch", func(t *testing.T) {
-		_, ok := ValidateIssuer("https://idp.example.com", "https://other.example.com", nil)
-		assert.False(t, ok)
-	})
-
-	t.Run("ShouldRejectWhenNoIssuerConfigured", func(t *testing.T) {
-		_, ok := ValidateIssuer("https://anything.example.com", "", nil)
-		assert.False(t, ok)
-	})
-
-	t.Run("ShouldRejectAnEmptyIssuerWhenNoIssuerConfigured", func(t *testing.T) {
-		_, ok := ValidateIssuer("", "", nil)
-		assert.False(t, ok)
-	})
+			if tc.expected {
+				assert.Equal(t, tc.issuer, matched)
+			}
+		})
+	}
 }
 
 func TestHandleTokenEndpointRequest_StrategyFallback(t *testing.T) {

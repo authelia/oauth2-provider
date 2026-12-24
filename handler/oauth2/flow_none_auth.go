@@ -14,7 +14,9 @@ import (
 )
 
 // NoneResponseTypeHandler is a response handler for when the None response type is requested
-// as defined in https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#none
+// as defined in OAuth 2.0 Multiple Response Type Encoding Practices.
+//
+// See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#none
 type NoneResponseTypeHandler struct {
 	Config interface {
 		oauth2.ScopeStrategyProvider

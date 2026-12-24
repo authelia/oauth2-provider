@@ -813,9 +813,8 @@ func errNoAnswer(cause error) (err error) {
 }
 
 func mayBeRegistered(err error) (marked error) {
-	var e *federation.Error
-
-	if !errors.As(err, &e) {
+	e, ok := errors.AsType[*federation.Error](err)
+	if !ok {
 		return fmt.Errorf("%w: %w", ErrMayBeRegistered, err)
 	}
 

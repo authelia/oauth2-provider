@@ -136,31 +136,28 @@ func TestHandler_BindAccessRequest(t *testing.T) {
 		assert.Empty(t, session.GetDPoPPublicKeyJWK())
 	})
 
-	t.Run("ShouldIgnoreWhenDisabled", func(t *testing.T) {
-		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: false, DPoPEnabled: true}}
+	testCases := []struct {
+		name   string
+		config *oauth2.Config
+	}{
+		{"ShouldIgnoreWhenDisabled", &oauth2.Config{OIDCKeyBindingEnabled: false, DPoPEnabled: true}},
+		{"ShouldIgnoreWhenDPoPDisabled", &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: false}},
+	}
 
-		session := newBoundSession()
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := &Handler{Config: tc.config}
 
-		request := newCodeRequest(session)
+			session := newBoundSession()
 
-		proof := proofWith(t, "kb4", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
+			request := newCodeRequest(session)
 
-		require.NoError(t, handler.BindAccessRequest(ctxWithPublishedProof(t, proof), request))
-		assert.Empty(t, session.GetDPoPPublicKeyJWK())
-	})
+			proof := proofWith(t, "kb4", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
 
-	t.Run("ShouldIgnoreWhenDPoPDisabled", func(t *testing.T) {
-		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: false}}
-
-		session := newBoundSession()
-
-		request := newCodeRequest(session)
-
-		proof := proofWith(t, "kb4a", map[string]any{jwt.ClaimDPoPCodeHash: CodeHash(code)})
-
-		require.NoError(t, handler.BindAccessRequest(ctxWithPublishedProof(t, proof), request))
-		assert.Empty(t, session.GetDPoPPublicKeyJWK())
-	})
+			require.NoError(t, handler.BindAccessRequest(ctxWithPublishedProof(t, proof), request))
+			assert.Empty(t, session.GetDPoPPublicKeyJWK())
+		})
+	}
 
 	t.Run("ShouldRejectSessionWithoutKeyBindingSupport", func(t *testing.T) {
 		handler := &Handler{Config: &oauth2.Config{OIDCKeyBindingEnabled: true, DPoPEnabled: true}}

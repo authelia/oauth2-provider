@@ -98,28 +98,39 @@ func TestOpenID4VCIPreAuthorizedCodeFactory(t *testing.T) {
 func TestComposeOrderOpenID4VCI(t *testing.T) {
 	handler, explicit := &openid4vci.AuthorizeHandler{}, &hoauth2.AuthorizeExplicitGrantHandler{}
 
-	assert.NoError(t, ValidateHandlerOrder(&oauth2.Config{AuthorizeEndpointHandlers: oauth2.AuthorizeEndpointHandlers{handler, explicit}}))
-	assert.NoError(t, ValidateHandlerOrder(&oauth2.Config{AuthorizeEndpointHandlers: oauth2.AuthorizeEndpointHandlers{handler}}))
+	testCases := []struct {
+		name     string
+		handlers oauth2.AuthorizeEndpointHandlers
+		err      string
+	}{
+		{"ShouldPassBeforeTheExplicitHandler", oauth2.AuthorizeEndpointHandlers{handler, explicit}, ""},
+		{"ShouldPassAlone", oauth2.AuthorizeEndpointHandlers{handler}, ""},
+		{"ShouldFailAfterTheExplicitHandler", oauth2.AuthorizeEndpointHandlers{explicit, handler}, "oauth2: handlers are registered in an order which does not work: the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the hoauth2.AuthorizeExplicitGrantHandler persists"},
+		{"ShouldFailAfterTheImplicitHandler", oauth2.AuthorizeEndpointHandlers{&hoauth2.AuthorizeImplicitGrantTypeHandler{}, handler}, "oauth2: handlers are registered in an order which does not work: the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the hoauth2.AuthorizeImplicitGrantTypeHandler (OAuth2AuthorizeImplicitFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the hoauth2.AuthorizeImplicitGrantTypeHandler issues an access token for"},
+		{"ShouldFailAfterTheHybridHandler", oauth2.AuthorizeEndpointHandlers{&openid.OpenIDConnectHybridHandler{}, handler}, "oauth2: handlers are registered in an order which does not work: the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the openid.OpenIDConnectHybridHandler (OpenIDConnectHybridFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the openid.OpenIDConnectHybridHandler persists"},
+	}
 
-	err := ValidateHandlerOrder(&oauth2.Config{AuthorizeEndpointHandlers: oauth2.AuthorizeEndpointHandlers{explicit, handler}})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateHandlerOrder(&oauth2.Config{AuthorizeEndpointHandlers: tc.handlers})
 
-	require.ErrorIs(t, err, ErrHandlerOrder)
-	assert.EqualError(t, err, "oauth2: handlers are registered in an order which does not work: the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the hoauth2.AuthorizeExplicitGrantHandler persists")
+			if tc.err == "" {
+				assert.NoError(t, err)
 
-	err = ValidateHandlerOrder(&oauth2.Config{AuthorizeEndpointHandlers: oauth2.AuthorizeEndpointHandlers{&hoauth2.AuthorizeImplicitGrantTypeHandler{}, handler}})
+				return
+			}
 
-	require.ErrorIs(t, err, ErrHandlerOrder)
-	assert.EqualError(t, err, "oauth2: handlers are registered in an order which does not work: the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the hoauth2.AuthorizeImplicitGrantTypeHandler (OAuth2AuthorizeImplicitFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the hoauth2.AuthorizeImplicitGrantTypeHandler issues an access token for")
+			require.ErrorIs(t, err, ErrHandlerOrder)
+			assert.EqualError(t, err, tc.err)
+		})
+	}
 
-	err = ValidateHandlerOrder(&oauth2.Config{AuthorizeEndpointHandlers: oauth2.AuthorizeEndpointHandlers{&openid.OpenIDConnectHybridHandler{}, handler}})
+	t.Run("ShouldPanicWhenComposedInTheWrongOrder", func(t *testing.T) {
+		config := newOpenID4VCIConfig()
 
-	require.ErrorIs(t, err, ErrHandlerOrder)
-	assert.EqualError(t, err, "oauth2: handlers are registered in an order which does not work: the openid4vci.AuthorizeHandler (OpenID4VCIFactory) must be registered before the openid.OpenIDConnectHybridHandler (OpenIDConnectHybridFactory) in the authorize endpoint handlers, as it grants the Credential Issuer audience and authorization details on the request the openid.OpenIDConnectHybridHandler persists")
-
-	config := newOpenID4VCIConfig()
-
-	assert.Panics(t, func() {
-		_ = Compose(config, storage.NewMemoryStore(), newTestCommonStrategy(config), OAuth2AuthorizeExplicitFactory, OpenID4VCIFactory)
+		assert.Panics(t, func() {
+			_ = Compose(config, storage.NewMemoryStore(), newTestCommonStrategy(config), OAuth2AuthorizeExplicitFactory, OpenID4VCIFactory)
+		})
 	})
 }
 

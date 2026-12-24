@@ -156,8 +156,6 @@ func (s GeneratedClientSecret) LogValue() (value slog.Value) {
 // A request needs no authentication, and the limits of the Config of the Resolver count the resolutions of a domain and
 // not the requests of a sender, so a limit of the rate of the requests of one sender belongs in front of the endpoint.
 //
-// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-//
 // A request is an Entity Configuration for this authorization server, alone or as the first statement of a Trust Chain.
 // The client has the metadata of that Entity Configuration, after the policies of the superiors and the restrictions of
 // the Config of the Resolver, and has the Entity Identifier as its client identifier.
@@ -176,8 +174,6 @@ func (s GeneratedClientSecret) LogValue() (value slog.Value) {
 // it, or send one through trusted superiors. For an identifier which oauth2.GetClient may resolve as a Client ID
 // Metadata Document every request is refused while the entity publishes nothing, and no key of a stored registration
 // is accepted while it does not answer.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-9
 //
 // A Trust Chain of the request is used as it is for an entity without a registration, once each Intermediate Entity
 // confirmed its part, and with Config.RequireTrustChain. In every other case the Trust Chain is discovered from the
@@ -224,6 +220,8 @@ func (s GeneratedClientSecret) LogValue() (value slog.Value) {
 //   - 'superset_of' for a parameter of which this authorization server removed a value that it does not support or
 //     permit, such as one of the 'grant_types'.
 //
+// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+// See: https://openid.net/specs/openid-federation-1_0.html#section-9
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.5
@@ -294,9 +292,8 @@ func (h *RegistrationHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request)
 }
 
 func (h *RegistrationHandler) refuse(rw http.ResponseWriter, r *http.Request, err error) {
-	var e *federation.Error
-
-	if !errors.As(err, &e) || e.Code == federation.ErrServerError.Code {
+	e, ok := errors.AsType[*federation.Error](err)
+	if !ok || e.Code == federation.ErrServerError.Code {
 		h.config.Resolver.report(context.WithoutCancel(r.Context()), err)
 	}
 
@@ -621,12 +618,10 @@ func (h *RegistrationHandler) admit(ctx context.Context, e *enrollment, current 
 		}
 	}
 
-	var (
-		published   bool
-		unconfirmed *unconfirmedError
-	)
+	published, err := r.vouch(ctx, e.request, current)
 
-	if published, err = r.vouch(ctx, e.request, current); err != nil && !errors.As(err, &unconfirmed) {
+	unconfirmed, ok := errors.AsType[*unconfirmedError](err)
+	if err != nil && !ok {
 		return nil, err
 	}
 
@@ -947,9 +942,7 @@ func errRegistration(err error, request *federation.EntityStatement, chain *fede
 
 // reasonOf returns what the entity may read about its metadata.
 func reasonOf(err error) (reason string) {
-	var detail *detailError
-
-	if errors.As(err, &detail) {
+	if detail, ok := errors.AsType[*detailError](err); ok {
 		return strings.ReplaceAll(detail.text, "\"", "'")
 	}
 
@@ -1000,9 +993,7 @@ func toFederation(err error) error {
 		refusal = federation.ErrServerError
 	}
 
-	var detail *detailError
-
-	if refusal.Status < http.StatusInternalServerError && errors.As(err, &detail) {
+	if detail, ok := errors.AsType[*detailError](err); ok && refusal.Status < http.StatusInternalServerError {
 		refusal = refusal.WithDescription("%s", detail.text)
 	}
 
@@ -1011,9 +1002,8 @@ func toFederation(err error) error {
 
 // errStatement returns the error for a request which is not a valid Entity Configuration.
 func errStatement(err error) error {
-	var e *federation.Error
-
-	if !errors.As(err, &e) || e.Code != federation.ErrInvalidTrustChain.Code {
+	e, ok := errors.AsType[*federation.Error](err)
+	if !ok || e.Code != federation.ErrInvalidTrustChain.Code {
 		return toRFC6749(err)
 	}
 
@@ -1031,9 +1021,8 @@ func errRequest(cause error, description string, args ...any) error {
 }
 
 func withStatus(status int, err error) error {
-	var e *federation.Error
-
-	if !errors.As(err, &e) {
+	e, ok := errors.AsType[*federation.Error](err)
+	if !ok {
 		return err
 	}
 

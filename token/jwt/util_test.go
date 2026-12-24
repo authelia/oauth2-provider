@@ -52,49 +52,40 @@ func TestSearchJWKS(t *testing.T) {
 		Algorithm: string(jose.RSA_OAEP_256),
 	}
 
-	t.Run("ShouldErrorEmptyJWKS", func(t *testing.T) {
-		_, err := SearchJWKS(&jose.JSONWebKeySet{}, "kid-a", string(jose.RS256), JSONWebTokenUseSignature, false)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "does not contain any key")
-	})
+	testCases := []struct {
+		name     string
+		keys     []jose.JSONWebKey
+		kid      string
+		alg      jose.SignatureAlgorithm
+		strict   bool
+		expected string
+		err      string
+	}{
+		{name: "ShouldErrorEmptyJWKS", kid: "kid-a", alg: jose.RS256, err: "does not contain any key"},
+		{name: "ShouldFindByKid", keys: []jose.JSONWebKey{keyA, keyB, keyEnc}, kid: "kid-b", alg: jose.RS256, expected: "kid-b"},
+		{name: "ShouldFindWithEmptyKidByAlgAndUse", keys: []jose.JSONWebKey{keyEnc, keyA}, alg: jose.RS256, expected: "kid-a"},
+		{name: "ShouldErrorKidNotFound", keys: []jose.JSONWebKey{keyA}, kid: "missing", alg: jose.RS256, err: "which was not found"},
+		{name: "ShouldErrorWhenNoneMatchAlgOrUse", keys: []jose.JSONWebKey{keyA}, kid: "kid-a", alg: jose.RS384, err: "Unable to find JSON web key"},
+		{name: "ShouldReturnFirstWhenMultipleMatch", keys: []jose.JSONWebKey{keyA, keyA}, kid: "kid-a", alg: jose.RS256, expected: "kid-a"},
+		{name: "ShouldErrorWhenMultipleMatchAndStrict", keys: []jose.JSONWebKey{keyA, keyA}, kid: "kid-a", alg: jose.RS256, strict: true, err: "Unable to find JSON web key"},
+	}
 
-	t.Run("ShouldFindByKid", func(t *testing.T) {
-		key, err := SearchJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{keyA, keyB, keyEnc}}, "kid-b", string(jose.RS256), JSONWebTokenUseSignature, false)
-		require.NoError(t, err)
-		assert.Equal(t, "kid-b", key.KeyID)
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			key, err := SearchJWKS(&jose.JSONWebKeySet{Keys: tc.keys}, tc.kid, string(tc.alg), JSONWebTokenUseSignature, tc.strict)
 
-	t.Run("ShouldFindWithEmptyKidByAlgAndUse", func(t *testing.T) {
-		key, err := SearchJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{keyEnc, keyA}}, "", string(jose.RS256), JSONWebTokenUseSignature, false)
-		require.NoError(t, err)
-		assert.Equal(t, "kid-a", key.KeyID)
-	})
+			if tc.err != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.err)
 
-	t.Run("ShouldErrorKidNotFound", func(t *testing.T) {
-		_, err := SearchJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{keyA}}, "missing", string(jose.RS256), JSONWebTokenUseSignature, false)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "which was not found")
-	})
+				return
+			}
 
-	t.Run("ShouldErrorWhenNoneMatchAlgOrUse", func(t *testing.T) {
-		_, err := SearchJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{keyA}}, "kid-a", string(jose.RS384), JSONWebTokenUseSignature, false)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "Unable to find JSON web key")
-	})
-
-	t.Run("ShouldReturnFirstWhenMultipleMatch", func(t *testing.T) {
-		jwks := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{keyA, keyA}}
-		key, err := SearchJWKS(jwks, "kid-a", string(jose.RS256), JSONWebTokenUseSignature, false)
-		require.NoError(t, err)
-		require.NotNil(t, key)
-	})
-
-	t.Run("ShouldErrorWhenMultipleMatchAndStrict", func(t *testing.T) {
-		jwks := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{keyA, keyA}}
-		_, err := SearchJWKS(jwks, "kid-a", string(jose.RS256), JSONWebTokenUseSignature, true)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "Unable to find JSON web key")
-	})
+			require.NoError(t, err)
+			require.NotNil(t, key)
+			assert.Equal(t, tc.expected, key.KeyID)
+		})
+	}
 }
 
 func TestFindClientPublicJWK(t *testing.T) {
@@ -121,28 +112,25 @@ func TestFindClientPublicJWK(t *testing.T) {
 		assert.Contains(t, err.Error(), "No JWKs have been registered for the client")
 	})
 
-	t.Run("ShouldFetchFromURIWhenAbsent", func(t *testing.T) {
-		client := &testClient{jwksURI: "https://example.com/jwks.json"}
-		fetcher := &stubFetcher{
-			jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{sigKey}},
-		}
-		key, err := FindClientPublicJWK(t.Context(), client, fetcher, "kid", string(jose.RS256), JSONWebTokenUseSignature, true)
-		require.NoError(t, err)
-		assert.Equal(t, "kid", key.KeyID)
-		assert.Equal(t, 1, fetcher.calls, "fetcher should be called once when first lookup succeeds")
-	})
+	testCases := []struct {
+		name    string
+		fetcher *stubFetcher
+		calls   int
+	}{
+		{"ShouldFetchFromURIWhenAbsent", &stubFetcher{jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{sigKey}}}, 1},
+		{"ShouldRefetchWhenFirstLookupFails", &stubFetcher{jwks: &jose.JSONWebKeySet{}, jwksForce: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{sigKey}}}, 2},
+	}
 
-	t.Run("ShouldRefetchWhenFirstLookupFails", func(t *testing.T) {
-		client := &testClient{jwksURI: "https://example.com/jwks.json"}
-		fetcher := &stubFetcher{
-			jwks:      &jose.JSONWebKeySet{},
-			jwksForce: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{sigKey}},
-		}
-		key, err := FindClientPublicJWK(t.Context(), client, fetcher, "kid", string(jose.RS256), JSONWebTokenUseSignature, true)
-		require.NoError(t, err)
-		assert.Equal(t, "kid", key.KeyID)
-		assert.Equal(t, 2, fetcher.calls, "fetcher should be called twice when first lookup fails")
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &testClient{jwksURI: "https://example.com/jwks.json"}
+
+			key, err := FindClientPublicJWK(t.Context(), client, tc.fetcher, "kid", string(jose.RS256), JSONWebTokenUseSignature, true)
+			require.NoError(t, err)
+			assert.Equal(t, "kid", key.KeyID)
+			assert.Equal(t, tc.calls, tc.fetcher.calls)
+		})
+	}
 
 	t.Run("ShouldPropagateFetcherError", func(t *testing.T) {
 		client := &testClient{jwksURI: "https://example.com/jwks.json"}
@@ -154,19 +142,22 @@ func TestFindClientPublicJWK(t *testing.T) {
 }
 
 func TestNewClientSecretJWKFromClient(t *testing.T) {
-	t.Run("ShouldErrorWhenClientReturnsError", func(t *testing.T) {
-		client := &testClient{}
-		_, err := NewClientSecretJWKFromClient(t.Context(), client, "kid", string(jose.HS256), "", JSONWebTokenUseSignature)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "The client returned an error")
-	})
+	testCases := []struct {
+		name   string
+		client *testClient
+		err    string
+	}{
+		{"ShouldErrorWhenClientReturnsError", &testClient{}, "The client returned an error"},
+		{"ShouldErrorWhenClientHasNoSecret", &testClient{secretNotDefined: true}, "The client is not configured with a client secret"},
+	}
 
-	t.Run("ShouldErrorWhenClientHasNoSecret", func(t *testing.T) {
-		client := &testClient{secretNotDefined: true}
-		_, err := NewClientSecretJWKFromClient(t.Context(), client, "kid", string(jose.HS256), "", JSONWebTokenUseSignature)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "The client is not configured with a client secret")
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewClientSecretJWKFromClient(t.Context(), tc.client, "kid", string(jose.HS256), "", JSONWebTokenUseSignature)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.err)
+		})
+	}
 
 	t.Run("ShouldReturnJWKWhenSecretAvailable", func(t *testing.T) {
 		client := &testClient{secret: []byte("super-secret-value-padded-to-thirty-two-octets")}
@@ -602,17 +593,22 @@ func TestNewError(t *testing.T) {
 	base := errors.New("base")
 	extra := errors.New("extra")
 
-	t.Run("ShouldWrapWithoutMessage", func(t *testing.T) {
-		err := newError("", base)
-		assert.True(t, errors.Is(err, base))
-		assert.Equal(t, "base", err.Error())
-	})
+	testCases := []struct {
+		name     string
+		message  string
+		expected string
+	}{
+		{"ShouldWrapWithoutMessage", "", "base"},
+		{"ShouldWrapWithMessage", "context", "base: context"},
+	}
 
-	t.Run("ShouldWrapWithMessage", func(t *testing.T) {
-		err := newError("context", base)
-		assert.True(t, errors.Is(err, base))
-		assert.Equal(t, "base: context", err.Error())
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := newError(tc.message, base)
+			assert.True(t, errors.Is(err, base))
+			assert.Equal(t, tc.expected, err.Error())
+		})
+	}
 
 	t.Run("ShouldWrapMultipleErrors", func(t *testing.T) {
 		err := newError("context", base, extra)

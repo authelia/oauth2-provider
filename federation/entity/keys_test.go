@@ -30,12 +30,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testHistoricalPath = "/historical"
-	testSignedPath     = "/jwks.jose"
-	testJWKSetType     = "application/jwk-set+jwt"
-)
-
 func TestNewKeys(t *testing.T) {
 	source := func(context.Context) (*jose.JSONWebKeySet, error) { return &jose.JSONWebKeySet{}, nil }
 

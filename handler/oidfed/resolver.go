@@ -101,15 +101,11 @@ type RegistrationTypesProvider interface {
 
 // Config configures a Resolver.
 //
-// See: https://openid.net/specs/openid-federation-1_0.html#section-12
-//
 // A Trust Chain proves that the superiors up to the Trust Anchor vouch for an Entity Identifier with certain keys and
 // metadata. It does not prove that these are of the party which controls the URL of the identifier: every entity of
 // the federation whose superiors do not constrain it can act as a superior and make a statement about any identifier.
 // What the specification provides against it is the constraints which the superiors set, 'max_path_length' and
 // 'naming_constraints'.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-6.2
 //
 // The Resolver therefore registers an entity automatically only with an Entity Configuration which the entity confirms
 // at its own location, see ResolveOpenIDFederationClient, and a 'trust_chain' alone never registers one. An entity
@@ -119,14 +115,9 @@ type RegistrationTypesProvider interface {
 // which arguably includes one that sends a 'trust_chain': it is refused as well, as the Trust Chain is a hint which the
 // server MAY use.
 //
-// See: https://openid.net/specs/openid-federation-1_0.html#section-9
-// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
-//
 // An Explicit Registration request needs the same confirmation, unless a Trust Anchor of Chains or one of
 // TrustedIntermediates issued every Subordinate Statement of its Trust Chain: an entity which publishes no Entity
 // Configuration, or whose location does not answer, is then registered from its request.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 //
 // RequiredTrustMarks, Policy, Filter and Validators decide about a registration when it is made. A change of one of
 // them applies to a stored registration when it is made again, at the latest when MaxLifespan after it was made ends.
@@ -138,6 +129,12 @@ type RegistrationTypesProvider interface {
 // of the Storage which writes or deletes a registration and does not return also keeps every other registration from
 // being stored. The Strategy and a read of the Storage are called with the context of the request, which waits for
 // them without another bound.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12
+// See: https://openid.net/specs/openid-federation-1_0.html#section-6.2
+// See: https://openid.net/specs/openid-federation-1_0.html#section-9
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 type Config struct {
 	// Storage persists the registrations. Required. See Config for the context it is called with.
 	//
@@ -1009,9 +1006,7 @@ func (r *Resolver) resolve(ctx context.Context, id string, stored, supplied bool
 		return nil, limited(err)
 	}
 
-	var unanswered *unansweredError
-
-	if errors.As(err, &unanswered) {
+	if unanswered, ok := errors.AsType[*unansweredError](err); ok {
 		return nil, errUnknown(id, unanswered.final, supplied || r.isEntity(ctx, id), unanswered.reason)
 	}
 
@@ -1458,9 +1453,8 @@ func toRFC6749(err error) error {
 		return errTemporary("The resolution of the Federation Entity ended: %s.", quote(err))
 	}
 
-	var e *federation.Error
-
-	if !errors.As(err, &e) {
+	e, ok := errors.AsType[*federation.Error](err)
+	if !ok {
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebug(quote(err)))
 	}
 
@@ -1501,16 +1495,11 @@ func errHook(err error, fallback *oauth2.RFC6749Error, message, id string) error
 }
 
 func hookFailure(err error) error {
-	var (
-		e   *federation.Error
-		rfc *oauth2.RFC6749Error
-	)
-
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return toRFC6749(err)
 	}
 
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*federation.Error](err); ok {
 		switch e.Code {
 		case federation.ErrTemporarilyUnavailable.Code, federation.ErrInvalidMetadata.Code, federation.ErrInvalidTrustAnchor.Code, federation.ErrServerError.Code:
 			return toRFC6749(err)
@@ -1519,7 +1508,8 @@ func hookFailure(err error) error {
 		return nil
 	}
 
-	if rfc, _ = oauth2.AsRFC6749Error(err); rfc == nil {
+	rfc, _ := oauth2.AsRFC6749Error(err)
+	if rfc == nil {
 		return nil
 	}
 

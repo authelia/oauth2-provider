@@ -653,19 +653,22 @@ func TestHandlerRefusesItsOwnGrants(t *testing.T) {
 				assert.Empty(t, f.requester.GetSession().GetSubject())
 			})
 
-			t.Run("ShouldAcceptAGrantWhenNoTypeIssuesGrants", func(t *testing.T) {
-				f := newJWTBearerFixture(t, store.new())
+			testCases := []struct {
+				name   string
+				issuer string
+			}{
+				{"ShouldAcceptAGrantWhenNoTypeIssuesGrants", ""},
+				{"ShouldAcceptAGrantFromAnotherIssuer", "https://as.a.example/auth"},
+			}
 
-				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(redeem(f, "")))
-				assert.Equal(t, "local_ro", f.requester.GetSession().GetSubject())
-			})
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					f := newJWTBearerFixture(t, store.new())
 
-			t.Run("ShouldAcceptAGrantFromAnotherIssuer", func(t *testing.T) {
-				f := newJWTBearerFixture(t, store.new())
-
-				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(redeem(f, "https://as.a.example/auth")))
-				assert.Equal(t, "local_ro", f.requester.GetSession().GetSubject())
-			})
+					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(redeem(f, tc.issuer)))
+					assert.Equal(t, "local_ro", f.requester.GetSession().GetSubject())
+				})
+			}
 		})
 	}
 }

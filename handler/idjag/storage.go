@@ -14,6 +14,7 @@ import (
 // IssueStorage is the storage interface for ID-JAG token issuance. The relationship maps the requesting client to its
 // client at the Resource Authorization Server, and the subject maps the End-User to the subject identifier the Resource
 // Authorization Server knows (Section 5).
+//
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-5
 type IssueStorage interface {
 	// GetIDJAGRelationship returns oauth2.ErrNotFound when the audience identifies no Resource Authorization Server the
@@ -59,6 +60,7 @@ type IssueAuthorizationDetailsStorage interface {
 }
 
 // RedeemStorage is the storage interface for ID-JAG token redemption.
+//
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.4.1
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-3.2.2
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-9.8

@@ -430,9 +430,7 @@ func (e *Entity) identify(ctx context.Context, id string) (resolved *caller, err
 }
 
 func callerRefusal(id string, err error) (refused *federation.Error, reported error) {
-	var own *resolveError
-
-	if errors.As(err, &own) {
+	if own, ok := errors.AsType[*resolveError](err); ok {
 		return own.refused, nil
 	}
 

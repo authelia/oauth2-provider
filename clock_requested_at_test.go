@@ -17,18 +17,6 @@ import (
 	. "authelia.com/provider/oauth2"
 )
 
-type testRequestedAtClock struct {
-	now time.Time
-}
-
-func (c testRequestedAtClock) Now() time.Time {
-	return c.now
-}
-
-func (c testRequestedAtClock) NowUTC() time.Time {
-	return c.now.UTC()
-}
-
 func TestRequestedAtUsesConfiguredClock(t *testing.T) {
 	now := time.Date(2001, time.February, 3, 4, 5, 6, 0, time.FixedZone("test", 3600))
 	provider := &Fosite{Config: &Config{Clock: testRequestedAtClock{now: now}}}
@@ -66,4 +54,16 @@ func TestRequestedAtUsesConfiguredClock(t *testing.T) {
 			assert.Equal(t, time.UTC, requester.GetRequestedAt().Location())
 		})
 	}
+}
+
+type testRequestedAtClock struct {
+	now time.Time
+}
+
+func (c testRequestedAtClock) Now() time.Time {
+	return c.now
+}
+
+func (c testRequestedAtClock) NowUTC() time.Time {
+	return c.now.UTC()
 }

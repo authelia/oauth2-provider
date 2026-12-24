@@ -330,9 +330,9 @@ func isSelfSigned(certificate *x509.Certificate) bool {
 
 	err := certificate.CheckSignature(certificate.SignatureAlgorithm, certificate.RawTBSCertificate, certificate.Signature)
 
-	var insecure x509.InsecureAlgorithmError
+	_, insecure := errors.AsType[x509.InsecureAlgorithmError](err)
 
-	return err == nil || errors.Is(err, x509.ErrUnsupportedAlgorithm) || errors.As(err, &insecure)
+	return err == nil || insecure || errors.Is(err, x509.ErrUnsupportedAlgorithm)
 }
 
 type instant time.Time

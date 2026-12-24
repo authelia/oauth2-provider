@@ -22,8 +22,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-// TestExchangeOfATokenOfAFederationClient exchanges a token issued to a client registered through OpenID Federation,
-// whose owner permits only the clients the operator lists for it.
 func TestExchangeOfATokenOfAFederationClient(t *testing.T) {
 	const (
 		on       = "on"
@@ -190,7 +188,6 @@ func TestExchangeOfACustomJWTOfAFederationClient(t *testing.T) {
 	}
 }
 
-// createAccessTokenOf stores an access token with the client itself, where createExchangeAccessToken may wrap it.
 func createAccessTokenOf(t *testing.T, strategy hoauth2.CoreStrategy, store *storage.MemoryStore, client oauth2.Client, subject string, scopes ...string) (token string) {
 	t.Helper()
 
@@ -215,7 +212,6 @@ func (r *federationResolver) ResolveOpenIDFederationClient(_ context.Context, _ 
 	return r.client, r.err
 }
 
-// markedClient forwards only what oauth2.OpenIDFederationClient requires.
 type markedClient struct {
 	oauth2.Client
 }

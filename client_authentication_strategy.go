@@ -66,6 +66,7 @@ func (s *DefaultClientAuthenticationStrategy) AuthenticateClient(ctx context.Con
 	id, secretPost, hasPost = s.getClientCredentialsSecretPost(form)
 
 	// The 'client_secret' is VSCHAR whichever method carries it.
+	//
 	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A.2
 	if hasPost && !RegexSpecificationVSCHAR.MatchString(secretPost) {
 		return nil, "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client secret in the HTTP request had an invalid character."))
@@ -182,9 +183,9 @@ func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, 
 		break
 	default:
 		// The default case handles the situation where a client has leveraged multiple client authentication methods
-		// within a request per https://datatracker.ietf.org/doc/html/rfc6749#section-2.3 clients MUST NOT use more than
-		// one, however some bad clients use a shotgun approach to authentication. This allows developing a personal
-		// policy around these bad clients on a per-client basis.
+		// within a request. Per RFC 6749 Section 2.3 clients MUST NOT use more than one, however some bad clients use a
+		// shotgun approach to authentication. This allows developing a personal policy around these bad clients on a
+		// per-client basis.
 		if capc, ok := client.(ClientAuthenticationPolicyClient); ok && capc.GetAllowMultipleAuthenticationMethods() {
 			break
 		}

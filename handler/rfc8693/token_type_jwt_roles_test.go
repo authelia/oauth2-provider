@@ -99,50 +99,47 @@ func TestJWTTypeValidateRole(t *testing.T) {
 		}
 	}
 
-	t.Run("ShouldRefuseATypeWithoutValidateAsTheSubjectTokenType", func(t *testing.T) {
-		config := newSpecConfig(t)
-		config.RFC8693TokenTypes["urn:spec:jwt"].(*JWTType).Validate = nil
+	types := []struct {
+		name string
+		form url.Values
+		err  string
+	}{
+		{"ShouldRefuseATypeWithoutValidateAsTheSubjectTokenType", url.Values{consts.FormParameterSubjectTokenType: {"urn:spec:jwt"}}, "not supported as a 'subject_token_type'"},
+		{"ShouldRefuseATypeWithoutValidateAsTheActorTokenType", url.Values{consts.FormParameterActorToken: {"opaque-actor-token"}, consts.FormParameterActorTokenType: {"urn:spec:jwt"}}, "not supported as a 'actor_token_type'"},
+	}
 
-		err := runGrantHandler(t, config, newSpecRequest(t, newConfidentialClient(), newSpecSession("alice"), url.Values{
-			consts.FormParameterSubjectTokenType: {"urn:spec:jwt"},
-		}))
+	for _, tc := range types {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newSpecConfig(t)
+			config.RFC8693TokenTypes["urn:spec:jwt"].(*JWTType).Validate = nil
 
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "not supported as a 'subject_token_type'")
-	})
+			err := runGrantHandler(t, config, newSpecRequest(t, newConfidentialClient(), newSpecSession("alice"), tc.form))
 
-	t.Run("ShouldRefuseATypeWithoutValidateAsTheActorTokenType", func(t *testing.T) {
-		config := newSpecConfig(t)
-		config.RFC8693TokenTypes["urn:spec:jwt"].(*JWTType).Validate = nil
+			require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
+			assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), tc.err)
+		})
+	}
 
-		err := runGrantHandler(t, config, newSpecRequest(t, newConfidentialClient(), newSpecSession("alice"), url.Values{
-			consts.FormParameterActorToken:     {"opaque-actor-token"},
-			consts.FormParameterActorTokenType: {"urn:spec:jwt"},
-		}))
+	tokens := []struct {
+		name  string
+		actor bool
+		err   string
+	}{
+		{"ShouldRefuseATypeWithoutValidateAsTheSubjectToken", false, "is not accepted as a subject token"},
+		{"ShouldRefuseATypeWithoutValidateAsTheActorToken", true, "is not accepted as an actor token"},
+	}
 
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "not supported as a 'actor_token_type'")
-	})
+	for _, tc := range tokens {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newSpecConfig(t)
+			config.RFC8693TokenTypes["urn:spec:jwt"].(*JWTType).Validate = nil
 
-	t.Run("ShouldRefuseATypeWithoutValidateAsTheSubjectToken", func(t *testing.T) {
-		config := newSpecConfig(t)
-		config.RFC8693TokenTypes["urn:spec:jwt"].(*JWTType).Validate = nil
+			err := validateCustomJWTToken(t, config, claims("https://as.example.com"), tc.actor)
 
-		err := validateCustomJWTToken(t, config, claims("https://as.example.com"), false)
-
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "is not accepted as a subject token")
-	})
-
-	t.Run("ShouldRefuseATypeWithoutValidateAsTheActorToken", func(t *testing.T) {
-		config := newSpecConfig(t)
-		config.RFC8693TokenTypes["urn:spec:jwt"].(*JWTType).Validate = nil
-
-		err := validateCustomJWTToken(t, config, claims("https://as.example.com"), true)
-
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "is not accepted as an actor token")
-	})
+			require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
+			assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), tc.err)
+		})
+	}
 
 	t.Run("ShouldAcceptTheValidateIssuer", func(t *testing.T) {
 		config := newSpecConfig(t)

@@ -528,7 +528,8 @@ type AllowPublicClientsWithoutPKCEProvider interface {
 	// GetAllowPublicClientsWithoutPKCE returns true if public clients, and clients with the 'native' 'application_type',
 	// may perform the authorize code flow without PKCE, which does not meet RFC 9700 or RFC 8252.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1 and https://www.rfc-editor.org/rfc/rfc8252#section-8.1
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
+	// See: https://www.rfc-editor.org/rfc/rfc8252#section-8.1
 	GetAllowPublicClientsWithoutPKCE(ctx context.Context) (allow bool)
 }
 

@@ -4,7 +4,14 @@
 
 package oauth2
 
-import "github.com/pkg/errors"
+import (
+	"sync"
+
+	"github.com/pkg/errors"
+
+	"authelia.com/provider/oauth2/internal/gen"
+	"authelia.com/provider/oauth2/internal/httpguard"
+)
 
 const pipelineTestGrantType = "urn:test:params:grant-type:stored"
 
@@ -27,3 +34,21 @@ const (
 )
 
 var errRoundTrip = errors.New("roundtrip error")
+
+const addressDialDelay = httpguard.AddressDialDelay
+
+const testFederationIssuer = "https://op.example.net"
+
+const (
+	federationFetchIssuer = "https://op.example"
+	federationFetchPath   = "https://client.example.com/app"
+	federationFetchHost   = "https://client.example.com"
+
+	fetchNone       = ""
+	fetchOrdinary   = "ordinary"
+	fetchDocument   = "document"
+	fetchFederation = "federation"
+	fetchNotifier   = "notifier"
+)
+
+var federationFetchEncryptionKey = sync.OnceValue(gen.MustRSAKey)

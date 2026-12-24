@@ -15,7 +15,8 @@ import (
 // required, so every access token derived from the authorization response conveys them: 'acr' when it carried
 // 'acr_values', and 'auth_time' when it carried 'max_age' or the client registered a 'default_max_age'.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9470#section-5 and https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1
+// See: https://www.rfc-editor.org/rfc/rfc9470#section-5
+// See: https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1
 type AuthenticationContextSession interface {
 	// SetRequestedAuthenticationContextClaims records the authentication context claims the authorization request
 	// required.
@@ -30,7 +31,8 @@ type AuthenticationContextSession interface {
 // whether or not the authorization request required them. They are conveyed in the JWT access tokens issued to the
 // client, and in the introspection responses sent to it.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1 and https://www.rfc-editor.org/rfc/rfc9470#section-6
+// See: https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1
+// See: https://www.rfc-editor.org/rfc/rfc9470#section-6
 type AuthenticationContextClaimsClient interface {
 	// GetAuthenticationContextClaims returns the authentication context claims conveyed to this client.
 	GetAuthenticationContextClaims() (claims []string)
@@ -78,8 +80,9 @@ func GetRequestedAuthenticationContextClaims(session Session) (claims []string) 
 //
 // The recipient is the client a JWT access token is issued to, or the client which called the introspection endpoint.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1, https://www.rfc-editor.org/rfc/rfc9068#section-6 and
-// https://www.rfc-editor.org/rfc/rfc9470#section-6
+// See: https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1
+// See: https://www.rfc-editor.org/rfc/rfc9068#section-6
+// See: https://www.rfc-editor.org/rfc/rfc9470#section-6
 func ApplyAuthenticationContext(claims map[string]any, session Session, recipient Client) {
 	if claims == nil {
 		return

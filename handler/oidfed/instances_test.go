@@ -20,7 +20,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// TestResolveWithInstances has two instances with one store.
 func TestResolveWithInstances(t *testing.T) {
 	for name, newStore := range map[string]func() testStore{
 		"Memory":          func() testStore { return storage.NewMemoryStore() },
@@ -156,7 +155,6 @@ func testInstances(t *testing.T, newTest func(t *testing.T) *testEnv) {
 	})
 }
 
-// instance returns another Resolver with the store of the environment, which calls before ahead of each write.
 func (e *testEnv) instance(t *testing.T, before func()) (resolver *Resolver) {
 	t.Helper()
 

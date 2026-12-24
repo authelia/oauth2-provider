@@ -21,11 +21,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testProviderID = "https://op.example"
-	testCritical   = "x_federation"
-)
-
 func TestSignEntityStatement(t *testing.T) {
 	s := testNewSimple(t)
 
@@ -195,10 +190,10 @@ func TestSignEntityStatement(t *testing.T) {
 		_, err = federation.ValidateTrustChain(constrained(&federation.Constraints{NamingConstraints: &federation.NamingConstraints{}}), anchors, opts)
 		assert.NoError(t, err)
 
-		chain, err := federation.ValidateTrustChain(constrained(&federation.Constraints{AllowedEntityTypes: &[]string{}}), anchors, opts)
+		constrainedChain, err := federation.ValidateTrustChain(constrained(&federation.Constraints{AllowedEntityTypes: &[]string{}}), anchors, opts)
 		require.NoError(t, err)
 
-		assert.Empty(t, chain.Metadata)
+		assert.Empty(t, constrainedChain.Metadata)
 	})
 
 	t.Run("ShouldSignTheKeysOfTheRequestAsTheyWereReceived", func(t *testing.T) {
@@ -503,7 +498,6 @@ func TestSignEntityStatement(t *testing.T) {
 	}
 }
 
-// TestSignEntityStatementSize has a statement which is larger than is permitted when the characters of HTML are escaped.
 func TestSignEntityStatementSize(t *testing.T) {
 	s := testNewSimple(t)
 
@@ -645,7 +639,6 @@ func TestParseRegistrationResponseKeys(t *testing.T) {
 
 	expired := `{"keys":[` + strings.Replace(string(key), "{", `{"exp":`+testNumber(now.Unix())+`,`, 1) + `]}`
 
-	// Keys which the response can not have a copy of.
 	private := `{"keys":[` + string(key) + `,{"kty":"XYZ","kid":"a","d":"AAAA"}]}`
 	signs := `{"keys":[` + strings.Replace(string(key), "{", `{"key_ops":["sign"],`, 1) + `]}`
 
@@ -918,11 +911,11 @@ func TestRawClaim(t *testing.T) {
 		assert.False(t, ok)
 		assert.Nil(t, absent)
 
-		for _, statement := range chain.Statements {
-			issuer, ok := statement.RawClaim("iss")
+		for _, link := range chain.Statements {
+			issuer, ok := link.RawClaim("iss")
 
 			assert.True(t, ok)
-			assert.JSONEq(t, `"`+statement.Issuer+`"`, string(issuer))
+			assert.JSONEq(t, `"`+link.Issuer+`"`, string(issuer))
 		}
 	})
 }

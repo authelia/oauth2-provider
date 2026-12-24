@@ -21,11 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	testModule  = "authelia.com/provider/oauth2"
-	testPackage = testModule + "/federationclient"
-)
-
 func TestImportBoundary(t *testing.T) {
 	t.Run("ShouldImportNothingOfTheProvider", func(t *testing.T) {
 		deps := testDependencies(t, os.DirFS(".."), "federationclient", "addressguard")
@@ -155,8 +150,6 @@ func testRefusedDependencies(deps []string) (refused []string) {
 	return refused
 }
 
-// The files are read and not listed by the go command, so that those of every build constraint are found and the cached
-// result of the test is not used after one of them has changed.
 func testDependencies(t *testing.T, root fs.FS, dirs ...string) (deps []string) {
 	t.Helper()
 

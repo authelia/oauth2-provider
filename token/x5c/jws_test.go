@@ -205,8 +205,6 @@ func (p *testJWSPKI) policy(anchors TrustAnchorProvider, resolver func(ctx conte
 	}
 }
 
-const testJWSType = "oauth-client-attestation+jwt"
-
 func newTestJWSPKI(t *testing.T) *testJWSPKI {
 	t.Helper()
 

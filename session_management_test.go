@@ -145,8 +145,23 @@ func TestSessionStateResponseModeParameterHandlerWriteParametersWithoutRequest(t
 func TestSessionStateResponseModeParameterHandlerResponseModes(t *testing.T) {
 	modes := (&oauth2.SessionStateResponseModeParameterHandler{}).ResponseModes()
 
-	for _, mode := range []oauth2.ResponseModeType{oauth2.ResponseModeDefault, oauth2.ResponseModeQuery, oauth2.ResponseModeFragment, oauth2.ResponseModeFormPost, oauth2.ResponseModeQueryJWT, oauth2.ResponseModeFragmentJWT, oauth2.ResponseModeFormPostJWT} {
-		assert.True(t, modes.Has(mode), mode)
+	testCases := []struct {
+		name string
+		mode oauth2.ResponseModeType
+	}{
+		{"ShouldSupportDefault", oauth2.ResponseModeDefault},
+		{"ShouldSupportQuery", oauth2.ResponseModeQuery},
+		{"ShouldSupportFragment", oauth2.ResponseModeFragment},
+		{"ShouldSupportFormPost", oauth2.ResponseModeFormPost},
+		{"ShouldSupportQueryJWT", oauth2.ResponseModeQueryJWT},
+		{"ShouldSupportFragmentJWT", oauth2.ResponseModeFragmentJWT},
+		{"ShouldSupportFormPostJWT", oauth2.ResponseModeFormPostJWT},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.True(t, modes.Has(tc.mode))
+		})
 	}
 }
 

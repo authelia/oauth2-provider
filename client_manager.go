@@ -13,7 +13,8 @@ import (
 // embedded in ClientManager so a store which does not support dynamic registration can return ErrNotFound from each
 // method.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc7591 and https://datatracker.ietf.org/doc/html/rfc7592.
+// See: https://datatracker.ietf.org/doc/html/rfc7591
+// See: https://datatracker.ietf.org/doc/html/rfc7592
 type ClientRegistrationManager interface {
 	// CreateClient persists a newly registered client. It must return an error if a client with the same ID
 	// already exists.

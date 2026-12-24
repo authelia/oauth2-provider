@@ -372,7 +372,7 @@ func (r *IntrospectionResponse) IsJWTRequested() bool {
 	return r.JWTRequested
 }
 
-// IsActive returns whether the introspected token is currently active per RFC 7662 section 2.2.
+// IsActive returns whether the introspected token is currently active per RFC 7662 Section 2.2.
 func (r *IntrospectionResponse) IsActive() bool {
 	return r.Active
 }

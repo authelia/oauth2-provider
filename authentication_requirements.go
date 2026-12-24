@@ -27,8 +27,8 @@ func (f *Fosite) isAuthenticationRequirementsEnforced(ctx context.Context) (enfo
 // of request: the 'acr_values' parameter when present, otherwise the 'default_acr_values' of a DefaultACRValuesClient
 // unless the 'claims' parameter requests the 'acr' Claim with a 'value' or 'values' member.
 //
-// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest and
-// https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
+// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
 func GetRequestedACRValues(request Requester) (values []string) {
 	if values = strings.Fields(request.GetRequestForm().Get(consts.FormParameterAuthenticationContextClassReferenceValues)); len(values) != 0 {
 		return values
@@ -52,8 +52,8 @@ func GetRequestedACRValues(request Requester) (values []string) {
 // is distinct from none as it is equivalent to 'prompt=login', and a 'max_age' parameter which is not provided exactly
 // once as a non-negative integer is an error rather than read as absent.
 //
-// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest and
-// https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
+// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
 func GetRequestedMaxAge(request Requester) (maxAge int64, ok bool, err error) {
 	if values, present := request.GetRequestForm()[consts.FormParameterMaximumAge]; present && len(values) != 0 {
 		if len(values) != 1 {
@@ -131,7 +131,8 @@ func validateAuthenticationRequirements(request Requester, session Session) (err
 		return nil
 	}
 
-	// See: https://www.rfc-editor.org/rfc/rfc9470#section-4 and https://www.rfc-editor.org/rfc/rfc9470#section-5
+	// See: https://www.rfc-editor.org/rfc/rfc9470#section-4
+	// See: https://www.rfc-editor.org/rfc/rfc9470#section-5
 	if login.AuthTime == nil || login.AuthTime.IsZero() || !IsAuthenticationWithinMaxAge(login.AuthTime.Time, request.GetRequestedAt().Truncate(jwt.TimePrecision), maxAge) {
 		return errorsx.WithStack(ErrUnmetAuthenticationRequirements.WithHint("The End-User authentication is older than the 'max_age' parameter or the 'default_max_age' of the client allows."))
 	}

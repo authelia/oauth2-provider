@@ -50,59 +50,44 @@ func TestFositeNewRFC7591ClientRegistrationRequest(t *testing.T) {
 		assert.Equal(t, authenticated, requester.GetAuthenticatedRequester())
 	})
 
-	t.Run("ShouldRejectNonPOST", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodGet, "https://auth.example.com/register", nil)
+	testCases := []struct {
+		name        string
+		method      string
+		contentType string
+		body        string
+		expected    error
+		err         string
+	}{
+		{name: "ShouldRejectNonPOST", method: http.MethodGet},
+		{name: "ShouldRejectMalformedJSON", method: http.MethodPost, contentType: "application/json", body: `{`},
+		{name: "ShouldRejectRepeatedMember", method: http.MethodPost, contentType: "application/json", body: `{"redirect_uris":["https://example.com/cb"],"redirect_uris":["https://other.example.com/cb"]}`, expected: ErrInvalidClientMetadata},
+		{name: "ShouldRejectNullBody", method: http.MethodPost, contentType: "application/json", body: `null`, expected: ErrInvalidClientMetadata, err: "The value of one of the client metadata fields is invalid and the server has rejected this request. The request body must be a JSON object."},
+		{name: "ShouldRejectMultipleJSONDocuments", method: http.MethodPost, contentType: "application/json", body: `{} {}`, expected: ErrInvalidClientMetadata, err: "The value of one of the client metadata fields is invalid and the server has rejected this request. The request body must contain a single JSON object."},
+		{name: "ShouldRejectTrailingGarbage", method: http.MethodPost, contentType: "application/json", body: `{"client_name":"Example"} not-json`, expected: ErrInvalidClientMetadata},
+		{name: "ShouldRejectMissingContentType", method: http.MethodPost, body: `{}`},
+		{name: "ShouldRejectWrongContentType", method: http.MethodPost, contentType: "application/x-www-form-urlencoded", body: `{}`},
+	}
 
-		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, "https://auth.example.com/register", strings.NewReader(tc.body))
 
-	t.Run("ShouldRejectMalformedJSON", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{`))
-		r.Header.Set("Content-Type", "application/json")
+			if tc.contentType != "" {
+				r.Header.Set("Content-Type", tc.contentType)
+			}
 
-		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-	})
+			_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
+			require.Error(t, err)
 
-	t.Run("ShouldRejectRepeatedMember", func(t *testing.T) {
-		body := `{"redirect_uris":["https://example.com/cb"],"redirect_uris":["https://other.example.com/cb"]}`
+			if tc.expected != nil {
+				assert.ErrorIs(t, err, tc.expected)
+			}
 
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-
-		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.ErrorIs(t, err, ErrInvalidClientMetadata)
-	})
-
-	t.Run("ShouldRejectNullBody", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`null`))
-		r.Header.Set("Content-Type", "application/json")
-
-		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrInvalidClientMetadata)
-		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The value of one of the client metadata fields is invalid and the server has rejected this request. The request body must be a JSON object.")
-	})
-
-	t.Run("ShouldRejectMultipleJSONDocuments", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{} {}`))
-		r.Header.Set("Content-Type", "application/json")
-
-		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrInvalidClientMetadata)
-		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The value of one of the client metadata fields is invalid and the server has rejected this request. The request body must contain a single JSON object.")
-	})
-
-	t.Run("ShouldRejectTrailingGarbage", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{"client_name":"Example"} not-json`))
-		r.Header.Set("Content-Type", "application/json")
-
-		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrInvalidClientMetadata)
-	})
+			if tc.err != "" {
+				assert.EqualError(t, ErrorToDebugRFC6749Error(err), tc.err)
+			}
+		})
+	}
 
 	t.Run("ShouldAcceptTrailingWhitespace", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{"client_name":"Example"}`+"\n\n"))
@@ -114,44 +99,25 @@ func TestFositeNewRFC7591ClientRegistrationRequest(t *testing.T) {
 		assert.Equal(t, "Example", requester.GetMetadata().ClientName)
 	})
 
-	t.Run("ShouldRejectMissingContentType", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{}`))
+	failures := []struct {
+		name   string
+		config *Config
+		err    string
+	}{
+		{"ShouldReturnServerErrorWhenAuthStrategyMissing", &Config{}, "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. 'RFC7591ClientRegistrationConfigProvider' not implemented"},
+		{"ShouldPropagateAuthStrategyError", &Config{RFC7591ClientRegistrationEndpointAuthStrategy: &staticEndpointAuth{err: errorsx.WithStack(ErrRequestUnauthorized)}}, "The request could not be authorized. Check that you provided valid credentials in the right format."},
+	}
 
-		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-	})
+	for _, tc := range failures {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{}`))
+			r.Header.Set("Content-Type", "application/json")
 
-	t.Run("ShouldRejectWrongContentType", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{}`))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-		_, err := provider.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-	})
-
-	t.Run("ShouldReturnServerErrorWhenAuthStrategyMissing", func(t *testing.T) {
-		unconfigured := New(store, &Config{})
-
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{}`))
-		r.Header.Set("Content-Type", "application/json")
-
-		_, err := unconfigured.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. 'RFC7591ClientRegistrationConfigProvider' not implemented")
-	})
-
-	t.Run("ShouldPropagateAuthStrategyError", func(t *testing.T) {
-		failing := New(store, &Config{
-			RFC7591ClientRegistrationEndpointAuthStrategy: &staticEndpointAuth{err: errorsx.WithStack(ErrRequestUnauthorized)},
+			_, err := New(store, tc.config).NewRFC7591ClientRegistrationRequest(ctx, r)
+			require.Error(t, err)
+			assert.EqualError(t, ErrorToDebugRFC6749Error(err), tc.err)
 		})
-
-		r := httptest.NewRequest(http.MethodPost, "https://auth.example.com/register", strings.NewReader(`{}`))
-		r.Header.Set("Content-Type", "application/json")
-
-		_, err := failing.NewRFC7591ClientRegistrationRequest(ctx, r)
-		require.Error(t, err)
-		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The request could not be authorized. Check that you provided valid credentials in the right format.")
-	})
+	}
 }
 
 func TestFositeWriteRFC7591ClientRegistrationResponse(t *testing.T) {

@@ -41,40 +41,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	federationOP           = "https://op.example"
-	federationAnchor       = "https://anchor.example"
-	federationOtherAnchor  = "https://other.example"
-	federationIntermediate = "https://intermediate.example"
-	federationRP           = "https://rp.example"
-
-	federationHostOP           = "op.example"
-	federationHostAnchor       = "anchor.example"
-	federationHostIntermediate = "intermediate.example"
-	federationHostRP           = "rp.example"
-
-	federationCallback = federationRP + "/callback"
-	federationSubject  = "peter"
-	federationKeyID    = "rp"
-
-	federationRegisterPath  = "/federation/register"
-	federationDiscoveryPath = "/.well-known/openid-configuration"
-
-	federationFormType = "application/x-www-form-urlencoded"
-
-	federationVerifier = "somechallengesomechallengesomechallengesomechallengesomechallengesomechallenge"
-
-	// The names of the HTTP clients of the provider in what federationEnv.fetched returns.
-	federationFetcherStatements   = "statements"
-	federationFetcherRegistration = "registration"
-	federationFetcherRequest      = "request"
-	federationFetcherJWKS         = "jwks"
-	federationFetcherOrdinary     = "ordinary"
-
-	// The name of the HTTP client of the Relying Party.
-	federationFetcherParty = "party"
-)
-
 type federationStore interface {
 	oauth2.Storage
 	oauth2.OpenIDFederationStorage
@@ -96,10 +62,6 @@ func forEachFederationStore(t *testing.T, test func(t *testing.T, store func() f
 	}
 }
 
-// federationEnv is a provider which is reached over TLS, and a federation of a Trust Anchor, an Intermediate Entity,
-// the provider and a Relying Party. The provider has Automatic Registration unless withFederationTypes sets other
-// types. The federation, and with it the registrations of the provider, has the clock of federationtest. Every other
-// time of the provider is that of the system.
 type federationEnv struct {
 	t *testing.T
 
@@ -123,7 +85,6 @@ type federationEnv struct {
 
 	sequence int
 
-	// The state of the request of each code.
 	states map[string]string
 
 	mu       sync.Mutex
@@ -198,12 +159,10 @@ func newFederationEnv(t *testing.T, store federationStore, options ...federation
 	return env
 }
 
-// withFederationClientSecret permits a client secret for explicit registration.
 func withFederationClientSecret(env *federationEnv, _ *oauth2.Config, _ *oidfed.Config) {
 	env.registration.AllowClientSecret = true
 }
 
-// withFederationTypes configures the client registration types.
 func withFederationTypes(types ...string) (option federationOption) {
 	return func(env *federationEnv, config *oauth2.Config, _ *oidfed.Config) {
 		config.OpenIDFederationClientRegistrationTypes = types
@@ -215,7 +174,6 @@ func withFederationTypes(types ...string) (option federationOption) {
 	}
 }
 
-// withFederationOtherAnchor adds a second Trust Anchor, which is a superior of the provider.
 func withFederationOtherAnchor(env *federationEnv, _ *oauth2.Config, resolver *oidfed.Config) {
 	other := env.federation.AddEntity(federationOtherAnchor)
 
@@ -271,8 +229,6 @@ func (e *federationEnv) serve() {
 		tokenIntrospectionHandler(e.t, e.server, newDefaultSession())(rw, r)
 	})
 
-	// The resource owner is not signed in: the request is validated before the login page is shown, which has the form of
-	// the request to go on with.
 	router.HandleFunc("/login", func(rw http.ResponseWriter, r *http.Request) {
 		requester, err := e.server.NewAuthorizeRequest(r.Context(), r)
 		if err != nil {
@@ -309,8 +265,6 @@ func (e *federationEnv) serve() {
 	e.agent = e.newAgent()
 }
 
-// publish mounts the federation registration endpoint and the Entity Configuration, which the provider builds from its
-// own metadata and signs with the keys of the registration endpoint, and serves the provider to the federation.
 func (e *federationEnv) publish(router *http.ServeMux) {
 	e.t.Helper()
 
@@ -340,7 +294,6 @@ func (e *federationEnv) publish(router *http.ServeMux) {
 	e.federation.Handle(federationHostOP, router)
 }
 
-// advance moves the time of the federation.
 func (e *federationEnv) advance(duration time.Duration) {
 	e.federation.SetNow(e.federation.Now().Add(duration))
 }
@@ -357,7 +310,6 @@ func (e *federationEnv) newAgent(certificates ...tls.Certificate) (agent *http.C
 	}
 }
 
-// client returns an HTTP client of the federation whose requests fetched returns with the name of the fetcher.
 func (e *federationEnv) client(fetcher string) (client *retryablehttp.Client) {
 	client = e.federation.HTTPClient()
 
@@ -374,7 +326,6 @@ func (e *federationEnv) client(fetcher string) (client *retryablehttp.Client) {
 	return client
 }
 
-// fetched returns the number of requests for each fetcher and URL, and checks that the federation received no other.
 func (e *federationEnv) fetched() (requests map[string]int) {
 	e.t.Helper()
 
@@ -392,7 +343,6 @@ func (e *federationEnv) fetched() (requests map[string]int) {
 	return maps.Clone(e.requests)
 }
 
-// resolutions returns what fetched returns after the number of discoveries of the Trust Chain of the Relying Party.
 func (e *federationEnv) resolutions(count int) (requests map[string]int) {
 	return map[string]int{
 		federationFetcherStatements + " " + e.rp.ID() + federation.WellKnownPath:                                                            count,
@@ -403,7 +353,6 @@ func (e *federationEnv) resolutions(count int) (requests map[string]int) {
 	}
 }
 
-// setMetadata sets the metadata of the Relying Party, with a nil value for a parameter which is absent.
 func (e *federationEnv) setMetadata(parameters map[string]any) {
 	metadata := map[string]any{
 		"client_name":                "Example",
@@ -421,8 +370,6 @@ func (e *federationEnv) setMetadata(parameters map[string]any) {
 	e.rp.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: e.metadata})
 }
 
-// request returns an Explicit Registration request of the Relying Party, which has the claims of its Entity
-// Configuration with the changes to its metadata and its claims. A nil parameter or claim is absent.
 func (e *federationEnv) request(parameters, claims, header map[string]any) (compact string) {
 	e.t.Helper()
 
@@ -442,14 +389,12 @@ func (e *federationEnv) request(parameters, claims, header map[string]any) (comp
 	return compact
 }
 
-// registered registers the Relying Party with the changes to its metadata, and returns the metadata of the response.
 func (e *federationEnv) registered(parameters map[string]any) (metadata map[string]any) {
 	e.t.Helper()
 
 	return e.accepted(e.register(federation.MediaTypeEntityStatement, e.request(parameters, nil, nil)))
 }
 
-// accepted returns the metadata of a successful response of the federation registration endpoint.
 func (e *federationEnv) accepted(response *federationResponse) (metadata map[string]any) {
 	e.t.Helper()
 
@@ -475,7 +420,6 @@ func (e *federationEnv) stored() (registration *oauth2.OpenIDFederationRegistrat
 	return registration
 }
 
-// found returns the stored registration of the Relying Party, or nil.
 func (e *federationEnv) found() (registration *oauth2.OpenIDFederationRegistration) {
 	e.t.Helper()
 
@@ -493,8 +437,6 @@ func (e *federationEnv) jwks() (jwks *jose.JSONWebKeySet) {
 	return &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{e.rpKey.Public()}}
 }
 
-// parameters returns the parameters of an authorization request of the Relying Party, with a new state,
-// which is also its nonce and part of its code verifier.
 func (e *federationEnv) parameters() (parameters url.Values) {
 	e.sequence++
 
@@ -513,7 +455,6 @@ func (e *federationEnv) parameters() (parameters url.Values) {
 	}
 }
 
-// requestObject returns a Request Object of the Relying Party. A nil claim or header parameter is absent.
 func (e *federationEnv) requestObject(claims map[string]any, header map[string]any) (object string) {
 	e.t.Helper()
 
@@ -528,7 +469,6 @@ func (e *federationEnv) requestObject(claims map[string]any, header map[string]a
 	return e.sign(federationMembers(all, claims), federationMembers(map[string]any{"typ": "oauth-authz-req+jwt"}, header))
 }
 
-// clientAssertion returns a new client assertion of the Relying Party.
 func (e *federationEnv) clientAssertion(aud string) (assertion string) {
 	e.t.Helper()
 
@@ -574,7 +514,6 @@ func (e *federationEnv) sign(claims, header map[string]any) (compact string) {
 	return compact
 }
 
-// authenticated returns the form with a client assertion whose audience is the issuer.
 func (e *federationEnv) authenticated(form url.Values) (out url.Values) {
 	e.t.Helper()
 
@@ -590,7 +529,6 @@ func (e *federationEnv) asserted(form url.Values, assertion string) (out url.Val
 	return out
 }
 
-// federationResponse is a response of the provider, with the redirect URI of a redirection.
 type federationResponse struct {
 	status      int
 	location    string
@@ -630,7 +568,6 @@ func (e *federationEnv) send(method, path string, form url.Values) (response *fe
 	return e.do(e.newRequest(method, path, contentType, form.Encode()))
 }
 
-// basic sends the form with client_secret_basic.
 func (e *federationEnv) basic(path string, form url.Values, secret string) (response *federationResponse) {
 	e.t.Helper()
 
@@ -642,7 +579,6 @@ func (e *federationEnv) basic(path string, form url.Values, secret string) (resp
 	return e.do(request)
 }
 
-// register sends the body to the federation registration endpoint.
 func (e *federationEnv) register(contentType, body string) (response *federationResponse) {
 	e.t.Helper()
 
@@ -700,12 +636,10 @@ func (e *federationEnv) doWith(agent *http.Client, request *http.Request) (respo
 	return response
 }
 
-// byValue returns the parameters of an authorization request with the Request Object.
 func (e *federationEnv) byValue(object string) (form url.Values) {
 	return url.Values{consts.FormParameterClientID: {e.rp.ID()}, consts.FormParameterRequest: {object}}
 }
 
-// pushed returns the parameters of an authorization request with the 'request_uri' of a pushed one.
 func (e *federationEnv) pushed(form url.Values) (parameters url.Values) {
 	e.t.Helper()
 
@@ -716,7 +650,6 @@ func (e *federationEnv) pushed(form url.Values) (parameters url.Values) {
 	return url.Values{consts.FormParameterClientID: {e.rp.ID()}, consts.FormParameterRequestURI: {response.text(consts.FormParameterRequestURI)}}
 }
 
-// login returns the form which the login page goes on with after the authorization request.
 func (e *federationEnv) login(form url.Values) (request url.Values) {
 	e.t.Helper()
 
@@ -730,7 +663,6 @@ func (e *federationEnv) login(form url.Values) (request url.Values) {
 	return request
 }
 
-// code returns the authorization code of the response to the authorization request.
 func (e *federationEnv) code(form url.Values) (code string) {
 	e.t.Helper()
 
@@ -767,7 +699,6 @@ func (e *federationEnv) refresh(token string) (form url.Values) {
 	}
 }
 
-// tokens returns the successful response of the token endpoint to the form.
 func (e *federationEnv) tokens(form url.Values) (response *federationResponse) {
 	e.t.Helper()
 
@@ -778,7 +709,6 @@ func (e *federationEnv) tokens(form url.Values) (response *federationResponse) {
 	return response
 }
 
-// active returns whether the access token is active, which another client asks that is a resource server.
 func (e *federationEnv) active(token string) (active bool) {
 	e.t.Helper()
 
@@ -811,7 +741,6 @@ func (e *federationEnv) active(token string) (active bool) {
 	return active
 }
 
-// federationSigner is the Signer of an entity whose keys are replaced while it is used.
 type federationSigner struct {
 	entity *federationtest.Entity
 }

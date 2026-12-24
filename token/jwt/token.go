@@ -187,7 +187,7 @@ func (t *Token) toEncryptedJoseHeader() (header map[jose.HeaderKey]any) {
 }
 
 // SetJWS sets the JWS output values. A 'kid' in the header is ignored, as the 'kid' header parameter identifies the
-// key that secures the JWS and is taken from that key. See RFC 7515 section 4.1.4.
+// key that secures the JWS and is taken from that key. See RFC 7515 Section 4.1.4.
 func (t *Token) SetJWS(header Mapper, claims Claims, kid string, alg jose.SignatureAlgorithm) {
 	assign(t.Header, header.ToMap())
 
@@ -200,7 +200,7 @@ func (t *Token) SetJWS(header Mapper, claims Claims, kid string, alg jose.Signat
 }
 
 // SetJWE sets the JWE output values. A 'kid' in the header is ignored, as the 'kid' header parameter identifies the
-// key the CEK is encrypted to and is taken from that key. See RFC 7516 section 4.1.6.
+// key the CEK is encrypted to and is taken from that key. See RFC 7516 Section 4.1.6.
 func (t *Token) SetJWE(header Mapper, kid string, alg jose.KeyAlgorithm, enc jose.ContentEncryption, zip jose.CompressionAlgorithm) {
 	assign(t.HeaderJWE, header.ToMap())
 
@@ -249,7 +249,7 @@ func (t *Token) AssignJWE(jwe *jose.JSONWebEncryption) {
 
 // CompactEncrypted serializes this token as a Compact Encrypted string, and returns the token string, signature, and
 // an error if one occurred. The JWE 'cty' header is 'JWT' unless HeaderJWE sets it, as a Nested JWT requires. See
-// RFC 7519 section 5.2.
+// RFC 7519 Section 5.2.
 func (t *Token) CompactEncrypted(keySig, keyEnc any) (tokenString, signature string, err error) {
 	var (
 		signed string
@@ -332,8 +332,8 @@ func (t *Token) CompactSignedString(k any) (tokenString string, err error) {
 }
 
 // Valid validates the token headers given various input options. This does not validate any claims. The JWE 'cty'
-// header of a Nested JWT must be 'JWT' as required by RFC 7519 section 5.2. The JWE 'typ' header is optional as
-// described in RFC 7519 section 5.1, and when present must be 'JWT' or one of the types given to ValidateTypes.
+// header of a Nested JWT must be 'JWT' as required by RFC 7519 Section 5.2. The JWE 'typ' header is optional as
+// described in RFC 7519 Section 5.1, and when present must be 'JWT' or one of the types given to ValidateTypes.
 //
 //nolint:gocyclo
 func (t *Token) Valid(opts ...HeaderValidationOption) (err error) {
@@ -604,7 +604,8 @@ func validateTokenTypeValue(raw any, values ...string) bool {
 		// Media type names are not case-sensitive, and a value without a '/' is the media type with the 'application/'
 		// prefix.
 		//
-		// See: https://www.rfc-editor.org/rfc/rfc7515#section-4.1.9 and https://www.rfc-editor.org/rfc/rfc8725#section-3.11
+		// See: https://www.rfc-editor.org/rfc/rfc7515#section-4.1.9
+		// See: https://www.rfc-editor.org/rfc/rfc8725#section-3.11
 		if strings.EqualFold(mediaTypeFromTypeHeader(t), typ) {
 			return true
 		}

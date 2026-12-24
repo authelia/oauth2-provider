@@ -21,6 +21,6 @@
 // with the Issuer identifier of the credential it came from (Section 14.4). Transport security (Section 14.6) and the
 // storage of keys are the concern of the packages that carry the query, not of this one.
 //
-// See: https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-6 and
-// https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-5
+// See: https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-6
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-5
 package dcql

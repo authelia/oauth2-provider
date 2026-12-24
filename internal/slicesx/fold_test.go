@@ -11,11 +11,24 @@ import (
 )
 
 func TestContainsFold(t *testing.T) {
-	assert.True(t, ContainsFold([]string{"foo", "bar"}, "bar"))
-	assert.True(t, ContainsFold([]string{"foo", "bar"}, "BAR"))
-	assert.True(t, ContainsFold([]string{"fOo"}, "FoO"))
-	assert.False(t, ContainsFold([]string{"foo", "bar"}, "baz"))
-	assert.False(t, ContainsFold([]string{"foobar"}, "foo"))
-	assert.False(t, ContainsFold([]string{}, "foo"))
-	assert.False(t, ContainsFold(nil, ""))
+	testCases := []struct {
+		name     string
+		haystack []string
+		needle   string
+		expected bool
+	}{
+		{"ShouldFindExact", []string{"foo", "bar"}, "bar", true},
+		{"ShouldFindUpperNeedle", []string{"foo", "bar"}, "BAR", true},
+		{"ShouldFindMixedCase", []string{"fOo"}, "FoO", true},
+		{"ShouldNotFindAbsent", []string{"foo", "bar"}, "baz", false},
+		{"ShouldNotFindPrefix", []string{"foobar"}, "foo", false},
+		{"ShouldNotFindInEmpty", []string{}, "foo", false},
+		{"ShouldNotFindInNil", nil, "", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, ContainsFold(tc.haystack, tc.needle))
+		})
+	}
 }

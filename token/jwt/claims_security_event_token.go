@@ -27,17 +27,17 @@ import (
 )
 
 // NewSecurityEventTokenClaims returns SecurityEventTokenClaims for exactly one event about the subject, with a
-// generated 'jti' and an 'iat' of the current time (RFC 8417 §2.2, SSF 1.0 §4). The 'iss', 'aud' and event type are
-// required and the txn is optional. The event type is a URI (RFC 8417 §2.2), and the 'iss' and each 'aud' value is a
-// StringOrURI (RFC 7519 §2). The event is validated when it has a Validate method, against the subject when it is a
-// SecurityEventSubjectValidator, and as the typed event when its event type is one this package defines. A caller
-// reusing a 'jti' sets JTI on the result.
+// generated 'jti' and an 'iat' of the current time (RFC 8417 Section 2.2, SSF 1.0 Section 4). The 'iss', 'aud' and
+// event type are required and the txn is optional. The event type is a URI (RFC 8417 Section 2.2), and the 'iss' and
+// each 'aud' value is a StringOrURI (RFC 7519 Section 2). The event is validated when it has a Validate method, against
+// the subject when it is a SecurityEventSubjectValidator, and as the typed event when its event type is one this
+// package defines. A caller reusing a 'jti' sets JTI on the result.
 func NewSecurityEventTokenClaims(issuer string, audience []string, subject *SubjectIdentifier, event SecurityEvent, txn string) (claims *SecurityEventTokenClaims, err error) {
 	if issuer == "" {
 		return nil, fmt.Errorf("%w: the 'iss' claim is required", ErrInvalidSecurityEvent)
 	}
 
-	// RFC 7519 §2: a StringOrURI value with a ':' is a URI.
+	// RFC 7519 Section 2: a StringOrURI value with a ':' is a URI.
 	if !isStringOrURI(issuer) {
 		return nil, fmt.Errorf("%w: the 'iss' claim value '%s' has a ':' and is not a URI", ErrInvalidSecurityEvent, issuer)
 	}
@@ -60,7 +60,7 @@ func NewSecurityEventTokenClaims(issuer string, audience []string, subject *Subj
 		return nil, fmt.Errorf("%w: the event type is required", ErrInvalidSecurityEvent)
 	}
 
-	// RFC 8417 §2.2: the event identifier is a URI.
+	// RFC 8417 Section 2.2: the event identifier is a URI.
 	if !isURI(event.SecurityEventType()) {
 		return nil, fmt.Errorf("%w: the event type '%s' is not a URI", ErrInvalidSecurityEvent, event.SecurityEventType())
 	}
@@ -223,9 +223,9 @@ func securityEventIsNil(event SecurityEvent) bool {
 	}
 }
 
-// SecurityEventTokenClaims represent the claims of a Security Event Token (RFC 8417 §2.2). The 'sub' and 'exp' claims
-// are prohibited (SSF 1.0 §4.1.2, §4.1.7). Events holds the event payload keyed by event type URI, which is also the
-// decoded form of a parsed token.
+// SecurityEventTokenClaims represent the claims of a Security Event Token (RFC 8417 Section 2.2). The 'sub' and 'exp'
+// claims are prohibited (SSF 1.0 Section 4.1.2, Section 4.1.7). Events holds the event payload keyed by event type URI,
+// which is also the decoded form of a parsed token.
 type SecurityEventTokenClaims struct {
 	JTI               string             `json:"jti"`
 	Issuer            string             `json:"iss"`
@@ -270,12 +270,12 @@ func (c *SecurityEventTokenClaims) GetAudience() (aud ClaimStrings, err error) {
 }
 
 // Valid validates the 'iat' claim, and the 'iss' and 'aud' claims when the respective option is provided. It rejects
-// a token with a 'sub' or 'exp' claim (SSF 1.0 §4.1.2, §4.1.7), without exactly one event (SSF 1.0 §4.2.1), with an
-// event type that is not a URI or an event payload that is not an object (RFC 8417 §2.2), without an 'iss', 'aud',
-// 'jti' or 'iat' claim, with an 'iss' or 'aud' value that is not a StringOrURI (RFC 7519 §2), or with an invalid
-// 'sub_id' claim. The payload of an event type this package defines is validated as that type.
-// ValidateSecurityEventReceiver relaxes the 'sub_id' format and the deprecated RISC sessions-revoked event type for a
-// received SET.
+// a token with a 'sub' or 'exp' claim (SSF 1.0 Section 4.1.2, Section 4.1.7), without exactly one event (SSF 1.0
+// Section 4.2.1), with an event type that is not a URI or an event payload that is not an object (RFC 8417 Section
+// 2.2), without an 'iss', 'aud', 'jti' or 'iat' claim, with an 'iss' or 'aud' value that is not a StringOrURI (RFC 7519
+// Section 2), or with an invalid 'sub_id' claim. The payload of an event type this package defines is validated as that
+// type. ValidateSecurityEventReceiver relaxes the 'sub_id' format and the deprecated RISC sessions-revoked event type
+// for a received SET.
 //
 //nolint:gocyclo
 func (c SecurityEventTokenClaims) Valid(opts ...ClaimValidationOption) (err error) {
@@ -307,7 +307,7 @@ func (c SecurityEventTokenClaims) Valid(opts ...ClaimValidationOption) (err erro
 			continue
 		}
 
-		// RISC 1.0 §2.11: sessions-revoked is deprecated for new implementations, and is still received.
+		// RISC 1.0 Section 2.11: sessions-revoked is deprecated for new implementations, and is still received.
 		if vopts.securityEventReceiver && uri == SecurityEventTypeRISCSessionsRevoked {
 			continue
 		}
@@ -350,10 +350,10 @@ func (c *SecurityEventTokenClaims) GetIssuedAtSafe() time.Time {
 // ParseSecurityEventTokenClaims decodes the JSON claims object of a received SET, which is the decoded payload of the
 // JWS and not the compact token. Unlike UnmarshalJSON it keeps the exact value of an integer of an event payload
 // written without a fraction or an exponent, whatever its size, and of one written with them which fits an int64 or a
-// uint64. Any other number is a float64, and one beyond its range is refused, as RFC 8259 §6 permits: only integers
-// within ±(2^53-1) are interoperable. It keeps a 'sub_id' member the format does not define in
-// SubjectIdentifier.Additional in place of refusing it (SSF 1.0 §3.3, §4.2.3). The result is validated with Valid and
-// ValidateSecurityEventReceiver.
+// uint64. Any other number is a float64, and one beyond its range is refused, as RFC 8259 Section 6 permits: only
+// integers within ±(2^53-1) are interoperable. It keeps a 'sub_id' member the format does not define in
+// SubjectIdentifier.Additional in place of refusing it (SSF 1.0 Section 3.3, Section 4.2.3). The result is validated
+// with Valid and ValidateSecurityEventReceiver.
 func ParseSecurityEventTokenClaims(payload []byte) (claims *SecurityEventTokenClaims, err error) {
 	claims = &SecurityEventTokenClaims{}
 
@@ -387,7 +387,7 @@ func (c *SecurityEventTokenClaims) decode(data []byte, receiver bool) (err error
 	}
 
 	if receiver {
-		// RFC 8259 §2: a JSON text is one value with optional whitespace around it.
+		// RFC 8259 Section 2: a JSON text is one value with optional whitespace around it.
 		if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
 			return errorsx.WithStack(errors.New("the claims are followed by further data"))
 		}

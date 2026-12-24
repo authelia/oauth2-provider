@@ -492,7 +492,7 @@ func TestCoreValidatorRoutesForeignPrefixedTokens(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err = validator.IntrospectToken(ctx, tc.token, oauth2.AccessToken, oauth2.NewAccessRequest(&oauth2.DefaultSession{}), nil)
+			_, err := validator.IntrospectToken(ctx, tc.token, oauth2.AccessToken, oauth2.NewAccessRequest(&oauth2.DefaultSession{}), nil)
 			assert.ErrorIs(t, err, tc.expected)
 
 			_, err = validator.IntrospectToken(ctx, tc.token, oauth2.RefreshToken, oauth2.NewAccessRequest(&oauth2.DefaultSession{}), nil)

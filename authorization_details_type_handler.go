@@ -270,7 +270,8 @@ func containsAuthorizationDetail(granted, requested AuthorizationDetail) bool {
 
 	// Empty 'locations' read as no restriction to a resource server, so they never narrow a detail which has them.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6.1 and https://www.rfc-editor.org/rfc/rfc9396#section-12
+	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6.1
+	// See: https://www.rfc-editor.org/rfc/rfc9396#section-12
 	if requested.Locations != nil && len(requested.Locations) == 0 && len(granted.Locations) != 0 {
 		return false
 	}

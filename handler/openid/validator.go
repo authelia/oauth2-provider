@@ -50,13 +50,14 @@ func (v *OpenIDConnectRequestValidator) getPublicClientIdentityChecker(ctx conte
 //
 // See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 func (v *OpenIDConnectRequestValidator) ValidateRedirectURIs(ctx context.Context, request oauth2.AuthorizeRequester) (err error) {
-	// This ensures that the 'redirect_uri' parameter is present for OpenID Connect 1.0 authorization requests as per:
+	// This ensures that the 'redirect_uri' parameter is present for OpenID Connect 1.0 authorization requests of the
+	// Authorization Code Flow, the Implicit Flow and the Hybrid Flow.
 	//
-	// Authorization Code Flow - https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
-	// Implicit Flow - https://openid.net/specs/openid-connect-core-1_0.html#ImplicitAuthRequest
-	// Hybrid Flow - https://openid.net/specs/openid-connect-core-1_0.html#HybridAuthRequest
+	// Note: As per the Hybrid Flow documentation the Hybrid Flow has the same requirements as the Authorization Code Flow.
 	//
-	// Note: as per the Hybrid Flow documentation the Hybrid Flow has the same requirements as the Authorization Code Flow.
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#ImplicitAuthRequest
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#HybridAuthRequest
 	if request.GetRedirectURI() == nil || len(request.GetRequestForm().Get(consts.FormParameterRedirectURI)) == 0 {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'redirect_uri' parameter is required when using OpenID Connect 1.0."))
 	}
@@ -237,15 +238,14 @@ func (v *OpenIDConnectRequestValidator) validatePromptParameters(ctx context.Con
 	}
 
 	if request.GetClient().IsPublic() {
-		// Threat: Malicious Client Obtains Existing Authorization by Fraud
-		// https://datatracker.ietf.org/doc/html/rfc6819#section-4.2.3
+		// Malicious Client Obtains Existing Authorization by Fraud: authorization servers should not automatically
+		// process repeat authorizations to public clients unless the client is validated using a pre-registered
+		// redirect URI.
 		//
-		//  Authorization servers should not automatically process repeat
-		//  authorizations to public clients unless the client is validated
-		//  using a pre-registered redirect URI
-
 		// Client Impersonation: a request is not processed without user interaction unless the client's identity is
 		// assured.
+		//
+		// See: https://datatracker.ietf.org/doc/html/rfc6819#section-4.2.3
 		// See: https://datatracker.ietf.org/doc/html/rfc8252#section-8.6
 		if slices.Contains(requiredPrompt, consts.PromptTypeNone) && !v.getPublicClientIdentityChecker(ctx)(ctx, request) {
 			return errorsx.WithStack(oauth2.ErrConsentRequired.WithHint("OAuth 2.0 Client is marked public and the redirect uri does not assure the identity of the client, but 'prompt' type 'none' was requested."))

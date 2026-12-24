@@ -29,12 +29,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	testProviderHost   = "op.example"
-	testProviderID     = "https://" + testProviderHost
-	testProviderAnchor = "https://ta.example"
-)
-
 func TestProviderMetadata(t *testing.T) {
 	provider := newTestAuthorizationServer(testProviderID)
 

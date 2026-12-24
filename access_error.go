@@ -11,7 +11,7 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 )
 
-// WriteAccessError writes an error response for the token endpoint per RFC 6749 section 5.2. The response is encoded as
+// WriteAccessError writes an error response for the token endpoint per RFC 6749 Section 5.2. The response is encoded as
 // JSON with cache-control headers set to 'no-store' and 'no-cache' as required by the specification. When request is
 // non-nil its language preference is used to localize the error description. An access_denied error is written with
 // HTTP 400, as section 5.2 requires for every error other than invalid_client. The 'use_dpop_nonce' error carries the

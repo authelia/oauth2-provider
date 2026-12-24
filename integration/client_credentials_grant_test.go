@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	xoauth2 "golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/compose"
@@ -47,52 +48,44 @@ func runClientCredentialsGrantTest(t *testing.T, strategy hoauth2.AccessTokenStr
 	ts := mockServer(t, f, &oauth2.DefaultSession{})
 	defer ts.Close()
 
-	oauthClient := newOAuth2AppClient(ts)
 	store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
 	store.Clients[testClientIDLifespan].(*oauth2.DefaultClientWithCustomTokenLifespans).RedirectURIs[0] = ts.URL + "/callback"
 	testCases := []struct {
 		name   string
-		setup  func()
+		setup  func(client *clientcredentials.Config)
 		err    bool
-		check  func(t *testing.T, token *xoauth2.Token)
+		check  func(t *testing.T, client *clientcredentials.Config, token *xoauth2.Token)
 		params url.Values
 	}{
 		{
 			name: "should fail because of ungranted scopes",
-			setup: func() {
-				oauthClient.Scopes = []string{"unknown"}
+			setup: func(client *clientcredentials.Config) {
+				client.Scopes = []string{"unknown"}
 			},
 			err: true,
 		},
 		{
 			name:   "should fail because of ungranted audience",
 			params: url.Values{"audience": {"https://www.authelia.com/not-api"}},
-			setup: func() {
-				oauthClient.Scopes = []string{"oauth2"}
-			},
-			err: true,
+			err:    true,
 		},
 		{
 			params: url.Values{"audience": {"https://www.authelia.com/api"}},
 			name:   "should pass",
-			setup: func() {
-			},
-			check: func(t *testing.T, token *xoauth2.Token) {
+			check: func(t *testing.T, client *clientcredentials.Config, token *xoauth2.Token) {
 				var j map[string]any
-				introspect(t, ts, token.AccessToken, &j, oauthClient.ClientID, oauthClient.ClientSecret)
-				assert.Equal(t, oauthClient.ClientID, j[consts.ClaimClientIdentifier])
+				introspect(t, ts, token.AccessToken, &j, client.ClientID, client.ClientSecret)
+				assert.Equal(t, client.ClientID, j[consts.ClaimClientIdentifier])
 				assert.Equal(t, "oauth2", j[consts.ClaimScope])
 			},
 		},
 		{
 			name: "should pass",
-			setup: func() {
-			},
-			check: func(t *testing.T, token *xoauth2.Token) {
+			check: func(t *testing.T, client *clientcredentials.Config, token *xoauth2.Token) {
 				var j map[string]any
-				introspect(t, ts, token.AccessToken, &j, oauthClient.ClientID, oauthClient.ClientSecret)
-				introspect(t, ts, token.AccessToken, &j, oauthClient.ClientID, oauthClient.ClientSecret)
-				assert.Equal(t, oauthClient.ClientID, j[consts.ClaimClientIdentifier])
+				introspect(t, ts, token.AccessToken, &j, client.ClientID, client.ClientSecret)
+				introspect(t, ts, token.AccessToken, &j, client.ClientID, client.ClientSecret)
+				assert.Equal(t, client.ClientID, j[consts.ClaimClientIdentifier])
 				assert.Equal(t, "oauth2", j[consts.ClaimScope])
 
 				atReq, ok := store.AccessTokens[strings.Split(token.AccessToken, ".")[1]]
@@ -107,14 +100,14 @@ func runClientCredentialsGrantTest(t *testing.T, strategy hoauth2.AccessTokenStr
 		},
 		{
 			name: "should pass with custom client token lifespans",
-			setup: func() {
-				oauthClient.ClientID = testClientIDLifespan
+			setup: func(client *clientcredentials.Config) {
+				client.ClientID = testClientIDLifespan
 			},
-			check: func(t *testing.T, token *xoauth2.Token) {
+			check: func(t *testing.T, client *clientcredentials.Config, token *xoauth2.Token) {
 				var j map[string]any
-				introspect(t, ts, token.AccessToken, &j, oauthClient.ClientID, oauthClient.ClientSecret)
-				introspect(t, ts, token.AccessToken, &j, oauthClient.ClientID, oauthClient.ClientSecret)
-				assert.Equal(t, oauthClient.ClientID, j[consts.ClaimClientIdentifier])
+				introspect(t, ts, token.AccessToken, &j, client.ClientID, client.ClientSecret)
+				introspect(t, ts, token.AccessToken, &j, client.ClientID, client.ClientSecret)
+				assert.Equal(t, client.ClientID, j[consts.ClaimClientIdentifier])
 				assert.Equal(t, "oauth2", j[consts.ClaimScope])
 
 				atReq, ok := store.AccessTokens[strings.Split(token.AccessToken, ".")[1]]
@@ -134,10 +127,14 @@ func runClientCredentialsGrantTest(t *testing.T, strategy hoauth2.AccessTokenStr
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.setup()
+			client := newOAuth2AppClient(ts)
 
-			oauthClient.EndpointParams = tc.params
-			token, err := oauthClient.Token(t.Context())
+			if tc.setup != nil {
+				tc.setup(client)
+			}
+
+			client.EndpointParams = tc.params
+			token, err := client.Token(t.Context())
 			require.Equal(t, tc.err, err != nil)
 
 			if !tc.err {
@@ -145,7 +142,7 @@ func runClientCredentialsGrantTest(t *testing.T, strategy hoauth2.AccessTokenStr
 			}
 
 			if tc.check != nil {
-				tc.check(t, token)
+				tc.check(t, client, token)
 			}
 		})
 	}

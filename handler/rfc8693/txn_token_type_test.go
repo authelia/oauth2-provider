@@ -24,22 +24,20 @@ func TestTxnTokenTypesDoNotClaimJWTDispatch(t *testing.T) {
 		name     string
 		have     oauth2.RFC8693TokenType
 		expected string
+		label    string
 	}{
-		{"ShouldReturnTxnTokenURN", &TxnTokenType{Name: "txn"}, consts.TokenTypeRFC8693TxnToken},
-		{"ShouldReturnSelfSignedURN", &SelfSignedTokenType{Name: "self"}, consts.TokenTypeRFC8693SelfSigned},
-		{"ShouldReturnUnsignedJSONURN", &UnsignedJSONTokenType{Name: "json"}, consts.TokenTypeRFC8693UnsignedJSON},
+		{"ShouldReturnTxnTokenURN", &TxnTokenType{Name: "txn"}, consts.TokenTypeRFC8693TxnToken, "txn"},
+		{"ShouldReturnSelfSignedURN", &SelfSignedTokenType{Name: "self"}, consts.TokenTypeRFC8693SelfSigned, "self"},
+		{"ShouldReturnUnsignedJSONURN", &UnsignedJSONTokenType{Name: "json"}, consts.TokenTypeRFC8693UnsignedJSON, "json"},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.expected, tc.have.GetType(t.Context()))
 			assert.NotEqual(t, consts.TokenTypeRFC8693JWT, tc.have.GetType(t.Context()))
+			assert.Equal(t, tc.label, tc.have.GetName(t.Context()))
 		})
 	}
-
-	assert.Equal(t, "txn", (&TxnTokenType{Name: "txn"}).GetName(t.Context()))
-	assert.Equal(t, "self", (&SelfSignedTokenType{Name: "self"}).GetName(t.Context()))
-	assert.Equal(t, "json", (&UnsignedJSONTokenType{Name: "json"}).GetName(t.Context()))
 }
 
 func TestCustomJWTRefusesTxnTokenType(t *testing.T) {

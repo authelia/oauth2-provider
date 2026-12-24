@@ -31,18 +31,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	federationFetchIssuer = "https://op.example"
-	federationFetchPath   = "https://client.example.com/app"
-	federationFetchHost   = "https://client.example.com"
-
-	fetchNone       = ""
-	fetchOrdinary   = "ordinary"
-	fetchDocument   = "document"
-	fetchFederation = "federation"
-	fetchNotifier   = "notifier"
-)
-
 func TestOpenIDFederationClientFetchers(t *testing.T) {
 	base, document, federation := retryablehttp.NewClient(), NewSpecialUseAddressGuardedHTTPClient(), NewSpecialUseAddressGuardedHTTPClient()
 
@@ -184,7 +172,6 @@ func TestOpenIDFederationClientFetchers(t *testing.T) {
 	})
 }
 
-// TestClientURLFetches observes at a server which HTTP client each request to a URL of a client is sent with.
 func TestClientURLFetches(t *testing.T) {
 	configurations := []struct {
 		name                           string
@@ -277,7 +264,6 @@ func TestClientURLFetches(t *testing.T) {
 
 					assert.NotEmpty(t, env.requests)
 
-					// The Request Object of an automatic registration client is refused after it was verified.
 					if client.kind == "automatic" && !configuration.types && strings.HasPrefix(place.name, "Request") {
 						require.ErrorIs(t, err, ErrServerError)
 						assert.Contains(t, federationFetchDebug(err), "automatic registration, which is not enabled")
@@ -639,7 +625,6 @@ func TestClientKeySetEncodeErrorOfATrustFailure(t *testing.T) {
 	}
 }
 
-// federationFetchPublicConn reports a public remote address for a connection to the test server.
 type federationFetchPublicConn struct {
 	net.Conn
 }
@@ -656,8 +641,6 @@ func (f *federationFetchFailure) Resolve(context.Context, string, bool) (jwks *j
 	return nil, f.err
 }
 
-// federationFetchNotification returns the channel of the default notifier, which has its own HTTP client and guards it
-// without exception for a Client ID Metadata Document client.
 func federationFetchNotification(expected string) (channel string) {
 	switch expected {
 	case fetchOrdinary:
@@ -669,8 +652,6 @@ func federationFetchNotification(expected string) (channel string) {
 	}
 }
 
-// federationFetchPush returns the channel of a push, which has no HTTP client for a Client ID Metadata Document client as
-// such a client does not manage streams.
 func federationFetchPush(expected, kind string, federation, fetcher bool) (channel string) {
 	switch {
 	case kind == "document":
@@ -908,8 +889,6 @@ func (e *federationFetchEnv) authenticate(t *testing.T, form url.Values) (err er
 func federationFetchDebug(err error) (debug string) {
 	return fmt.Sprintf("%v %v", err, ErrorToDebugRFC6749Error(err))
 }
-
-var federationFetchEncryptionKey = sync.OnceValue(gen.MustRSAKey)
 
 type federationFetchTransport func(r *http.Request) (response *http.Response, err error)
 

@@ -417,13 +417,23 @@ func TestBindAuthorizeRequestNoAction(t *testing.T) {
 func TestBindAuthorizeRequestSessionWithoutGrantManagement(t *testing.T) {
 	handler := newBindTestHandler(t, storage.NewMemoryStore(), "alice")
 
-	for _, session := range []oauth2.Session{nil, bindTestPlainSession{Session: &oauth2.DefaultSession{Subject: "alice"}}} {
-		request := newBindTestRequest(session, "create", "")
+	testCases := []struct {
+		name    string
+		session oauth2.Session
+	}{
+		{"ShouldFailWithoutASession", nil},
+		{"ShouldFailWithASessionWithoutSupport", bindTestPlainSession{Session: &oauth2.DefaultSession{Subject: "alice"}}},
+	}
 
-		err := handler.BindAuthorizeRequest(t.Context(), request)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			request := newBindTestRequest(tc.session, "create", "")
 
-		require.ErrorIs(t, err, oauth2.ErrServerError)
-		assertBindTestRequestUnchanged(t, request)
+			err := handler.BindAuthorizeRequest(t.Context(), request)
+
+			require.ErrorIs(t, err, oauth2.ErrServerError)
+			assertBindTestRequestUnchanged(t, request)
+		})
 	}
 }
 

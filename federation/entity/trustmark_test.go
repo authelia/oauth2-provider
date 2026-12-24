@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -30,17 +29,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/federation/entity"
 	"authelia.com/provider/oauth2/federation/federationtest"
-)
-
-const (
-	testOwnerID        = "https://tmo.example"
-	testOwnedMarkType  = "https://ta.example/marks/owned"
-	testTypedMarkType  = "https://ta.example/marks/typed"
-	testShortMarkType  = "https://ta.example/marks/short"
-	testUnknownType    = "https://ta.example/marks/unknown"
-	testMarkHeaderType = "member-trust-mark+jwt"
-	testLogoURI        = "https://tmi.example/logo.svg"
-	testReference      = "https://tmi.example/member"
 )
 
 func TestNewTrustMarkIssuer(t *testing.T) {
@@ -532,7 +520,6 @@ func TestServeTrustMarkDelegation(t *testing.T) {
 
 		assert.Empty(t, i.store.Calls())
 
-		// The fault of a delegation is reported once, and not for every request of a client.
 		reported := i.errs.Wait(t, 1)
 
 		require.Len(t, reported, 1)
@@ -1166,7 +1153,6 @@ func TestServeTrustMarkList(t *testing.T) {
 
 		assert.Empty(t, i.store.Calls())
 
-		// The fault of a delegation is reported once, and not for every request of a client.
 		reported := i.errs.Wait(t, 1)
 
 		require.Len(t, reported, 1)
@@ -1407,7 +1393,6 @@ func TestMemoryTrustMarkStorage(t *testing.T) {
 
 		identifiers := []string{grant(t, storage, testMarkType, testLeafID), grant(t, storage, testMarkType, testBothID), grant(t, storage, testOtherMarkType, testLeafID)}
 
-		// An identifier of 128 bits is 26 characters of base32.
 		for n, identifier := range identifiers {
 			assert.GreaterOrEqual(t, len(identifier), 26)
 			assert.NotContains(t, identifiers[:n], identifier)
@@ -1753,7 +1738,6 @@ func TestTrustMarkGrant(t *testing.T) {
 
 		second := i.issue(t, testOtherMarkType)
 
-		// A Trust Mark which is issued in the future is not valid, and is never active.
 		steps := []struct {
 			forward time.Duration
 			first   string
@@ -2093,7 +2077,6 @@ func TestTrustMarkIssuerFederation(t *testing.T) {
 		testAssertCoded(t, err, federation.ErrInvalidTrustChain)
 		assert.Nil(t, validated)
 
-		// A Trust Mark which was revoked is not active again when the type is granted again.
 		i.storage.Grant(testOtherMarkType, testLeafID)
 
 		_, err = i.validate(t, mark, testLeafID)
@@ -2194,8 +2177,6 @@ func TestTrustMarkIssuerInParallel(t *testing.T) {
 		assert.Contains(t, []string{"active", "revoked", "invalid"}, value)
 	}
 }
-
-var errTestFault = errors.New(testCause)
 
 type testParallel struct {
 	client *http.Client

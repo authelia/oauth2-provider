@@ -34,54 +34,38 @@ func TestHTTPClientForClient(t *testing.T) {
 	registered := &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "registered"}}
 	document := &documentTestClient{DefaultRegisteredClient: &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "https://client.example.com/c"}}}
 
-	t.Run("ShouldUseBaseForRegisteredClient", func(t *testing.T) {
-		hc, err := httpClientForClient(t.Context(), &Config{ClientIDMetadataDocumentHTTPClient: guarded, DisableSpecialUseAddressGuard: true}, base, registered)
+	wrapped := &wrappedTestClient{Client: document}
 
-		require.NoError(t, err)
-		assert.Same(t, base, hc)
-	})
+	testCases := []struct {
+		name     string
+		config   any
+		client   any
+		expected *retryablehttp.Client
+	}{
+		{"ShouldUseBaseForRegisteredClient", &Config{ClientIDMetadataDocumentHTTPClient: guarded, DisableSpecialUseAddressGuard: true}, registered, base},
+		{"ShouldUseGuardedForDocumentClient", &Config{ClientIDMetadataDocumentHTTPClient: guarded}, document, guarded},
+		{"ShouldFailClosedWithoutGuardedClient", &Config{}, document, nil},
+		{"ShouldFailClosedWhenConfigIsNotAProvider", struct{}{}, document, nil},
+		{"ShouldUseGuardedForWrappedDocumentClientWhenEnabled", &Config{ClientIDMetadataDocumentResolver: &stubResolver{}, ClientIDMetadataDocumentHTTPClient: guarded}, wrapped, guarded},
+		{"ShouldUseBaseForWrappedDocumentClientWhenDisabled", &Config{ClientIDMetadataDocumentHTTPClient: guarded, DisableSpecialUseAddressGuard: true}, wrapped, base},
+		{"ShouldUseBaseForRegisteredClientWhenEnabled", &Config{ClientIDMetadataDocumentResolver: &stubResolver{}, ClientIDMetadataDocumentHTTPClient: guarded, DisableSpecialUseAddressGuard: true}, registered, base},
+	}
 
-	t.Run("ShouldUseGuardedForDocumentClient", func(t *testing.T) {
-		hc, err := httpClientForClient(t.Context(), &Config{ClientIDMetadataDocumentHTTPClient: guarded}, base, document)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			hc, err := httpClientForClient(t.Context(), tc.config, base, tc.client)
 
-		require.NoError(t, err)
-		assert.Same(t, guarded, hc)
-	})
+			if tc.expected == nil {
+				require.ErrorIs(t, err, ErrServerError)
+				assert.Nil(t, hc)
 
-	t.Run("ShouldFailClosedWithoutGuardedClient", func(t *testing.T) {
-		hc, err := httpClientForClient(t.Context(), &Config{}, base, document)
+				return
+			}
 
-		require.ErrorIs(t, err, ErrServerError)
-		assert.Nil(t, hc)
-	})
-
-	t.Run("ShouldFailClosedWhenConfigIsNotAProvider", func(t *testing.T) {
-		hc, err := httpClientForClient(t.Context(), struct{}{}, base, document)
-
-		require.ErrorIs(t, err, ErrServerError)
-		assert.Nil(t, hc)
-	})
-
-	t.Run("ShouldUseGuardedForWrappedDocumentClientWhenEnabled", func(t *testing.T) {
-		hc, err := httpClientForClient(t.Context(), &Config{ClientIDMetadataDocumentResolver: &stubResolver{}, ClientIDMetadataDocumentHTTPClient: guarded}, base, &wrappedTestClient{Client: document})
-
-		require.NoError(t, err)
-		assert.Same(t, guarded, hc)
-	})
-
-	t.Run("ShouldUseBaseForWrappedDocumentClientWhenDisabled", func(t *testing.T) {
-		hc, err := httpClientForClient(t.Context(), &Config{ClientIDMetadataDocumentHTTPClient: guarded, DisableSpecialUseAddressGuard: true}, base, &wrappedTestClient{Client: document})
-
-		require.NoError(t, err)
-		assert.Same(t, base, hc)
-	})
-
-	t.Run("ShouldUseBaseForRegisteredClientWhenEnabled", func(t *testing.T) {
-		hc, err := httpClientForClient(t.Context(), &Config{ClientIDMetadataDocumentResolver: &stubResolver{}, ClientIDMetadataDocumentHTTPClient: guarded, DisableSpecialUseAddressGuard: true}, base, registered)
-
-		require.NoError(t, err)
-		assert.Same(t, base, hc)
-	})
+			require.NoError(t, err)
+			assert.Same(t, tc.expected, hc)
+		})
+	}
 }
 
 func TestEndpointClientAuthJWTClientForwardsTheMarker(t *testing.T) {

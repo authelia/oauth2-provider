@@ -55,17 +55,23 @@ func TestParseDocumentAccepts(t *testing.T) {
 		assert.True(t, metadata.FrontChannelLogoutSessionRequired)
 	})
 
-	t.Run("ShouldAcceptPublicJWKS", func(t *testing.T) {
-		_, err := parseDocument(testClientID, document(`"token_endpoint_auth_method":"private_key_jwt","jwks":{"keys":[{"kty":"EC","crv":"P-256","kid":"a","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}]}`))
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{"ShouldAcceptPublicJWKS", `"token_endpoint_auth_method":"private_key_jwt","jwks":{"keys":[{"kty":"EC","crv":"P-256","kid":"a","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}]}`},
+		{"ShouldAcceptAsymmetricKeyWrap", `"id_token_encrypted_response_alg":"ECDH-ES+A256KW","id_token_signed_response_alg":"ES256"`},
+		{"ShouldAcceptNativeRedirectScheme", `"redirect_uris":["com.example.app:/cb","http://127.0.0.1/cb"],"post_logout_redirect_uris":["com.example.app:/out"]`},
+		{"ShouldAcceptPostLogoutRedirectURIs", `"post_logout_redirect_uris":["https://client.example.com/out","http://127.0.0.1:8080/out","http://[::1]/out","com.example.app:/out"]`},
+	}
 
-		require.NoError(t, err)
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseDocument(testClientID, document(tc.have))
 
-	t.Run("ShouldAcceptAsymmetricKeyWrap", func(t *testing.T) {
-		_, err := parseDocument(testClientID, document(`"id_token_encrypted_response_alg":"ECDH-ES+A256KW","id_token_signed_response_alg":"ES256"`))
-
-		require.NoError(t, err)
-	})
+			require.NoError(t, err)
+		})
+	}
 
 	t.Run("ShouldAcceptLocalizedMemberWithUppercaseLanguageTag", func(t *testing.T) {
 		metadata, err := parseDocument(testClientID, document(`"client_name#ja-Jpan-JP":"クライアント名"`))
@@ -73,12 +79,6 @@ func TestParseDocumentAccepts(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Contains(t, metadata.Extra, "client_name#ja-Jpan-JP")
-	})
-
-	t.Run("ShouldAcceptNativeRedirectScheme", func(t *testing.T) {
-		_, err := parseDocument(testClientID, document(`"redirect_uris":["com.example.app:/cb","http://127.0.0.1/cb"],"post_logout_redirect_uris":["com.example.app:/out"]`))
-
-		require.NoError(t, err)
 	})
 
 	t.Run("ShouldAcceptAuthMethodsSupported", func(t *testing.T) {
@@ -90,12 +90,6 @@ func TestParseDocumentAccepts(t *testing.T) {
 
 		assert.True(t, ok)
 		assert.Equal(t, []string{"none", "private_key_jwt", "example_method"}, methods)
-	})
-
-	t.Run("ShouldAcceptPostLogoutRedirectURIs", func(t *testing.T) {
-		_, err := parseDocument(testClientID, document(`"post_logout_redirect_uris":["https://client.example.com/out","http://127.0.0.1:8080/out","http://[::1]/out","com.example.app:/out"]`))
-
-		require.NoError(t, err)
 	})
 }
 

@@ -49,7 +49,6 @@ const (
 // Grant management actions.
 //
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
-//
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-7.1
 const (
 	GrantManagementActionCreate  = "create"

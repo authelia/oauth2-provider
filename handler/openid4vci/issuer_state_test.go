@@ -48,19 +48,31 @@ func TestCredentialOfferHandleTampered(t *testing.T) {
 	nonce, err := strategy.NewCredentialNonce(t.Context())
 	require.NoError(t, err)
 
-	for _, i := range []int{0, len(raw) - 1} {
+	flip := func(i int) string {
 		tampered := append([]byte(nil), raw...)
 		tampered[i] ^= 0x01
 
-		_, err = strategy.CredentialOfferHandleSignature(t.Context(), base64.RawURLEncoding.EncodeToString(tampered))
-
-		assert.ErrorIs(t, err, oauth2.ErrNotFound)
+		return base64.RawURLEncoding.EncodeToString(tampered)
 	}
 
-	for _, candidate := range []string{"", "!", value[:len(value)-1], nonce} {
-		_, err = strategy.CredentialOfferHandleSignature(t.Context(), candidate)
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{"ShouldRejectAModifiedFirstByte", flip(0)},
+		{"ShouldRejectAModifiedLastByte", flip(len(raw) - 1)},
+		{"ShouldRejectAnEmptyValue", ""},
+		{"ShouldRejectAnUndecodableValue", "!"},
+		{"ShouldRejectATruncatedValue", value[:len(value)-1]},
+		{"ShouldRejectANonce", nonce},
+	}
 
-		assert.ErrorIs(t, err, oauth2.ErrNotFound)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := strategy.CredentialOfferHandleSignature(t.Context(), tc.have)
+
+			assert.ErrorIs(t, err, oauth2.ErrNotFound)
+		})
 	}
 }
 

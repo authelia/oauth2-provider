@@ -35,8 +35,6 @@ import (
 	"authelia.com/provider/oauth2/federationclient"
 )
 
-const testProtocolKeyID = "protocol"
-
 func TestRequestObject(t *testing.T) {
 	t.Run("ShouldSignClaims", func(t *testing.T) {
 		e := newTestRequestEnvironment(t)
@@ -300,7 +298,6 @@ func TestRequestObjectTrustChainAfterKey(t *testing.T) {
 		after time.Duration
 		err   error
 	}{
-		// The expiration of the Trust Chain of the Relying Party does not bound that of the Request Object.
 		{"ShouldAcceptUntilExpired", 59 * time.Second, nil},
 		{"ShouldRefuseTrustChainWhichExpiresWhileTheKeyIsObtained", time.Minute, federation.ErrInvalidTrustChain},
 	}
@@ -617,13 +614,11 @@ func TestProtocolKeyRequest(t *testing.T) {
 
 	var requests []federationclient.ProtocolKeyRequest
 
-	// A Relying Party which has a key for each algorithm serves both providers with one Client.
 	e.protocol = func(_ context.Context, request federationclient.ProtocolKeyRequest) (*jose.JSONWebKey, error) {
 		algorithms := slices.Clone(request.Algorithms)
 
 		requests = append(requests, federationclient.ProtocolKeyRequest{Provider: request.Provider, Purpose: request.Purpose, Algorithms: algorithms})
 
-		// What the function does with its argument has no effect on what is checked.
 		clear(request.Algorithms)
 
 		for _, alg := range algorithms {
@@ -866,7 +861,6 @@ func TestTrustChain(t *testing.T) {
 		gate := e.gate()
 		gate.only = testClientID
 
-		// The resolution of the Relying Party is not counted for the limits.
 		e.concurrent = 1
 
 		client := e.client(t)
@@ -978,7 +972,6 @@ func TestTrustChainKept(t *testing.T) {
 			assert.Empty(t, reported)
 		}
 
-		// Another Trust Anchor has no Trust Chain which was kept.
 		e.f.Fail(host, http.StatusServiceUnavailable)
 
 		_, err = client.TrustChain(t.Context(), testOtherAnchorID)
@@ -1014,7 +1007,6 @@ func TestTrustChainKept(t *testing.T) {
 		assert.Equal(t, second, third)
 	})
 
-	// The Trust Chain of the Relying Party has less than the RequestObjectLifespan left, and rests no longer for it.
 	t.Run("ShouldReplaceKeptTrustChainWhichIsShort", func(t *testing.T) {
 		e, _ := setup(t)
 
@@ -1138,7 +1130,6 @@ func TestTrustChainKept(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, first, second)
 
-		// The resolution is shared, and the time which is waited is that from its start.
 		started := time.Now()
 
 		third, err := client.TrustChain(ctx, testAnchorID)
@@ -1149,7 +1140,6 @@ func TestTrustChainKept(t *testing.T) {
 		assert.Len(t, entered, 1)
 		assert.Empty(t, reported)
 
-		// A kept Trust Chain which is expired is not returned, and the resolution is waited for.
 		e.f.SetNow(e.f.Now().Add(federationtest.DefaultLifetime))
 
 		failed := make(chan error, 1)
@@ -1171,15 +1161,6 @@ func TestTrustChainKept(t *testing.T) {
 	})
 }
 
-var testSigned = map[string]func(ctx context.Context, client *federationclient.Client, provider *federationclient.Provider) (compact string, err error){
-	"RequestObject": func(ctx context.Context, client *federationclient.Client, provider *federationclient.Provider) (compact string, err error) {
-		return client.RequestObject(ctx, provider, federationclient.RequestObjectOptions{})
-	},
-	"ClientAssertion": func(ctx context.Context, client *federationclient.Client, provider *federationclient.Provider) (compact string, err error) {
-		return client.ClientAssertion(ctx, provider, federationclient.ClientAssertionOptions{})
-	},
-}
-
 type testRequestEnvironment struct {
 	*testEnvironment
 
@@ -1189,7 +1170,6 @@ type testRequestEnvironment struct {
 	lifespan time.Duration
 }
 
-// The Relying Party has a Trust Chain to two Trust Anchors of the Client, and the provider to the first.
 func newTestRequestEnvironment(t *testing.T) (e *testRequestEnvironment) {
 	t.Helper()
 
@@ -1265,7 +1245,6 @@ func testHandler(configuration string) (handler http.Handler) {
 	})
 }
 
-// testVerified reads the JWT with the standard library alone, so that nothing which signed it verifies it.
 func testVerified(t *testing.T, compact string, public any) (header, payload map[string]any) {
 	t.Helper()
 

@@ -103,6 +103,6 @@
 // that one Issuer cannot assert a subject another Issuer vouches for (OpenID4VP 1.0 Section 14.4). The login decision
 // belongs to the application.
 //
-// See: https://openid.net/specs/openid-4-verifiable-presentations-1_0.html and
-// https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-5
+// See: https://openid.net/specs/openid-4-verifiable-presentations-1_0.html
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-5
 package openid4vp

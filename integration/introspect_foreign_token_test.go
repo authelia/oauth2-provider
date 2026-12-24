@@ -73,9 +73,21 @@ func TestIntrospectForeignTokenIsRejectedWithoutAnIntrospector(t *testing.T) {
 		Strategy:     &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())},
 	}, compose.OAuth2TokenIntrospectionFactory)
 
-	for _, token := range []string{introspectForeignToken, introspectJWTShapedToken, "header.key.iv.ciphertext.tag", "aaa."} {
-		_, _, err := provider.IntrospectToken(t.Context(), token, oauth2.AccessToken, &oauth2.DefaultSession{})
-		assert.ErrorIs(t, err, oauth2.ErrRequestUnauthorized, token)
+	testCases := []struct {
+		name  string
+		token string
+	}{
+		{"ShouldRejectAForeignToken", introspectForeignToken},
+		{"ShouldRejectAJWTShapedToken", introspectJWTShapedToken},
+		{"ShouldRejectAJWEShapedToken", "header.key.iv.ciphertext.tag"},
+		{"ShouldRejectAnIncompleteToken", "aaa."},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := provider.IntrospectToken(t.Context(), tc.token, oauth2.AccessToken, &oauth2.DefaultSession{})
+			assert.ErrorIs(t, err, oauth2.ErrRequestUnauthorized)
+		})
 	}
 }
 

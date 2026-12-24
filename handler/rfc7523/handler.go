@@ -236,6 +236,7 @@ func (c *Handler) CheckRequest(ctx context.Context, request oauth2.AccessRequest
 	}
 
 	// Client authentication is optional.
+	//
 	// See: https://www.rfc-editor.org/rfc/rfc7523#section-2.1
 
 	// if client is authenticated, check grant types.
@@ -246,9 +247,9 @@ func (c *Handler) CheckRequest(ctx context.Context, request oauth2.AccessRequest
 	return nil
 }
 
-// validateTokenType enforces the JOSE 'typ' header rule from RFC 7519 §5.1: if present, the
+// validateTokenType enforces the JOSE 'typ' header rule from RFC 7519 Section 5.1: if present, the
 // value MUST identify the object as a JWT. Per RFC 6838 media-type matching is
-// case-insensitive, and per RFC 8725 §3.11 'application/jwt' is treated equivalently. An
+// case-insensitive, and per RFC 8725 Section 3.11 'application/jwt' is treated equivalently. An
 // absent 'typ' header is allowed (it's RECOMMENDED but not required by RFC 7519).
 func (c *Handler) validateTokenType(token *jwt.JSONWebToken) error {
 	for _, header := range token.Headers {

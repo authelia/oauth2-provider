@@ -104,26 +104,26 @@ func TestBothBindingsAreRecordedWhenAClientPresentsBoth(t *testing.T) {
 	})
 
 	t.Run("ShouldRebindARefreshWithAnotherCertificate", func(t *testing.T) {
-		response, _, err := bothTokenRequest(t, provider, url.Values{
+		renewed, _, err := bothTokenRequest(t, provider, url.Values{
 			consts.FormParameterGrantType:         []string{consts.GrantTypeAuthorizationCode},
 			consts.FormParameterAuthorizationCode: []string{bothAuthorizeForCode(t, provider)},
 			consts.FormParameterRedirectURI:       []string{bothRedirectURI},
 		}, cert, bothDPoPProof(t, proofKey, "rebind-cert-initial"))
 		require.NoError(t, err)
 
-		refreshToken, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
+		renewedRefreshToken, _ := renewed.ToMap()[consts.AccessResponseRefreshToken].(string)
 
-		_, granted, err := bothTokenRequest(t, provider, url.Values{
+		_, renewedRequest, err := bothTokenRequest(t, provider, url.Values{
 			consts.FormParameterGrantType:    []string{consts.GrantTypeRefreshToken},
-			consts.FormParameterRefreshToken: []string{refreshToken},
+			consts.FormParameterRefreshToken: []string{renewedRefreshToken},
 		}, other, bothDPoPProof(t, proofKey, "rebind-cert"))
 		require.NoError(t, err)
 
-		assertBoundToBoth(t, granted, other)
+		assertBoundToBoth(t, renewedRequest, other)
 	})
 
 	t.Run("ShouldRebindARefreshWithAnotherProofKey", func(t *testing.T) {
-		response, _, err := bothTokenRequest(t, provider, url.Values{
+		renewed, _, err := bothTokenRequest(t, provider, url.Values{
 			consts.FormParameterGrantType:         []string{consts.GrantTypeAuthorizationCode},
 			consts.FormParameterAuthorizationCode: []string{bothAuthorizeForCode(t, provider)},
 			consts.FormParameterRedirectURI:       []string{bothRedirectURI},
@@ -133,31 +133,31 @@ func TestBothBindingsAreRecordedWhenAClientPresentsBoth(t *testing.T) {
 		rotated, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		require.NoError(t, err)
 
-		refreshToken, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
+		renewedRefreshToken, _ := renewed.ToMap()[consts.AccessResponseRefreshToken].(string)
 
-		response, granted, err := bothTokenRequest(t, provider, url.Values{
+		renewed, renewedRequest, err := bothTokenRequest(t, provider, url.Values{
 			consts.FormParameterGrantType:    []string{consts.GrantTypeRefreshToken},
-			consts.FormParameterRefreshToken: []string{refreshToken},
+			consts.FormParameterRefreshToken: []string{renewedRefreshToken},
 		}, cert, bothDPoPProof(t, rotated, "rebind-key"))
 		require.NoError(t, err)
 
-		assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
+		assert.Equal(t, oauth2.DPoPAccessToken, renewed.GetTokenType())
 
-		assertBoundToBoth(t, granted, cert)
+		assertBoundToBoth(t, renewedRequest, cert)
 
 		jkt, err := (&jose.JSONWebKey{Key: rotated.Public()}).Thumbprint(crypto.SHA256)
 		require.NoError(t, err)
 
-		assert.Equal(t, base64.RawURLEncoding.EncodeToString(jkt), granted.(oauth2.DPoPBoundSession).GetDPoPJWKThumbprint())
+		assert.Equal(t, base64.RawURLEncoding.EncodeToString(jkt), renewedRequest.(oauth2.DPoPBoundSession).GetDPoPJWKThumbprint())
 	})
 
 	t.Run("ShouldAcceptARefreshSatisfyingBothAndStayBoundToBoth", func(t *testing.T) {
-		response, granted, err := bothTokenRequest(t, provider, form(), cert, bothDPoPProof(t, proofKey, "both"))
+		renewed, renewedRequest, err := bothTokenRequest(t, provider, form(), cert, bothDPoPProof(t, proofKey, "both"))
 		require.NoError(t, err)
 
-		assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
+		assert.Equal(t, oauth2.DPoPAccessToken, renewed.GetTokenType())
 
-		assertBoundToBoth(t, granted, cert)
+		assertBoundToBoth(t, renewedRequest, cert)
 	})
 }
 

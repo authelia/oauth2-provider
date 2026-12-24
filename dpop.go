@@ -44,11 +44,11 @@ func IsValidDPoPJWKThumbprint(jkt string) bool {
 // configuration endpoint when EndpointURLs.Registration is empty. Set EndpointURLs so audiences do not depend on the
 // request.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.13
-//
 // The path is taken in its escaped form. The decoded (*url.URL).Path would silently turn a percent-encoded delimiter
 // in the request target into a real one, so a request to '/token%3Fx=1' would reconstruct as '/token?x=1' and compare
 // equal to a proof bound to '/token' once the query is discarded.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.13
 func RequestURL(r *http.Request) string {
 	scheme := consts.SchemeHTTPS
 

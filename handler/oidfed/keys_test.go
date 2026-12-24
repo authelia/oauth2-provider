@@ -126,7 +126,6 @@ func testResolveOpenIDFederationClientKeys(t *testing.T, store func() testStore)
 		require.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), "less than 60 seconds ago")
 		assert.Equal(t, resolved, e.f.Requests("")-before)
 
-		// The key which the entity publishes meanwhile is not obtained either.
 		rotate(t, e)
 
 		_, err = keys(e, "rotated")
@@ -242,7 +241,6 @@ func testResolveOpenIDFederationClientKeys(t *testing.T, store func() testStore)
 
 		wg.Go(func() { call(0) })
 
-		// The resolution is in progress, so that every later call waits for it.
 		<-entered
 
 		for i := 1; i < len(errs); i++ {
@@ -301,7 +299,6 @@ func testResolveOpenIDFederationClientKeys(t *testing.T, store func() testStore)
 			waited <- err
 		}()
 
-		// The call which waits is not answered before the resolution ends.
 		select {
 		case err := <-waited:
 			require.Fail(t, "the call returned before the resolution ended", "%+v", err)
@@ -351,7 +348,6 @@ func testResolveOpenIDFederationClientKeys(t *testing.T, store func() testStore)
 
 			before := e.f.Requests("")
 
-			// The 'trust_chain' is read after the resolution began, and before it has a place in the limits.
 			_, err := e.resolver.ResolveOpenIDFederationClientKeys(testPanicContext{Context: t.Context()}, testRP, "rotated")
 			require.True(t, oauth2.IsOutermostError(err, oauth2.ErrServerError), "%+v", oauth2.ErrorToDebugRFC6749Error(err))
 			assert.Equal(t, 0, e.f.Requests("")-before)
@@ -383,7 +379,6 @@ func testResolveOpenIDFederationClientKeys(t *testing.T, store func() testStore)
 				e.resolver.limits.release(domain)
 			}
 
-			// The rate of the domain is used up as well.
 			e.f.SetNow(e.f.Now().Add(unknownKeyInterval / 2))
 
 			client, err := keys(e, "rotated")
@@ -457,7 +452,6 @@ func testResolveOpenIDFederationClientKeys(t *testing.T, store func() testStore)
 	})
 }
 
-// block makes the Policy wait: entered receives once for each call, which returns when release is closed.
 func (e *testEnv) block() (entered, release chan struct{}) {
 	entered, release = make(chan struct{}), make(chan struct{})
 

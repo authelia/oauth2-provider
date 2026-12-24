@@ -20,12 +20,12 @@ import (
 	jjson "authelia.com/provider/jose/json"
 )
 
-// SecurityEvent is the payload of one event in the events claim of a SET (RFC 8417 §2.2). An event type an application
-// defines describes its primary subject with the 'sub_id' claim of the SET and has no 'subject' member (SSF 1.0
-// §3.1.2). Any other subject member it defines refers to exactly one subject (SSF 1.0 §3.1.4).
+// SecurityEvent is the payload of one event in the events claim of a SET (RFC 8417 Section 2.2). An event type an
+// application defines describes its primary subject with the 'sub_id' claim of the SET and has no 'subject' member (SSF
+// 1.0 Section 3.1.2). Any other subject member it defines refers to exactly one subject (SSF 1.0 Section 3.1.4).
 type SecurityEvent interface {
 	// SecurityEventType returns the event type URI of the event, which should be a stable value such as the permanent
-	// URL of the specification of the event (RFC 8417 §2.2).
+	// URL of the specification of the event (RFC 8417 Section 2.2).
 	SecurityEventType() (uri string)
 }
 
@@ -84,9 +84,9 @@ func validateSecurityEventPayload(uri string, payload map[string]any, subject *S
 }
 
 // DecodeSecurityEvent returns the event of a received payload as a pointer to the type this package defines for the
-// event type URI, which is validated. A member the type does not define is ignored (SSF 1.0 §4.2.3), and the fraction
-// of an event_timestamp is dropped. Any other event type, and the deprecated RISC sessions-revoked event type (RISC 1.0
-// §2.11), gives a RawSecurityEvent with a copy of the payload.
+// event type URI, which is validated. A member the type does not define is ignored (SSF 1.0 Section 4.2.3), and the
+// fraction of an event_timestamp is dropped. Any other event type, and the deprecated RISC sessions-revoked event type
+// (RISC 1.0 Section 2.11), gives a RawSecurityEvent with a copy of the payload.
 func DecodeSecurityEvent(uri string, payload map[string]any) (event SecurityEvent, err error) {
 	if uri != SecurityEventTypeRISCSessionsRevoked {
 		if event, err = decodeSecurityEventPayload(uri, payload); err != nil {
@@ -113,7 +113,7 @@ func decodeSecurityEventPayload(uri string, payload map[string]any) (event Secur
 	}
 
 	if strings.HasPrefix(uri, securityEventTypePrefixCAEP) {
-		// CAEP 1.0 §2: a reason object contains one or more key/value pairs.
+		// CAEP 1.0 Section 2: a reason object contains one or more key/value pairs.
 		for _, claim := range []string{claimSecurityEventReasonAdmin, claimSecurityEventReasonUser} {
 			if securityEventMemberJSON(payload, claim) == "{}" {
 				return nil, fmt.Errorf("%w: the '%s' claim must contain one or more key/value pairs", ErrInvalidSecurityEvent, claim)
@@ -121,7 +121,8 @@ func decodeSecurityEventPayload(uri string, payload map[string]any) (event Secur
 		}
 	}
 
-	// CAEP 1.0 §2, RISC 1.0 §2.7: event_timestamp is a JSON number, which may have a fraction (RFC 8259 §6).
+	// CAEP 1.0 Section 2, RISC 1.0 Section 2.7: event_timestamp is a JSON number, which may have a fraction (RFC 8259
+	// Section 6).
 	literal := securityEventMemberJSON(payload, claimSecurityEventTimestamp)
 
 	if literal == jsonNull {
@@ -154,7 +155,7 @@ func decodeSecurityEventPayload(uri string, payload map[string]any) (event Secur
 }
 
 // decodeSecurityEventInto decodes the payload into the event. A number decoded into an interface value is converted as
-// ParseSecurityEventTokenClaims converts the numbers of an event payload (RFC 8259 §6).
+// ParseSecurityEventTokenClaims converts the numbers of an event payload (RFC 8259 Section 6).
 func decodeSecurityEventInto(data []byte, event SecurityEvent) (err error) {
 	decoder := jjson.NewDecoder(bytes.NewReader(data))
 	decoder.SetNumberType(jjson.UnmarshalJSONNumber)
@@ -172,7 +173,7 @@ func decodeSecurityEventInto(data []byte, event SecurityEvent) (err error) {
 
 // securityEventSeconds returns the whole seconds of a JSON number, when they fit an int64. The fraction is removed
 // from the decimal digits, as rounding to a float64 may carry it into the seconds, and the work is bounded by the
-// length of the literal whatever its exponent (RFC 8259 §6).
+// length of the literal whatever its exponent (RFC 8259 Section 6).
 func securityEventSeconds(literal string) (seconds int64, ok bool) {
 	if i, err := strconv.ParseInt(literal, 10, 64); err == nil {
 		return i, true
@@ -264,9 +265,9 @@ func securityEventError(err error) error {
 	return fmt.Errorf("%w: %w", ErrInvalidSecurityEvent, err)
 }
 
-// SecurityEventCommon are the optional claims shared by CAEP 1.0 events (CAEP 1.0 §2). Reasons are objects keyed by
-// BCP47 language tag. EventTimestamp is the time the event occurred, which each event type defines, such as the time
-// the credential changed (CAEP 1.0 §3.3.1), and not the time the SET was issued.
+// SecurityEventCommon are the optional claims shared by CAEP 1.0 events (CAEP 1.0 Section 2). Reasons are objects keyed
+// by BCP47 language tag. EventTimestamp is the time the event occurred, which each event type defines, such as the time
+// the credential changed (CAEP 1.0 Section 3.3.1), and not the time the SET was issued.
 type SecurityEventCommon struct {
 	EventTimestamp   int64             `json:"event_timestamp,omitempty"`
 	InitiatingEntity string            `json:"initiating_entity,omitempty"`
@@ -275,7 +276,7 @@ type SecurityEventCommon struct {
 }
 
 // Validate checks initiating_entity and that each reason_admin and reason_user key is a BCP47 language tag (CAEP 1.0
-// §2).
+// Section 2).
 func (c SecurityEventCommon) Validate() (err error) {
 	switch c.InitiatingEntity {
 	case "", SecurityEventInitiatingEntityAdmin, SecurityEventInitiatingEntityUser, SecurityEventInitiatingEntityPolicy, SecurityEventInitiatingEntitySystem:
@@ -306,7 +307,7 @@ func isLanguageTag(tag string) bool {
 		return false
 	}
 
-	// RFC 5646 §2.2.9: a well-formed tag whose subtags are not registered is still a language tag.
+	// RFC 5646 Section 2.2.9: a well-formed tag whose subtags are not registered is still a language tag.
 	if _, err := language.Parse(tag); err != nil {
 		if _, ok := errors.AsType[language.ValueError](err); !ok {
 			return false
@@ -346,7 +347,7 @@ func securityEventOneOf(claim, value string, optional bool, allowed ...string) (
 	return securityEventInvalid(claim, value)
 }
 
-// CAEPSessionRevoked is the session-revoked event (CAEP 1.0 §3.1).
+// CAEPSessionRevoked is the session-revoked event (CAEP 1.0 Section 3.1).
 type CAEPSessionRevoked struct {
 	SecurityEventCommon
 }
@@ -356,7 +357,7 @@ func (CAEPSessionRevoked) SecurityEventType() (uri string) {
 	return SecurityEventTypeCAEPSessionRevoked
 }
 
-// CAEPTokenClaimsChange is the token-claims-change event (CAEP 1.0 §3.2).
+// CAEPTokenClaimsChange is the token-claims-change event (CAEP 1.0 Section 3.2).
 type CAEPTokenClaimsChange struct {
 	SecurityEventCommon
 
@@ -369,7 +370,7 @@ func (CAEPTokenClaimsChange) SecurityEventType() (uri string) {
 	return SecurityEventTypeCAEPTokenClaimsChange
 }
 
-// Validate requires claims (CAEP 1.0 §3.2.1).
+// Validate requires claims (CAEP 1.0 Section 3.2.1).
 func (e CAEPTokenClaimsChange) Validate() (err error) {
 	if err = e.SecurityEventCommon.Validate(); err != nil {
 		return err
@@ -382,7 +383,7 @@ func (e CAEPTokenClaimsChange) Validate() (err error) {
 	return nil
 }
 
-// CAEPCredentialChange is the credential-change event (CAEP 1.0 §3.3).
+// CAEPCredentialChange is the credential-change event (CAEP 1.0 Section 3.3).
 type CAEPCredentialChange struct {
 	SecurityEventCommon
 
@@ -399,7 +400,7 @@ func (CAEPCredentialChange) SecurityEventType() (uri string) {
 	return SecurityEventTypeCAEPCredentialChange
 }
 
-// Validate requires credential_type and change_type (CAEP 1.0 §3.3.1).
+// Validate requires credential_type and change_type (CAEP 1.0 Section 3.3.1).
 func (e CAEPCredentialChange) Validate() (err error) {
 	if err = e.SecurityEventCommon.Validate(); err != nil {
 		return err
@@ -412,8 +413,8 @@ func (e CAEPCredentialChange) Validate() (err error) {
 	return securityEventOneOf("change_type", e.ChangeType, false, CAEPChangeTypeCreate, CAEPChangeTypeRevoke, CAEPChangeTypeUpdate, CAEPChangeTypeDelete)
 }
 
-// CAEPAssuranceLevelChange is the assurance-level-change event (CAEP 1.0 §3.4). An event with a PreviousLevel should
-// have a ChangeDirection (CAEP 1.0 §3.4.1).
+// CAEPAssuranceLevelChange is the assurance-level-change event (CAEP 1.0 Section 3.4). An event with a PreviousLevel
+// should have a ChangeDirection (CAEP 1.0 Section 3.4.1).
 type CAEPAssuranceLevelChange struct {
 	SecurityEventCommon
 
@@ -428,7 +429,7 @@ func (CAEPAssuranceLevelChange) SecurityEventType() (uri string) {
 	return SecurityEventTypeCAEPAssuranceLevelChange
 }
 
-// Validate requires namespace and current_level (CAEP 1.0 §3.4.1).
+// Validate requires namespace and current_level (CAEP 1.0 Section 3.4.1).
 func (e CAEPAssuranceLevelChange) Validate() (err error) {
 	if err = e.SecurityEventCommon.Validate(); err != nil {
 		return err
@@ -445,7 +446,7 @@ func (e CAEPAssuranceLevelChange) Validate() (err error) {
 	return securityEventOneOf("change_direction", e.ChangeDirection, true, CAEPChangeDirectionIncrease, CAEPChangeDirectionDecrease)
 }
 
-// CAEPDeviceComplianceChange is the device-compliance-change event (CAEP 1.0 §3.5).
+// CAEPDeviceComplianceChange is the device-compliance-change event (CAEP 1.0 Section 3.5).
 type CAEPDeviceComplianceChange struct {
 	SecurityEventCommon
 
@@ -458,7 +459,7 @@ func (CAEPDeviceComplianceChange) SecurityEventType() (uri string) {
 	return SecurityEventTypeCAEPDeviceComplianceChange
 }
 
-// Validate requires previous_status and current_status (CAEP 1.0 §3.5.1).
+// Validate requires previous_status and current_status (CAEP 1.0 Section 3.5.1).
 func (e CAEPDeviceComplianceChange) Validate() (err error) {
 	if err = e.SecurityEventCommon.Validate(); err != nil {
 		return err
@@ -471,7 +472,7 @@ func (e CAEPDeviceComplianceChange) Validate() (err error) {
 	return securityEventOneOf("current_status", e.CurrentStatus, false, CAEPDeviceComplianceCompliant, CAEPDeviceComplianceNotCompliant)
 }
 
-// CAEPSessionEstablished is the session-established event (CAEP 1.0 §3.6).
+// CAEPSessionEstablished is the session-established event (CAEP 1.0 Section 3.6).
 type CAEPSessionEstablished struct {
 	SecurityEventCommon
 
@@ -486,7 +487,7 @@ func (CAEPSessionEstablished) SecurityEventType() (uri string) {
 	return SecurityEventTypeCAEPSessionEstablished
 }
 
-// CAEPSessionPresented is the session-presented event (CAEP 1.0 §3.7).
+// CAEPSessionPresented is the session-presented event (CAEP 1.0 Section 3.7).
 type CAEPSessionPresented struct {
 	SecurityEventCommon
 
@@ -499,7 +500,8 @@ func (CAEPSessionPresented) SecurityEventType() (uri string) {
 	return SecurityEventTypeCAEPSessionPresented
 }
 
-// CAEPRiskLevelChange is the risk-level-change event (CAEP 1.0 §3.8). A RiskReason is recommended (CAEP 1.0 §3.8.1).
+// CAEPRiskLevelChange is the risk-level-change event (CAEP 1.0 Section 3.8). A RiskReason is recommended (CAEP 1.0
+// Section 3.8.1).
 type CAEPRiskLevelChange struct {
 	SecurityEventCommon
 
@@ -514,7 +516,7 @@ func (CAEPRiskLevelChange) SecurityEventType() (uri string) {
 	return SecurityEventTypeCAEPRiskLevelChange
 }
 
-// Validate requires principal and current_level (CAEP 1.0 §3.8.1).
+// Validate requires principal and current_level (CAEP 1.0 Section 3.8.1).
 func (e CAEPRiskLevelChange) Validate() (err error) {
 	if err = e.SecurityEventCommon.Validate(); err != nil {
 		return err
@@ -531,22 +533,22 @@ func (e CAEPRiskLevelChange) Validate() (err error) {
 	return securityEventOneOf("previous_level", e.PreviousLevel, true, CAEPRiskLevelLow, CAEPRiskLevelMedium, CAEPRiskLevelHigh)
 }
 
-// SSFVerification is the verification event (SSF 1.0 §8.1.4.1). The top-level sub_id is an opaque subject holding the
-// stream_id.
+// SSFVerification is the verification event (SSF 1.0 Section 8.1.4.1). The top-level sub_id is an opaque subject
+// holding the stream_id.
 type SSFVerification struct {
 	// State is the 'state' of the verification request, which is echoed even when it is the empty string (SSF 1.0
-	// §8.1.4.2). It is nil when the request had none or the Transmitter initiated the event.
+	// Section 8.1.4.2). It is nil when the request had none or the Transmitter initiated the event.
 	State *string `json:"state,omitempty"`
 }
 
 // SecurityEventType returns the event type URI of the verification security event.
 func (SSFVerification) SecurityEventType() (uri string) { return SecurityEventTypeSSFVerification }
 
-// Validate always succeeds as state is optional (SSF 1.0 §8.1.4.1).
+// Validate always succeeds as state is optional (SSF 1.0 Section 8.1.4.1).
 func (SSFVerification) Validate() (err error) { return nil }
 
-// SSFStreamUpdated is the stream-updated event (SSF 1.0 §8.1.5). The top-level sub_id is an opaque subject holding the
-// stream_id.
+// SSFStreamUpdated is the stream-updated event (SSF 1.0 Section 8.1.5). The top-level sub_id is an opaque subject
+// holding the stream_id.
 type SSFStreamUpdated struct {
 	Status string `json:"status"`
 	Reason string `json:"reason,omitempty"`
@@ -555,14 +557,14 @@ type SSFStreamUpdated struct {
 // SecurityEventType returns the event type URI of the stream updated security event.
 func (SSFStreamUpdated) SecurityEventType() (uri string) { return SecurityEventTypeSSFStreamUpdated }
 
-// Validate requires status (SSF 1.0 §8.1.5).
+// Validate requires status (SSF 1.0 Section 8.1.5).
 func (e SSFStreamUpdated) Validate() (err error) {
 	return securityEventOneOf("status", e.Status, false, SSFStreamStatusEnabled, SSFStreamStatusPaused, SSFStreamStatusDisabled)
 }
 
 // RawSecurityEvent carries an event type without a typed payload. Only Claims is marshaled. A raw event of an event
 // type this package defines is validated as that type, and one of the deprecated RISC sessions-revoked event type is
-// refused (RISC 1.0 §2.11).
+// refused (RISC 1.0 Section 2.11).
 type RawSecurityEvent struct {
 	URI string
 	// Claims is the set of registered claim accessors implemented by the claim types of this package.

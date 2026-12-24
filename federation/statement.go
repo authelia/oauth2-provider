@@ -527,12 +527,9 @@ func (p *statementParser) decode() (err error) {
 		}
 
 		if err = claim.decode(p, raw); err != nil {
-			var (
-				fault  *claimError
-				reason = "is not valid"
-			)
+			reason := "is not valid"
 
-			if errors.As(err, &fault) {
+			if fault, ok := errors.AsType[*claimError](err); ok {
 				reason = fault.reason
 			}
 
@@ -701,9 +698,8 @@ func statementError(cause error, format string, args ...any) (err error) {
 }
 
 func statementJWSError(err error) (converted error) {
-	var e *Error
-
-	if !errors.As(err, &e) {
+	e, ok := errors.AsType[*Error](err)
+	if !ok {
 		return ErrInvalidTrustChain.WithCause(err)
 	}
 
@@ -711,9 +707,7 @@ func statementJWSError(err error) (converted error) {
 }
 
 func withoutCode(err error) (cause error) {
-	var e *Error
-
-	if err == nil || !errors.As(err, &e) {
+	if _, ok := errors.AsType[*Error](err); !ok {
 		return err
 	}
 

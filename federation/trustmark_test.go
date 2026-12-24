@@ -23,17 +23,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testMarkIssuerID   = "https://tmi.example"
-	testMarkIssuerHost = "tmi.example"
-	testMarkOwnerID    = "https://tmo.example"
-	testMarkListed     = "https://ta.example/marks/listed"
-	testMarkOpen       = "https://ta.example/marks/open"
-	testMarkUnlisted   = "https://ta.example/marks/unlisted"
-	testMarkOwned      = "https://ta.example/marks/owned"
-	testMarkFigure20   = "https://mushrooms.federation.example.com/openid_relying_party/private/under-age"
-)
-
 func TestParseTrustMark(t *testing.T) {
 	f := federationtest.New(t)
 
@@ -535,21 +524,21 @@ func TestValidateTrustMarkIssuers(t *testing.T) {
 	})
 
 	t.Run("ShouldNotRequireATypeWhichHasAnOwnerToBeListed", func(t *testing.T) {
-		m := testNewMarks(t)
+		marks := testNewMarks(t)
 
-		m.ta.SetClaim("trust_mark_issuers", map[string][]string{testMarkListed: {testMarkIssuerID}})
+		marks.ta.SetClaim("trust_mark_issuers", map[string][]string{testMarkListed: {testMarkIssuerID}})
 
-		compact := m.delegated(t, testMarkOwned)
+		compact := marks.delegated(t, testMarkOwned)
 
-		_, err := m.validate(t, compact)
+		_, err := marks.validate(t, compact)
 		require.NoError(t, err)
 
-		validator := &federation.TrustMarkValidator{Chains: m.validator.Chains, Options: m.f.Options(), AcceptUnlistedTypes: true}
+		validator := &federation.TrustMarkValidator{Chains: marks.validator.Chains, Options: marks.f.Options(), AcceptUnlistedTypes: true}
 
-		_, err = validator.Validate(t.Context(), compact, testLeafID, m.anchor(t))
+		_, err = validator.Validate(t.Context(), compact, testLeafID, marks.anchor(t))
 		require.NoError(t, err)
 
-		_, err = validator.Validate(t.Context(), m.mark(t, m.tmi, testLeafID, testMarkOwned), testLeafID, m.anchor(t))
+		_, err = validator.Validate(t.Context(), marks.mark(t, marks.tmi, testLeafID, testMarkOwned), testLeafID, marks.anchor(t))
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "no 'delegation'")
@@ -988,101 +977,101 @@ func TestValidateDelegation(t *testing.T) {
 	})
 
 	t.Run("ShouldRequireADelegationOfAnIssuerWhichIsTheOwner", func(t *testing.T) {
-		m := testNewMarks(t)
+		marks := testNewMarks(t)
 
-		owner := m.f.AddEntity("https://tmo2.example", testAnchorID)
+		owner := marks.f.AddEntity("https://tmo2.example", testAnchorID)
 
-		m.ta.SetClaim("trust_mark_owners", map[string]any{testMarkOwned: map[string]any{"sub": "https://tmo2.example", "jwks": owner.TrustAnchor().Keys}})
+		marks.ta.SetClaim("trust_mark_owners", map[string]any{testMarkOwned: map[string]any{"sub": "https://tmo2.example", "jwks": owner.TrustAnchor().Keys}})
 
-		_, err := m.validate(t, m.mark(t, owner, testLeafID, testMarkOwned))
+		_, err := marks.validate(t, marks.mark(t, owner, testLeafID, testMarkOwned))
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "no 'delegation'")
 
-		delegation := testSignTyped(t, owner, federation.TypeTrustMarkDelegation, m.claims("https://tmo2.example", "https://tmo2.example", testMarkOwned))
+		delegation := testSignTyped(t, owner, federation.TypeTrustMarkDelegation, marks.claims("https://tmo2.example", "https://tmo2.example", testMarkOwned))
 
-		_, err = m.validate(t, m.mark(t, owner, testLeafID, testMarkOwned, testPut("delegation", delegation)))
+		_, err = marks.validate(t, marks.mark(t, owner, testLeafID, testMarkOwned, testPut("delegation", delegation)))
 		require.NoError(t, err)
 	})
 
 	t.Run("ShouldRefuseDelegationWhichIsReplayedAfterTheKeysOfTheOwnerChange", func(t *testing.T) {
-		m := testNewMarks(t)
+		marks := testNewMarks(t)
 
-		compact, replayed := m.delegated(t, testMarkOwned), m.anchor(t)
+		compact, replayed := marks.delegated(t, testMarkOwned), marks.anchor(t)
 
-		_, err := m.validate(t, compact)
+		_, err := marks.validate(t, compact)
 		require.NoError(t, err)
 
-		m.owner.RotateKey()
+		marks.owner.RotateKey()
 
-		_, err = m.validate(t, m.delegated(t, testMarkOwned))
-
-		testAssertError(t, err, federation.ErrInvalidTrustChain)
-		assert.ErrorContains(t, err, "key")
-
-		m.f.SetNow(m.f.Now().Add(time.Minute))
-		m.ta.SetClaim("trust_mark_owners", map[string]any{testMarkOwned: map[string]any{"sub": testMarkOwnerID, "jwks": m.owner.TrustAnchor().Keys}})
-
-		_, err = m.validate(t, compact)
+		_, err = marks.validate(t, marks.delegated(t, testMarkOwned))
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "key")
 
-		_, err = m.validator.Validate(t.Context(), compact, testLeafID, replayed)
+		marks.f.SetNow(marks.f.Now().Add(time.Minute))
+		marks.ta.SetClaim("trust_mark_owners", map[string]any{testMarkOwned: map[string]any{"sub": testMarkOwnerID, "jwks": marks.owner.TrustAnchor().Keys}})
+
+		_, err = marks.validate(t, compact)
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "key")
 
-		_, err = m.validate(t, m.delegated(t, testMarkOwned))
+		_, err = marks.validator.Validate(t.Context(), compact, testLeafID, replayed)
+
+		testAssertError(t, err, federation.ErrInvalidTrustChain)
+		assert.ErrorContains(t, err, "key")
+
+		_, err = marks.validate(t, marks.delegated(t, testMarkOwned))
 		require.NoError(t, err)
 	})
 
 	t.Run("ShouldAcceptTypeWhichIsOwnedAndNotListedOnlyWithADelegationOfTheOwner", func(t *testing.T) {
-		m := testNewMarks(t)
+		marks := testNewMarks(t)
 
-		m.ta.SetClaim("trust_mark_issuers", map[string][]string{testMarkListed: {testMarkIssuerID}})
+		marks.ta.SetClaim("trust_mark_issuers", map[string][]string{testMarkListed: {testMarkIssuerID}})
 
-		mark, err := m.validate(t, m.delegated(t, testMarkOwned))
+		mark, err := marks.validate(t, marks.delegated(t, testMarkOwned))
 		require.NoError(t, err)
 
 		assert.Equal(t, testMarkOwned, mark.Type)
 
-		_, err = m.validate(t, m.mark(t, m.tmi, testLeafID, testMarkOwned))
+		_, err = marks.validate(t, marks.mark(t, marks.tmi, testLeafID, testMarkOwned))
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "no 'delegation'")
 
-		delegation := testSignTyped(t, m.evil, federation.TypeTrustMarkDelegation, m.claims(testMarkOwnerID, testMarkIssuerID, testMarkOwned))
+		delegation := testSignTyped(t, marks.evil, federation.TypeTrustMarkDelegation, marks.claims(testMarkOwnerID, testMarkIssuerID, testMarkOwned))
 
-		_, err = m.validate(t, m.mark(t, m.tmi, testLeafID, testMarkOwned, testPut("delegation", delegation)))
+		_, err = marks.validate(t, marks.mark(t, marks.tmi, testLeafID, testMarkOwned, testPut("delegation", delegation)))
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "delegation")
 
-		_, err = m.validate(t, m.mark(t, m.tmi, testLeafID, testMarkUnlisted))
+		_, err = marks.validate(t, marks.mark(t, marks.tmi, testLeafID, testMarkUnlisted))
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "does not list")
 	})
 
 	t.Run("ShouldRefuseTypeWhichIsOwnedAndHasListedIssuersUnlessBothAreFulfilled", func(t *testing.T) {
-		m := testNewMarks(t)
+		marks := testNewMarks(t)
 
-		sibling := m.f.AddEntity("https://rp2.example", testAnchorID)
+		sibling := marks.f.AddEntity("https://rp2.example", testAnchorID)
 
-		m.ta.SetClaim("trust_mark_issuers", map[string][]string{testMarkOwned: {testMarkIssuerID}})
+		marks.ta.SetClaim("trust_mark_issuers", map[string][]string{testMarkOwned: {testMarkIssuerID}})
 
-		_, err := m.validate(t, m.delegated(t, testMarkOwned))
+		_, err := marks.validate(t, marks.delegated(t, testMarkOwned))
 		require.NoError(t, err)
 
-		_, err = m.validate(t, m.mark(t, m.tmi, testLeafID, testMarkOwned))
+		_, err = marks.validate(t, marks.mark(t, marks.tmi, testLeafID, testMarkOwned))
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "no 'delegation'")
 
-		delegation := testSignTyped(t, m.owner, federation.TypeTrustMarkDelegation, m.claims(testMarkOwnerID, "https://rp2.example", testMarkOwned))
+		delegation := testSignTyped(t, marks.owner, federation.TypeTrustMarkDelegation, marks.claims(testMarkOwnerID, "https://rp2.example", testMarkOwned))
 
-		_, err = m.validate(t, m.mark(t, sibling, testLeafID, testMarkOwned, testPut("delegation", delegation)))
+		_, err = marks.validate(t, marks.mark(t, sibling, testLeafID, testMarkOwned, testPut("delegation", delegation)))
 
 		testAssertError(t, err, federation.ErrInvalidTrustChain)
 		assert.ErrorContains(t, err, "issuer")
@@ -1525,7 +1514,6 @@ func TestSignTrustMark(t *testing.T) {
 		assert.JSONEq(t, `{"iss":"https://tmi.example","sub":"https://rp.example","trust_mark_type":"https://ta.example/marks/listed","iat":`+testNumber(mark.IssuedAt)+`}`, testPayload(t, compact))
 	})
 
-	// The size of a Trust Mark is that of its Claims, whatever characters they have.
 	t.Run("ShouldNotCountAnEscapeOfTheCharactersOfHTML", func(t *testing.T) {
 		mark := valid()
 

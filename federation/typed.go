@@ -87,9 +87,8 @@ func (k tokenKind) openTyped(compact string, checkType func(header map[string]js
 	}
 
 	if err != nil {
-		var e *Error
-
-		if !errors.As(err, &e) {
+		e, ok := errors.AsType[*Error](err)
+		if !ok {
 			return nil, k.code.WithCause(err)
 		}
 
@@ -144,12 +143,9 @@ func (k tokenKind) sign(ctx context.Context, signer Signer, claims map[string]an
 }
 
 func (t *tokenClaims) fault(err error, name string) (converted error) {
-	var (
-		fault  *claimError
-		reason = reasonNotValid
-	)
+	reason := reasonNotValid
 
-	if errors.As(err, &fault) {
+	if fault, ok := errors.AsType[*claimError](err); ok {
 		reason = fault.reason
 	}
 
@@ -256,9 +252,7 @@ func decodeDate(raw json.RawMessage) (date *numericDate, err error) {
 }
 
 func nestedError(prefix string, err error) (nested error) {
-	var fault *claimError
-
-	if errors.As(err, &fault) {
+	if fault, ok := errors.AsType[*claimError](err); ok {
 		return &claimError{prefix + " " + fault.reason, fault.cause}
 	}
 

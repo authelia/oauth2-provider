@@ -83,15 +83,28 @@ func TestAuthorizeHandlerMixedGrant(t *testing.T) {
 		assert.Equal(t, oauth2.Arguments{"https://as.example.com"}, request.GetGrantedAudience())
 	})
 
-	t.Run("ShouldNotMarkAConfigurationGrantedByDetailAndScope", func(t *testing.T) {
-		request := oauth2.NewAuthorizeRequest()
-		request.GrantScope("pid_scope")
-		request.SetGrantedAuthorizationDetails(oauth2.AuthorizationDetails{newTestDetail("pid")})
+	testCases := []struct {
+		name     string
+		scope    string
+		details  oauth2.AuthorizationDetails
+		expected oauth2.AuthorizationDetails
+	}{
+		{"ShouldNotMarkAConfigurationGrantedByDetailAndScope", "pid_scope", oauth2.AuthorizationDetails{newTestDetail("pid")}, oauth2.AuthorizationDetails{newTestAssignedDetail("pid")}},
+		{"ShouldNotAddDetailsForScopeAlone", "mdl_scope", nil, nil},
+		{"ShouldNotAddDetailsForScopeWithOtherDetails", "mdl_scope", oauth2.AuthorizationDetails{{Type: "payment"}}, oauth2.AuthorizationDetails{{Type: "payment"}}},
+	}
 
-		require.NoError(t, handler.HandleAuthorizeEndpointRequest(t.Context(), request, oauth2.NewAuthorizeResponse()))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			request := oauth2.NewAuthorizeRequest()
+			request.GrantScope(tc.scope)
+			request.SetGrantedAuthorizationDetails(tc.details)
 
-		assert.Equal(t, oauth2.AuthorizationDetails{newTestAssignedDetail("pid")}, request.GetGrantedAuthorizationDetails())
-	})
+			require.NoError(t, handler.HandleAuthorizeEndpointRequest(t.Context(), request, oauth2.NewAuthorizeResponse()))
+
+			assert.Equal(t, tc.expected, request.GetGrantedAuthorizationDetails())
+		})
+	}
 
 	t.Run("ShouldRemoveAClientSuppliedScopeMarker", func(t *testing.T) {
 		detail := newTestDetail("pid")
@@ -103,25 +116,6 @@ func TestAuthorizeHandlerMixedGrant(t *testing.T) {
 		require.NoError(t, handler.HandleAuthorizeEndpointRequest(t.Context(), request, oauth2.NewAuthorizeResponse()))
 
 		assert.Equal(t, oauth2.AuthorizationDetails{newTestAssignedDetail("pid")}, request.GetGrantedAuthorizationDetails())
-	})
-
-	t.Run("ShouldNotAddDetailsForScopeAlone", func(t *testing.T) {
-		request := oauth2.NewAuthorizeRequest()
-		request.GrantScope("mdl_scope")
-
-		require.NoError(t, handler.HandleAuthorizeEndpointRequest(t.Context(), request, oauth2.NewAuthorizeResponse()))
-
-		assert.Nil(t, request.GetGrantedAuthorizationDetails())
-	})
-
-	t.Run("ShouldNotAddDetailsForScopeWithOtherDetails", func(t *testing.T) {
-		request := oauth2.NewAuthorizeRequest()
-		request.GrantScope("mdl_scope")
-		request.SetGrantedAuthorizationDetails(oauth2.AuthorizationDetails{{Type: "payment"}})
-
-		require.NoError(t, handler.HandleAuthorizeEndpointRequest(t.Context(), request, oauth2.NewAuthorizeResponse()))
-
-		assert.Equal(t, oauth2.AuthorizationDetails{{Type: "payment"}}, request.GetGrantedAuthorizationDetails())
 	})
 }
 

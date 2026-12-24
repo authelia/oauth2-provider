@@ -95,21 +95,24 @@ func TestConstraintsUnmarshalJSON(t *testing.T) {
 		})
 	}
 
-	t.Run("ShouldIgnoreConstraintWhichIsNotUnderstood", func(t *testing.T) {
-		var actual federation.Constraints
+	ignored := []struct {
+		name     string
+		have     string
+		expected federation.Constraints
+	}{
+		{"ShouldIgnoreConstraintWhichIsNotUnderstood", `{"max_path_length":2,"x_other":true}`, federation.Constraints{MaxPathLength: &two}},
+		{"ShouldIgnoreNamingConstraintsMemberWhichIsNotUnderstood", `{"naming_constraints":{"other":1}}`, federation.Constraints{NamingConstraints: &federation.NamingConstraints{}}},
+	}
 
-		require.NoError(t, json.Unmarshal([]byte(`{"max_path_length":2,"x_other":true}`), &actual))
+	for _, tc := range ignored {
+		t.Run(tc.name, func(t *testing.T) {
+			var actual federation.Constraints
 
-		assert.Equal(t, federation.Constraints{MaxPathLength: &two}, actual)
-	})
+			require.NoError(t, json.Unmarshal([]byte(tc.have), &actual))
 
-	t.Run("ShouldIgnoreNamingConstraintsMemberWhichIsNotUnderstood", func(t *testing.T) {
-		var actual federation.Constraints
-
-		require.NoError(t, json.Unmarshal([]byte(`{"naming_constraints":{"other":1}}`), &actual))
-
-		assert.Equal(t, federation.Constraints{NamingConstraints: &federation.NamingConstraints{}}, actual)
-	})
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
 
 	t.Run("ShouldReplaceEveryConstraint", func(t *testing.T) {
 		actual := federation.Constraints{MaxPathLength: &two, AllowedEntityTypes: &[]string{"openid_provider"}}

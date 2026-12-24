@@ -27,9 +27,6 @@ import (
 	"authelia.com/provider/oauth2/federationclient"
 )
 
-const testEndpointHost = "as.example"
-
-// The examples are run as they are, with a federation in place of the network.
 func TestExampleAutomaticRegistration(t *testing.T) {
 	t.Run("ShouldSignIn", func(t *testing.T) {
 		e := newTestExample(t, "automatic")
@@ -220,7 +217,6 @@ func TestExampleExplicitRegistration(t *testing.T) {
 
 	t.Run("ShouldRegisterOnceAndSignIn", func(t *testing.T) {
 		e := newTestExample(t, "explicit")
-		// The redirect URI alone tells which provider answered.
 		e.describe(false)
 
 		rp := e.explicit()
@@ -320,7 +316,6 @@ func TestExampleExplicitRegistration(t *testing.T) {
 		e.refuses.Store(true)
 		e.f.SetNow(e.f.Now().Add(time.Second))
 
-		// The registration was just made, and another one is not a remedy.
 		_, _, err = rp.signIn(t.Context(), testProviderID)
 
 		require.ErrorContains(t, err, "is not tried before")
@@ -372,7 +367,6 @@ func TestExampleExplicitRegistration(t *testing.T) {
 			}
 
 			e.sent(t, i+1)
-			// A call which has to wait does not take the lock.
 			assert.Equal(t, i+1, e.locks)
 
 			pause := rp.waits[testProviderID]
@@ -442,7 +436,6 @@ func TestExampleExplicitRegistration(t *testing.T) {
 		e.sent(t, 3)
 	})
 
-	// The lifetime of 5 minutes is shorter than the 10 minutes before the expiration at which the job renews.
 	t.Run("ShouldRenewShortRegistrationWhenHalfOfItIsOver", func(t *testing.T) {
 		e := newTestExample(t, "explicit")
 		e.lifetime(5 * time.Minute)
@@ -485,7 +478,6 @@ func TestExampleExplicitRegistration(t *testing.T) {
 		_, _, err := rp.signIn(t.Context(), testProviderID)
 		require.NoError(t, err)
 
-		// Half of the 8 minutes is over.
 		assert.WithinDuration(t, time.Now().Add(4*time.Minute), rp.renewals[testProviderID], 10*time.Second)
 
 		rp.renewals[testProviderID] = time.Now()
@@ -506,7 +498,6 @@ func TestExampleExplicitRegistration(t *testing.T) {
 		e.sent(t, 2)
 	})
 
-	// The provider no longer had the registration, and the next one expires earlier.
 	t.Run("ShouldRenewRegistrationWhichReplacedOneThatWasNotDue", func(t *testing.T) {
 		e := newTestExample(t, "explicit")
 		e.lifetime(25 * time.Minute)
@@ -540,7 +531,6 @@ func TestExampleExplicitRegistration(t *testing.T) {
 
 		rp := e.explicit()
 
-		// The job registers with no provider which the application did not.
 		require.ErrorIs(t, rp.renew(t.Context(), testProviderID), federationclient.ErrNotRegistered)
 		e.sent(t, 0)
 
@@ -639,7 +629,6 @@ func (e *testExample) describe(issuer bool) {
 	e.f.Entity(testProviderID).SetMetadata(federation.Metadata{federation.EntityTypeOpenIDProvider: metadata})
 }
 
-// withdrawIssuer makes the Client resolve the provider again, whose metadata no longer has the support for 'iss'.
 func (e *testExample) withdrawIssuer(t *testing.T) {
 	t.Helper()
 
@@ -652,7 +641,6 @@ func (e *testExample) withdrawIssuer(t *testing.T) {
 	require.False(t, sendsIssuer(provider))
 }
 
-// unresolvable expires the Trust Chain of the provider, which does not answer, and returns the number of requests.
 func (e *testExample) unresolvable() (requests int) {
 	e.f.Fail(testProviderHost, http.StatusServiceUnavailable)
 	e.f.SetNow(e.f.Now().Add(federationtest.DefaultLifetime))

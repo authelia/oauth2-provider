@@ -42,7 +42,7 @@ type IDTokenTypeHandler struct {
 	Storage
 }
 
-// HandleTokenEndpointRequest implements RFC8693 Section 2.1 and the oauth2.TokenEndpointHandler.
+// HandleTokenEndpointRequest implements RFC 8693 Section 2.1 and the oauth2.TokenEndpointHandler.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
 func (c *IDTokenTypeHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
@@ -116,7 +116,7 @@ func (c *IDTokenTypeHandler) HandleTokenEndpointRequest(ctx context.Context, req
 	return nil
 }
 
-// PopulateTokenEndpointResponse implements RFC8693 Section 2.2 and the oauth2.TokenEndpointHandler.
+// PopulateTokenEndpointResponse implements RFC 8693 Section 2.2 and the oauth2.TokenEndpointHandler.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2
 func (c *IDTokenTypeHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {

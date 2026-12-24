@@ -26,7 +26,7 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// NewAuthorizeRequest parses and validates an authorization endpoint request per RFC 6749 section 3.1 and OpenID
+// NewAuthorizeRequest parses and validates an authorization endpoint request per RFC 6749 Section 3.1 and OpenID
 // Connect 1.0. The HTTP method must be GET or POST as defined by the specification; any other method results in
 // ErrInvalidRequest. The returned AuthorizeRequester carries the parsed client, scopes, audience, redirect URI and
 // response type. Every AuthorizeRequestValidator among the authorize endpoint binding handlers and authorize endpoint
@@ -196,8 +196,8 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, authe
 
 	// The 'state' parameter is optional, but when present it must not be guessable.
 	//
-	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-4.1.1 and
-	// https://www.rfc-editor.org/rfc/rfc6819#section-4.4.1.8
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-4.1.1
+	// See: https://www.rfc-editor.org/rfc/rfc6819#section-4.4.1.8
 	if minimum := f.GetMinParameterEntropy(ctx); len(request.State) != 0 && len(request.State) < minimum {
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("Request parameter 'state' is set but does not satisfy the minimum entropy of %d characters.", minimum))
 	}
@@ -376,7 +376,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 	// The 'require_signed_request_object' authorization server and client metadata values indicate the authorization
 	// request must be protected as a Request Object provided by either the 'request' or 'request_uri' parameter.
 	//
-	// See: https://www.rfc-editor.org/rfc/rfc9101#section-9.2 and https://www.rfc-editor.org/rfc/rfc9101#section-9.3
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-9.2
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-9.3
 	required := f.requireSignedRequestObject(ctx, request.Client, isPARRequest)
 
 	switch nrequest, nrequestURI = len(request.Form.Get(consts.FormParameterRequest)), len(request.Form.Get(consts.FormParameterRequestURI)); {
@@ -533,9 +534,10 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 	// Object and the request syntax, and remains one only when the assembled 'scope' contains 'openid'. Every other
 	// Request Object is used alone, so it must contain every parameter and be signed.
 	//
-	// See: https://openid.net/specs/openid-connect-core-1_0.html#RequestObject and
-	// https://openid.net/specs/openid-connect-core-1_0.html#RequestParameterValidation and
-	// https://www.rfc-editor.org/rfc/rfc9101#section-4 and https://www.rfc-editor.org/rfc/rfc9101#section-6.3
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#RequestObject
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#RequestParameterValidation
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-4
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-6.3
 	merge := openid && !isPARRequest && !required && requestObjectScopeIsOpenIDConnect(token.Claims.ToMapClaims())
 
 	if merge && request.Form.Get(consts.FormParameterResponseType) == "" {
@@ -678,7 +680,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 		}
 	}
 
-	// See: https://www.rfc-editor.org/rfc/rfc9101#section-4 and https://www.rfc-editor.org/rfc/rfc9126#section-3
+	// See: https://www.rfc-editor.org/rfc/rfc9101#section-4
+	// See: https://www.rfc-editor.org/rfc/rfc9126#section-3
 	if !merge {
 		switch {
 		case !hasClientID:
@@ -886,7 +889,8 @@ func (f *Fosite) RequestObjectAudienceAndLifetime(ctx context.Context, client JA
 // automatic registration at the authorization endpoint. The policy is skipped for requests made directly to
 // the Pushed Authorization Request endpoint if the authorization server is configured to do so.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9101#section-9.2 and https://www.rfc-editor.org/rfc/rfc9101#section-9.3
+// See: https://www.rfc-editor.org/rfc/rfc9101#section-9.2
+// See: https://www.rfc-editor.org/rfc/rfc9101#section-9.3
 func (f *Fosite) requireSignedRequestObject(ctx context.Context, client Client, isPARRequest bool) (require bool) {
 	// FAPI 1.0 Advanced Section 5.2.2: a signed request object, which a pushed authorization request also carries.
 	if GetFAPI1SecurityProfile(ctx, f.Config, client) == FAPI1SecurityProfileAdvanced {
@@ -926,13 +930,14 @@ func hintRequestObjectPrefix(openid bool) string {
 func (f *Fosite) validateAuthorizeRedirectURI(ctx context.Context, _ *http.Request, request *AuthorizeRequest) (err error) {
 	raw := request.GetRequestForm().Get(consts.FormParameterRedirectURI)
 
-	// This ensures that the 'redirect_uri' parameter is present for OpenID Connect 1.0 authorization requests as per:
-	//
-	// Authorization Code Flow - https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
-	// Implicit Flow - https://openid.net/specs/openid-connect-core-1_0.html#ImplicitAuthRequest
-	// Hybrid Flow - https://openid.net/specs/openid-connect-core-1_0.html#HybridAuthRequest
+	// This ensures that the 'redirect_uri' parameter is present for OpenID Connect 1.0 authorization requests of the
+	// Authorization Code Flow, the Implicit Flow and the Hybrid Flow.
 	//
 	// Note: As per the Hybrid Flow documentation the Hybrid Flow has the same requirements as the Authorization Code Flow.
+	//
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#ImplicitAuthRequest
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#HybridAuthRequest
 	if len(raw) == 0 && splitSpaceDelimited(request.GetRequestForm().Get(consts.FormParameterScope)).Has(consts.ScopeOpenID) {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'redirect_uri' parameter is required when using OpenID Connect 1.0."))
 	}

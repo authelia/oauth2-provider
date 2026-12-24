@@ -17,7 +17,9 @@ import (
 )
 
 // AuthorizeImplicitGrantTypeHandler is a response handler for the Authorize Code grant using the implicit grant type
-// as defined in https://datatracker.ietf.org/doc/html/rfc6749#section-4.2
+// as defined in RFC 6749 Section 4.2.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.2
 type AuthorizeImplicitGrantTypeHandler struct {
 	AccessTokenStrategy AccessTokenStrategy
 	// AccessTokenStorage is used to persist session data across requests.

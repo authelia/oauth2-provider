@@ -36,7 +36,9 @@ type ResourceOwnerPasswordCredentialsGrantHandler struct {
 	}
 }
 
-// HandleTokenEndpointRequest implements https://datatracker.ietf.org/doc/html/rfc6749#section-4.3.2
+// HandleTokenEndpointRequest implements RFC 6749 Section 4.3.2.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.3.2
 func (c *ResourceOwnerPasswordCredentialsGrantHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -106,7 +108,9 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) HandleTokenEndpointReques
 	return nil
 }
 
-// PopulateTokenEndpointResponse implements https://datatracker.ietf.org/doc/html/rfc6749#section-4.3.3
+// PopulateTokenEndpointResponse implements RFC 6749 Section 4.3.3.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.3.3
 func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	clock := oauth2.GetClock(ctx, c.Config)
 

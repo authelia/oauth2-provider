@@ -39,25 +39,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	testHostA  = "a.example"
-	testHostB  = "b.example"
-	testHostIM = "im.example"
-	testHostOP = "op.example"
-	testHostRP = "rp.example"
-
-	testA  = "https://" + testHostA
-	testB  = "https://" + testHostB
-	testIM = "https://" + testHostIM
-	testOP = "https://" + testHostOP
-	testRP = "https://" + testHostRP
-
-	testCallback = testRP + "/callback"
-	testStranger = "https://stranger.example"
-
-	testMarkType = "https://marks.example/certified"
-)
-
 func TestResolveAutomatic(t *testing.T) {
 	stores := []struct {
 		name  string
@@ -69,6 +50,875 @@ func TestResolveAutomatic(t *testing.T) {
 
 	for _, s := range stores {
 		t.Run(s.name, func(t *testing.T) { testResolveAutomatic(t, s.store) })
+	}
+}
+
+func TestResolveOutcomes(t *testing.T) {
+	testCases := []struct {
+		name    string
+		status  int
+		outcome func(t *testing.T, err error)
+		refusal *oauth2.RFC6749Error
+	}{
+		{"ShouldReportNotFound", http.StatusNotFound, requireNotFound, oauth2.ErrInvalidTrustChain},
+		{"ShouldReportGone", http.StatusGone, requireNotFound, oauth2.ErrInvalidTrustChain},
+		{"ShouldReportForbidden", http.StatusForbidden, requireUndetermined, oauth2.ErrTemporarilyUnavailable},
+		{"ShouldReportTooManyRequests", http.StatusTooManyRequests, requireUndetermined, oauth2.ErrTemporarilyUnavailable},
+		{"ShouldReportUnavailable", http.StatusServiceUnavailable, requireUndetermined, oauth2.ErrTemporarilyUnavailable},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEnv(t)
+
+			e.f.Fail(testHostRP, tc.status)
+
+			_, err := e.resolve(t)
+			tc.outcome(t, err)
+
+			before := e.f.Requests("")
+
+			_, err = e.resolve(t)
+			tc.outcome(t, err)
+			assert.Equal(t, 0, e.f.Requests("")-before)
+
+			// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+			chain := e.rp.Chain(testA)
+
+			_, err = e.resolveWith(t, chain)
+			requireRefused(t, err, tc.refusal)
+			assert.Equal(t, 1, e.f.Requests("")-before)
+			assert.Nil(t, e.record(t, testRP))
+
+			e.f.Fail(testHostRP, 0)
+			e.f.SetNow(e.f.Now().Add(refusalLifespan))
+
+			_, err = e.resolveWith(t, chain)
+			require.NoError(t, err)
+
+			_, err = e.resolve(t)
+			require.NoError(t, err)
+		})
+	}
+
+	t.Run("ShouldAskAgainAfterTheMemoryEnds", func(t *testing.T) {
+		for status, lifespan := range map[int]time.Duration{http.StatusNotFound: absentLifespan, http.StatusServiceUnavailable: unavailableLifespan} {
+			e := newTestEnv(t)
+
+			e.f.Fail(testHostRP, status)
+
+			_, err := e.resolve(t)
+			require.Error(t, err)
+
+			e.f.Fail(testHostRP, 0)
+			e.f.SetNow(e.f.Now().Add(lifespan - time.Second))
+
+			_, err = e.resolve(t)
+			require.Error(t, err)
+
+			e.f.SetNow(e.f.Now().Add(time.Second))
+
+			_, err = e.resolve(t)
+			require.NoError(t, err)
+		}
+	})
+
+	t.Run("ShouldRememberAnEntityWhichIsNotTrustedUntilTheEvidenceEnds", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		e.f.AddEntity(testStranger)
+
+		_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+
+		e.f.Fail("stranger.example", http.StatusServiceUnavailable)
+		e.f.SetNow(e.f.Now().Add(evidenceLifespan - time.Second))
+
+		_, err = e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
+		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
+
+		e.f.SetNow(e.f.Now().Add(time.Second))
+
+		_, err = e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
+		requireUndetermined(t, err)
+	})
+
+	t.Run("ShouldRememberTheRefusalOfAKnownEntity", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		_, err := e.resolve(t)
+		require.NoError(t, err)
+
+		e.f.SetNow(e.f.Now().Add(time.Hour))
+		e.refuse = errors.New("the reason of the operator")
+
+		_, err = e.resolve(t)
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+
+		want := oauth2.ErrorToDebugRFC6749Error(err).Error()
+		requests, policies := e.f.Requests(""), e.policies()
+
+		for range 3 {
+			_, err = e.resolveWith(t, []string{"a.b.c"})
+			requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+			assert.Equal(t, want, oauth2.ErrorToDebugRFC6749Error(err).Error())
+		}
+
+		assert.Equal(t, requests, e.f.Requests(""))
+		assert.Equal(t, policies, e.policies())
+
+		e.refuse = nil
+
+		_, err = e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testB)), testRP)
+		require.NoError(t, err)
+		require.NoError(t, e.store.DeleteOpenIDFederationRegistration(t.Context(), testRP))
+
+		_, err = e.resolve(t)
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+
+		_, err = e.resolveWith(t, e.rp.Chain(testA))
+		require.NoError(t, err)
+		require.NoError(t, e.store.DeleteOpenIDFederationRegistration(t.Context(), testRP))
+
+		e.f.SetNow(e.f.Now().Add(refusalLifespan))
+
+		_, err = e.resolve(t)
+		require.NoError(t, err)
+	})
+
+	t.Run("ShouldNotRememberTheRefusalOfARequestWithHints", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		e.im.RemoveSubordinate(testRP)
+
+		_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testB)), testRP)
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+
+		e.refuse = errors.New("the reason of the operator")
+
+		_, err = e.resolveWith(t, e.rp.Chain(testA))
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+
+		e.refuse = nil
+
+		_, err = e.resolve(t)
+		require.NoError(t, err)
+
+		e.f.SetNow(e.f.Now().Add(2 * time.Hour))
+		e.refuse = errors.New("the reason of the operator")
+
+		_, err = e.resolveWith(t, e.rp.Chain(testA))
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+
+		e.refuse = nil
+
+		_, err = e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testA)), testRP)
+		require.NoError(t, err)
+	})
+
+	t.Run("ShouldNotRememberATemporaryFailureOfAKnownEntity", func(t *testing.T) {
+		for _, refuse := range []error{federation.ErrTemporarilyUnavailable, federation.ErrServerError} {
+			e := newTestEnv(t)
+
+			e.refuse = refuse
+
+			_, err := e.resolve(t)
+			require.Error(t, err)
+
+			e.refuse = nil
+
+			_, err = e.resolve(t)
+			require.NoError(t, err)
+		}
+	})
+
+	t.Run("ShouldTakeAResponseWhichIsNotAValidEntityConfigurationAsEvidence", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, "a.b.c") }))
+
+		_, err := e.resolve(t)
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+	})
+
+	t.Run("ShouldReportIdentifierWhichIsNotAnEntityIdentifierAsNotFound", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		for _, id := range []string{"", "rp", "http://rp.example", testRP + "?a=b", testRP + "#a"} {
+			_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), id)
+			requireNotFound(t, err)
+		}
+
+		assert.Equal(t, 0, e.f.Requests(""))
+	})
+
+	t.Run("ShouldRefuseWhenTheStorageFails", func(t *testing.T) {
+		for _, operation := range []string{"get", "set", "count"} {
+			e := newTestEnv(t)
+			e.fault(operation, errors.Join(errors.New("the storage failed"), oauth2.ErrTemporarilyUnavailable))
+
+			_, err := e.resolve(t)
+			requireRefused(t, err, oauth2.ErrServerError)
+		}
+	})
+
+	t.Run("ShouldKeepNoResultOfAResolutionWhichTimesOut", func(t *testing.T) {
+		e := newTestEnv(t, func(e *testEnv) { e.config.ResolutionTimeout = 50 * time.Millisecond })
+
+		release := make(chan struct{})
+
+		defer close(release)
+
+		e.f.Handle(testHostRP, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+
+		_, err := e.resolve(t)
+		requireUndetermined(t, err)
+
+		chain := e.rp.Chain(testA)
+
+		_, err = e.resolveWith(t, chain)
+		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
+
+		e.f.Handle(testHostRP, nil)
+		e.f.SetNow(e.f.Now().Add(refusalLifespan))
+
+		_, err = e.resolveWith(t, chain)
+		require.NoError(t, err)
+	})
+
+	t.Run("ShouldNotWaitForAHookWhichIgnoresTheDeadline", func(t *testing.T) {
+		release := make(chan struct{})
+
+		e := newTestEnv(t, func(e *testEnv) {
+			e.config.ResolutionTimeout = 200 * time.Millisecond
+			e.config.Policy = func(context.Context, *federation.TrustChain, []*federation.TrustMark) error {
+				<-release
+
+				return nil
+			}
+		})
+
+		_, err := e.resolve(t)
+		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
+
+		close(release)
+	})
+
+	t.Run("ShouldReportAHookWhichEndsItsGoroutineAsAServerError", func(t *testing.T) {
+		e := newTestEnv(t, func(e *testEnv) {
+			e.config.Policy = func(context.Context, *federation.TrustChain, []*federation.TrustMark) error {
+				runtime.Goexit()
+
+				return nil
+			}
+		})
+
+		for _, chain := range [][]string{nil, e.rp.Chain(testA)} {
+			client, err := e.resolveWith(t, chain)
+			requireRefused(t, err, oauth2.ErrServerError)
+			assert.Nil(t, client)
+		}
+	})
+
+	t.Run("ShouldNotLetACallerBreakASharedResolution", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		started, release := make(chan struct{}), make(chan struct{})
+
+		configuration := e.rp.Configuration()
+
+		var once sync.Once
+
+		e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			once.Do(func() { close(started) })
+
+			<-release
+
+			testWriteStatement(rw, configuration)
+		}))
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		gone := make(chan error, 1)
+
+		go func() {
+			_, err := e.resolver.ResolveOpenIDFederationClient(ctx, testRP)
+
+			gone <- err
+		}()
+
+		<-started
+
+		waiting := make(chan error, 1)
+
+		go func() {
+			_, err := e.resolver.ResolveOpenIDFederationClient(context.Background(), testRP)
+
+			waiting <- err
+		}()
+
+		cancel()
+
+		requireRefused(t, <-gone, oauth2.ErrTemporarilyUnavailable)
+
+		close(release)
+
+		require.NoError(t, <-waiting)
+		assert.Equal(t, 1, e.f.Requests(testHostRP))
+	})
+
+	t.Run("ShouldNotShareAResolutionBetweenRequestsWithOtherHints", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		started, release := make(chan struct{}, 2), make(chan struct{})
+
+		configuration := e.rp.Configuration()
+
+		e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			started <- struct{}{}
+
+			<-release
+
+			testWriteStatement(rw, configuration)
+		}))
+
+		e.im.RemoveSubordinate(testRP)
+
+		peer, plain := make(chan error, 1), make(chan error, 1)
+
+		go func() {
+			_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(context.Background(), nil, e.op.Chain(testB)), testRP)
+
+			peer <- err
+		}()
+
+		<-started
+
+		go func() {
+			_, err := e.resolver.ResolveOpenIDFederationClient(context.Background(), testRP)
+
+			plain <- err
+		}()
+
+		<-started
+
+		close(release)
+
+		requireRefused(t, <-peer, oauth2.ErrInvalidTrustChain)
+		require.NoError(t, <-plain)
+		assert.Equal(t, testA, e.record(t, testRP).TrustAnchor)
+	})
+
+	t.Run("ShouldNotDeleteARegistrationForARequestWhichChoosesTheTrustAnchor", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		_, err := e.resolve(t)
+		require.NoError(t, err)
+
+		e.f.SetNow(e.f.Now().Add(time.Hour))
+		e.im.RemoveSubordinate(testRP)
+
+		_, err = e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testB)), testRP)
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+		assert.NotNil(t, e.record(t, testRP))
+	})
+}
+
+func TestResolveRegistrationTypes(t *testing.T) {
+	t.Run("ShouldReturnOnlyAStoredRegistrationWithoutAutomatic", func(t *testing.T) {
+		e := newTestEnv(t, func(e *testEnv) { e.types = []string{"explicit"} })
+
+		_, err := e.resolve(t)
+		requireNotFound(t, err)
+
+		_, err = e.resolveWith(t, e.rp.Chain(testA))
+		requireUnregistered(t, err)
+
+		e.explicit(t)
+
+		for _, chain := range [][]string{nil, e.rp.Chain(testA)} {
+			client, err := e.resolveWith(t, chain)
+			require.NoError(t, err)
+			assert.Equal(t, "explicit", client.(oauth2.OpenIDFederationClient).GetOpenIDFederationRegistrationType())
+		}
+
+		e.f.SetNow(e.f.Now().Add(time.Hour))
+
+		_, err = e.resolve(t)
+		requireUnregistered(t, err)
+		assert.Equal(t, 0, e.f.Requests(""))
+	})
+
+	t.Run("ShouldNotAnswerThatTheEntityHasToRegisterWhenTheStorageFails", func(t *testing.T) {
+		e := newTestEnv(t, func(e *testEnv) {
+			e.types = []string{"explicit"}
+			e.fault("get", errors.New("storage"))
+		})
+
+		_, err := e.resolve(t)
+		requireRefused(t, err, oauth2.ErrServerError)
+	})
+
+	t.Run("ShouldNotAnswerThatTheEntityHasToRegisterWhenItsHostIsNoLongerPermitted", func(t *testing.T) {
+		e := newTestEnv(t, func(e *testEnv) { e.types = []string{"explicit"} })
+
+		e.explicit(t)
+
+		e.config.AllowedDomainSuffixes = []string{"other.example"}
+		e.renew(t)
+
+		for _, chain := range [][]string{nil, e.rp.Chain(testA)} {
+			_, err := e.resolveWith(t, chain)
+			require.True(t, oauth2.IsOutermostError(err, oauth2.ErrInvalidClient), "%v", err)
+			assert.NotErrorIs(t, err, oauth2.ErrNotFound)
+			assert.Equal(t, hintEntity, oauth2.ErrorToRFC6749Error(err).HintField)
+		}
+
+		_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
+		requireNotFound(t, err)
+	})
+
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, e *testEnv)
+		types any
+		err   func(t *testing.T, err error)
+
+		requests int
+	}{
+		{"ShouldAnswerThatAnEntityWhichIsNotAutomaticHasToRegister", nil, []string{"explicit"}, requireUnregistered, 1},
+		{"ShouldAnswerThatAnEntityWhoseTrustAnchorIsNoLongerTrustedHasToRegister", func(t *testing.T, e *testEnv) {
+			record := e.record(t, testRP)
+			record.TrustAnchor, record.ExpiresAt = testStranger, e.f.Now().Add(time.Hour)
+			require.NoError(t, e.put(t.Context(), record))
+		}, []string{"explicit"}, requireUnregistered, 1},
+		{"ShouldRefuseAnEntityWhichPublishesNothing", func(_ *testing.T, e *testEnv) {
+			e.f.Fail(testHostRP, http.StatusNotFound)
+			e.rp.SetAuthorityHints(testStranger)
+		}, nil, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidTrustChain) }, 1},
+		{"ShouldReportAnOutageOfAnEntityWhichIsNotAutomatic", func(_ *testing.T, e *testEnv) {
+			e.f.Fail(testHostRP, http.StatusServiceUnavailable)
+		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrTemporarilyUnavailable) }, 2},
+		{"ShouldReportAnOutageOfTheSuperiorsOfAnEntityWhichIsNotAutomatic", func(_ *testing.T, e *testEnv) {
+			e.f.Fail(testHostA, http.StatusServiceUnavailable)
+			e.f.Fail(testHostIM, http.StatusServiceUnavailable)
+		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrTemporarilyUnavailable) }, 2},
+		{"ShouldRefuseOtherMetadataAsBefore", func(_ *testing.T, e *testEnv) {
+			e.setMetadata(map[string]any{"token_endpoint_auth_method": "client_secret_basic"})
+		}, nil, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
+		{"ShouldRefuseAnEntityWithoutARegistrationAsBefore", func(t *testing.T, e *testEnv) {
+			require.NoError(t, e.store.DeleteOpenIDFederationRegistration(t.Context(), testRP))
+		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
+		{"ShouldRefuseAnEntityWhichCanNotRegisterAsBefore", func(_ *testing.T, e *testEnv) {
+			e.provider.OpenIDFederationClientRegistrationTypes = []string{"automatic"}
+		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, supplied := range []bool{false, true} {
+				e := newTestEnv(t, func(e *testEnv) { e.types = []string{"automatic", "explicit"} })
+
+				e.explicit(t)
+
+				if tc.types != nil {
+					e.setMetadata(map[string]any{"client_registration_types": tc.types})
+				}
+
+				e.f.SetNow(e.f.Now().Add(time.Hour))
+
+				if tc.setup != nil {
+					tc.setup(t, e)
+				}
+
+				var chain []string
+
+				if supplied {
+					chain = e.rp.Chain(testA)
+				}
+
+				before := e.f.Requests(testHostRP)
+
+				for range 2 {
+					_, err := e.resolveWith(t, chain)
+					tc.err(t, err)
+				}
+
+				if !supplied {
+					assert.Equal(t, tc.requests, e.f.Requests(testHostRP)-before)
+				}
+			}
+		})
+	}
+
+	t.Run("ShouldNotReplaceAnExplicitRegistration", func(t *testing.T) {
+		e := newTestEnv(t, func(e *testEnv) { e.types = []string{"explicit", "automatic"} })
+
+		e.explicit(t)
+
+		e.f.SetNow(e.f.Now().Add(time.Minute))
+
+		client, err := e.resolveWith(t, e.rp.Chain(testA))
+		require.NoError(t, err)
+		assert.Equal(t, "explicit", client.(oauth2.OpenIDFederationClient).GetOpenIDFederationRegistrationType())
+
+		chain, err := e.config.Chains.ValidateTrustChain(e.rp.Chain(testA))
+		require.NoError(t, err)
+
+		registration, err := e.resolver.register(t.Context(), &admission{chain: chain, registrationType: "automatic", methods: DefaultTokenEndpointAuthMethods})
+		require.NoError(t, err)
+		assert.Equal(t, "explicit", registration.RegistrationType)
+		assert.Equal(t, "explicit", e.record(t, testRP).RegistrationType)
+	})
+
+	t.Run("ShouldIgnoreAndReplaceARegistrationOfATypeWhichIsNotConfigured", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		e.explicit(t)
+
+		e.f.Fail(testHostRP, http.StatusNotFound)
+
+		_, err := e.resolve(t)
+		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
+
+		e.f.SetNow(e.f.Now().Add(refusalLifespan))
+		e.f.Fail(testHostRP, 0)
+
+		client, err := e.resolve(t)
+		require.NoError(t, err)
+		assert.Equal(t, "automatic", client.(oauth2.OpenIDFederationClient).GetOpenIDFederationRegistrationType())
+		assert.Equal(t, "automatic", e.record(t, testRP).RegistrationType)
+	})
+
+	t.Run("ShouldNotReplaceALaterRegistration", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		older, err := e.config.Chains.ValidateTrustChain(e.rp.Chain(testA))
+		require.NoError(t, err)
+
+		e.f.SetNow(e.f.Now().Add(time.Minute))
+
+		_, err = e.resolve(t)
+		require.NoError(t, err)
+
+		stored := e.record(t, testRP)
+
+		_, err = e.resolver.register(t.Context(), &admission{chain: older, registrationType: "automatic", methods: DefaultTokenEndpointAuthMethods})
+		require.NoError(t, err)
+		assert.Equal(t, stored, e.record(t, testRP))
+	})
+
+	t.Run("ShouldRefuseRegistrationTypeWhichIsNotKnown", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		chain, err := e.config.Chains.ValidateTrustChain(e.rp.Chain(testA))
+		require.NoError(t, err)
+
+		_, err = e.resolver.register(t.Context(), &admission{chain: chain, registrationType: "other", methods: DefaultTokenEndpointAuthMethods})
+		requireRefused(t, err, oauth2.ErrServerError)
+
+		_, err = e.resolver.register(t.Context(), &admission{chain: nil, registrationType: "automatic", methods: DefaultTokenEndpointAuthMethods})
+		requireRefused(t, err, oauth2.ErrServerError)
+	})
+}
+
+func TestGetClient(t *testing.T) {
+	setup := func(t *testing.T, mutate ...func(e *testEnv)) (e *testEnv, document func(host string)) {
+		e = newTestEnv(t, mutate...)
+
+		documents, err := cimd.NewResolver(cimd.Config{Storage: storage.NewMemoryStore(), HTTPClient: e.f.HTTPClient(), Validators: []oauth2.ClientRegistrationValidator{}})
+		require.NoError(t, err)
+
+		e.provider.ClientIDMetadataDocumentResolver = documents
+		e.provider.OpenIDFederationClientResolver = e.resolver
+
+		return e, func(host string) {
+			e.f.Handle(host, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/client" {
+					rw.WriteHeader(http.StatusNotFound)
+
+					return
+				}
+
+				rw.Header().Set("Content-Type", "application/json")
+
+				_ = json.NewEncoder(rw).Encode(map[string]any{"client_id": "https://" + host + "/client", "redirect_uris": []string{"https://" + host + "/callback"}})
+			}))
+		}
+	}
+
+	isDocument := func(client oauth2.Client) bool {
+		c, ok := client.(oauth2.ClientIDMetadataDocumentClient)
+
+		return ok && c.IsClientIDMetadataDocumentClient()
+	}
+
+	t.Run("ShouldReturnFederationClient", func(t *testing.T) {
+		e, _ := setup(t)
+
+		client, err := oauth2.GetClient(t.Context(), e.provider, e.store, testRP)
+		require.NoError(t, err)
+		assert.IsType(t, &Client{}, client)
+	})
+
+	t.Run("ShouldReturnDocumentClientWithOneFederationRequestInTheMemory", func(t *testing.T) {
+		e, document := setup(t)
+
+		document("client.example")
+
+		for range 3 {
+			client, err := oauth2.GetClient(t.Context(), e.provider, e.store, "https://client.example/client")
+			require.NoError(t, err)
+			assert.True(t, isDocument(client))
+		}
+
+		assert.Equal(t, 2, e.f.Requests("client.example"))
+	})
+
+	t.Run("ShouldReturnDocumentClientWhenTheEntityConfigurationIsUnavailable", func(t *testing.T) {
+		e, document := setup(t)
+
+		document("client.example")
+
+		e.f.FailEndpoint("https://client.example/client/.well-known/openid-federation", http.StatusForbidden)
+
+		client, err := oauth2.GetClient(t.Context(), e.provider, e.store, "https://client.example/client")
+		require.NoError(t, err)
+		assert.True(t, isDocument(client))
+	})
+
+	t.Run("ShouldNotReturnDocumentClientOfAnEntityWhichIsNotTrusted", func(t *testing.T) {
+		e, document := setup(t)
+
+		const id = "https://client.example/client"
+
+		e.f.AddEntity(id)
+
+		_, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
+		require.ErrorIs(t, err, oauth2.ErrInvalidTrustChain)
+
+		document("client.example")
+
+		for range 2 {
+			_, err = oauth2.GetClient(t.Context(), e.provider, e.store, id)
+			require.ErrorIs(t, err, oauth2.ErrInvalidTrustChain)
+
+			e.f.SetNow(e.f.Now().Add(refusalLifespan))
+		}
+
+		e.f.FailEndpoint(id+"/.well-known/openid-federation", http.StatusServiceUnavailable)
+
+		_, err = oauth2.GetClient(t.Context(), e.provider, e.store, id)
+		require.ErrorIs(t, err, oauth2.ErrTemporarilyUnavailable)
+	})
+
+	t.Run("ShouldReturnDocumentClientWhenTheResolutionsAreOccupied", func(t *testing.T) {
+		e, document := setup(t)
+
+		const id = "https://client.example/client"
+
+		document("client.example")
+
+		release := e.occupy(t)
+
+		client, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
+		require.NoError(t, err)
+		assert.True(t, isDocument(client))
+		assert.Equal(t, 1, e.f.Requests("client.example"))
+
+		_, err = oauth2.GetClient(t.Context(), e.provider, e.store, testRP)
+		assert.True(t, oauth2.IsOutermostError(err, oauth2.ErrTemporarilyUnavailable))
+
+		release()
+
+		client, err = oauth2.GetClient(t.Context(), e.provider, e.store, testRP)
+		require.NoError(t, err)
+		assert.IsType(t, &Client{}, client)
+	})
+
+	t.Run("ShouldReturnDocumentClientOfADomainWithTheMostRegistrations", func(t *testing.T) {
+		e, document := setup(t, func(e *testEnv) { e.config.MaxRegistrationsPerDomain = 1 })
+
+		document("client.rp.example")
+
+		_, err := oauth2.GetClient(t.Context(), e.provider, e.store, testRP)
+		require.NoError(t, err)
+
+		client, err := oauth2.GetClient(t.Context(), e.provider, e.store, "https://client.rp.example/client")
+		require.NoError(t, err)
+		assert.True(t, isDocument(client))
+		assert.Equal(t, 1, e.f.Requests("client.rp.example"))
+	})
+
+	t.Run("ShouldNotReturnDocumentClientOfAnEntityWhenTheResolutionsAreOccupied", func(t *testing.T) {
+		e, document := setup(t)
+
+		const id = "https://client.example/client"
+
+		e.f.AddEntity(id)
+
+		_, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
+		require.ErrorIs(t, err, oauth2.ErrInvalidTrustChain)
+
+		document("client.example")
+
+		e.f.SetNow(e.f.Now().Add(refusalLifespan))
+
+		defer e.occupy(t)()
+
+		_, err = oauth2.GetClient(t.Context(), e.provider, e.store, id)
+		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
+	})
+
+	t.Run("ShouldNotReturnDocumentClientOfAnExplicitRegistrationWhichExpired", func(t *testing.T) {
+		for _, types := range [][]string{{"explicit"}, {"automatic", "explicit"}} {
+			e, document := setup(t, func(e *testEnv) { e.types = types })
+
+			const id = "https://client.example/client"
+
+			entity := e.f.AddEntity(id, testA)
+			entity.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: e.metadata(map[string]any{"client_registration_types": []string{"explicit"}})})
+
+			require.NoError(t, e.store.SetOpenIDFederationRegistration(t.Context(), &oauth2.OpenIDFederationRegistration{ID: id, RegistrationType: "explicit", TrustAnchor: testA, ExpiresAt: e.f.Now()}))
+
+			if len(types) == 1 {
+				document("client.example")
+			}
+
+			_, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
+			requireUnregistered(t, err)
+		}
+	})
+
+	t.Run("ShouldReturnTheTemporaryErrorWhenNothingIsFound", func(t *testing.T) {
+		e, _ := setup(t)
+
+		e.provider.ClientIDMetadataDocumentResolver = nil
+
+		e.f.Fail("down.example", http.StatusServiceUnavailable)
+
+		_, err := oauth2.GetClient(t.Context(), e.provider, e.store, "https://down.example")
+		assert.True(t, oauth2.IsOutermostError(err, oauth2.ErrTemporarilyUnavailable))
+
+		_, err = oauth2.GetClient(t.Context(), e.provider, e.store, testStranger)
+		assert.True(t, oauth2.IsOutermostError(err, oauth2.ErrNotFound))
+	})
+}
+
+func TestToRFC6749(t *testing.T) {
+	testCases := []struct {
+		have error
+		want *oauth2.RFC6749Error
+	}{
+		{federation.ErrNotFound, oauth2.ErrNotFound},
+		{federation.ErrInvalidRequest, oauth2.ErrNotFound},
+		{federation.ErrTemporarilyUnavailable, oauth2.ErrTemporarilyUnavailable},
+		{federation.ErrInvalidTrustChain, oauth2.ErrInvalidTrustChain},
+		{federation.ErrInvalidTrustAnchor, oauth2.ErrInvalidTrustAnchor},
+		{federation.ErrInvalidMetadata, oauth2.ErrInvalidMetadata},
+		{federation.ErrServerError, oauth2.ErrServerError},
+		{federation.ErrInvalidClient, oauth2.ErrServerError},
+		{federation.ErrInvalidIssuer, oauth2.ErrServerError},
+		{federation.ErrInvalidSubject, oauth2.ErrServerError},
+		{federation.ErrUnsupportedParameter, oauth2.ErrServerError},
+		{context.Canceled, oauth2.ErrTemporarilyUnavailable},
+		{context.DeadlineExceeded, oauth2.ErrTemporarilyUnavailable},
+		{errors.New("other"), oauth2.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.have.Error(), func(t *testing.T) {
+			err := toRFC6749(fmt.Errorf("wrapped: %w", tc.have))
+
+			assert.True(t, oauth2.IsOutermostError(err, tc.want), "%v", err)
+			assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), tc.have.Error())
+
+			if tc.want == oauth2.ErrNotFound || tc.want == oauth2.ErrTemporarilyUnavailable {
+				var e *federation.Error
+
+				assert.NotErrorAs(t, err, &e)
+				assert.NotErrorIs(t, err, context.Canceled)
+				assert.NotErrorIs(t, err, context.DeadlineExceeded)
+			}
+		})
+	}
+
+	assert.NoError(t, toRFC6749(nil))
+}
+
+func TestResolverReservedIdentifiers(t *testing.T) {
+	e := newTestEnv(t)
+
+	e.provider.OpenIDFederationClientResolver = e.resolver
+
+	require.Empty(t, e.provider.OpenIDFederationReservedIdentifiers)
+	assert.Equal(t, []string{testA, testB}, e.resolver.GetOpenIDFederationReservedIdentifiers(t.Context()))
+
+	for _, id := range []string{testA, testB, testB + "/"} {
+		_, err := oauth2.GetClient(t.Context(), e.provider, storage.NewMemoryStore(), id)
+		requireRefused(t, err, oauth2.ErrInvalidClient)
+	}
+
+	assert.Equal(t, 0, e.f.Requests(""))
+
+	_, err := oauth2.GetClient(t.Context(), e.provider, storage.NewMemoryStore(), testRP)
+	require.NoError(t, err)
+}
+
+func TestNewResolver(t *testing.T) {
+	testCases := []struct {
+		name   string
+		mutate func(c *Config)
+		err    string
+	}{
+		{"ShouldAccept", func(*Config) {}, ""},
+		{"ShouldAcceptNoneResponseType", func(c *Config) { c.ResponseTypes = []string{"none", "code"} }, ""},
+		{"ShouldRequireStorage", func(c *Config) { c.Storage = nil }, "storage"},
+		{"ShouldRequireChains", func(c *Config) { c.Chains = nil }, "chain resolver"},
+		{"ShouldRequireChainsWhichWereMade", func(c *Config) { c.Chains = &federation.ChainResolver{} }, "chain resolver"},
+		{"ShouldRequireIssuer", func(c *Config) { c.Issuer = "" }, "issuer"},
+		{"ShouldRequireIssuerWhichIsAnEntityIdentifier", func(c *Config) { c.Issuer = "http://op.example" }, "issuer"},
+		{"ShouldRequireValidatorConfigOrValidators", func(c *Config) { c.ValidatorConfig = nil }, "validator"},
+		{"ShouldRequireRegistrationTypes", func(c *Config) {
+			c.ValidatorConfig, c.Validators = nil, []oauth2.ClientRegistrationValidator{}
+		}, "registration types"},
+		{"ShouldRequireTrustMarksForRequiredTrustMarks", func(c *Config) { c.TrustMarks, c.RequiredTrustMarks = nil, []string{testMarkType} }, "Trust Mark"},
+		{"ShouldAcceptNoHTTPClient", func(c *Config) { c.HTTPClient = nil }, ""},
+		{"ShouldRefuseHTTPClientWithoutAnHTTPClient", func(c *Config) { c.HTTPClient = &retryablehttp.Client{} }, "the HTTP client is refused"},
+		{"ShouldRefuseHTTPClientWithoutATransport", func(c *Config) { c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{}} }, "no Transport"},
+		{"ShouldRefuseHTTPClientWithAProxy", func(c *Config) {
+			c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{}).DialContext}}}
+		}, "Proxy"},
+		{"ShouldRefuseHTTPClientWhichDialsEveryAddress", func(c *Config) {
+			c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{Transport: &http.Transport{}}}
+		}, "DialContext"},
+		{"ShouldRefuseSecret", func(c *Config) { c.TokenEndpointAuthMethods = []string{"client_secret_basic"} }, "client_secret_basic"},
+		{"ShouldRefusePublicClient", func(c *Config) { c.TokenEndpointAuthMethods = []string{"private_key_jwt", "none"} }, "none"},
+		{"ShouldRefuseCertificateAuthorityMutualTLS", func(c *Config) { c.TokenEndpointAuthMethods = []string{"tls_client_auth"} }, "tls_client_auth"},
+		{"ShouldRefuseImplicitGrant", func(c *Config) { c.GrantTypes = []string{"authorization_code", "implicit"} }, "implicit"},
+		{"ShouldRefuseImplicitResponseType", func(c *Config) { c.ResponseTypes = []string{"code id_token"} }, "code id_token"},
+		{"ShouldRefuseNoneResponseTypeWithAnotherOne", func(c *Config) { c.ResponseTypes = []string{"code none"} }, "code none"},
+		{"ShouldRefuseRepeatedResponseType", func(c *Config) { c.ResponseTypes = []string{"code code"} }, "code code"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEnv(t)
+
+			config := e.config
+
+			tc.mutate(&config)
+
+			resolver, err := NewResolver(config)
+
+			if tc.err == "" {
+				require.NoError(t, err)
+				assert.NotNil(t, resolver)
+
+				return
+			}
+
+			require.ErrorContains(t, err, tc.err)
+			assert.Nil(t, resolver)
+		})
 	}
 }
 
@@ -375,7 +1225,6 @@ func testResolveAutomatic(t *testing.T, store func() testStore) {
 		assert.Equal(t, []string{testRP + "/next"}, client.GetRedirectURIs())
 		assert.True(t, e.record(t, testRP).IssuedAt.Equal(e.f.Now()))
 
-		// The Entity Configuration and the statements of the superior are obtained again.
 		assert.Equal(t, 2, e.f.Requests(testHostRP))
 		assert.Equal(t, 3, e.f.Requests("")-before)
 	})
@@ -558,7 +1407,6 @@ func testResolveAutomatic(t *testing.T, store func() testStore) {
 	t.Run("ShouldShareOneResolution", func(t *testing.T) {
 		e := newTest(t)
 
-		// The RP answers only when every call waits for it, so that no call finds the registration.
 		release := make(chan struct{})
 
 		configuration := e.rp.Configuration()
@@ -776,894 +1624,11 @@ func testPolicy(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testE
 	})
 }
 
-func TestResolveOutcomes(t *testing.T) {
-	testCases := []struct {
-		name    string
-		status  int
-		outcome func(t *testing.T, err error)
-		refusal *oauth2.RFC6749Error
-	}{
-		{"ShouldReportNotFound", http.StatusNotFound, requireNotFound, oauth2.ErrInvalidTrustChain},
-		{"ShouldReportGone", http.StatusGone, requireNotFound, oauth2.ErrInvalidTrustChain},
-		{"ShouldReportForbidden", http.StatusForbidden, requireUndetermined, oauth2.ErrTemporarilyUnavailable},
-		{"ShouldReportTooManyRequests", http.StatusTooManyRequests, requireUndetermined, oauth2.ErrTemporarilyUnavailable},
-		{"ShouldReportUnavailable", http.StatusServiceUnavailable, requireUndetermined, oauth2.ErrTemporarilyUnavailable},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newTestEnv(t)
-
-			e.f.Fail(testHostRP, tc.status)
-
-			_, err := e.resolve(t)
-			tc.outcome(t, err)
-
-			before := e.f.Requests("")
-
-			_, err = e.resolve(t)
-			tc.outcome(t, err)
-			assert.Equal(t, 0, e.f.Requests("")-before)
-
-			// A Trust Chain which is valid is not held back by the memory, and registers nothing by itself.
-			//
-			// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
-			chain := e.rp.Chain(testA)
-
-			_, err = e.resolveWith(t, chain)
-			requireRefused(t, err, tc.refusal)
-			assert.Equal(t, 1, e.f.Requests("")-before)
-			assert.Nil(t, e.record(t, testRP))
-
-			e.f.Fail(testHostRP, 0)
-			e.f.SetNow(e.f.Now().Add(refusalLifespan))
-
-			_, err = e.resolveWith(t, chain)
-			require.NoError(t, err)
-
-			_, err = e.resolve(t)
-			require.NoError(t, err)
-		})
-	}
-
-	t.Run("ShouldAskAgainAfterTheMemoryEnds", func(t *testing.T) {
-		for status, lifespan := range map[int]time.Duration{http.StatusNotFound: absentLifespan, http.StatusServiceUnavailable: unavailableLifespan} {
-			e := newTestEnv(t)
-
-			e.f.Fail(testHostRP, status)
-
-			_, err := e.resolve(t)
-			require.Error(t, err)
-
-			e.f.Fail(testHostRP, 0)
-			e.f.SetNow(e.f.Now().Add(lifespan - time.Second))
-
-			_, err = e.resolve(t)
-			require.Error(t, err)
-
-			e.f.SetNow(e.f.Now().Add(time.Second))
-
-			_, err = e.resolve(t)
-			require.NoError(t, err)
-		}
-	})
-
-	t.Run("ShouldRememberAnEntityWhichIsNotTrustedUntilTheEvidenceEnds", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		e.f.AddEntity(testStranger)
-
-		_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-
-		e.f.Fail("stranger.example", http.StatusServiceUnavailable)
-		e.f.SetNow(e.f.Now().Add(evidenceLifespan - time.Second))
-
-		_, err = e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
-		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
-
-		e.f.SetNow(e.f.Now().Add(time.Second))
-
-		_, err = e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
-		requireUndetermined(t, err)
-	})
-
-	t.Run("ShouldRememberTheRefusalOfAKnownEntity", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		_, err := e.resolve(t)
-		require.NoError(t, err)
-
-		e.f.SetNow(e.f.Now().Add(time.Hour))
-		e.refuse = errors.New("the reason of the operator")
-
-		_, err = e.resolve(t)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-
-		want := oauth2.ErrorToDebugRFC6749Error(err).Error()
-		requests, policies := e.f.Requests(""), e.policies()
-
-		for range 3 {
-			_, err = e.resolveWith(t, []string{"a.b.c"})
-			requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-			assert.Equal(t, want, oauth2.ErrorToDebugRFC6749Error(err).Error())
-		}
-
-		assert.Equal(t, requests, e.f.Requests(""))
-		assert.Equal(t, policies, e.policies())
-
-		// The refusal is that of the Trust Anchor which was requested, and a valid Trust Chain is resolved.
-		e.refuse = nil
-
-		_, err = e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testB)), testRP)
-		require.NoError(t, err)
-		require.NoError(t, e.store.DeleteOpenIDFederationRegistration(t.Context(), testRP))
-
-		_, err = e.resolve(t)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-
-		_, err = e.resolveWith(t, e.rp.Chain(testA))
-		require.NoError(t, err)
-		require.NoError(t, e.store.DeleteOpenIDFederationRegistration(t.Context(), testRP))
-
-		e.f.SetNow(e.f.Now().Add(refusalLifespan))
-
-		_, err = e.resolve(t)
-		require.NoError(t, err)
-	})
-
-	t.Run("ShouldNotRememberTheRefusalOfARequestWithHints", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		e.im.RemoveSubordinate(testRP)
-
-		_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testB)), testRP)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-
-		e.refuse = errors.New("the reason of the operator")
-
-		_, err = e.resolveWith(t, e.rp.Chain(testA))
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-
-		e.refuse = nil
-
-		_, err = e.resolve(t)
-		require.NoError(t, err)
-
-		// A Trust Chain of which the Entity Configuration is used, through the Trust Anchor of the next request.
-		e.f.SetNow(e.f.Now().Add(2 * time.Hour))
-		e.refuse = errors.New("the reason of the operator")
-
-		_, err = e.resolveWith(t, e.rp.Chain(testA))
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-
-		e.refuse = nil
-
-		_, err = e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testA)), testRP)
-		require.NoError(t, err)
-	})
-
-	t.Run("ShouldNotRememberATemporaryFailureOfAKnownEntity", func(t *testing.T) {
-		for _, refuse := range []error{federation.ErrTemporarilyUnavailable, federation.ErrServerError} {
-			e := newTestEnv(t)
-
-			e.refuse = refuse
-
-			_, err := e.resolve(t)
-			require.Error(t, err)
-
-			e.refuse = nil
-
-			_, err = e.resolve(t)
-			require.NoError(t, err)
-		}
-	})
-
-	t.Run("ShouldTakeAResponseWhichIsNotAValidEntityConfigurationAsEvidence", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, "a.b.c") }))
-
-		_, err := e.resolve(t)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-	})
-
-	t.Run("ShouldReportIdentifierWhichIsNotAnEntityIdentifierAsNotFound", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		for _, id := range []string{"", "rp", "http://rp.example", testRP + "?a=b", testRP + "#a"} {
-			_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), id)
-			requireNotFound(t, err)
-		}
-
-		assert.Equal(t, 0, e.f.Requests(""))
-	})
-
-	t.Run("ShouldRefuseWhenTheStorageFails", func(t *testing.T) {
-		for _, operation := range []string{"get", "set", "count"} {
-			e := newTestEnv(t)
-			e.fault(operation, errors.Join(errors.New("the storage failed"), oauth2.ErrTemporarilyUnavailable))
-
-			_, err := e.resolve(t)
-			requireRefused(t, err, oauth2.ErrServerError)
-		}
-	})
-
-	t.Run("ShouldKeepNoResultOfAResolutionWhichTimesOut", func(t *testing.T) {
-		e := newTestEnv(t, func(e *testEnv) { e.config.ResolutionTimeout = 50 * time.Millisecond })
-
-		release := make(chan struct{})
-
-		defer close(release)
-
-		e.f.Handle(testHostRP, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
-
-		_, err := e.resolve(t)
-		requireUndetermined(t, err)
-
-		chain := e.rp.Chain(testA)
-
-		_, err = e.resolveWith(t, chain)
-		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
-
-		e.f.Handle(testHostRP, nil)
-		e.f.SetNow(e.f.Now().Add(refusalLifespan))
-
-		_, err = e.resolveWith(t, chain)
-		require.NoError(t, err)
-	})
-
-	t.Run("ShouldNotWaitForAHookWhichIgnoresTheDeadline", func(t *testing.T) {
-		release := make(chan struct{})
-
-		e := newTestEnv(t, func(e *testEnv) {
-			e.config.ResolutionTimeout = 200 * time.Millisecond
-			e.config.Policy = func(context.Context, *federation.TrustChain, []*federation.TrustMark) error {
-				<-release
-
-				return nil
-			}
-		})
-
-		_, err := e.resolve(t)
-		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
-
-		close(release)
-	})
-
-	t.Run("ShouldReportAHookWhichEndsItsGoroutineAsAServerError", func(t *testing.T) {
-		e := newTestEnv(t, func(e *testEnv) {
-			e.config.Policy = func(context.Context, *federation.TrustChain, []*federation.TrustMark) error {
-				runtime.Goexit()
-
-				return nil
-			}
-		})
-
-		for _, chain := range [][]string{nil, e.rp.Chain(testA)} {
-			client, err := e.resolveWith(t, chain)
-			requireRefused(t, err, oauth2.ErrServerError)
-			assert.Nil(t, client)
-		}
-	})
-
-	t.Run("ShouldNotLetACallerBreakASharedResolution", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		started, release := make(chan struct{}), make(chan struct{})
-
-		configuration := e.rp.Configuration()
-
-		var once sync.Once
-
-		e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
-			once.Do(func() { close(started) })
-
-			<-release
-
-			testWriteStatement(rw, configuration)
-		}))
-
-		ctx, cancel := context.WithCancel(t.Context())
-
-		gone := make(chan error, 1)
-
-		go func() {
-			_, err := e.resolver.ResolveOpenIDFederationClient(ctx, testRP)
-
-			gone <- err
-		}()
-
-		<-started
-
-		waiting := make(chan error, 1)
-
-		go func() {
-			_, err := e.resolver.ResolveOpenIDFederationClient(context.Background(), testRP)
-
-			waiting <- err
-		}()
-
-		cancel()
-
-		requireRefused(t, <-gone, oauth2.ErrTemporarilyUnavailable)
-
-		close(release)
-
-		require.NoError(t, <-waiting)
-		assert.Equal(t, 1, e.f.Requests(testHostRP))
-	})
-
-	t.Run("ShouldNotShareAResolutionBetweenRequestsWithOtherHints", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		started, release := make(chan struct{}, 2), make(chan struct{})
-
-		configuration := e.rp.Configuration()
-
-		e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
-			started <- struct{}{}
-
-			<-release
-
-			testWriteStatement(rw, configuration)
-		}))
-
-		// The RP has no Trust Chain to B, so the request with the peer Trust Chain is refused.
-		e.im.RemoveSubordinate(testRP)
-
-		peer, plain := make(chan error, 1), make(chan error, 1)
-
-		go func() {
-			_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(context.Background(), nil, e.op.Chain(testB)), testRP)
-
-			peer <- err
-		}()
-
-		<-started
-
-		go func() {
-			_, err := e.resolver.ResolveOpenIDFederationClient(context.Background(), testRP)
-
-			plain <- err
-		}()
-
-		<-started
-
-		close(release)
-
-		requireRefused(t, <-peer, oauth2.ErrInvalidTrustChain)
-		require.NoError(t, <-plain)
-		assert.Equal(t, testA, e.record(t, testRP).TrustAnchor)
-	})
-
-	t.Run("ShouldNotDeleteARegistrationForARequestWhichChoosesTheTrustAnchor", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		_, err := e.resolve(t)
-		require.NoError(t, err)
-
-		e.f.SetNow(e.f.Now().Add(time.Hour))
-		e.im.RemoveSubordinate(testRP)
-
-		_, err = e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testB)), testRP)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-		assert.NotNil(t, e.record(t, testRP))
-	})
-}
-
-func TestResolveRegistrationTypes(t *testing.T) {
-	t.Run("ShouldReturnOnlyAStoredRegistrationWithoutAutomatic", func(t *testing.T) {
-		e := newTestEnv(t, func(e *testEnv) { e.types = []string{"explicit"} })
-
-		_, err := e.resolve(t)
-		requireNotFound(t, err)
-
-		_, err = e.resolveWith(t, e.rp.Chain(testA))
-		requireUnregistered(t, err)
-
-		e.explicit(t)
-
-		for _, chain := range [][]string{nil, e.rp.Chain(testA)} {
-			client, err := e.resolveWith(t, chain)
-			require.NoError(t, err)
-			assert.Equal(t, "explicit", client.(oauth2.OpenIDFederationClient).GetOpenIDFederationRegistrationType())
-		}
-
-		e.f.SetNow(e.f.Now().Add(time.Hour))
-
-		_, err = e.resolve(t)
-		requireUnregistered(t, err)
-		assert.Equal(t, 0, e.f.Requests(""))
-	})
-
-	t.Run("ShouldNotAnswerThatTheEntityHasToRegisterWhenTheStorageFails", func(t *testing.T) {
-		e := newTestEnv(t, func(e *testEnv) {
-			e.types = []string{"explicit"}
-			e.fault("get", errors.New("storage"))
-		})
-
-		_, err := e.resolve(t)
-		requireRefused(t, err, oauth2.ErrServerError)
-	})
-
-	t.Run("ShouldNotAnswerThatTheEntityHasToRegisterWhenItsHostIsNoLongerPermitted", func(t *testing.T) {
-		e := newTestEnv(t, func(e *testEnv) { e.types = []string{"explicit"} })
-
-		e.explicit(t)
-
-		e.config.AllowedDomainSuffixes = []string{"other.example"}
-		e.renew(t)
-
-		for _, chain := range [][]string{nil, e.rp.Chain(testA)} {
-			_, err := e.resolveWith(t, chain)
-			require.True(t, oauth2.IsOutermostError(err, oauth2.ErrInvalidClient), "%v", err)
-			assert.NotErrorIs(t, err, oauth2.ErrNotFound)
-			assert.Equal(t, hintEntity, oauth2.ErrorToRFC6749Error(err).HintField)
-		}
-
-		_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), testStranger)
-		requireNotFound(t, err)
-	})
-
-	for _, tc := range []struct {
-		name  string
-		setup func(t *testing.T, e *testEnv)
-		types any
-		err   func(t *testing.T, err error)
-
-		// requests is the number of requests for the Entity Configuration of two lookups.
-		requests int
-	}{
-		{"ShouldAnswerThatAnEntityWhichIsNotAutomaticHasToRegister", nil, []string{"explicit"}, requireUnregistered, 1},
-		{"ShouldAnswerThatAnEntityWhoseTrustAnchorIsNoLongerTrustedHasToRegister", func(t *testing.T, e *testEnv) {
-			record := e.record(t, testRP)
-			record.TrustAnchor, record.ExpiresAt = testStranger, e.f.Now().Add(time.Hour)
-			require.NoError(t, e.put(t.Context(), record))
-		}, []string{"explicit"}, requireUnregistered, 1},
-		{"ShouldRefuseAnEntityWhichPublishesNothing", func(_ *testing.T, e *testEnv) {
-			e.f.Fail(testHostRP, http.StatusNotFound)
-			e.rp.SetAuthorityHints(testStranger)
-		}, nil, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidTrustChain) }, 1},
-		{"ShouldReportAnOutageOfAnEntityWhichIsNotAutomatic", func(_ *testing.T, e *testEnv) {
-			e.f.Fail(testHostRP, http.StatusServiceUnavailable)
-		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrTemporarilyUnavailable) }, 2},
-		{"ShouldReportAnOutageOfTheSuperiorsOfAnEntityWhichIsNotAutomatic", func(_ *testing.T, e *testEnv) {
-			e.f.Fail(testHostA, http.StatusServiceUnavailable)
-			e.f.Fail(testHostIM, http.StatusServiceUnavailable)
-		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrTemporarilyUnavailable) }, 2},
-		{"ShouldRefuseOtherMetadataAsBefore", func(_ *testing.T, e *testEnv) {
-			e.setMetadata(map[string]any{"token_endpoint_auth_method": "client_secret_basic"})
-		}, nil, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
-		{"ShouldRefuseAnEntityWithoutARegistrationAsBefore", func(t *testing.T, e *testEnv) {
-			require.NoError(t, e.store.DeleteOpenIDFederationRegistration(t.Context(), testRP))
-		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
-		{"ShouldRefuseAnEntityWhichCanNotRegisterAsBefore", func(_ *testing.T, e *testEnv) {
-			e.provider.OpenIDFederationClientRegistrationTypes = []string{"automatic"}
-		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, supplied := range []bool{false, true} {
-				e := newTestEnv(t, func(e *testEnv) { e.types = []string{"automatic", "explicit"} })
-
-				e.explicit(t)
-
-				if tc.types != nil {
-					e.setMetadata(map[string]any{"client_registration_types": tc.types})
-				}
-
-				e.f.SetNow(e.f.Now().Add(time.Hour))
-
-				if tc.setup != nil {
-					tc.setup(t, e)
-				}
-
-				var chain []string
-
-				if supplied {
-					chain = e.rp.Chain(testA)
-				}
-
-				before := e.f.Requests(testHostRP)
-
-				for range 2 {
-					_, err := e.resolveWith(t, chain)
-					tc.err(t, err)
-				}
-
-				if !supplied {
-					assert.Equal(t, tc.requests, e.f.Requests(testHostRP)-before)
-				}
-			}
-		})
-	}
-
-	t.Run("ShouldNotReplaceAnExplicitRegistration", func(t *testing.T) {
-		e := newTestEnv(t, func(e *testEnv) { e.types = []string{"explicit", "automatic"} })
-
-		e.explicit(t)
-
-		e.f.SetNow(e.f.Now().Add(time.Minute))
-
-		client, err := e.resolveWith(t, e.rp.Chain(testA))
-		require.NoError(t, err)
-		assert.Equal(t, "explicit", client.(oauth2.OpenIDFederationClient).GetOpenIDFederationRegistrationType())
-
-		chain, err := e.config.Chains.ValidateTrustChain(e.rp.Chain(testA))
-		require.NoError(t, err)
-
-		registration, err := e.resolver.register(t.Context(), &admission{chain: chain, registrationType: "automatic", methods: DefaultTokenEndpointAuthMethods})
-		require.NoError(t, err)
-		assert.Equal(t, "explicit", registration.RegistrationType)
-		assert.Equal(t, "explicit", e.record(t, testRP).RegistrationType)
-	})
-
-	t.Run("ShouldIgnoreAndReplaceARegistrationOfATypeWhichIsNotConfigured", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		e.explicit(t)
-
-		e.f.Fail(testHostRP, http.StatusNotFound)
-
-		_, err := e.resolve(t)
-		requireRefused(t, err, oauth2.ErrInvalidTrustChain)
-
-		e.f.SetNow(e.f.Now().Add(refusalLifespan))
-		e.f.Fail(testHostRP, 0)
-
-		client, err := e.resolve(t)
-		require.NoError(t, err)
-		assert.Equal(t, "automatic", client.(oauth2.OpenIDFederationClient).GetOpenIDFederationRegistrationType())
-		assert.Equal(t, "automatic", e.record(t, testRP).RegistrationType)
-	})
-
-	t.Run("ShouldNotReplaceALaterRegistration", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		older, err := e.config.Chains.ValidateTrustChain(e.rp.Chain(testA))
-		require.NoError(t, err)
-
-		e.f.SetNow(e.f.Now().Add(time.Minute))
-
-		_, err = e.resolve(t)
-		require.NoError(t, err)
-
-		stored := e.record(t, testRP)
-
-		_, err = e.resolver.register(t.Context(), &admission{chain: older, registrationType: "automatic", methods: DefaultTokenEndpointAuthMethods})
-		require.NoError(t, err)
-		assert.Equal(t, stored, e.record(t, testRP))
-	})
-
-	t.Run("ShouldRefuseRegistrationTypeWhichIsNotKnown", func(t *testing.T) {
-		e := newTestEnv(t)
-
-		chain, err := e.config.Chains.ValidateTrustChain(e.rp.Chain(testA))
-		require.NoError(t, err)
-
-		_, err = e.resolver.register(t.Context(), &admission{chain: chain, registrationType: "other", methods: DefaultTokenEndpointAuthMethods})
-		requireRefused(t, err, oauth2.ErrServerError)
-
-		_, err = e.resolver.register(t.Context(), &admission{chain: nil, registrationType: "automatic", methods: DefaultTokenEndpointAuthMethods})
-		requireRefused(t, err, oauth2.ErrServerError)
-	})
-}
-
-// TestGetClient resolves by oauth2.GetClient itself, with Client ID Metadata Documents enabled beside OpenID
-// Federation.
-func TestGetClient(t *testing.T) {
-	setup := func(t *testing.T, mutate ...func(e *testEnv)) (e *testEnv, document func(host string)) {
-		e = newTestEnv(t, mutate...)
-
-		documents, err := cimd.NewResolver(cimd.Config{Storage: storage.NewMemoryStore(), HTTPClient: e.f.HTTPClient(), Validators: []oauth2.ClientRegistrationValidator{}})
-		require.NoError(t, err)
-
-		e.provider.ClientIDMetadataDocumentResolver = documents
-		e.provider.OpenIDFederationClientResolver = e.resolver
-
-		return e, func(host string) {
-			e.f.Handle(host, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/client" {
-					rw.WriteHeader(http.StatusNotFound)
-
-					return
-				}
-
-				rw.Header().Set("Content-Type", "application/json")
-
-				_ = json.NewEncoder(rw).Encode(map[string]any{"client_id": "https://" + host + "/client", "redirect_uris": []string{"https://" + host + "/callback"}})
-			}))
-		}
-	}
-
-	isDocument := func(client oauth2.Client) bool {
-		c, ok := client.(oauth2.ClientIDMetadataDocumentClient)
-
-		return ok && c.IsClientIDMetadataDocumentClient()
-	}
-
-	t.Run("ShouldReturnFederationClient", func(t *testing.T) {
-		e, _ := setup(t)
-
-		client, err := oauth2.GetClient(t.Context(), e.provider, e.store, testRP)
-		require.NoError(t, err)
-		assert.IsType(t, &Client{}, client)
-	})
-
-	t.Run("ShouldReturnDocumentClientWithOneFederationRequestInTheMemory", func(t *testing.T) {
-		e, document := setup(t)
-
-		document("client.example")
-
-		for range 3 {
-			client, err := oauth2.GetClient(t.Context(), e.provider, e.store, "https://client.example/client")
-			require.NoError(t, err)
-			assert.True(t, isDocument(client))
-		}
-
-		assert.Equal(t, 2, e.f.Requests("client.example"))
-	})
-
-	t.Run("ShouldReturnDocumentClientWhenTheEntityConfigurationIsUnavailable", func(t *testing.T) {
-		e, document := setup(t)
-
-		document("client.example")
-
-		e.f.FailEndpoint("https://client.example/client/.well-known/openid-federation", http.StatusForbidden)
-
-		client, err := oauth2.GetClient(t.Context(), e.provider, e.store, "https://client.example/client")
-		require.NoError(t, err)
-		assert.True(t, isDocument(client))
-	})
-
-	t.Run("ShouldNotReturnDocumentClientOfAnEntityWhichIsNotTrusted", func(t *testing.T) {
-		e, document := setup(t)
-
-		const id = "https://client.example/client"
-
-		e.f.AddEntity(id)
-
-		_, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
-		require.ErrorIs(t, err, oauth2.ErrInvalidTrustChain)
-
-		// The entity stops answering as an entity and publishes a document.
-		document("client.example")
-
-		for range 2 {
-			_, err = oauth2.GetClient(t.Context(), e.provider, e.store, id)
-			require.ErrorIs(t, err, oauth2.ErrInvalidTrustChain)
-
-			e.f.SetNow(e.f.Now().Add(refusalLifespan))
-		}
-
-		e.f.FailEndpoint(id+"/.well-known/openid-federation", http.StatusServiceUnavailable)
-
-		_, err = oauth2.GetClient(t.Context(), e.provider, e.store, id)
-		require.ErrorIs(t, err, oauth2.ErrTemporarilyUnavailable)
-	})
-
-	// The identifier is resolved by its document for this lookup, and as a Federation Entity afterwards.
-	t.Run("ShouldReturnDocumentClientWhenTheResolutionsAreOccupied", func(t *testing.T) {
-		e, document := setup(t)
-
-		const id = "https://client.example/client"
-
-		document("client.example")
-
-		release := e.occupy(t)
-
-		client, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
-		require.NoError(t, err)
-		assert.True(t, isDocument(client))
-		assert.Equal(t, 1, e.f.Requests("client.example"))
-
-		// An identifier without a document has the error of the limit.
-		_, err = oauth2.GetClient(t.Context(), e.provider, e.store, testRP)
-		assert.True(t, oauth2.IsOutermostError(err, oauth2.ErrTemporarilyUnavailable))
-
-		release()
-
-		client, err = oauth2.GetClient(t.Context(), e.provider, e.store, testRP)
-		require.NoError(t, err)
-		assert.IsType(t, &Client{}, client)
-	})
-
-	t.Run("ShouldReturnDocumentClientOfADomainWithTheMostRegistrations", func(t *testing.T) {
-		e, document := setup(t, func(e *testEnv) { e.config.MaxRegistrationsPerDomain = 1 })
-
-		document("client.rp.example")
-
-		_, err := oauth2.GetClient(t.Context(), e.provider, e.store, testRP)
-		require.NoError(t, err)
-
-		client, err := oauth2.GetClient(t.Context(), e.provider, e.store, "https://client.rp.example/client")
-		require.NoError(t, err)
-		assert.True(t, isDocument(client))
-		assert.Equal(t, 1, e.f.Requests("client.rp.example"))
-	})
-
-	t.Run("ShouldNotReturnDocumentClientOfAnEntityWhenTheResolutionsAreOccupied", func(t *testing.T) {
-		e, document := setup(t)
-
-		const id = "https://client.example/client"
-
-		e.f.AddEntity(id)
-
-		_, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
-		require.ErrorIs(t, err, oauth2.ErrInvalidTrustChain)
-
-		document("client.example")
-
-		e.f.SetNow(e.f.Now().Add(refusalLifespan))
-
-		defer e.occupy(t)()
-
-		_, err = oauth2.GetClient(t.Context(), e.provider, e.store, id)
-		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
-	})
-
-	// The entity registered explicitly and publishes a document. It would be a client without a Trust Chain.
-	t.Run("ShouldNotReturnDocumentClientOfAnExplicitRegistrationWhichExpired", func(t *testing.T) {
-		for _, types := range [][]string{{"explicit"}, {"automatic", "explicit"}} {
-			e, document := setup(t, func(e *testEnv) { e.types = types })
-
-			const id = "https://client.example/client"
-
-			entity := e.f.AddEntity(id, testA)
-			entity.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: e.metadata(map[string]any{"client_registration_types": []string{"explicit"}})})
-
-			require.NoError(t, e.store.SetOpenIDFederationRegistration(t.Context(), &oauth2.OpenIDFederationRegistration{ID: id, RegistrationType: "explicit", TrustAnchor: testA, ExpiresAt: e.f.Now()}))
-
-			if len(types) == 1 {
-				document("client.example")
-			}
-
-			_, err := oauth2.GetClient(t.Context(), e.provider, e.store, id)
-			requireUnregistered(t, err)
-		}
-	})
-
-	t.Run("ShouldReturnTheTemporaryErrorWhenNothingIsFound", func(t *testing.T) {
-		e, _ := setup(t)
-
-		e.provider.ClientIDMetadataDocumentResolver = nil
-
-		e.f.Fail("down.example", http.StatusServiceUnavailable)
-
-		_, err := oauth2.GetClient(t.Context(), e.provider, e.store, "https://down.example")
-		assert.True(t, oauth2.IsOutermostError(err, oauth2.ErrTemporarilyUnavailable))
-
-		_, err = oauth2.GetClient(t.Context(), e.provider, e.store, testStranger)
-		assert.True(t, oauth2.IsOutermostError(err, oauth2.ErrNotFound))
-	})
-}
-
-func TestToRFC6749(t *testing.T) {
-	testCases := []struct {
-		have error
-		want *oauth2.RFC6749Error
-	}{
-		{federation.ErrNotFound, oauth2.ErrNotFound},
-		{federation.ErrInvalidRequest, oauth2.ErrNotFound},
-		{federation.ErrTemporarilyUnavailable, oauth2.ErrTemporarilyUnavailable},
-		{federation.ErrInvalidTrustChain, oauth2.ErrInvalidTrustChain},
-		{federation.ErrInvalidTrustAnchor, oauth2.ErrInvalidTrustAnchor},
-		{federation.ErrInvalidMetadata, oauth2.ErrInvalidMetadata},
-		{federation.ErrServerError, oauth2.ErrServerError},
-		{federation.ErrInvalidClient, oauth2.ErrServerError},
-		{federation.ErrInvalidIssuer, oauth2.ErrServerError},
-		{federation.ErrInvalidSubject, oauth2.ErrServerError},
-		{federation.ErrUnsupportedParameter, oauth2.ErrServerError},
-		{context.Canceled, oauth2.ErrTemporarilyUnavailable},
-		{context.DeadlineExceeded, oauth2.ErrTemporarilyUnavailable},
-		{errors.New("other"), oauth2.ErrServerError},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.have.Error(), func(t *testing.T) {
-			err := toRFC6749(fmt.Errorf("wrapped: %w", tc.have))
-
-			assert.True(t, oauth2.IsOutermostError(err, tc.want), "%v", err)
-			assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), tc.have.Error())
-
-			if tc.want == oauth2.ErrNotFound || tc.want == oauth2.ErrTemporarilyUnavailable {
-				var e *federation.Error
-
-				assert.NotErrorAs(t, err, &e)
-				assert.NotErrorIs(t, err, context.Canceled)
-				assert.NotErrorIs(t, err, context.DeadlineExceeded)
-			}
-		})
-	}
-
-	assert.NoError(t, toRFC6749(nil))
-}
-
-func TestResolverReservedIdentifiers(t *testing.T) {
-	e := newTestEnv(t)
-
-	e.provider.OpenIDFederationClientResolver = e.resolver
-
-	require.Empty(t, e.provider.OpenIDFederationReservedIdentifiers)
-	assert.Equal(t, []string{testA, testB}, e.resolver.GetOpenIDFederationReservedIdentifiers(t.Context()))
-
-	for _, id := range []string{testA, testB, testB + "/"} {
-		_, err := oauth2.GetClient(t.Context(), e.provider, storage.NewMemoryStore(), id)
-		requireRefused(t, err, oauth2.ErrInvalidClient)
-	}
-
-	assert.Equal(t, 0, e.f.Requests(""))
-
-	_, err := oauth2.GetClient(t.Context(), e.provider, storage.NewMemoryStore(), testRP)
-	require.NoError(t, err)
-}
-
-func TestNewResolver(t *testing.T) {
-	testCases := []struct {
-		name   string
-		mutate func(c *Config)
-		err    string
-	}{
-		{"ShouldAccept", func(*Config) {}, ""},
-		{"ShouldAcceptNoneResponseType", func(c *Config) { c.ResponseTypes = []string{"none", "code"} }, ""},
-		{"ShouldRequireStorage", func(c *Config) { c.Storage = nil }, "storage"},
-		{"ShouldRequireChains", func(c *Config) { c.Chains = nil }, "chain resolver"},
-		{"ShouldRequireChainsWhichWereMade", func(c *Config) { c.Chains = &federation.ChainResolver{} }, "chain resolver"},
-		{"ShouldRequireIssuer", func(c *Config) { c.Issuer = "" }, "issuer"},
-		{"ShouldRequireIssuerWhichIsAnEntityIdentifier", func(c *Config) { c.Issuer = "http://op.example" }, "issuer"},
-		{"ShouldRequireValidatorConfigOrValidators", func(c *Config) { c.ValidatorConfig = nil }, "validator"},
-		{"ShouldRequireRegistrationTypes", func(c *Config) {
-			c.ValidatorConfig, c.Validators = nil, []oauth2.ClientRegistrationValidator{}
-		}, "registration types"},
-		{"ShouldRequireTrustMarksForRequiredTrustMarks", func(c *Config) { c.TrustMarks, c.RequiredTrustMarks = nil, []string{testMarkType} }, "Trust Mark"},
-		{"ShouldAcceptNoHTTPClient", func(c *Config) { c.HTTPClient = nil }, ""},
-		{"ShouldRefuseHTTPClientWithoutAnHTTPClient", func(c *Config) { c.HTTPClient = &retryablehttp.Client{} }, "the HTTP client is refused"},
-		{"ShouldRefuseHTTPClientWithoutATransport", func(c *Config) { c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{}} }, "no Transport"},
-		{"ShouldRefuseHTTPClientWithAProxy", func(c *Config) {
-			c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{}).DialContext}}}
-		}, "Proxy"},
-		{"ShouldRefuseHTTPClientWhichDialsEveryAddress", func(c *Config) {
-			c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{Transport: &http.Transport{}}}
-		}, "DialContext"},
-		{"ShouldRefuseSecret", func(c *Config) { c.TokenEndpointAuthMethods = []string{"client_secret_basic"} }, "client_secret_basic"},
-		{"ShouldRefusePublicClient", func(c *Config) { c.TokenEndpointAuthMethods = []string{"private_key_jwt", "none"} }, "none"},
-		{"ShouldRefuseCertificateAuthorityMutualTLS", func(c *Config) { c.TokenEndpointAuthMethods = []string{"tls_client_auth"} }, "tls_client_auth"},
-		{"ShouldRefuseImplicitGrant", func(c *Config) { c.GrantTypes = []string{"authorization_code", "implicit"} }, "implicit"},
-		{"ShouldRefuseImplicitResponseType", func(c *Config) { c.ResponseTypes = []string{"code id_token"} }, "code id_token"},
-		{"ShouldRefuseNoneResponseTypeWithAnotherOne", func(c *Config) { c.ResponseTypes = []string{"code none"} }, "code none"},
-		{"ShouldRefuseRepeatedResponseType", func(c *Config) { c.ResponseTypes = []string{"code code"} }, "code code"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newTestEnv(t)
-
-			config := e.config
-
-			tc.mutate(&config)
-
-			resolver, err := NewResolver(config)
-
-			if tc.err == "" {
-				require.NoError(t, err)
-				assert.NotNil(t, resolver)
-
-				return
-			}
-
-			require.ErrorContains(t, err, tc.err)
-			assert.Nil(t, resolver)
-		})
-	}
-}
-
 type testStore interface {
 	oauth2.ClientGetter
 	oauth2.OpenIDFederationStorage
 }
 
-// testEnv is a federation of two Trust Anchors. A is the superior of the RP and of the OP. B is above IM, which is
-// also the superior of both, so that the Trust Chain to A is the shorter one.
 type testEnv struct {
 	f                *federationtest.Federation
 	a, b, im, op, rp *federationtest.Entity
@@ -1829,7 +1794,6 @@ func (e *testEnv) record(t *testing.T, id string) (record *oauth2.OpenIDFederati
 	return record
 }
 
-// put stores the registration in place of what is stored.
 func (e *testEnv) put(ctx context.Context, registration *oauth2.OpenIDFederationRegistration) (err error) {
 	stored, err := e.store.GetOpenIDFederationRegistration(ctx, registration.ID)
 	if err != nil && !errors.Is(err, oauth2.ErrNotFound) {
@@ -1847,7 +1811,6 @@ func (e *testEnv) put(ctx context.Context, registration *oauth2.OpenIDFederation
 	return e.store.SetOpenIDFederationRegistration(ctx, &replacement)
 }
 
-// explicit stores an explicit registration of the RP, whose redirect URI is that of no Trust Chain.
 func (e *testEnv) explicit(t *testing.T) {
 	t.Helper()
 
@@ -1858,7 +1821,6 @@ func (e *testEnv) explicit(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// occupy takes every resolution which an identifier without evidence may use, until release is called.
 func (e *testEnv) occupy(t *testing.T) (release func()) {
 	t.Helper()
 
@@ -1974,7 +1936,6 @@ func testWriteStatement(rw http.ResponseWriter, compact string) {
 	_, _ = rw.Write([]byte(compact))
 }
 
-// faultyStorage returns the error of an operation when one is set.
 type faultyStorage struct {
 	oauth2.OpenIDFederationStorage
 
@@ -2038,8 +1999,6 @@ func (s *faultyStorage) fault(operation string) (err error) {
 	return s.faults[operation]
 }
 
-// requireNotFound requires the outcome of the contract of oauth2.OpenIDFederationClientResolver for which GetClient
-// goes on to another kind of client.
 func requireNotFound(t *testing.T, err error) {
 	t.Helper()
 
@@ -2067,7 +2026,6 @@ func requireUndetermined(t *testing.T, err error) {
 	requireNoFederationError(t, err)
 }
 
-// requireUnregistered requires the error for an entity which has to register by an explicit request.
 func requireUnregistered(t *testing.T, err error) {
 	t.Helper()
 
@@ -2082,7 +2040,6 @@ func requireUnregistered(t *testing.T, err error) {
 	require.Contains(t, rfc.HintField, "register again")
 }
 
-// refuseProvider makes the metadata policy of the Trust Anchor refuse the metadata of the OP.
 func (e *testEnv) refuseProvider() {
 	e.op.SetMetadata(federation.Metadata{federation.EntityTypeOpenIDProvider: {"issuer": testOP}})
 	e.a.SetPolicyFor(testOP, federation.MetadataPolicy{federation.EntityTypeOpenIDProvider: {"issuer": {"one_of": json.RawMessage(`["https://op2.example"]`)}}})

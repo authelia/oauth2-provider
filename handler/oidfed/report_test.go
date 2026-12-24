@@ -44,7 +44,6 @@ func TestOnError(t *testing.T) {
 
 		lost.require(t, "the reason of the operator")
 
-		// The error of a resolution which the request is answered with is not lost.
 		e.f.SetNow(e.f.Now().Add(time.Hour))
 
 		for _, chain := range [][]string{nil, e.rp.Chain(testA)} {
@@ -92,7 +91,6 @@ func TestOnError(t *testing.T) {
 		require.NoError(t, err)
 		lost.require(t, "is older than that of the stored registration")
 
-		// The Trust Chain of the stored registration itself is not one which is ignored.
 		_, err = e.resolveWith(t, e.record(t, testRP).TrustChain)
 		require.NoError(t, err)
 		lost.require(t)
@@ -238,7 +236,6 @@ func TestOnError(t *testing.T) {
 
 			e.setMarks(testMark(t, e.f, other, testRP, testMarkType, time.Hour))
 
-			// The hook is called after the resolution ended, and holds none of the limits.
 			_, err := e.resolve(t)
 			require.NoError(t, err)
 
@@ -276,7 +273,6 @@ func TestOnError(t *testing.T) {
 	})
 }
 
-// testErrors receives the errors of Config.OnError.
 type testErrors struct {
 	mu   sync.Mutex
 	errs []error
@@ -290,7 +286,6 @@ func (l *testErrors) add(_ context.Context, err error) {
 	l.errs = append(l.errs, err)
 }
 
-// require takes the errors which were received, of which each has its text in the order of want.
 func (l *testErrors) require(t *testing.T, want ...string) {
 	t.Helper()
 

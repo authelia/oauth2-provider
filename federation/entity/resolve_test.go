@@ -29,19 +29,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testResolverID     = "https://resolver.example"
-	testSecondAnchorID = "https://ta2.example"
-	testDualID         = "https://dual.example"
-	testConflictID     = "https://conflict.example"
-	testOrphanID       = "https://orphan.example"
-	testAbsentID       = "https://absent.example"
-	testUnlistedType   = "https://ta.example/marks/unlisted"
-
-	testIssuerHost = "tmi.example"
-	testLeafHost   = "rp.example"
-)
-
 func TestServeResolve(t *testing.T) {
 	t.Run("ShouldServeTheResolveResponseWhichAClientVerifies", func(t *testing.T) {
 		r := testNewResolver(t)
@@ -893,7 +880,6 @@ func TestServeResolveTrustMarks(t *testing.T) {
 
 		require.Len(t, response.TrustMarks, 1)
 
-		// The Entity Configuration of the issuer and the status of the Trust Mark.
 		assert.Equal(t, before+2, r.f.Requests(testIssuerHost))
 	})
 
@@ -1020,7 +1006,6 @@ func TestServeResolveTrustMarks(t *testing.T) {
 
 		assert.False(t, ok)
 
-		// The refusal is remembered for the ResolveFailureAge as every other refusal of a subject.
 		requests := r.f.Requests("")
 
 		assert.Greater(t, requests, all)
@@ -1088,8 +1073,6 @@ func TestServeResolveTrustMarks(t *testing.T) {
 			assert.Equal(t, recognized[i], mark.TrustMark)
 		}
 
-		// For each Trust Mark the Entity Configuration of the issuer and the status, with the two statements of the
-		// Trust Anchor, and five statements for the Trust Chain of the subject.
 		assert.Equal(t, before+20, r.f.Requests(testIssuerHost))
 		assert.Equal(t, all+45, r.f.Requests(""))
 	})
@@ -1295,7 +1278,6 @@ func TestServeResolveCache(t *testing.T) {
 
 		issued, requests := r.f.Now(), r.f.Requests("")
 
-		// A Trust Mark which is revoked is in the answer until the answer is resolved again.
 		r.storage.Revoke(testMarkType, testLeafID)
 		r.f.SetNow(issued.Add(10*time.Minute - time.Second))
 
@@ -1736,7 +1718,6 @@ func TestServeResolveDiscoveryLimits(t *testing.T) {
 			assert.Equal(t, http.StatusOK, (<-results).Code)
 		}
 
-		// The discoveries which ended are no longer counted.
 		for _, subject := range []string{testResolverID, testAnchorID, testIssuerID} {
 			r.verify(t, r.resolve(t, subject, testAnchorID), subject)
 		}
@@ -1902,7 +1883,6 @@ func TestServeResolveDiscoveryLimits(t *testing.T) {
 
 		assert.False(t, ok)
 
-		// The failure is remembered, and is no server error.
 		before := r.f.Requests("")
 
 		testAssertError(t, r.resolve(t, testLeafID, testAnchorID), http.StatusServiceUnavailable, "temporarily_unavailable")
@@ -1944,7 +1924,6 @@ func TestServeResolveDiscoveryLimits(t *testing.T) {
 		assert.Equal(t, []string{"max-age=60"}, recorder.Header().Values("Cache-Control"))
 		assert.Empty(t, r.errs.Errors())
 
-		// An answer which lacks a Trust Mark for a temporary reason is used for one minute.
 		r.f.Handle(testIssuerHost, served)
 
 		issued, requests := r.f.Now(), r.f.Requests("")
@@ -2000,7 +1979,6 @@ func TestServeResolveDiscoveryLimits(t *testing.T) {
 		assert.GreaterOrEqual(t, time.Since(started), 200*time.Millisecond)
 		assert.Less(t, time.Since(started), 5*time.Second)
 
-		// The discovery which has not returned is counted until it returns.
 		before := r.f.Requests("")
 
 		testAssertError(t, r.resolve(t, testDualID, testAnchorID), http.StatusServiceUnavailable, "temporarily_unavailable")
@@ -2303,7 +2281,6 @@ func TestMemoryResolveCache(t *testing.T) {
 			cache.Set(t.Context(), subject(i), testAnchorID, small(i))
 		}
 
-		// The entry which was returned least recently is removed first.
 		_, ok := cache.Get(t.Context(), subject(0), testAnchorID)
 		require.True(t, ok)
 

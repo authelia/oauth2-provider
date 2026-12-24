@@ -35,8 +35,6 @@ func TestRequestObjectOfAClientWhoseKeysAreResolvedAgain(t *testing.T) {
 		err    *RFC6749Error
 	}{
 		{name: "ShouldUseTheClientOfTheNewRegistration"},
-		// The requirement which is checked before the Request Object is validated is checked for the new client.
-		// A key of the new registration which can not verify the Request Object does not resolve the entity once more.
 		{name: "ShouldResolveOnlyOnce", mutate: func(client *federationTestClient) { client.JSONWebKeys.Keys[0].Use = "enc" }, err: ErrInvalidRequestObject},
 		{name: "ShouldCheckTheClientOfTheNewRegistrationFromTheStart", mutate: func(client *federationTestClient) { client.RequestObjectSigningAlg = "none" }, err: ErrInvalidRequest},
 		{name: "ShouldRequireAPushedRequestOfTheClientOfTheNewRegistration", mutate: func(client *federationTestClient) { client.RequirePushedAuthorizationRequests = true }, err: ErrInvalidRequest},
@@ -276,7 +274,6 @@ func TestBackChannelSignedRequestOfAClientWhoseKeysAreResolvedAgain(t *testing.T
 						return claims
 					}
 
-					// The client authenticates with the key of the stored registration, and signs the request with the new one.
 					form := url.Values{
 						consts.FormParameterClientAssertionType: {consts.ClientAssertionTypeJWTBearer},
 						consts.FormParameterClientAssertion:     {mustGenerateClientAssertion(t, claims(true), jose.ES256, "", cibaTestKID, former)},

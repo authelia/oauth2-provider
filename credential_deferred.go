@@ -500,19 +500,15 @@ func credentialIssuancePendingInterval(err error) (interval time.Duration, pendi
 		return 0, false
 	}
 
-	var (
-		value   CredentialIssuancePending
-		pointer *CredentialIssuancePending
-	)
-
-	switch {
-	case errors.As(err, &pointer) && pointer != nil:
+	if pointer, ok := errors.AsType[*CredentialIssuancePending](err); ok && pointer != nil {
 		return pointer.Interval, true
-	case errors.As(err, &value):
-		return value.Interval, true
-	default:
-		return 0, true
 	}
+
+	if value, ok := errors.AsType[CredentialIssuancePending](err); ok {
+		return value.Interval, true
+	}
+
+	return 0, true
 }
 
 // deferredCredentialIntervalSeconds returns the interval, or the fallback when it is not positive, in whole seconds

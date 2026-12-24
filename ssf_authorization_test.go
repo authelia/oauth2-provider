@@ -480,16 +480,19 @@ func TestSSFRawConfigProvider(t *testing.T) {
 	assert.Zero(t, raw.MaxRequestBytes)
 
 	t.Run("ShouldBoundBodyByDefaultLimit", func(t *testing.T) {
-		rw := h.do(t, "b", http.MethodPost, ssfHandlerURL, "application/json", `{"description":"`+strings.Repeat("x", 1<<16)+`"}`)
-		assert.Equal(t, http.StatusBadRequest, rw.Code)
-		assert.Contains(t, rw.Body.String(), "too large")
+		response := h.do(t, "b", http.MethodPost, ssfHandlerURL, "application/json", `{"description":"`+strings.Repeat("x", 1<<16)+`"}`)
+		assert.Equal(t, http.StatusBadRequest, response.Code)
+		assert.Contains(t, response.Body.String(), "too large")
 	})
 
 	t.Run("ShouldStayNilWhenUnconfigured", func(t *testing.T) {
+		configured := h.provider.Config
+		defer func() { h.provider.Config = configured }()
+
 		h.provider.Config = &ssfRawConfig{Config: base}
 
-		rw := h.do(t, "c", http.MethodGet, ssfHandlerURL, "", "")
-		assert.Equal(t, http.StatusInternalServerError, rw.Code)
+		response := h.do(t, "c", http.MethodGet, ssfHandlerURL, "", "")
+		assert.Equal(t, http.StatusInternalServerError, response.Code)
 	})
 }
 

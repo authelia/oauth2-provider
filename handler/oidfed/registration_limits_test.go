@@ -21,7 +21,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 )
 
-// TestExplicitRegistrationLimits has requests of entities without a registration, whose superior does not answer.
 func TestExplicitRegistrationLimits(t *testing.T) {
 	both := func(e *testEnv) { e.types = []string{"automatic", "explicit"} }
 
@@ -33,14 +32,25 @@ func TestExplicitRegistrationLimits(t *testing.T) {
 		return ids
 	}
 
-	t.Run("ShouldNotTakeThePlacesOfFirstAutomaticLookups", func(t *testing.T) {
-		e := newExplicitEnv(t, both)
+	testCases := []struct {
+		name     string
+		n        int
+		template string
+	}{
+		{"ShouldNotTakeThePlacesOfFirstAutomaticLookups", DefaultMaxConcurrentResolutions / 2, "https://x%d.example"},
+		{"ShouldNotTakeThePlacesOfTheDomain", DefaultMaxConcurrentResolutionsPerDomain / 2, "https://x%d.rp.example"},
+	}
 
-		e.hang(t, ids(DefaultMaxConcurrentResolutions/2, "https://x%d.example")...)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newExplicitEnv(t, both)
 
-		_, err := e.resolve(t)
-		require.NoError(t, err)
-	})
+			e.hang(t, ids(tc.n, tc.template)...)
+
+			_, err := e.resolve(t)
+			require.NoError(t, err)
+		})
+	}
 
 	t.Run("ShouldNotLoseItsPlacesToFirstAutomaticLookups", func(t *testing.T) {
 		e := newExplicitEnv(t, both)
@@ -48,15 +58,6 @@ func TestExplicitRegistrationLimits(t *testing.T) {
 		defer e.occupy(t)()
 
 		e.accept(t, e.request(t, e.rp, nil, nil))
-	})
-
-	t.Run("ShouldNotTakeThePlacesOfTheDomain", func(t *testing.T) {
-		e := newExplicitEnv(t, both)
-
-		e.hang(t, ids(DefaultMaxConcurrentResolutionsPerDomain/2, "https://x%d.rp.example")...)
-
-		_, err := e.resolve(t)
-		require.NoError(t, err)
 	})
 
 	t.Run("ShouldNotLoseThePlacesOfTheDomainToFirstAutomaticLookups", func(t *testing.T) {
@@ -102,7 +103,6 @@ func TestExplicitRegistrationLimits(t *testing.T) {
 
 		release := e.hang(t, ids(2, "https://x%d.rp.example")...)
 
-		// Two more are permitted for the domain, and one more in all.
 		more := e.hang(t, "https://x2.rp.example")
 
 		before := e.f.Requests("")
@@ -122,7 +122,6 @@ func TestExplicitRegistrationLimits(t *testing.T) {
 		e.refused(t, e.stranger(t, "https://y.example"), http.StatusBadRequest, "invalid_trust_chain")
 	})
 
-	// The reserved places are those which a stored registration and a valid Trust Chain had before.
 	t.Run("ShouldKeepTheReservedPlaces", func(t *testing.T) {
 		e := newExplicitEnv(t, both)
 
@@ -205,7 +204,6 @@ func TestExplicitRegistrationLimits(t *testing.T) {
 	})
 }
 
-// stranger returns the request of an entity which publishes nothing and whose superior does not know it.
 func (e *explicitEnv) stranger(t *testing.T, id string) (compact string) {
 	t.Helper()
 
@@ -220,8 +218,6 @@ func (e *explicitEnv) stranger(t *testing.T, id string) (compact string) {
 	return compact
 }
 
-// hang sends a request of each identifier, whose host answers that nothing is published, and whose superior does not
-// answer until release is called or the test ends.
 func (e *explicitEnv) hang(t *testing.T, ids ...string) (release func()) {
 	t.Helper()
 

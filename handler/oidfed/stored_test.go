@@ -19,7 +19,6 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-// TestResolveStoredRegistration serves a registration which was stored under another configuration.
 func TestResolveStoredRegistration(t *testing.T) {
 	configured := func(t *testing.T, e *testEnv, mutate func(config *Config)) {
 		t.Helper()

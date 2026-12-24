@@ -91,10 +91,13 @@ func Compose(config *oauth2.Config, storage any, strategy any, factories ...Fact
 
 	// The 'iss' authorization response parameter is returned by default as a mix-up attack defense; it is omitted when
 	// Issuer is empty or DisableAuthorizationServerIdentification is set.
-	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.1 and https://www.rfc-editor.org/rfc/rfc9207#section-2
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.1
+	// See: https://www.rfc-editor.org/rfc/rfc9207#section-2
 	config.ResponseModeParameterHandlers.Append(&oauth2.RFC9207ResponseModeParameterHandler{Config: config})
 
 	// The 'session_state' authorization response parameter is returned when SessionStateStrategy is set.
+	//
 	// See: https://openid.net/specs/openid-connect-session-1_0.html#CreatingUpdatingSessions
 	config.ResponseModeParameterHandlers.Append(&oauth2.SessionStateResponseModeParameterHandler{Config: config})
 
@@ -115,9 +118,10 @@ func Compose(config *oauth2.Config, storage any, strategy any, factories ...Fact
 // OAuth2AuthorizeImplicitFactory, OpenIDConnectImplicitFactory or OpenIDConnectHybridFactory explicitly with Compose to
 // enable them.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.4, https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2,
-// https://www.rfc-editor.org/rfc/rfc10017#section-7.2 and
-// https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.1
+// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.4
+// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.2
+// See: https://www.rfc-editor.org/rfc/rfc10017#section-7.2
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.1
 func ComposeAllEnabled(config *oauth2.Config, storage any, key any) oauth2.Provider {
 	keyGetter := func(context.Context) (any, error) {
 		return key, nil

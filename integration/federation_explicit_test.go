@@ -39,7 +39,6 @@ func TestFederationExplicitRegistrationCodeFlow(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env := newFederationEnv(t, store(), withFederationTypes("explicit"))
 
-		// The client is not known before it is registered, and no request of it leads to a discovery.
 		assertFederationRefusal(t, env.get("/auth", env.parameters()), http.StatusBadRequest, "invalid_client")
 		assert.Empty(t, env.fetched())
 
@@ -49,14 +48,12 @@ func TestFederationExplicitRegistrationCodeFlow(t *testing.T) {
 		assert.NotContains(t, metadata, "client_secret")
 		assert.Equal(t, env.resolutions(1), env.fetched())
 
-		// The requests are ordinary ones, without a Request Object.
 		tokens := env.tokens(env.authenticated(env.exchange(env.code(env.parameters()))))
 		assert.NotEmpty(t, tokens.text("id_token"))
 
 		env.tokens(env.authenticated(env.exchange(env.code(env.pushed(env.authenticated(env.parameters()))))))
 		env.tokens(env.authenticated(env.refresh(tokens.text("refresh_token"))))
 
-		// A client which sends one, as an automatic client has to, is accepted too.
 		env.tokens(env.authenticated(env.exchange(env.code(env.byValue(env.requestObject(nil, nil))))))
 
 		assert.Equal(t, env.resolutions(1), env.fetched())
@@ -82,7 +79,6 @@ func TestFederationExplicitRegistrationTrustChainBody(t *testing.T) {
 
 				chain := env.rp.Chain(federationAnchor)
 
-				// The anchor is not needed, as its statements are in the Trust Chain.
 				env.federation.Fail(federationHostAnchor, http.StatusServiceUnavailable)
 
 				contentType, body := federation.MediaTypeEntityStatement, env.request(nil, nil, map[string]any{"trust_chain": chain})
@@ -93,7 +89,6 @@ func TestFederationExplicitRegistrationTrustChainBody(t *testing.T) {
 
 				env.accepted(env.register(contentType, body))
 
-				// The entity and the Intermediate Entity confirm their parts.
 				assert.Equal(t, map[string]int{
 					federationFetcherStatements + " " + federationRP + federation.WellKnownPath:           1,
 					federationFetcherStatements + " " + federationIntermediate + federation.WellKnownPath: 1,
@@ -131,7 +126,6 @@ func TestFederationExplicitRegistrationExpiry(t *testing.T) {
 			assertFederationRefusal(t, refused, http.StatusBadRequest, "invalid_client")
 		}
 
-		// Nothing evaluated a Trust Chain. Every endpoint tells what the entity has to do.
 		for _, refused := range []*federationResponse{
 			env.post("/par", env.authenticated(env.parameters())),
 			env.post(tokenRelativePath, env.authenticated(env.exchange(code))),
@@ -142,12 +136,10 @@ func TestFederationExplicitRegistrationExpiry(t *testing.T) {
 			assert.Contains(t, refused.text(consts.FormParameterErrorDescription), "register again")
 		}
 
-		// An expired registration is not resolved again without a request of the entity.
 		assert.Equal(t, env.resolutions(1), env.fetched())
 
 		env.registered(nil)
 
-		// The refusals used up neither the code nor the refresh token.
 		env.tokens(env.authenticated(env.exchange(code)))
 		env.tokens(env.authenticated(env.refresh(tokens.text("refresh_token"))))
 		env.tokens(env.authenticated(env.exchange(env.code(env.parameters()))))
@@ -156,7 +148,6 @@ func TestFederationExplicitRegistrationExpiry(t *testing.T) {
 	})
 }
 
-// The endpoints which the provider of this test has no handler for find the client as every other does.
 func TestFederationExplicitRegistrationExpiryAtOtherEndpoints(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env := newFederationEnv(t, store(), withFederationTypes("explicit"))
@@ -203,7 +194,6 @@ func TestFederationExplicitRegistrationExpiryAtOtherEndpoints(t *testing.T) {
 			}},
 		}
 
-		// A request which is refused for another reason found the client.
 		found := func() {
 			for _, endpoint := range endpoints {
 				assert.False(t, errors.Is(endpoint.call(), oauth2.ErrInvalidClient), endpoint.name)
@@ -221,10 +211,8 @@ func TestFederationExplicitRegistrationExpiryAtOtherEndpoints(t *testing.T) {
 			assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "register again", endpoint.name)
 		}
 
-		// The access token of the client is not revoked with its registration.
 		assert.True(t, env.active(tokens.text(consts.AccessResponseAccessToken)))
 
-		// An expired registration is not resolved again without a request of the entity.
 		assert.Equal(t, env.resolutions(1), env.fetched())
 
 		env.registered(nil)
@@ -269,7 +257,6 @@ func TestFederationExplicitRegistrationClientSecret(t *testing.T) {
 
 				refresh := env.refresh(response.text("refresh_token"))
 
-				// The client has no other way to authenticate.
 				assertFederationRefusal(t, env.post(tokenRelativePath, env.authenticated(env.exchange(code))), http.StatusBadRequest, "invalid_client")
 				assertFederationRefusal(t, env.post(tokenRelativePath, env.exchange(code)), http.StatusBadRequest, "invalid_client")
 
@@ -299,7 +286,6 @@ func TestFederationExplicitRegistrationClientSecret(t *testing.T) {
 			})
 		}
 
-		// The default method is client_secret_basic, which is not permitted unless the operator does.
 		t.Run("ShouldRefuseAnEntityWhichOmitsItsMethodWithoutTheOption", func(t *testing.T) {
 			env := newFederationEnv(t, store(), withFederationTypes("explicit"))
 
@@ -313,7 +299,6 @@ func TestFederationExplicitRegistrationClientSecret(t *testing.T) {
 	})
 }
 
-// TestFederationExplicitRegistrationRedirectURI has an entity which registers again with another redirect URI.
 func TestFederationExplicitRegistrationRedirectURI(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env := newFederationEnv(t, store(), withFederationTypes("explicit"))
@@ -333,7 +318,6 @@ func TestFederationExplicitRegistrationRedirectURI(t *testing.T) {
 
 		env.registered(map[string]any{"redirect_uris": []string{replaced}})
 
-		// No response goes to the former redirect URI.
 		for _, form := range []url.Values{pushed, login, env.parameters()} {
 			assertFederationRefusal(t, env.get("/auth", form), http.StatusBadRequest, "invalid_request")
 		}
@@ -345,7 +329,6 @@ func TestFederationExplicitRegistrationRedirectURI(t *testing.T) {
 		assert.Equal(t, replaced, response.location, response.raw)
 		assert.NotEmpty(t, response.query.Get(consts.FormParameterAuthorizationCode))
 
-		// What was issued before is not taken back.
 		env.tokens(env.authenticated(env.exchange(code)))
 		assert.True(t, env.active(token))
 
@@ -449,8 +432,6 @@ func TestFederationExplicitRegistrationEndpoint(t *testing.T) {
 	})
 }
 
-// TestFederationRegistrationTypeChange has an entity which publishes the metadata of an automatic client with
-// private_key_jwt, and registers explicitly with a client secret.
 func TestFederationRegistrationTypeChange(t *testing.T) {
 	const automatic, explicit = oauth2.OpenIDFederationRegistrationTypeAutomatic, oauth2.OpenIDFederationRegistrationTypeExplicit
 
@@ -467,7 +448,6 @@ func TestFederationRegistrationTypeChange(t *testing.T) {
 			require.Equal(t, registrationType, env.stored().RegistrationType)
 		}
 
-		// The entity is an automatic client, with a code, a refresh token, a pushed request and a login page in flight.
 		refresh := env.tokens(env.authenticated(env.exchange(env.code(object())))).text("refresh_token")
 		code := env.code(object())
 		pushed := env.pushed(env.authenticated(env.parameters()))
@@ -498,7 +478,6 @@ func TestFederationRegistrationTypeChange(t *testing.T) {
 
 		refresh = redeem(env.refresh(refresh)).text("refresh_token")
 
-		// A later Entity Configuration in a Request Object does not make it an automatic client.
 		env.advance(time.Second)
 
 		fetched := env.fetched()
@@ -507,7 +486,6 @@ func TestFederationRegistrationTypeChange(t *testing.T) {
 		become(explicit)
 		assert.Equal(t, fetched, env.fetched())
 
-		// The entity is an explicit client, with the same in flight, and is an automatic one when it expired.
 		code = env.code(env.parameters())
 		login = env.login(env.parameters())
 
@@ -533,7 +511,6 @@ func TestFederationRegistrationTypeChange(t *testing.T) {
 
 		code = env.code(object())
 
-		// The entity is an explicit client again, and its former secret stays invalid.
 		env.advance(time.Second)
 
 		former := secret
@@ -548,7 +525,6 @@ func TestFederationRegistrationTypeChange(t *testing.T) {
 	})
 }
 
-// TestFederationExplicitRegistrationNotConfigured has an operator who ends explicit registration.
 func TestFederationExplicitRegistrationNotConfigured(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env := newFederationEnv(t, store(), withFederationTypes("explicit"))
@@ -623,11 +599,9 @@ func TestFederationExplicitRegistrationReplay(t *testing.T) {
 
 		env.setMetadata(map[string]any{"token_endpoint_auth_method": consts.ClientAuthMethodClientSecretBasic})
 
-		// A request for another provider.
 		other := env.register(federation.MediaTypeEntityStatement, env.request(nil, map[string]any{"aud": "https://other-op.example"}, nil))
 		assertFederationRefusal(t, other, http.StatusBadRequest, "invalid_request")
 
-		// The Entity Configuration which the entity publishes is for no provider.
 		assertFederationRefusal(t, env.register(federation.MediaTypeEntityStatement, env.rp.Configuration()), http.StatusBadRequest, "invalid_request")
 
 		assert.Empty(t, env.fetched())
@@ -635,7 +609,6 @@ func TestFederationExplicitRegistrationReplay(t *testing.T) {
 		_, err := env.store.GetOpenIDFederationRegistration(t.Context(), federationRP)
 		require.ErrorIs(t, err, oauth2.ErrNotFound)
 
-		// The request stays valid after the registration expired.
 		request := env.request(nil, map[string]any{"exp": env.federation.Now().Add(3 * federationtest.DefaultLifetime).Unix()}, nil)
 
 		secret, _ := env.accepted(env.register(federation.MediaTypeEntityStatement, request))["client_secret"].(string)
@@ -731,7 +704,6 @@ func TestFederationExplicitRegistrationConcurrent(t *testing.T) {
 			assert.Contains(t, []int{http.StatusBadRequest, http.StatusServiceUnavailable}, response.status, response.raw)
 		}
 
-		// One of the requests registered the entity, and its secret is the one which is stored.
 		require.Len(t, secrets, 1)
 
 		response := env.basic(tokenRelativePath, env.exchange(env.code(env.parameters())), secrets[0])
@@ -739,13 +711,10 @@ func TestFederationExplicitRegistrationConcurrent(t *testing.T) {
 	})
 }
 
-// TestFederationExplicitRegistrationOfAnotherParty has a member of the federation which is the superior of an entity of
-// its own with the Entity Identifier of the Relying Party. Its Trust Chain is valid.
 func TestFederationExplicitRegistrationOfAnotherParty(t *testing.T) {
 	testCases := []struct {
 		name string
 
-		// The status which the location of the Relying Party answers with, and the registration which it has.
 		host       int
 		registered string
 		expired    bool
@@ -809,7 +778,6 @@ func TestFederationExplicitRegistrationOfAnotherParty(t *testing.T) {
 
 					env.federation.Fail(federationHostRP, 0)
 
-					// The entity keeps its registration, and can register.
 					if refresh != nil && !tc.expired {
 						refresh = env.refresh(env.tokens(env.authenticated(refresh)).text("refresh_token"))
 					}
@@ -826,8 +794,7 @@ func TestFederationExplicitRegistrationOfAnotherParty(t *testing.T) {
 	})
 }
 
-// TestFederationExplicitRegistrationRelyingParty has a Relying Party which resolves the provider, sends the request to
-// the endpoint of its Resolved Metadata and processes the response by the steps of Section 12.2.5.
+// Section 12.2.5.
 func TestFederationExplicitRegistrationRelyingParty(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -839,7 +806,6 @@ func TestFederationExplicitRegistrationRelyingParty(t *testing.T) {
 		{"ShouldAcceptTheResponse", []string{federationIntermediate}, federationAnchor, federationIntermediate, func(env *federationEnv) (contentType, body string) {
 			return federation.MediaTypeEntityStatement, env.request(nil, nil, nil)
 		}},
-		// The shorter Trust Chain is used when the request selects no Trust Anchor.
 		{"ShouldAcceptTheResponseOfTheAnchorWhichIsNearer", []string{federationIntermediate, federationOtherAnchor}, federationOtherAnchor, federationOtherAnchor, func(env *federationEnv) (contentType, body string) {
 			return federation.MediaTypeEntityStatement, env.request(nil, nil, nil)
 		}},
@@ -866,7 +832,6 @@ func TestFederationExplicitRegistrationRelyingParty(t *testing.T) {
 					federation.EntityTypeFederationEntity:   {"organization_name": "Party"},
 				})
 
-				// Each Trust Anchor has a policy, so that the metadata tells which one was chosen.
 				for superior, subordinates := range map[string][]string{federationAnchor: {federationIntermediate}, federationOtherAnchor: {env.rp.ID()}} {
 					for _, subordinate := range subordinates {
 						env.federation.Entity(superior).SetPolicyFor(subordinate, federation.MetadataPolicy{federation.EntityTypeFederationEntity: {
@@ -909,8 +874,6 @@ func TestFederationExplicitRegistrationRelyingParty(t *testing.T) {
 	})
 }
 
-// TestFederationProviderKeyRollover replaces the Federation Entity Key of the provider in the order which entity.Config
-// describes. The Entity Configuration and the responses are signed by one Signer.
 func TestFederationProviderKeyRollover(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env := newFederationEnv(t, store(), withFederationTypes("explicit"), withFederationOtherAnchor)
@@ -956,7 +919,6 @@ func TestFederationProviderKeyRollover(t *testing.T) {
 	})
 }
 
-// chainBody returns the body of an Explicit Registration request with the Trust Chain of the request.
 func (e *federationEnv) chainBody(request string, superiors []string) (contentType, body string) {
 	e.t.Helper()
 
@@ -966,12 +928,6 @@ func (e *federationEnv) chainBody(request string, superiors []string) (contentTy
 	return federation.MediaTypeTrustChain, string(data)
 }
 
-// federationAttacker is the redirect URI of the request of impersonated.
-const federationAttacker = "https://attacker.example/callback"
-
-// impersonated returns the request and the Trust Chain of a member of the federation for the Entity Identifier of the
-// Relying Party, with keys of both protocols and a redirect URI of its own. The host of the member serves its part of
-// the Trust Chain.
 func (e *federationEnv) impersonated() (request string, chain []string) {
 	e.t.Helper()
 
@@ -1006,7 +962,6 @@ func (e *federationEnv) impersonated() (request string, chain []string) {
 
 	e.rp = foreign.AddEntity(entity.ID(), member)
 
-	// The fixture derives the first keys from the identifier.
 	e.rp.RotateKey()
 	e.rp.RotateKey()
 
@@ -1023,7 +978,6 @@ func (e *federationEnv) impersonated() (request string, chain []string) {
 	return e.request(metadata, nil, nil), e.rp.Chain(federationAnchor)
 }
 
-// federationParty is the Relying Party with an Explicit Registration request which was answered.
 type federationParty struct {
 	env      *federationEnv
 	chains   *federation.ChainResolver
@@ -1032,7 +986,6 @@ type federationParty struct {
 	response string
 }
 
-// party resolves the provider and sends the request.
 func (e *federationEnv) party(contentType, body string) (party *federationParty) {
 	e.t.Helper()
 
@@ -1079,7 +1032,7 @@ func (e *federationEnv) party(contentType, body string) (party *federationParty)
 	return party
 }
 
-// process returns the response after the steps of Section 12.2.5.
+// Section 12.2.5.
 func (p *federationParty) process(anchor, superior string) (response *federation.EntityStatement) {
 	t, env := p.env.t, p.env
 

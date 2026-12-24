@@ -344,17 +344,21 @@ func TestDecodeStrict(t *testing.T) {
 		assert.Equal(t, `2`, string(have["A"]))
 	})
 
-	t.Run("ShouldAcceptTheSameNameInDifferentObjects", func(t *testing.T) {
-		var have any
+	accepted := []struct {
+		name string
+		have string
+	}{
+		{"ShouldAcceptTheSameNameInDifferentObjects", `{"a":{"a":[{"a":1},{"a":2}]},"b":{"a":1}}`},
+		{"ShouldAcceptSurroundingWhitespace", " \n{\"a\":1}\t\n "},
+	}
 
-		assert.NoError(t, decodeStrict([]byte(`{"a":{"a":[{"a":1},{"a":2}]},"b":{"a":1}}`), &have))
-	})
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			var have any
 
-	t.Run("ShouldAcceptSurroundingWhitespace", func(t *testing.T) {
-		var have any
-
-		assert.NoError(t, decodeStrict([]byte(" \n{\"a\":1}\t\n "), &have))
-	})
+			assert.NoError(t, decodeStrict([]byte(tc.have), &have))
+		})
+	}
 
 	t.Run("ShouldAcceptNestingAtTheLimit", func(t *testing.T) {
 		var have any

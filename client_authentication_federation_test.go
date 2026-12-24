@@ -38,8 +38,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const federationTestCertificateHeader = "X-Forwarded-Client-Cert"
-
 func TestAutomaticRegistrationClientAssertionAudience(t *testing.T) {
 	other := "https://other.example"
 
@@ -429,7 +427,6 @@ func TestAutomaticRegistrationPushedAuthorizeRequestUsesOneRegistration(t *testi
 		}
 	})
 
-	// The registration is replaced between client authentication and the use of the request.
 	t.Run("ShouldUseTheRegistrationWhoseKeyWasProved", func(t *testing.T) {
 		env := newFederationTestAuthEnv(t)
 
@@ -636,7 +633,6 @@ func TestPushedAuthorizeRequestFederationErrorOfAnotherStrategy(t *testing.T) {
 	})
 }
 
-// TestOpenIDFederationClientWhichHasToRegisterAgain has the answer of each endpoint for an expired registration.
 func TestOpenIDFederationClientWhichHasToRegisterAgain(t *testing.T) {
 	const hint = "The client has to register again."
 
@@ -847,9 +843,10 @@ func TestGetClientFederationErrorIsUnchanged(t *testing.T) {
 				require.True(t, ok)
 				assert.Equal(t, expected, rfc)
 
-				var found, original *RFC6749Error
+				original, expectedOK := errors.AsType[*RFC6749Error](returned)
+				found, actualOK := errors.AsType[*RFC6749Error](err)
 
-				assert.Equal(t, errors.As(returned, &original), errors.As(err, &found))
+				assert.Equal(t, expectedOK, actualOK)
 				assert.Equal(t, original, found)
 
 				wanted, actual := httptest.NewRecorder(), httptest.NewRecorder()
@@ -895,7 +892,6 @@ func TestPushedAuthorizeRequestWithAnErrorWhichWrapsItself(t *testing.T) {
 	}
 }
 
-// A chain of errors which returns to itself is never followed when OpenID Federation is not enabled.
 func TestPushedAuthorizeRequestWithAnErrorChainWhichReturnsToItself(t *testing.T) {
 	loop := ErrInvalidClient.WithHint("loop")
 	loop.Wrap(loop)
@@ -936,16 +932,22 @@ func TestOpenIDFederationLookupErrorFormat(t *testing.T) {
 	_, err := GetClient(t.Context(), env.config, env.memory, federationTestEntity)
 	require.Error(t, err)
 
-	for _, format := range []string{"%s", "%v", "%+v", "%q"} {
-		assert.Equal(t, fmt.Sprintf(format, returned), fmt.Sprintf(format, err))
+	testCases := []struct {
+		name   string
+		format string
+	}{
+		{"ShouldFormatWithStringVerb", "%s"},
+		{"ShouldFormatWithValueVerb", "%v"},
+		{"ShouldFormatWithPlusValueVerb", "%+v"},
+		{"ShouldFormatWithQuotedVerb", "%q"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, fmt.Sprintf(tc.format, returned), fmt.Sprintf(tc.format, err))
+		})
 	}
 }
-
-type federationTestUnwrapSelfError struct{}
-
-func (e *federationTestUnwrapSelfError) Error() string { return "self" }
-
-func (e *federationTestUnwrapSelfError) Unwrap() error { return ErrInvalidClient.WithWrap(e) }
 
 func TestPushedAuthorizeRequestWithAFailedKeyFetch(t *testing.T) {
 	cert := gen.MustCertificate(gen.CertificateOptions{})
@@ -1202,16 +1204,11 @@ func TestGenerateSecurityEventTokenOfAFederationClient(t *testing.T) {
 	}
 }
 
-const (
-	federationTestToken         = "Token"
-	federationTestPushed        = "Pushed"
-	federationTestIntrospection = "Introspection"
-	federationTestRevocation    = "Revocation"
-	federationTestDevice        = "Device"
-	federationTestBackChannel   = "BackChannel"
-)
+type federationTestUnwrapSelfError struct{}
 
-var federationTestEndpoints = []string{federationTestToken, federationTestPushed, federationTestIntrospection, federationTestRevocation, federationTestDevice, federationTestBackChannel}
+func (e *federationTestUnwrapSelfError) Error() string { return "self" }
+
+func (e *federationTestUnwrapSelfError) Unwrap() error { return ErrInvalidClient.WithWrap(e) }
 
 func federationTestURL(endpoint string) (location string) {
 	return federationTestIssuer + "/" + endpoint
@@ -1358,7 +1355,6 @@ func federationTestPresent(r *http.Request, cert *x509.Certificate, forwarded bo
 	}
 }
 
-// federationTestPublished returns the keys as they are read from metadata.
 func federationTestPublished(t *testing.T, keys []jose.JSONWebKey) (jwks *jose.JSONWebKeySet) {
 	t.Helper()
 

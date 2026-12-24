@@ -115,23 +115,24 @@ func TestDefaultStrategyWithoutAnIssuer(t *testing.T) {
 		assert.Equal(t, ValidationErrorUnverifiable, validation.Errors)
 	})
 
-	t.Run("ShouldFailToDecodeAJWE", func(t *testing.T) {
-		_, err := strategy.Decode(t.Context(), jwe)
+	testCases := []struct {
+		name  string
+		token string
+	}{
+		{"ShouldFailToDecodeAJWE", jwe},
+		{"ShouldFailToDecodeAJWS", jws},
+	}
 
-		var validation *ValidationError
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := strategy.Decode(t.Context(), tc.token)
 
-		require.ErrorAs(t, err, &validation)
-		assert.Equal(t, ValidationErrorUnverifiable, validation.Errors)
-	})
+			var validation *ValidationError
 
-	t.Run("ShouldFailToDecodeAJWS", func(t *testing.T) {
-		_, err := strategy.Decode(t.Context(), jws)
-
-		var validation *ValidationError
-
-		require.ErrorAs(t, err, &validation)
-		assert.Equal(t, ValidationErrorUnverifiable, validation.Errors)
-	})
+			require.ErrorAs(t, err, &validation)
+			assert.Equal(t, ValidationErrorUnverifiable, validation.Errors)
+		})
+	}
 
 	t.Run("ShouldFailToEncode", func(t *testing.T) {
 		_, _, err := strategy.Encode(t.Context(), MapClaims{"sub": "peter"})

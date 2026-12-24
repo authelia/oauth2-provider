@@ -347,7 +347,7 @@ func ssfPushRefused(hint string) (result SSFPushResult) {
 	return SSFPushResult{Outcome: SSFPushRejected, Err: errorsx.WithStack(ErrServerError.WithHint(hint))}
 }
 
-// ssfPushParseError reads the RFC 8935 §2.3 error body, returning empty values when it is not that JSON.
+// ssfPushParseError reads the RFC 8935 Section 2.3 error body, returning empty values when it is not that JSON.
 func ssfPushParseError(body []byte) (code, description string) {
 	var parsed struct {
 		Err         json.RawMessage `json:"err"`

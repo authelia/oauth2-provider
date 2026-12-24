@@ -125,8 +125,8 @@ type AuthorizeEndpointBindingHandler interface {
 // them so that it refuses a request the authorization endpoint would refuse. A check may run more than once for the
 // same request.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-4.1.1 and
-// https://www.rfc-editor.org/rfc/rfc9126#section-2.1
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-4.1.1
+// See: https://www.rfc-editor.org/rfc/rfc9126#section-2.1
 type AuthorizeRequestValidator interface {
 	// ValidateAuthorizeRequest returns the error the handler would return for the request at the authorization endpoint
 	// for a reason which does not depend on the user's session. It must not store anything or modify the request, and
@@ -200,7 +200,9 @@ type RevocationHandler interface {
 	RevokeToken(ctx context.Context, token string, tokenType TokenType, client Client) (err error)
 }
 
-// PushedAuthorizeEndpointHandler is the interface that handles PAR (https://datatracker.ietf.org/doc/html/rfc9126)
+// PushedAuthorizeEndpointHandler is the interface that handles Pushed Authorization Requests.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc9126
 type PushedAuthorizeEndpointHandler interface {
 	// HandlePushedAuthorizeEndpointRequest handles a pushed authorize endpoint request. To extend the handler's capabilities, the http request
 	// is passed along, if further information retrieval is required. If the handler feels that he is not responsible for
@@ -214,8 +216,7 @@ type RFC8628DeviceAuthorizeEndpointHandler interface {
 	// is passed along, if further information retrieval is required. If the handler feels that he is not responsible for
 	// the device authorize request, he must return nil and NOT modify session nor responder neither requester.
 	//
-	// The following spec is a good example of what HandleDeviceAuthorizeRequest should do.
-	// * https://www.rfc-editor.org/rfc/rfc8628#section-3.2
+	// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.2
 	HandleRFC8628DeviceAuthorizeEndpointRequest(ctx context.Context, request DeviceAuthorizeRequester, response DeviceAuthorizeResponder) (err error)
 }
 
@@ -262,8 +263,7 @@ type BackChannelAuthenticationEndpointBindingHandler interface {
 type RFC8628UserAuthorizeEndpointHandler interface {
 	// HandleRFC8628UserAuthorizeEndpointRequest validates the request with the given user code.
 	//
-	// The following spec is a good example of what PopulateRFC8628UserAuthorizeEndpointResponse should do.
-	// * https://www.rfc-editor.org/rfc/rfc8628#section-3.3
+	// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.3
 	HandleRFC8628UserAuthorizeEndpointRequest(ctx context.Context, request DeviceAuthorizeRequester) (err error)
 
 	// PopulateRFC8628UserAuthorizeEndpointResponse populates the response object as an outcome of user authorization during
@@ -274,8 +274,8 @@ type RFC8628UserAuthorizeEndpointHandler interface {
 
 // RFC7591ClientRegistrationEndpointHandler is the interface that handles the client registration endpoint.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc7591#section-3 and
-// https://openid.net/specs/openid-connect-registration-1_0.html#ClientRegistration.
+// See: https://datatracker.ietf.org/doc/html/rfc7591#section-3
+// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientRegistration
 type RFC7591ClientRegistrationEndpointHandler interface {
 	// HandleRFC7591ClientRegistrationEndpointRequest handles a client registration endpoint request. If the handler
 	// is not responsible for the request it must return nil and modify neither the requester nor the responder.
@@ -284,7 +284,7 @@ type RFC7591ClientRegistrationEndpointHandler interface {
 
 // RFC7592ClientConfigurationEndpointHandler is the interface that handles the client configuration endpoint.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc7592#section-2.
+// See: https://datatracker.ietf.org/doc/html/rfc7592#section-2
 type RFC7592ClientConfigurationEndpointHandler interface {
 	// HandleRFC7592ClientConfigurationEndpointRequest handles a read, update, or delete request at the client
 	// configuration endpoint, dispatching on the requester's method.

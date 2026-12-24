@@ -42,125 +42,51 @@ func TestWithClient(t *testing.T) {
 	assert.Same(t, c, opts.client)
 }
 
-func TestWithIDTokenClient(t *testing.T) {
-	t.Run("ShouldDecorateValidClient", func(t *testing.T) {
-		c := &stubIDTokenClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}
-		opts := &StrategyOpts{}
-		require.NoError(t, WithIDTokenClient(c)(opts))
-		require.NotNil(t, opts.client)
-		assert.Equal(t, "sig", opts.client.GetSigningKeyID())
-	})
+func TestWithDecoratedClient(t *testing.T) {
+	testCases := []struct {
+		name     string
+		opt      StrategyOpt
+		expected string
+	}{
+		{"ShouldDecorateValidClientWithIDTokenClient", WithIDTokenClient(&stubIDTokenClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldNotSetClientForUnsupportedTypeWithIDTokenClient", WithIDTokenClient(struct{}{}), ""},
+		{"ShouldDecorateValidClientWithUserInfoClient", WithUserInfoClient(&stubUserInfoClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldNotSetClientForUnsupportedTypeWithUserInfoClient", WithUserInfoClient(struct{}{}), ""},
+		{"ShouldDecorateValidClientWithIntrospectionClient", WithIntrospectionClient(&stubIntrospectionClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldNotSetClientForUnsupportedTypeWithIntrospectionClient", WithIntrospectionClient(struct{}{}), ""},
+		{"ShouldDecorateValidClientWithJARMClient", WithJARMClient(&stubJARMClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldNotSetClientForUnsupportedTypeWithJARMClient", WithJARMClient(struct{}{}), ""},
+		{"ShouldDecorateValidClientWithJARClient", WithJARClient(&stubJARClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldNotSetClientForUnsupportedTypeWithJARClient", WithJARClient(struct{}{}), ""},
+		{"ShouldDecorateValidClientWithJWTProfileAccessTokenClient", WithJWTProfileAccessTokenClient(&stubJWTProfileAccessTokenClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldNotSetClientForUnsupportedTypeWithJWTProfileAccessTokenClient", WithJWTProfileAccessTokenClient(struct{}{}), ""},
+		{"ShouldPreferIntrospectionClientWithStatelessJWTProfileIntrospectionClient", WithStatelessJWTProfileIntrospectionClient(&stubIntrospectionClient{stubBase: stubBase{id: "ix"}, sigKID: "ix-sig"}), "ix-sig"},
+		{"ShouldFallbackToJWTProfileAccessTokenClientWithStatelessJWTProfileIntrospectionClient", WithStatelessJWTProfileIntrospectionClient(&stubJWTProfileAccessTokenClient{stubBase: stubBase{id: "at"}, sigKID: "at-sig"}), "at-sig"},
+		{"ShouldNotSetClientForUnsupportedTypeWithStatelessJWTProfileIntrospectionClient", WithStatelessJWTProfileIntrospectionClient(struct{}{}), ""},
+	}
 
-	t.Run("ShouldNotSetClientForUnsupportedType", func(t *testing.T) {
-		opts := &StrategyOpts{}
-		require.NoError(t, WithIDTokenClient(struct{}{})(opts))
-		assert.Nil(t, opts.client)
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := &StrategyOpts{}
+			require.NoError(t, tc.opt(opts))
+
+			if tc.expected == "" {
+				assert.Nil(t, opts.client)
+
+				return
+			}
+
+			require.NotNil(t, opts.client)
+			assert.Equal(t, tc.expected, opts.client.GetSigningKeyID())
+		})
+	}
 }
 
-func TestWithUserInfoClient(t *testing.T) {
-	t.Run("ShouldDecorateValidClient", func(t *testing.T) {
-		c := &stubUserInfoClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}
-		opts := &StrategyOpts{}
-		require.NoError(t, WithUserInfoClient(c)(opts))
-		require.NotNil(t, opts.client)
-		assert.Equal(t, "sig", opts.client.GetSigningKeyID())
-	})
-
-	t.Run("ShouldNotSetClientForUnsupportedType", func(t *testing.T) {
-		opts := &StrategyOpts{}
-		require.NoError(t, WithUserInfoClient(struct{}{})(opts))
-		assert.Nil(t, opts.client)
-	})
-}
-
-func TestWithIntrospectionClient(t *testing.T) {
-	t.Run("ShouldDecorateValidClient", func(t *testing.T) {
-		c := &stubIntrospectionClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}
-		opts := &StrategyOpts{}
-		require.NoError(t, WithIntrospectionClient(c)(opts))
-		require.NotNil(t, opts.client)
-		assert.Equal(t, "sig", opts.client.GetSigningKeyID())
-	})
-
-	t.Run("ShouldNotSetClientForUnsupportedType", func(t *testing.T) {
-		opts := &StrategyOpts{}
-		require.NoError(t, WithIntrospectionClient(struct{}{})(opts))
-		assert.Nil(t, opts.client)
-	})
-}
-
-func TestWithJARMClient(t *testing.T) {
-	t.Run("ShouldDecorateValidClient", func(t *testing.T) {
-		c := &stubJARMClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}
-		opts := &StrategyOpts{}
-		require.NoError(t, WithJARMClient(c)(opts))
-		require.NotNil(t, opts.client)
-		assert.Equal(t, "sig", opts.client.GetSigningKeyID())
-	})
-
-	t.Run("ShouldNotSetClientForUnsupportedType", func(t *testing.T) {
-		opts := &StrategyOpts{}
-		require.NoError(t, WithJARMClient(struct{}{})(opts))
-		assert.Nil(t, opts.client)
-	})
-}
-
-func TestWithJARClient(t *testing.T) {
-	t.Run("ShouldDecorateValidClient", func(t *testing.T) {
-		c := &stubJARClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}
-		opts := &StrategyOpts{}
-		require.NoError(t, WithJARClient(c)(opts))
-		require.NotNil(t, opts.client)
-		assert.Equal(t, "sig", opts.client.GetSigningKeyID())
-		assert.True(t, opts.client.IsClientSigned())
-	})
-
-	t.Run("ShouldNotSetClientForUnsupportedType", func(t *testing.T) {
-		opts := &StrategyOpts{}
-		require.NoError(t, WithJARClient(struct{}{})(opts))
-		assert.Nil(t, opts.client)
-	})
-}
-
-func TestWithJWTProfileAccessTokenClient(t *testing.T) {
-	t.Run("ShouldDecorateValidClient", func(t *testing.T) {
-		c := &stubJWTProfileAccessTokenClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}
-		opts := &StrategyOpts{}
-		require.NoError(t, WithJWTProfileAccessTokenClient(c)(opts))
-		require.NotNil(t, opts.client)
-		assert.Equal(t, "sig", opts.client.GetSigningKeyID())
-	})
-
-	t.Run("ShouldNotSetClientForUnsupportedType", func(t *testing.T) {
-		opts := &StrategyOpts{}
-		require.NoError(t, WithJWTProfileAccessTokenClient(struct{}{})(opts))
-		assert.Nil(t, opts.client)
-	})
-}
-
-func TestWithStatelessJWTProfileIntrospectionClient(t *testing.T) {
-	t.Run("ShouldPreferIntrospectionClient", func(t *testing.T) {
-		c := &stubIntrospectionClient{stubBase: stubBase{id: "ix"}, sigKID: "ix-sig"}
-		opts := &StrategyOpts{}
-		require.NoError(t, WithStatelessJWTProfileIntrospectionClient(c)(opts))
-		require.NotNil(t, opts.client)
-		assert.Equal(t, "ix-sig", opts.client.GetSigningKeyID())
-	})
-
-	t.Run("ShouldFallbackToJWTProfileAccessTokenClient", func(t *testing.T) {
-		c := &stubJWTProfileAccessTokenClient{stubBase: stubBase{id: "at"}, sigKID: "at-sig"}
-		opts := &StrategyOpts{}
-		require.NoError(t, WithStatelessJWTProfileIntrospectionClient(c)(opts))
-		require.NotNil(t, opts.client)
-		assert.Equal(t, "at-sig", opts.client.GetSigningKeyID())
-	})
-
-	t.Run("ShouldNotSetClientForUnsupportedType", func(t *testing.T) {
-		opts := &StrategyOpts{}
-		require.NoError(t, WithStatelessJWTProfileIntrospectionClient(struct{}{})(opts))
-		assert.Nil(t, opts.client)
-	})
+func TestWithJARClientIsClientSigned(t *testing.T) {
+	opts := &StrategyOpts{}
+	require.NoError(t, WithJARClient(&stubJARClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"})(opts))
+	require.NotNil(t, opts.client)
+	assert.True(t, opts.client.IsClientSigned())
 }
 
 func TestWithSigAlgorithm(t *testing.T) {

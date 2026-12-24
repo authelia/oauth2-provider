@@ -540,55 +540,44 @@ func TestAuthorizationGrantIsNotAcceptedBack(t *testing.T) {
 		jwtType.Validate = &JWTValidationConfig{Issuer: grantIssuer, ValidateFunc: func(_ *jwt.Token) (any, error) { return key.PublicKey, nil }}
 	}
 
-	t.Run("ShouldRejectAGrantAsTheSubjectToken", func(t *testing.T) {
-		f := newGrantFixture(t, trusting)
+	testCases := []struct {
+		name     string
+		mutate   func(jwtType *JWTType)
+		partner  bool
+		exchange func(grant string) grantExchange
+		err      string
+	}{
+		{"ShouldRejectAGrantAsTheSubjectToken", trusting, false, func(grant string) grantExchange {
+			return grantExchange{audience: []string{grantOther}, subjectToken: grant, subjectTokenType: consts.TokenTypeRFC8693JWT}
+		}, "cannot be exchanged"},
+		{"ShouldRejectAGrantAsTheActorToken", trusting, false, func(grant string) grantExchange {
+			return grantExchange{audience: []string{grantOther}, actorToken: grant}
+		}, "cannot be exchanged"},
+		{"ShouldRejectAGrantThroughAnotherJWTTypeAsTheSubjectToken", nil, true, func(grant string) grantExchange {
+			return grantExchange{audience: []string{grantOther}, subjectToken: grant, subjectTokenType: grantPartnerType}
+		}, "issued by this authorization server"},
+		{"ShouldRejectAGrantThroughAnotherJWTTypeAsTheActorToken", nil, true, func(grant string) grantExchange {
+			return grantExchange{audience: []string{grantOther}, actorToken: grant, actorTokenType: grantPartnerType}
+		}, "issued by this authorization server"},
+	}
 
-		response, err := f.exchange(t, grantExchange{audience: []string{grantTarget}})
-		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGrantFixture(t, tc.mutate)
 
-		_, err = f.exchange(t, grantExchange{audience: []string{grantOther}, subjectToken: response.GetAccessToken(), subjectTokenType: consts.TokenTypeRFC8693JWT})
+			if tc.partner {
+				f.cfg.RFC8693TokenTypes[grantPartnerType] = newGrantPartnerType()
+			}
 
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "cannot be exchanged")
-	})
+			response, err := f.exchange(t, grantExchange{audience: []string{grantTarget}})
+			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 
-	t.Run("ShouldRejectAGrantAsTheActorToken", func(t *testing.T) {
-		f := newGrantFixture(t, trusting)
+			_, err = f.exchange(t, tc.exchange(response.GetAccessToken()))
 
-		response, err := f.exchange(t, grantExchange{audience: []string{grantTarget}})
-		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
-
-		_, err = f.exchange(t, grantExchange{audience: []string{grantOther}, actorToken: response.GetAccessToken()})
-
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "cannot be exchanged")
-	})
-
-	t.Run("ShouldRejectAGrantThroughAnotherJWTTypeAsTheSubjectToken", func(t *testing.T) {
-		f := newGrantFixture(t, nil)
-		f.cfg.RFC8693TokenTypes[grantPartnerType] = newGrantPartnerType()
-
-		response, err := f.exchange(t, grantExchange{audience: []string{grantTarget}})
-		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
-
-		_, err = f.exchange(t, grantExchange{audience: []string{grantOther}, subjectToken: response.GetAccessToken(), subjectTokenType: grantPartnerType})
-
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "issued by this authorization server")
-	})
-
-	t.Run("ShouldRejectAGrantThroughAnotherJWTTypeAsTheActorToken", func(t *testing.T) {
-		f := newGrantFixture(t, nil)
-		f.cfg.RFC8693TokenTypes[grantPartnerType] = newGrantPartnerType()
-
-		response, err := f.exchange(t, grantExchange{audience: []string{grantTarget}})
-		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
-
-		_, err = f.exchange(t, grantExchange{audience: []string{grantOther}, actorToken: response.GetAccessToken(), actorTokenType: grantPartnerType})
-
-		require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
-		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "issued by this authorization server")
-	})
+			require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
+			assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), tc.err)
+		})
+	}
 
 	t.Run("ShouldNotIssueWhileAnIDTokenCouldBeAcceptedWithAnyIssuer", func(t *testing.T) {
 		f := newGrantFixture(t, nil)

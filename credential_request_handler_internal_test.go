@@ -179,13 +179,13 @@ func TestCredentialRequestHolderKeys_BatchCut(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := &CredentialIssuerConfig{BatchSize: 2, Strategy: &testBatchCutStrategy{result: tc.result}, KeyAttestations: &CredentialKeyAttestationConfig{}}
 
-			configuration := *configuration
+			limited := *configuration
 
 			if tc.required {
-				configuration.KeyAttestationsRequired = &KeyAttestationRequirement{}
+				limited.KeyAttestationsRequired = &KeyAttestationRequirement{}
 			}
 
-			keys, attestations, err := credentialRequestHolderKeys(t.Context(), config, nil, &configuration, members)
+			keys, attestations, err := credentialRequestHolderKeys(t.Context(), config, nil, &limited, members)
 
 			if tc.keys == nil {
 				assert.Nil(t, keys)

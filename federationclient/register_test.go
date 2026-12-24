@@ -36,14 +36,6 @@ import (
 	"authelia.com/provider/oauth2/federationclient"
 )
 
-const (
-	testRegistrationHost     = "register.example"
-	testRegistrationEndpoint = "https://register.example/federation"
-	testAssignedID           = "m3GyHw"
-	testSecret               = "cb44eed577f3b5edf3e08362d47a0dc44630b3dc6ea99f7a79205"
-	testAccessToken          = "this-is-the-registration-access-token"
-)
-
 func TestRegisterRequest(t *testing.T) {
 	t.Run("ShouldSendEntityConfiguration", func(t *testing.T) {
 		e := newTestRegistrar(t)
@@ -84,7 +76,6 @@ func TestRegisterRequest(t *testing.T) {
 		assert.Equal(t, e.f.Entity(testClientID).Chain(testAnchorID), sent.statement.TrustChainHeader())
 		assert.Empty(t, sent.statement.PeerTrustChainHeader())
 
-		// What the caller gave is not changed.
 		assert.Equal(t, map[string]any{"redirect_uris": []string{testClientID + "/callback"}, "client_registration_types": []string{"automatic"}}, metadata)
 	})
 
@@ -156,9 +147,9 @@ func TestRegisterRequest(t *testing.T) {
 		chain := e.sent(t, 1)[0].statement.TrustChainHeader()
 		require.Len(t, chain, 4)
 
-		superior, err := federation.ParseEntityStatement(chain[1], federation.KindEntityStatement, e.f.Options())
+		superiorStatement, err := federation.ParseEntityStatement(chain[1], federation.KindEntityStatement, e.f.Options())
 		require.NoError(t, err)
-		assert.Equal(t, id, superior.Issuer)
+		assert.Equal(t, id, superiorStatement.Issuer)
 	})
 
 	t.Run("ShouldSendWithoutTrustChainWhenTheEntityConfigurationCanNotBeHad", func(t *testing.T) {
@@ -202,7 +193,6 @@ func TestRegisterRequest(t *testing.T) {
 		assert.Equal(t, request.EntityConfiguration, e.sent(t, 1)[0].statement.TrustChainHeader()[0])
 	})
 
-	// The clock skew permits the Relying Party to validate it, and does not make a provider accept it.
 	t.Run("ShouldNotSendExpiredEntityConfiguration", func(t *testing.T) {
 		errs := make(chan error, 4)
 
@@ -344,7 +334,6 @@ func TestRegisterRequestRefused(t *testing.T) {
 		e.sent(t, 0)
 	})
 
-	// A policy which changed is applied although the StatementCache still has the former one.
 	t.Run("ShouldNotReadStatementCache", func(t *testing.T) {
 		e := newTestRegistrar(t)
 		e.cache = federation.NewMemoryStatementCache()
@@ -616,7 +605,6 @@ func TestRegisterResponse(t *testing.T) {
 		assert.ErrorContains(t, err, "not a Trust Anchor of the Relying Party")
 	})
 
-	// The Relying Party resolved the provider with a Trust Chain whose superior published the former key alone.
 	t.Run("ShouldRefuseKeyOfTheEntityConfigurationAlone", func(t *testing.T) {
 		e := newTestRegistrar(t)
 
@@ -668,7 +656,6 @@ func TestRegisterResponse(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	// Both authority hints lead to the Trust Anchor of the request, and one of them to that of the response.
 	t.Run("ShouldRefuseAuthorityHintWhichDoesNotLeadToTheTrustAnchorOfTheResponse", func(t *testing.T) {
 		e := newTestRegistrar(t)
 
@@ -704,7 +691,6 @@ func TestRegisterResponse(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	// Without a Trust Chain in the request the provider is free to select another Trust Anchor.
 	t.Run("ShouldAcceptAnotherTrustAnchorWithoutTrustChain", func(t *testing.T) {
 		e := newTestRegistrar(t)
 		e.f.Entity(testIntermediateID).SetAuthorityHints(testAnchorID, testOtherAnchorID)
@@ -725,7 +711,6 @@ func TestRegisterResponse(t *testing.T) {
 		assert.Equal(t, registration, stored)
 	})
 
-	// The response of a provider which is a Trust Anchor is signed with a key which is configured.
 	t.Run("ShouldAcceptProviderWhichIsTheTrustAnchor", func(t *testing.T) {
 		e := newTestRegistrar(t)
 
@@ -1113,7 +1098,6 @@ func TestRegisterStored(t *testing.T) {
 		assert.Equal(t, "changed", second.Metadata["client_name"])
 		e.sent(t, 2)
 
-		// Another caller had the first one as well, which is replaced already.
 		e.f.SetNow(e.f.Now().Add(time.Second))
 
 		third, err := client.Register(t.Context(), provider, testReplacing(first))
@@ -1136,7 +1120,6 @@ func TestRegisterStored(t *testing.T) {
 			return registration, err
 		}
 
-		// Each request has another 'iat'.
 		e.answer.claims = func(_ map[string]any) { e.f.SetNow(e.f.Now().Add(time.Second)) }
 
 		var (
@@ -1227,7 +1210,6 @@ func TestRegisterRenewal(t *testing.T) {
 		e.sent(t, 1)
 	})
 
-	// A provider refuses a request which is not issued later than the last one.
 	t.Run("ShouldWaitForTheNextSecond", func(t *testing.T) {
 		e := newTestRegistrar(t)
 		client, provider := e.resolved(t)
@@ -1322,7 +1304,6 @@ func TestRegisterRenewal(t *testing.T) {
 		_, err := client.Register(t.Context(), provider, testRegistrationRequest())
 		require.NoError(t, err)
 
-		// What the next call reports is all there is.
 		e.f.SetNow(e.f.Now().Add(time.Hour - time.Second))
 
 		e.answer.claims = nil
@@ -1382,7 +1363,6 @@ func TestRegisterUncertain(t *testing.T) {
 		require.ErrorIs(t, err, errTest)
 		assert.NotContains(t, err.Error(), testSecret)
 
-		// It is stored again after each rest.
 		e.f.SetNow(e.f.Now().Add(testMemoryLifespan))
 
 		kept, err := client.Registration(t.Context(), provider)
@@ -1398,7 +1378,6 @@ func TestRegisterUncertain(t *testing.T) {
 		require.ErrorIs(t, testReceived(t, errs), errTest)
 		e.sent(t, 1)
 
-		// The Storage can not be read as well.
 		e.storage.getRegistration = func(_ context.Context, _ string) (*federationclient.Registration, error) { return nil, errTest }
 
 		e.f.SetNow(e.f.Now().Add(testMemoryLifespan))
@@ -1412,7 +1391,6 @@ func TestRegisterUncertain(t *testing.T) {
 		require.ErrorIs(t, testReceived(t, errs), errTest)
 		assert.Never(t, func() bool { return len(errs) != 0 }, 50*time.Millisecond, 5*time.Millisecond)
 
-		// Nothing is sent for a renewal which can not be stored.
 		_, err = client.Register(t.Context(), provider, testReplacing(registration))
 		require.ErrorIs(t, err, errTest)
 		e.sent(t, 1)
@@ -1455,7 +1433,6 @@ func TestRegisterUncertain(t *testing.T) {
 			return e.storage.Storage.GetRegistration(ctx, key)
 		}
 
-		// A call of Registration which does not store reads the Storage once.
 		for range 8 {
 			_, err = client.Registration(t.Context(), provider)
 			require.NoError(t, err)
@@ -1469,7 +1446,6 @@ func TestRegisterUncertain(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, registration, kept)
 
-				// A call of Register returns after what a call of Registration began.
 				kept, err = client.Register(t.Context(), provider, testRegistrationRequest())
 				require.NoError(t, err)
 				assert.Equal(t, registration, kept)
@@ -1576,7 +1552,6 @@ func TestRegisterUncertain(t *testing.T) {
 		e.sent(t, 2)
 	})
 
-	// Nothing is sent by what stores a kept Registration again.
 	t.Run("ShouldNotDoubtWhatIsStoredAgain", func(t *testing.T) {
 		e, client, provider, errs := prepare(t)
 
@@ -1636,7 +1611,6 @@ func TestRegisterUncertain(t *testing.T) {
 		require.NoError(t, err)
 		require.ErrorIs(t, testReceived(t, errs), errTest)
 
-		// The Storage still has the first.
 		e.f.SetNow(e.f.Now().Add(testMemoryLifespan))
 
 		found, err := client.Registration(t.Context(), provider)
@@ -1745,7 +1719,6 @@ func TestRegisterUncertain(t *testing.T) {
 		require.ErrorIs(t, err, federation.ErrTemporarilyUnavailable)
 		require.ErrorIs(t, err, federationclient.ErrMayBeRegistered)
 
-		// An error which is returned is not reported.
 		e.f.SetNow(e.f.Now().Add(time.Second))
 
 		e.answer.handler = uncertain
@@ -2012,7 +1985,6 @@ func TestRegistration(t *testing.T) {
 		assert.Equal(t, "rp", stored.Metadata["client_name"])
 	})
 
-	// The provider has one registration of the Relying Party, whichever Trust Anchor a later call selects.
 	t.Run("ShouldReturnRegistrationForAnotherTrustAnchorOfTheProvider", func(t *testing.T) {
 		e := newTestRegistrar(t)
 		client, provider := e.resolved(t)
@@ -2112,7 +2084,6 @@ func TestRegistration(t *testing.T) {
 
 		assert.Regexp(t, "^[0-9a-f]{64}$", registered)
 
-		// The key is that of a later version too.
 		sum := sha256.Sum256([]byte("registration\x00" + testClientID + "\x00" + testProviderID))
 		assert.Equal(t, hex.EncodeToString(sum[:]), registered)
 	})
@@ -2172,7 +2143,6 @@ func TestRequestRegistration(t *testing.T) {
 	t.Run("ShouldUseAssignedClientID", func(t *testing.T) {
 		e, client, provider, registration := prepare(t, nil)
 
-		// A change of the caller has no effect.
 		registration.ClientID = testEvilID
 
 		request, err := client.RequestObject(t.Context(), provider, federationclient.RequestObjectOptions{Claims: map[string]any{"client_id": testAssignedID}, Registration: registration})
@@ -2207,7 +2177,6 @@ func TestRequestRegistration(t *testing.T) {
 		_, payload := testVerified(t, assertion, &e.key.PublicKey)
 		assert.Equal(t, float64(registration.ExpiresAt.Unix()), payload["exp"])
 
-		// The key can take time to obtain.
 		e.during = func() { e.f.SetNow(registration.ExpiresAt) }
 
 		_, err = client.ClientAssertion(t.Context(), provider, federationclient.ClientAssertionOptions{Registration: registration})
@@ -2274,7 +2243,6 @@ func TestRequestRegistration(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotEmpty(t, assertion)
 
-			// Without the Registration the Relying Party is one of Automatic Registration, which has the list alone.
 			_, err = client.ClientAssertion(t.Context(), provider, federationclient.ClientAssertionOptions{})
 
 			if name == "ShouldSignClientAssertionForRegisteredMethodWhichProviderListsAsWell" {
@@ -2348,7 +2316,6 @@ func TestRequestRegistration(t *testing.T) {
 	}
 }
 
-// testRegistrar is an OpenID Provider with a registration endpoint which answers as the test tells it.
 type testRegistrar struct {
 	*testRequestEnvironment
 
@@ -2482,7 +2449,6 @@ func (e *testRegistrar) policy(parameter, operators string) {
 	e.f.Entity(testIntermediateID).SetPolicyFor(testClientID, federation.MetadataPolicy{federation.EntityTypeOpenIDRelyingParty: {parameter: decoded}})
 }
 
-// superior serves the Entity as a superior of one which names it in its 'authority_hints' alone.
 func (e *testRegistrar) superior(t *testing.T, id, subordinate string) (handler http.Handler) {
 	t.Helper()
 
@@ -2519,7 +2485,6 @@ func (f testTransport) RoundTrip(r *http.Request) (response *http.Response, err 
 	return f(r)
 }
 
-// testClockSigner calls during before each signature.
 type testClockSigner struct {
 	federation.Signer
 
@@ -2533,7 +2498,6 @@ func (s *testClockSigner) SigningKey(ctx context.Context) (key *jose.JSONWebKey,
 	return s.Signer.SigningKey(ctx)
 }
 
-// testDeadlineSigner counts the calls without a deadline.
 type testDeadlineSigner struct {
 	federation.Signer
 
@@ -2561,7 +2525,6 @@ func (s *testDeadlineSigner) count(ctx context.Context) {
 	}
 }
 
-// testJoining is the context of a caller, which Register asks for its end when the caller waits for a registration.
 type testJoining struct {
 	context.Context
 

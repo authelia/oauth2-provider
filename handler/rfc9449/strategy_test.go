@@ -51,13 +51,23 @@ func TestHandlerBindAccessRequestAcceptsConfiguredTokenURL(t *testing.T) {
 	h, cfg := newTestHandler(false)
 	cfg.urls = oauth2.EndpointURLs{Token: "https://op/token", MutualTLSAliases: oauth2.RFC8705MutualTLSEndpointAliases{Token: "https://mtls.op/token"}}
 
-	for _, htu := range []string{"https://op/token", "https://mtls.op/token"} {
-		raw := signPostProof(t, newTestProofKey(t), "bind-"+htu, htu)
+	testCases := []struct {
+		name string
+		htu  string
+	}{
+		{"ShouldAcceptTheTokenEndpoint", "https://op/token"},
+		{"ShouldAcceptTheMutualTLSAlias", "https://mtls.op/token"},
+	}
 
-		ar := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
-		ar.Client = &oauth2.DefaultClient{}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := signPostProof(t, newTestProofKey(t), "bind-"+tc.htu, tc.htu)
 
-		require.NoError(t, h.BindAccessRequest(ctxWithDPoP(t, "http://internal:8080/token", raw), ar), htu)
+			ar := oauth2.NewAccessRequest(&oauth2.DefaultSession{})
+			ar.Client = &oauth2.DefaultClient{}
+
+			require.NoError(t, h.BindAccessRequest(ctxWithDPoP(t, "http://internal:8080/token", raw), ar))
+		})
 	}
 }
 

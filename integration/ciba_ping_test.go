@@ -66,7 +66,7 @@ func TestCIBAPingFlow(t *testing.T) {
 			t.Cleanup(notification.Close)
 
 			newStore := func() (any, map[string]oauth2.Client) {
-				store, clients := st.new()
+				cibaStore, clients := st.new()
 
 				clients[cibaPingClientID] = &oauth2.DefaultCIBAClient{
 					BackChannelTokenDeliveryMode:          consts.CIBAModePing,
@@ -79,7 +79,7 @@ func TestCIBAPingFlow(t *testing.T) {
 					},
 				}
 
-				return store, clients
+				return cibaStore, clients
 			}
 
 			flow := newCIBAFlow(t, newStore, func(config *oauth2.Config) {
@@ -154,7 +154,7 @@ func TestCIBAPingDeliveryFailureStillIssuesTokens(t *testing.T) {
 			t.Cleanup(notification.Close)
 
 			newStore := func() (any, map[string]oauth2.Client) {
-				store, clients := st.new()
+				cibaStore, clients := st.new()
 
 				clients[cibaPingClientID] = &oauth2.DefaultCIBAClient{
 					BackChannelTokenDeliveryMode:          consts.CIBAModePing,
@@ -167,7 +167,7 @@ func TestCIBAPingDeliveryFailureStillIssuesTokens(t *testing.T) {
 					},
 				}
 
-				return store, clients
+				return cibaStore, clients
 			}
 
 			flow := newCIBAFlow(t, newStore, func(config *oauth2.Config) {

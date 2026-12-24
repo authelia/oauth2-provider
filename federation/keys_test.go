@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -373,10 +372,6 @@ func (s testSigner) SigningKey(_ context.Context) (key *jose.JSONWebKey, err err
 func (s testSigner) PublicKeys(_ context.Context) (keys *jose.JSONWebKeySet, err error) {
 	return nil, s.err
 }
-
-var testRSAKeyOnce = sync.OnceValues(func() (*rsa.PrivateKey, error) {
-	return rsa.GenerateKey(rand.Reader, 2048)
-})
 
 func testRSAKey(t *testing.T) (key *rsa.PrivateKey) {
 	t.Helper()

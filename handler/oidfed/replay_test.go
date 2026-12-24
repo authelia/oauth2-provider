@@ -21,12 +21,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	testNext  = testRP + "/next"
-	testOther = testRP + "/other"
-)
-
-// TestResolveReplayedTrustChain sends a Trust Chain which the RP made earlier, as anyone who saw it can.
 func TestResolveReplayedTrustChain(t *testing.T) {
 	for _, s := range []struct {
 		name  string
@@ -53,7 +47,6 @@ func TestResolveReplayedTrustChain(t *testing.T) {
 }
 
 func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
-	// setup registers the RP with what it publishes a minute after the Trust Chain it returns was made.
 	setup := func(t *testing.T, mutate ...func(e *testEnv)) (e *testEnv, old []string) {
 		t.Helper()
 
@@ -110,7 +103,6 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 		assert.Equal(t, 1, e.f.Requests(""))
 	})
 
-	// The same Trust Chain names the Trust Anchor, and the statements are obtained again.
 	t.Run("ShouldObtainTheStatementsAgainForTheSameTrustChainWhenTheRegistrationIsExpired", func(t *testing.T) {
 		e := newTest(t, func(e *testEnv) { e.config.MaxLifespan = time.Minute })
 
@@ -129,7 +121,6 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 		assert.Equal(t, 2, e.policies())
 	})
 
-	// An entity adds its present Entity Configuration to statements of its superiors which it keeps.
 	t.Run("ShouldObtainTheStatementsOfTheSuperiorsForALaterEntityConfiguration", func(t *testing.T) {
 		for _, expired := range []bool{false, true} {
 			e := newTest(t, func(e *testEnv) { e.config.MaxLifespan = 10 * time.Minute })
@@ -164,7 +155,6 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 		}
 	})
 
-	// The stored Trust Chain has one path only, so a statement of another path can not be compared with it.
 	t.Run("ShouldNotUseAnOldStatementAfterARequestChoseAnotherAnchor", func(t *testing.T) {
 		e := newTest(t)
 
@@ -237,7 +227,6 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 			assert.Equal(t, testRP, client.GetID())
 			assert.Equal(t, stored, e.record(t, testRP))
 
-			// One which is expired is not served in place of the failure.
 			e.f.SetNow(e.f.Now().Add(10 * time.Minute))
 
 			_, err = e.resolveWith(t, e.rp.Chain(anchor))
@@ -285,7 +274,6 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 		assert.Equal(t, stored, e.record(t, testRP))
 	})
 
-	// Nothing is obtained from the superiors, so their statements are those of the request.
 	t.Run("ShouldUseATrustChainWhichIsNotOlderWhenOneIsRequired", func(t *testing.T) {
 		var lost testErrors
 
@@ -333,7 +321,6 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 		assert.Equal(t, 7, e.f.Requests(""))
 	})
 
-	// The time of an explicit registration is that of a request and not of the Entity Configuration of the entity.
 	t.Run("ShouldNotCompareWithAnExplicitRegistration", func(t *testing.T) {
 		for _, required := range []bool{false, true} {
 			e := newTest(t, func(e *testEnv) {
@@ -405,7 +392,6 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 		require.NoError(t, err)
 	})
 
-	// An entity which reissues its Entity Configuration with an earlier time is registered again by discovery.
 	t.Run("ShouldReplaceWithAnOlderEntityConfigurationWhichWasDiscovered", func(t *testing.T) {
 		e := newTest(t)
 
@@ -422,7 +408,6 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 	})
 }
 
-// The registration which is later is stored while the one from the Trust Chain of the request is made.
 func testReplayedTrustChainRace(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
 	for _, tc := range []struct {
 		name     string
@@ -510,7 +495,6 @@ func testReplayedTrustChainRace(t *testing.T, newTest func(t *testing.T, mutate 
 	}
 }
 
-// A discovery which obtained an earlier Entity Configuration does not take back what was stored in the meantime.
 func testDiscoveryRace(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
 	t.Run("ShouldServeTheLaterRegistrationOfARaceWithADiscovery", func(t *testing.T) {
 		var later *oauth2.OpenIDFederationRegistration
@@ -546,7 +530,6 @@ func testDiscoveryRace(t *testing.T, newTest func(t *testing.T, mutate ...func(e
 	})
 }
 
-// An expired registration is what an old statement is recognized by, so a resolution which failed does not end it.
 func testFailedRegistration(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
 	t.Run("ShouldNotRegisterAnEntityWhichLeftTheFederationFromAnOldTrustChain", func(t *testing.T) {
 		for _, required := range []bool{false, true} {
@@ -624,8 +607,6 @@ func testFailedRegistration(t *testing.T, newTest func(t *testing.T, mutate ...f
 	})
 }
 
-// The Entity Configuration which the entity publishes is used for an update when it is not older than that of the
-// Trust Chain.
 func testPublishedConfiguration(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
 	t.Run("ShouldNotKeepAReplacedKeyForASeriesOfTrustChains", func(t *testing.T) {
 		e := newTest(t, func(e *testEnv) { e.config.MaxLifespan = time.Minute })
@@ -655,7 +636,6 @@ func testPublishedConfiguration(t *testing.T, newTest func(t *testing.T, mutate 
 		}
 	})
 
-	// setup returns a Trust Chain which is later than the registration and is not the one the entity publishes.
 	setup := func(t *testing.T) (e *testEnv, chain []string) {
 		t.Helper()
 
@@ -706,8 +686,6 @@ func testPublishedConfiguration(t *testing.T, newTest func(t *testing.T, mutate 
 		})
 	}
 
-	// The key of the stored registration signed the Trust Chain.
-	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 	t.Run("ShouldUseTheTrustChainOnlyWhileTheEntityDoesNotAnswerAndRememberNothing", func(t *testing.T) {
 		for status, expected := range map[int]string{http.StatusNotFound: testCallback, http.StatusGone: testCallback, http.StatusServiceUnavailable: testNext} {
@@ -779,7 +757,6 @@ func testUnvouchedConfiguration(t *testing.T, newTest func(t *testing.T, mutate 
 
 			impostor := other.AddEntity(testRP, testA)
 
-			// The fixture gives the first key of an entity the same value every time.
 			impostor.AddKey()
 			impostor.SignWithNewKey()
 
@@ -836,7 +813,6 @@ func testFailedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...fun
 				panic(err)
 			}
 
-			// The entity publishes one which is older than the registration and the Trust Chain.
 			record.IssuedAt = e.f.Now()
 
 			if err = e.put(context.Background(), record); err != nil {
@@ -889,13 +865,11 @@ func testFailedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...fun
 			assert.Equal(t, requests, e.f.Requests(""))
 			assert.Equal(t, policies+1, e.policies())
 
-			// The limits of the domain are left for its other entities.
 			e.refuse = nil
 
 			_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), sibling)
 			require.NoError(t, err)
 
-			// It is tried again when the memory ends.
 			e.f.SetNow(e.f.Now().Add(refusalLifespan))
 
 			policies = e.policies()
@@ -953,7 +927,6 @@ func testFailedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...fun
 			e.f.SetNow(e.f.Now().Add(time.Minute))
 			e.refuse = refuse
 
-			// It has the hints of the request with the peer Trust Chain alone.
 			_, err = e.resolveWith(t, chain)
 			require.Error(t, err)
 
@@ -1021,7 +994,6 @@ func testFailedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...fun
 		require.NoError(t, err)
 	})
 
-	// A request which started again as another one registered the entity says nothing about its Trust Chain.
 	t.Run("ShouldNotRememberATrustChainWhichWasNotUsedAfterARace", func(t *testing.T) {
 		var later *oauth2.OpenIDFederationRegistration
 
@@ -1056,7 +1028,6 @@ func testFailedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...fun
 }
 
 func testTrustChainToAnotherAnchor(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
-	// setup lets an anonymous request choose the Trust Anchor B, through which the RP has another redirect URI.
 	setup := func(t *testing.T) (e *testEnv) {
 		t.Helper()
 
@@ -1114,7 +1085,6 @@ func testTrustChainToAnotherAnchor(t *testing.T, newTest func(t *testing.T, muta
 	})
 }
 
-// cached replaces the resolver by one whose ChainResolver has a StatementCache.
 func (e *testEnv) cached(t *testing.T, mutate func(config *Config)) {
 	t.Helper()
 

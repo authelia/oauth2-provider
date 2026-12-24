@@ -149,9 +149,9 @@ const DefaultBCryptWorkFactor = 12
 // ClientIDMetadataDocumentSupportedMetadataName is the authorization server metadata name an authorization server
 // which resolves Client ID Metadata Documents publishes with the value true.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-8
-//
 // Deprecated: use the DraftClientIDMetadataDocumentMetadata.ClientIDMetadataDocumentSupported field.
+//
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-8
 const ClientIDMetadataDocumentSupportedMetadataName = consts.DiscoveryClientIDMetadataDocumentSupported
 
 const (
@@ -333,7 +333,7 @@ const (
 	errInsufficientEntropyName         = "insufficient_entropy"
 	errInvalidTokenFormatName          = "invalid_token"
 	errTokenSignatureMismatchName      = "token_signature_mismatch"
-	errTokenExpiredName                = "invalid_token" // https://datatracker.ietf.org/doc/html/rfc6750#section-3.1
+	errTokenExpiredName                = "invalid_token" // RFC 6750 Section 3.1.
 	errScopeNotGrantedName             = "scope_not_granted"
 	errTokenClaimName                  = "token_claim"
 	errTokenInactiveName               = "token_inactive"
@@ -600,9 +600,9 @@ const (
 	// AuthorizationServerMetadataIdentityChainingRequestedTokenTypesSupported is the authorization server metadata
 	// parameter listing the token types a client can request when performing identity and authorization chaining.
 	//
-	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17#section-3
-	//
 	// Deprecated: use the DraftIdentityChainingMetadata.IdentityChainingRequestedTokenTypesSupported field.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17#section-3
 	AuthorizationServerMetadataIdentityChainingRequestedTokenTypesSupported string = consts.DiscoveryIdentityChainingRequestedTokenTypesSupported
 )
 

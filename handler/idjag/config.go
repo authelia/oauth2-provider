@@ -11,6 +11,7 @@ import (
 )
 
 // IssueConfig is the configuration interface for ID-JAG token issuance.
+//
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3
 type IssueConfig interface {
 	oauth2.RFC8693ConfigProvider
@@ -21,6 +22,7 @@ type IssueConfig interface {
 }
 
 // RedeemConfig is the configuration interface for ID-JAG token redemption.
+//
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.4
 type RedeemConfig interface {
 	oauth2.AccessTokenLifespanProvider

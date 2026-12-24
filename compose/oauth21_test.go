@@ -399,7 +399,7 @@ func TestApplyOAuth21Profile(t *testing.T) {
 	assert.Equal(t, []string{consts.ClientAuthMethodClientSecretBasic, consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodClientSecretPost}, config.TokenEndpointAuthMethods)
 
 	t.Run("ShouldKeepValuesWithinTheProfile", func(t *testing.T) {
-		config := &oauth2.Config{
+		custom := &oauth2.Config{
 			AuthorizeCodeLifespan:       5 * time.Minute,
 			TokenEntropy:                64,
 			RefreshTokenLifespan:        8 * time.Hour,
@@ -408,24 +408,24 @@ func TestApplyOAuth21Profile(t *testing.T) {
 			TokenEndpointAuthMethods:    []string{consts.ClientAuthMethodPrivateKeyJWT},
 		}
 
-		ApplyOAuth21Profile(config)
+		ApplyOAuth21Profile(custom)
 
-		assert.Equal(t, 5*time.Minute, config.AuthorizeCodeLifespan)
-		assert.Equal(t, 64, config.TokenEntropy)
-		assert.Equal(t, 8*time.Hour, config.RefreshTokenLifespan)
-		assert.Equal(t, 4*time.Hour, config.RefreshTokenMaximumLifespan)
-		assert.True(t, config.DisableRefreshTokenRotation)
-		assert.Equal(t, []string{consts.ClientAuthMethodPrivateKeyJWT}, config.TokenEndpointAuthMethods)
+		assert.Equal(t, 5*time.Minute, custom.AuthorizeCodeLifespan)
+		assert.Equal(t, 64, custom.TokenEntropy)
+		assert.Equal(t, 8*time.Hour, custom.RefreshTokenLifespan)
+		assert.Equal(t, 4*time.Hour, custom.RefreshTokenMaximumLifespan)
+		assert.True(t, custom.DisableRefreshTokenRotation)
+		assert.Equal(t, []string{consts.ClientAuthMethodPrivateKeyJWT}, custom.TokenEndpointAuthMethods)
 	})
 
 	t.Run("ShouldKeepUnsetValues", func(t *testing.T) {
-		config := &oauth2.Config{}
+		custom := &oauth2.Config{}
 
-		ApplyOAuth21Profile(config)
+		ApplyOAuth21Profile(custom)
 
-		assert.Equal(t, time.Duration(0), config.AuthorizeCodeLifespan)
-		assert.Equal(t, 0, config.TokenEntropy)
-		assert.Nil(t, config.TokenEndpointAuthMethods)
+		assert.Equal(t, time.Duration(0), custom.AuthorizeCodeLifespan)
+		assert.Equal(t, 0, custom.TokenEntropy)
+		assert.Nil(t, custom.TokenEndpointAuthMethods)
 	})
 
 	for _, tc := range []struct {
@@ -444,12 +444,12 @@ func TestApplyOAuth21Profile(t *testing.T) {
 		{"ShouldKeepAMaximumWithinTheDefaultLifespan", -1, 24 * time.Hour, 24 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			config := &oauth2.Config{RefreshTokenLifespan: tc.lifespan, RefreshTokenMaximumLifespan: tc.maximum}
+			custom := &oauth2.Config{RefreshTokenLifespan: tc.lifespan, RefreshTokenMaximumLifespan: tc.maximum}
 
-			ApplyOAuth21Profile(config)
+			ApplyOAuth21Profile(custom)
 
-			assert.Equal(t, tc.expected, config.RefreshTokenMaximumLifespan)
-			assert.Equal(t, tc.lifespan, config.RefreshTokenLifespan)
+			assert.Equal(t, tc.expected, custom.RefreshTokenMaximumLifespan)
+			assert.Equal(t, tc.lifespan, custom.RefreshTokenLifespan)
 		})
 	}
 }

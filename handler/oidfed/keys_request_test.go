@@ -23,8 +23,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-var _ oauth2.OpenIDFederationClientKeysResolver = (*Resolver)(nil)
-
 func TestRequestObjectOfAnUnknownKey(t *testing.T) {
 	stores := map[string]func() oauth2.Storage{
 		"MemoryStore":          func() oauth2.Storage { return storage.NewMemoryStore() },
@@ -37,6 +35,8 @@ func TestRequestObjectOfAnUnknownKey(t *testing.T) {
 		})
 	}
 }
+
+var _ oauth2.OpenIDFederationClientKeysResolver = (*Resolver)(nil)
 
 func testRequestObjectOfAnUnknownKey(t *testing.T, store func() oauth2.Storage) {
 	setup := func(t *testing.T) (e *authorizeTestEnv, first *testRotatedKey) {
@@ -159,14 +159,12 @@ func testRequestObjectOfAnUnknownKey(t *testing.T, store func() oauth2.Storage) 
 		_, err := e.authorize(testNewRotatedKey(t, "").object(t, nil))
 		require.ErrorIs(t, err, oauth2.ErrInvalidRequestObject)
 
-		// The only key of the registration is chosen without a 'kid'.
 		_, err = e.authorize((&testRotatedKey{private: first.private}).object(t, nil))
 		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 		assert.Equal(t, 0, e.f.Requests("")-before)
 	})
 }
 
-// testRotatedKey signs the Request Objects and client assertions of the RP with one key.
 type testRotatedKey struct {
 	private *ecdsa.PrivateKey
 	kid     string
@@ -181,7 +179,6 @@ func testNewRotatedKey(t *testing.T, kid string) (s *testRotatedKey) {
 	return &testRotatedKey{private: private, kid: kid}
 }
 
-// rotate makes the RP publish a new key in place of the one it has.
 func (e *authorizeTestEnv) rotate(t *testing.T) (s *testRotatedKey) {
 	t.Helper()
 

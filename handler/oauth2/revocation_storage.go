@@ -37,13 +37,12 @@ type TokenRevocationStorage interface {
 	// See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
 	RevokeRefreshToken(ctx context.Context, requestID string) error
 
-	// RevokeAccessToken revokes an access token as specified in:
-	// https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
-	// If the token passed to the request
-	// is an access token, the server MAY revoke the respective refresh
-	// token as well.
+	// RevokeAccessToken revokes an access token. If the token passed to the request is an access token, the server MAY
+	// revoke the respective refresh token as well.
 	//
 	// It MUST revoke every access token issued for the request ID, including those issued by rotating a refresh token,
 	// which have the same request ID as the refresh token they were rotated from.
+	//
+	// See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
 	RevokeAccessToken(ctx context.Context, requestID string) error
 }

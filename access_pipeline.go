@@ -144,12 +144,11 @@ func accessRequestClientID(requester AccessRequester) (id string) {
 // must prove possession of the key or certificate the session is bound to. An internally issued request presents
 // no proof, so the binding recorded on the session when the grant was requested stands in for it.
 //
-// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
-// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3
-//
 // RFC 10027 Section 6.1.12: the same is required of a cross-device grant when the configuration or the client
 // requires it.
 //
+// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.3
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.12
 func (f *Fosite) enforceSenderConstraint(ctx context.Context, r *http.Request, requester AccessRequester) (err error) {
 	if !f.isSenderConstraintEnforced(ctx, requester) {

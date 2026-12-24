@@ -98,20 +98,25 @@ func TestPollDPoPJKTEnforcedAtTokenEndpoint(t *testing.T) {
 				assert.Equal(t, thumbprint(t, bound), session.GetDPoPJWKThumbprint())
 			})
 
-			t.Run("ShouldRejectAProofForTheTokenEndpointAtTheBackChannelEndpoint", func(t *testing.T) {
-				status, body := flow.backchannel(t, cibaClientID, &cibaRequestOptions{dpop: signDPoPProof(t, newDPoPProofKey(t), flow.ts.URL+tokenRelativePath, nil)})
-				assert.Equal(t, http.StatusBadRequest, status)
-				assert.Equal(t, "invalid_dpop_proof", body["error"])
-			})
+			testCases := []struct {
+				name string
+				path string
+				form url.Values
+			}{
+				{"ShouldRejectAProofForTheTokenEndpointAtTheBackChannelEndpoint", tokenRelativePath, nil},
+				{"ShouldRejectADPoPJKTThatDisagreesWithTheProof", "/bc-authorize", url.Values{consts.FormParameterDPoPJKT: {thumbprint(t, newDPoPProofKey(t))}}},
+			}
 
-			t.Run("ShouldRejectADPoPJKTThatDisagreesWithTheProof", func(t *testing.T) {
-				status, body := flow.backchannel(t, cibaClientID, &cibaRequestOptions{
-					dpop: signDPoPProof(t, newDPoPProofKey(t), flow.ts.URL+"/bc-authorize", nil),
-					form: url.Values{consts.FormParameterDPoPJKT: {thumbprint(t, newDPoPProofKey(t))}},
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					status, body := flow.backchannel(t, cibaClientID, &cibaRequestOptions{
+						dpop: signDPoPProof(t, newDPoPProofKey(t), flow.ts.URL+tc.path, nil),
+						form: tc.form,
+					})
+					assert.Equal(t, http.StatusBadRequest, status)
+					assert.Equal(t, "invalid_dpop_proof", body["error"])
 				})
-				assert.Equal(t, http.StatusBadRequest, status)
-				assert.Equal(t, "invalid_dpop_proof", body["error"])
-			})
+			}
 
 			t.Run("ShouldBindAPollClientToTheCertificateAtTheTokenEndpoint", func(t *testing.T) {
 				presented := newCIBAClientCertificate(cibaMTLSClientID, 101)

@@ -46,6 +46,19 @@ func TestAuthorizeRequestOfAutomaticRegistration(t *testing.T) {
 	}
 }
 
+func TestClientAuthenticationOfAutomaticRegistration(t *testing.T) {
+	stores := map[string]func() oauth2.Storage{
+		"MemoryStore":          func() oauth2.Storage { return storage.NewMemoryStore() },
+		"HydratingMemoryStore": func() oauth2.Storage { return storage.NewHydratingMemoryStore() },
+	}
+
+	for name, store := range stores {
+		t.Run(name, func(t *testing.T) {
+			testClientAuthenticationOfAutomaticRegistration(t, store)
+		})
+	}
+}
+
 func testAuthorizeRequestOfAutomaticRegistration(t *testing.T, store func() oauth2.Storage) {
 	static := func(e *testEnv) { e.config.RequireTrustChain = true }
 
@@ -113,7 +126,6 @@ func testAuthorizeRequestOfAutomaticRegistration(t *testing.T, store func() oaut
 		assert.Nil(t, requester.GetRedirectURI())
 	})
 
-	// The hint which could not be read is not ignored: the registration which is stored does not serve the request.
 	t.Run("ShouldRefuseAPeerTrustChainWhichIsNotAnArrayOfStatements", func(t *testing.T) {
 		e := newAuthorizeTestEnv(t, store())
 
@@ -133,7 +145,6 @@ func testAuthorizeRequestOfAutomaticRegistration(t *testing.T, store func() oaut
 		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 	})
 
-	// Each statement is within the 65536 bytes which package federation accepts, and the header has two Trust Chains.
 	t.Run("ShouldRegisterFromStatementsWhichAreLarge", func(t *testing.T) {
 		e := newAuthorizeTestEnv(t, store(), static, func(e *testEnv) {
 			for _, entity := range []*federationtest.Entity{e.rp, e.op, e.a} {
@@ -169,7 +180,6 @@ func testAuthorizeRequestOfAutomaticRegistration(t *testing.T, store func() oaut
 		assert.Nil(t, requester.GetRedirectURI())
 	})
 
-	// The bound of the hint is the length of the longest Trust Chain which package federation accepts.
 	t.Run("ShouldRegisterFromTheLongestTrustChain", func(t *testing.T) {
 		e := newAuthorizeTestEnv(t, store(), static, func(e *testEnv) {
 			superior := testA
@@ -203,19 +213,6 @@ func testAuthorizeRequestOfAutomaticRegistration(t *testing.T, store func() oaut
 		_, err := e.authorize(e.object(t, map[string]any{"trust_chain": chain}, nil))
 		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 	})
-}
-
-func TestClientAuthenticationOfAutomaticRegistration(t *testing.T) {
-	stores := map[string]func() oauth2.Storage{
-		"MemoryStore":          func() oauth2.Storage { return storage.NewMemoryStore() },
-		"HydratingMemoryStore": func() oauth2.Storage { return storage.NewHydratingMemoryStore() },
-	}
-
-	for name, store := range stores {
-		t.Run(name, func(t *testing.T) {
-			testClientAuthenticationOfAutomaticRegistration(t, store)
-		})
-	}
 }
 
 func testClientAuthenticationOfAutomaticRegistration(t *testing.T, store func() oauth2.Storage) {

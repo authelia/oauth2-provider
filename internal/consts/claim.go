@@ -4,7 +4,9 @@
 
 package consts
 
-// Registered Claim strings. See https://www.iana.org/assignments/jwt/jwt.xhtml.
+// Registered Claim strings.
+//
+// See: https://www.iana.org/assignments/jwt/jwt.xhtml
 const (
 	ClaimJWTID                               = "jti"
 	ClaimSessionID                           = "sid"
@@ -61,7 +63,9 @@ const (
 	ClaimSubjectIdentifier                   = "sub_id"
 )
 
-// Standard Claim strings. See https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims.
+// Standard Claim strings.
+//
+// See: https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims
 const (
 	ClaimGivenName           = "given_name"
 	ClaimFamilyName          = "family_name"
@@ -80,7 +84,9 @@ const (
 	ClaimUpdatedAt           = "updated_at"
 )
 
-// Address Claim member strings. See https://openid.net/specs/openid-connect-core-1_0.html#AddressClaim.
+// Address Claim member strings.
+//
+// See: https://openid.net/specs/openid-connect-core-1_0.html#AddressClaim
 const (
 	ClaimAddressFormatted     = "formatted"
 	ClaimAddressStreetAddress = "street_address"

@@ -7,7 +7,6 @@ package oauth2_test
 import (
 	"context"
 	"crypto/ecdsa"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -526,10 +525,6 @@ func TestDeferredAnonymousPreAuthorized(t *testing.T) {
 		})
 	}
 }
-
-var errTestDeferredDenied = errors.New("the review rejected the application")
-
-var errTestDeferredDelete = errors.New("the deferred transaction store is unavailable")
 
 type testDeferredFailingDeleteStore struct {
 	*storage.MemoryStore

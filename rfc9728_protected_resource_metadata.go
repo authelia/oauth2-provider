@@ -57,8 +57,8 @@ type ProtectedResourceMetadata struct {
 	// which are members of the top-level JSON object. A key naming a parameter this type defines is an error. A zero
 	// value is emitted as given, so omitting it as Section 3.2 requires is left to the caller.
 	//
-	// See: https://datatracker.ietf.org/doc/html/rfc9728#section-2.1 and
-	// https://datatracker.ietf.org/doc/html/rfc9728#section-3.2
+	// See: https://datatracker.ietf.org/doc/html/rfc9728#section-2.1
+	// See: https://datatracker.ietf.org/doc/html/rfc9728#section-3.2
 	Extra map[string]any `json:"-"`
 }
 

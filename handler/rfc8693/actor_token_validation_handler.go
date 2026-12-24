@@ -19,7 +19,7 @@ import (
 // ActorTokenValidationHandler validates the actor of RFC 8693 delegation requests.
 type ActorTokenValidationHandler struct{}
 
-// HandleTokenEndpointRequest enforces RFC 8693 §4.4 'may_act' authorization for delegation requests.
+// HandleTokenEndpointRequest enforces RFC 8693 Section 4.4 'may_act' authorization for delegation requests.
 //
 // The validation matrix:
 //
@@ -33,7 +33,7 @@ type ActorTokenValidationHandler struct{}
 //     The request is rejected with invalid_request unless the client implements Client and opts
 //     into externally-gated authorization via GetAllowActorTokenWithoutMayAct.
 //
-// See https://datatracker.ietf.org/doc/html/rfc8693#section-4.4.
+// See: https://datatracker.ietf.org/doc/html/rfc8693#section-4.4
 //
 //nolint:gocyclo
 func (c *ActorTokenValidationHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
@@ -114,7 +114,9 @@ func (c *ActorTokenValidationHandler) HandleTokenEndpointRequest(ctx context.Con
 	}
 }
 
-// PopulateTokenEndpointResponse implements https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
+// PopulateTokenEndpointResponse implements RFC 8693 Section 2.2.1.
+//
+// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.2.1
 func (c *ActorTokenValidationHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	return nil
 }

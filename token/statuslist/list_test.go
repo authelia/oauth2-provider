@@ -114,15 +114,27 @@ func TestList_Encode(t *testing.T) {
 }
 
 func TestList_Bounds(t *testing.T) {
-	for _, bits := range []int{0, 3, 16, -1} {
-		_, err := NewList(bits, 8)
-		assert.ErrorIs(t, err, ErrInvalidBits, "bits %d", bits)
+	testCases := []struct {
+		name string
+		bits int
+	}{
+		{"ShouldRejectZeroBits", 0},
+		{"ShouldRejectThreeBits", 3},
+		{"ShouldRejectSixteenBits", 16},
+		{"ShouldRejectNegativeBits", -1},
+	}
 
-		_, err = Decode(bits, "eNrbuRgAAhcBXQ", 0)
-		assert.ErrorIs(t, err, ErrInvalidBits, "bits %d", bits)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewList(tc.bits, 8)
+			assert.ErrorIs(t, err, ErrInvalidBits)
 
-		_, err = NewListFromBytes(bits, []byte{0x01})
-		assert.ErrorIs(t, err, ErrInvalidBits, "bits %d", bits)
+			_, err = Decode(tc.bits, "eNrbuRgAAhcBXQ", 0)
+			assert.ErrorIs(t, err, ErrInvalidBits)
+
+			_, err = NewListFromBytes(tc.bits, []byte{0x01})
+			assert.ErrorIs(t, err, ErrInvalidBits)
+		})
 	}
 
 	_, err := NewList(1, 0)

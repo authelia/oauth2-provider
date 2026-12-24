@@ -29,14 +29,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testServerID      = "https://server.example"
-	testServerHost    = "server.example"
-	testSubordinateID = "https://sub.example"
-	testAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
-	testAuthFailed    = "The client authentication of the request failed."
-)
-
 func TestClientAuthentication(t *testing.T) {
 	t.Run("ShouldRequireAuthenticationAtTheFetchEndpoint", func(t *testing.T) {
 		a := testNewAuth(t, map[string][]string{federation.MetadataFetchEndpoint: {federation.EndpointAuthMethodPrivateKeyJWT}})

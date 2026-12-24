@@ -176,13 +176,9 @@ func (x *exchange) boolean(name string) (value, present bool, err error) {
 }
 
 func (x *exchange) refuse(err error) {
-	var (
-		refused *federation.Error
-		ended   *endedError
-	)
-
-	if !errors.As(err, &refused) || refused == nil || refused.Status == 0 || refused.Status >= http.StatusInternalServerError {
-		if !errors.As(err, &ended) {
+	refused, ok := errors.AsType[*federation.Error](err)
+	if !ok || refused == nil || refused.Status == 0 || refused.Status >= http.StatusInternalServerError {
+		if _, ended := errors.AsType[*endedError](err); !ended {
 			x.entity.report(x.r.Context(), err)
 		}
 

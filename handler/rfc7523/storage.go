@@ -41,16 +41,18 @@ type Storage interface {
 	ResolveRFC7523Subject(ctx context.Context, client oauth2.Client, trusted *oauth2.RFC7523TrustedIssuer, keyID string, claims map[string]any) (subject string, err error)
 
 	// IsRFC7523JWTUsed returns true if the JWT identified by (issuer, jti) has already been seen. Per
-	// RFC 7519 §4.1.7 the 'jti' claim is only unique within the issuer, so the lookup MUST be
+	// RFC 7519 Section 4.1.7 the 'jti' claim is only unique within the issuer, so the lookup MUST be
 	// scoped to the issuer rather than the bare jti.
 	IsRFC7523JWTUsed(ctx context.Context, issuer, jti string) (used bool, err error)
 
 	// MarkRFC7523JWTUsedForTime marks a JWT identified by (issuer, jti) as used until 'exp'. This helps
 	// ensure that JWTs are not replayed by maintaining the set of used (issuer, jti) pairs for
 	// the length of time for which the JWT would be considered valid based on the applicable
-	// "exp" instant. (https://datatracker.ietf.org/doc/html/rfc7523#section-3)
+	// "exp" instant.
 	//
 	// The mark MUST be atomic and MUST return an error matching oauth2.ErrJTIKnown when the pair is already marked
 	// and has not expired, as IsRFC7523JWTUsed alone can not prevent two concurrent requests using the same JWT.
+	//
+	// See: https://datatracker.ietf.org/doc/html/rfc7523#section-3
 	MarkRFC7523JWTUsedForTime(ctx context.Context, issuer, jti string, exp time.Time) (err error)
 }

@@ -555,9 +555,8 @@ func (c *EndpointTrustMarkStatusClient) TrustMarkStatus(ctx context.Context, iss
 	}
 
 	if compact, err = client.TrustMarkStatus(ctx, issuer.Subject, endpoint, mark); err != nil {
-		var remote *EndpointError
-
-		if errors.As(err, &remote) && remote.Status == http.StatusNotFound {
+		remote, ok := errors.AsType[*EndpointError](err)
+		if ok && remote.Status == http.StatusNotFound {
 			return "", ErrNotFound.WithDescription("The Trust Mark status endpoint does not know the Trust Mark.").WithCause(remote)
 		}
 

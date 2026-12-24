@@ -34,20 +34,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testAnchorID       = "https://ta.example"
-	testIntermediateID = "https://int.example"
-	testLeafID         = "https://rp.example"
-	testOtherID        = "https://other.example"
-	testIssuerID       = "https://tmi.example"
-	testMarkType       = "https://ta.example/marks/member"
-	testOtherMarkType  = "https://ta.example/marks/other"
-	testCause          = "SECRET-CAUSE"
-
-	testBuildTimeout = 10 * time.Second
-	testRetryDelay   = 5 * time.Second
-)
-
 func TestNew(t *testing.T) {
 	f := federationtest.New(t)
 
@@ -1295,11 +1281,6 @@ type testSignerKey struct {
 	f  *federationtest.Federation
 	id string
 }
-
-var testSigners = struct {
-	sync.Mutex
-	signers map[testSignerKey]federation.Signer
-}{signers: map[testSignerKey]federation.Signer{}}
 
 func testHints(hints ...string) (source func(ctx context.Context) ([]string, error)) {
 	return func(context.Context) ([]string, error) { return hints, nil }

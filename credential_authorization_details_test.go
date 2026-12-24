@@ -108,12 +108,23 @@ func TestOpenIDCredentialAssign(t *testing.T) {
 		assert.Equal(t, []any{"pid"}, assigned[0].Extra[CredentialMemberIdentifiers])
 	})
 
-	t.Run("ShouldFailWhenTheRequestedConfigurationIsNotGranted", func(t *testing.T) {
-		assigned, err := handler.Assign(t.Context(), NewAccessRequest(nil), granted, AuthorizationDetails{newTestOpenIDCredentialDetail("other", nil)})
+	testCases := []struct {
+		name      string
+		requested AuthorizationDetails
+		err       string
+	}{
+		{"ShouldFailWhenTheRequestedConfigurationIsNotGranted", AuthorizationDetails{newTestOpenIDCredentialDetail("other", nil)}, "the credential configuration 'other' was not granted"},
+		{"ShouldFailWhenTheRequestedDetailHasNoConfigurationID", AuthorizationDetails{{Type: AuthorizationDetailsTypeOpenIDCredential}}, "the 'credential_configuration_id' member is required"},
+	}
 
-		assert.Nil(t, assigned)
-		assert.EqualError(t, err, "the credential configuration 'other' was not granted")
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assigned, err := handler.Assign(t.Context(), NewAccessRequest(nil), granted, tc.requested)
+
+			assert.Nil(t, assigned)
+			assert.EqualError(t, err, tc.err)
+		})
+	}
 
 	t.Run("ShouldFailWhenAConfigurationIsGrantedTwice", func(t *testing.T) {
 		duplicated := AuthorizationDetails{newTestOpenIDCredentialDetail("pid", nil), newTestOpenIDCredentialDetail("mdl", nil), newTestOpenIDCredentialDetail("pid", map[string]any{"format": "x"})}
@@ -123,13 +134,6 @@ func TestOpenIDCredentialAssign(t *testing.T) {
 		assert.Nil(t, assigned)
 		require.ErrorIs(t, err, ErrInvalidAuthorizationDetails)
 		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The requested authorization details are invalid, unknown, or malformed. The credential configuration 'pid' is granted by more than one authorization details object.")
-	})
-
-	t.Run("ShouldFailWhenTheRequestedDetailHasNoConfigurationID", func(t *testing.T) {
-		assigned, err := handler.Assign(t.Context(), NewAccessRequest(nil), granted, AuthorizationDetails{{Type: AuthorizationDetailsTypeOpenIDCredential}})
-
-		assert.Nil(t, assigned)
-		assert.EqualError(t, err, "the 'credential_configuration_id' member is required")
 	})
 }
 

@@ -260,8 +260,9 @@ func findClientPublicJWK(ctx context.Context, client BaseClient, fetcher JWKSFet
 // member when it has one, per RFC 7517 Section 4.3.
 // When more than one key matches the first is returned, unless strict is true in which case an error is returned.
 //
-// See: https://www.rfc-editor.org/rfc/rfc7517#section-4.2, https://www.rfc-editor.org/rfc/rfc7517#section-4.3, and
-// https://www.rfc-editor.org/rfc/rfc7517#section-4.4
+// See: https://www.rfc-editor.org/rfc/rfc7517#section-4.2
+// See: https://www.rfc-editor.org/rfc/rfc7517#section-4.3
+// See: https://www.rfc-editor.org/rfc/rfc7517#section-4.4
 func SearchJWKS(jwks *jose.JSONWebKeySet, kid, alg, use string, strict bool) (key *jose.JSONWebKey, err error) {
 	return searchJWKS(jwks, kid, alg, use, strict, true)
 }
@@ -419,7 +420,6 @@ func NewClientSecretJWKFromClient(ctx context.Context, client BaseClient, kid, a
 // a truncated SHA-2 hash of the client_secret, and the secret must carry at least the octets of that key.
 //
 // See: https://www.rfc-editor.org/rfc/rfc7518#section-8.8
-//
 // See: https://openid.net/specs/openid-connect-core-1_0.html#Signing
 // See: https://openid.net/specs/openid-connect-core-1_0.html#Encryption
 // See: https://openid.net/specs/openid-connect-core-1_0.html#SymmetricKeyEntropy

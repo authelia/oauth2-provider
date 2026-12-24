@@ -37,9 +37,11 @@ import (
 // When the Configurator implements ProtectedResourceMetadataURLProvider and r is not nil, the URL it returns for r is
 // carried on every challenge as the RFC 9728 Section 5.1 'resource_metadata' parameter.
 //
-// See: https://www.rfc-editor.org/rfc/rfc6750#section-3, https://www.rfc-editor.org/rfc/rfc9449#section-7.1,
-// https://www.rfc-editor.org/rfc/rfc9449#section-7.2, https://www.rfc-editor.org/rfc/rfc9470#section-3, and
-// https://datatracker.ietf.org/doc/html/rfc9728#section-5.1
+// See: https://www.rfc-editor.org/rfc/rfc6750#section-3
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-7.1
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-7.2
+// See: https://www.rfc-editor.org/rfc/rfc9470#section-3
+// See: https://datatracker.ietf.org/doc/html/rfc9728#section-5.1
 func (f *Fosite) WriteBearerAuthorizationChallenge(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error) (rfc *RFC6749Error) {
 	rfc, _ = f.writeBearerAuthorizationChallenge(ctx, rw, r, err)
 
@@ -143,8 +145,10 @@ type ProtectedResourceMetadataURLProvider interface {
 // A non-empty realm is carried on every challenge (RFC 6750 Section 3). The value carries no 'resource_metadata'
 // parameter; see BearerAuthorizationChallengeWithResourceMetadata for one that does.
 //
-// See: https://www.rfc-editor.org/rfc/rfc6750#section-3, https://www.rfc-editor.org/rfc/rfc9449#section-7.1, and
-// https://www.rfc-editor.org/rfc/rfc9449#section-7.2, and https://www.rfc-editor.org/rfc/rfc9470#section-3
+// See: https://www.rfc-editor.org/rfc/rfc6750#section-3
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-7.1
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-7.2
+// See: https://www.rfc-editor.org/rfc/rfc9470#section-3
 func BearerAuthorizationChallenge(ctx context.Context, config BearerAuthorizationChallengeConfigProvider, realm string, err error, schemes ...string) (value string) {
 	return BearerAuthorizationChallengeWithResourceMetadata(ctx, config, realm, "", err, schemes...)
 }
@@ -316,7 +320,8 @@ func challengeQuotedString(value string) string {
 // ErrRequestUnauthorized is deliberately excluded as it is a client authentication failure, where neither scheme was
 // attempted. ErrInvalidRequest is excluded as it says nothing about how the caller authenticated.
 //
-// See: https://www.rfc-editor.org/rfc/rfc6750#section-3 and https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+// See: https://www.rfc-editor.org/rfc/rfc6750#section-3
+// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
 func IsBearerCredentialError(err error) (is bool) {
 	return errors.Is(err, ErrInvalidToken) ||
 		errors.Is(err, ErrInsufficientScope) ||

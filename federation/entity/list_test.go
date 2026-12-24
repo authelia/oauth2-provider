@@ -24,11 +24,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testProviderID = "https://op.example"
-	testBothID     = "https://both.example"
-)
-
 func TestServeList(t *testing.T) {
 	t.Run("ShouldListEverySubordinate", func(t *testing.T) {
 		f := federationtest.New(t)

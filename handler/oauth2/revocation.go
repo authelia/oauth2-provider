@@ -22,7 +22,7 @@ type TokenRevocationHandler struct {
 	}
 }
 
-// RevokeToken implements https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
+// RevokeToken implements RFC 7009 Section 2.1.
 // The token type hint indicates which token type check should be performed first.
 //
 // The signature of a token is the key it is stored under, so presenting one does not show possession of the token. A
@@ -32,6 +32,7 @@ type TokenRevocationHandler struct {
 // A rotated refresh token presented by the client it was issued to revokes the grant, as RFC 7009 Section 2.1 permits and
 // as the token endpoint does for a reused refresh token, so the tokens which replaced it do not outlive the revocation.
 //
+// See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
 // See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.2
 // See: https://datatracker.ietf.org/doc/html/rfc9700#section-4.14.2
 //

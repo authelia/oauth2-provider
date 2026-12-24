@@ -338,7 +338,6 @@ type ResponseModeHandler interface {
 	// ResponseModes when an accepted mode depends on configuration.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc8414#section-2
-	//
 	// See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#ResponseModes
 	ResponseModesSupported(ctx context.Context) (modes ResponseModeTypes)
 }

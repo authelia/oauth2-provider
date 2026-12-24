@@ -51,15 +51,24 @@ func TestHTTPNotifierPostsPing(t *testing.T) {
 }
 
 func TestHTTPNotifierAccepts200And204(t *testing.T) {
-	for _, status := range []int{http.StatusOK, http.StatusNoContent} {
-		server := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-			rw.WriteHeader(status)
-		}))
+	testCases := []struct {
+		name   string
+		status int
+	}{
+		{"ShouldAcceptOK", http.StatusOK},
+		{"ShouldAcceptNoContent", http.StatusNoContent},
+	}
 
-		err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
-		assert.NoError(t, err, status)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				rw.WriteHeader(tc.status)
+			}))
+			defer server.Close()
 
-		server.Close()
+			err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+			assert.NoError(t, err)
+		})
 	}
 }
 
@@ -138,23 +147,34 @@ func TestBackChannelNotificationBuildersRequireEndpointAndToken(t *testing.T) {
 	good := &oauth2.DefaultCIBAClient{DefaultClient: &oauth2.DefaultClient{ID: "c"}, BackChannelClientNotificationEndpoint: "https://client.example.com/cb"}
 	noEndpoint := &oauth2.DefaultCIBAClient{DefaultClient: &oauth2.DefaultClient{ID: "c"}}
 
-	_, err := oauth2.NewBackChannelPingNotification(noEndpoint, newCIBANotifierTestRequest("r", "tok"), "x")
-	assert.Error(t, err)
+	testCases := []struct {
+		name   string
+		client *oauth2.DefaultCIBAClient
+		token  string
+	}{
+		{"ShouldRequireAnEndpoint", noEndpoint, "tok"},
+		{"ShouldRequireAToken", good, ""},
+	}
 
-	_, err = oauth2.NewBackChannelPingNotification(good, newCIBANotifierTestRequest("r", ""), "x")
-	assert.Error(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := oauth2.NewBackChannelPingNotification(tc.client, newCIBANotifierTestRequest("r", tc.token), "x")
+			assert.Error(t, err)
 
-	_, err = oauth2.NewBackChannelPingNotification(good, newCIBANotifierTestRequest("r", "tok"), "")
-	assert.Error(t, err)
+			_, err = oauth2.NewBackChannelPushErrorNotification(tc.client, newCIBANotifierTestRequest("r", tc.token), "x", oauth2.ErrAccessDenied)
+			assert.Error(t, err)
+		})
+	}
 
-	_, err = oauth2.NewBackChannelPushErrorNotification(noEndpoint, newCIBANotifierTestRequest("r", "tok"), "x", oauth2.ErrAccessDenied)
-	assert.Error(t, err)
+	t.Run("ShouldRequireAnAuthRequestIDToPing", func(t *testing.T) {
+		_, err := oauth2.NewBackChannelPingNotification(good, newCIBANotifierTestRequest("r", "tok"), "")
+		assert.Error(t, err)
+	})
 
-	_, err = oauth2.NewBackChannelPushErrorNotification(good, newCIBANotifierTestRequest("r", ""), "x", oauth2.ErrAccessDenied)
-	assert.Error(t, err)
-
-	_, err = oauth2.NewBackChannelPushErrorNotification(good, newCIBANotifierTestRequest("r", "tok"), "x", nil)
-	assert.Error(t, err)
+	t.Run("ShouldRequireAnErrorToPushAnError", func(t *testing.T) {
+		_, err := oauth2.NewBackChannelPushErrorNotification(good, newCIBANotifierTestRequest("r", "tok"), "x", nil)
+		assert.Error(t, err)
+	})
 }
 
 func TestBackChannelNotificationBuildersRequireAnHTTPSEndpoint(t *testing.T) {
@@ -226,14 +246,30 @@ func TestHTTPNotifierZeroValueRefusesSpecialUseAddress(t *testing.T) {
 func TestPushErrorNotificationRejectsUnpermittedErrors(t *testing.T) {
 	client := &oauth2.DefaultCIBAClient{DefaultClient: &oauth2.DefaultClient{ID: "c"}, BackChannelTokenDeliveryMode: "push", BackChannelClientNotificationEndpoint: "https://client.example.com/cb"}
 
-	for _, permitted := range []*oauth2.RFC6749Error{oauth2.ErrAccessDenied, oauth2.ErrDeviceExpiredToken, oauth2.ErrTransactionFailed} {
-		_, err := oauth2.NewBackChannelPushErrorNotification(client, newCIBANotifierTestRequest("r", "tok"), "x", permitted)
-		assert.NoError(t, err, permitted.ErrorField)
+	testCases := []struct {
+		name      string
+		have      *oauth2.RFC6749Error
+		permitted bool
+	}{
+		{"ShouldPermitAccessDenied", oauth2.ErrAccessDenied, true},
+		{"ShouldPermitExpiredToken", oauth2.ErrDeviceExpiredToken, true},
+		{"ShouldPermitTransactionFailed", oauth2.ErrTransactionFailed, true},
+		{"ShouldRejectInvalidRequest", oauth2.ErrInvalidRequest, false},
+		{"ShouldRejectServerError", oauth2.ErrServerError, false},
+		{"ShouldRejectAuthorizationPending", oauth2.ErrAuthorizationPending, false},
+		{"ShouldRejectAnEmptyError", &oauth2.RFC6749Error{ErrorField: ""}, false},
 	}
 
-	for _, rejected := range []*oauth2.RFC6749Error{oauth2.ErrInvalidRequest, oauth2.ErrServerError, oauth2.ErrAuthorizationPending, {ErrorField: ""}} {
-		_, err := oauth2.NewBackChannelPushErrorNotification(client, newCIBANotifierTestRequest("r", "tok"), "x", rejected)
-		assert.Error(t, err, rejected.ErrorField)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := oauth2.NewBackChannelPushErrorNotification(client, newCIBANotifierTestRequest("r", "tok"), "x", tc.have)
+
+			if tc.permitted {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
 	}
 }
 

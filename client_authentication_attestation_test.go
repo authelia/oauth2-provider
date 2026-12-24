@@ -982,9 +982,10 @@ func TestClientAttestation_Endpoints(t *testing.T) {
 	}
 
 	t.Run("ShouldFailMethodNotPermittedAtTokenEndpoint", func(t *testing.T) {
-		f.config.TokenEndpointAuthMethods = []string{consts.ClientAuthMethodPrivateKeyJWT}
+		restricted := newAttestationTestFixture(t, nil, ClientAttestationDraft12)
+		restricted.config.TokenEndpointAuthMethods = []string{consts.ClientAuthMethodPrivateKeyJWT}
 
-		_, _, err := f.authenticate(f.request(f.attestation(nil, nil), f.pop(nil, nil, nil), f.form()))
+		_, _, err := restricted.authenticate(restricted.request(restricted.attestation(nil, nil), restricted.pop(nil, nil, nil), restricted.form()))
 
 		assertAttestationError(t, err, "invalid_client", "does not permit the client authentication method 'attest_jwt_client_auth'")
 	})

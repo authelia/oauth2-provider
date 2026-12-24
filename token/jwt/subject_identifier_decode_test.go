@@ -120,19 +120,32 @@ func TestSubjectIdentifierDecodeReceiver(t *testing.T) {
 		})
 	}
 
-	t.Run("ShouldLeaveNull", func(t *testing.T) {
-		actual := &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "x"}
+	receivers := []struct {
+		name     string
+		previous *SubjectIdentifier
+		have     string
+		expected *SubjectIdentifier
+	}{
+		{
+			"ShouldLeaveNull",
+			&SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "x"},
+			` null `,
+			&SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "x"},
+		},
+		{
+			"ShouldReplaceThePreviousValue",
+			&SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "x", Additional: map[string]any{"extra": true}},
+			`{"format":"email","email":"user@example.com"}`,
+			&SubjectIdentifier{Format: SubjectIdentifierFormatEmail, Email: "user@example.com"},
+		},
+	}
 
-		require.NoError(t, actual.decode([]byte(` null `), true))
-		assert.Equal(t, &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "x"}, actual)
-	})
-
-	t.Run("ShouldReplaceThePreviousValue", func(t *testing.T) {
-		actual := &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "x", Additional: map[string]any{"extra": true}}
-
-		require.NoError(t, actual.decode([]byte(`{"format":"email","email":"user@example.com"}`), true))
-		assert.Equal(t, &SubjectIdentifier{Format: SubjectIdentifierFormatEmail, Email: "user@example.com"}, actual)
-	})
+	for _, tc := range receivers {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, tc.previous.decode([]byte(tc.have), true))
+			assert.Equal(t, tc.expected, tc.previous)
+		})
+	}
 }
 
 func TestSubjectIdentifierDecodeStrict(t *testing.T) {

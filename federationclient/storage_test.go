@@ -106,7 +106,6 @@ func TestMemoryStorage(t *testing.T) {
 	})
 }
 
-// The names are those which a Storage has written, and do not change.
 func TestStoredForm(t *testing.T) {
 	expires := time.Unix(1767710984, 0).UTC()
 

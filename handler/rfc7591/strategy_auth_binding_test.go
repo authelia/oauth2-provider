@@ -145,27 +145,26 @@ func TestAuthEnforcesMTLSBindingAtTheRegistrationEndpoint(t *testing.T) {
 		assert.Equal(t, "onboarding", requester.GetClient().GetID())
 	})
 
-	t.Run("ShouldRejectADifferentCertificate", func(t *testing.T) {
-		auth, _, store, access := newBindingFixtures(t)
+	testCases := []struct {
+		name        string
+		certificate *x509.Certificate
+	}{
+		{"ShouldRejectADifferentCertificate", other},
+		{"ShouldRejectNoCertificate", nil},
+	}
 
-		token := mintBoundAccessToken(t, ctx, store, access, "", oauth2.X509CertificateSHA256Thumbprint(cert))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			auth, _, store, access := newBindingFixtures(t)
 
-		_, err := auth.AuthenticateClientRegistrationRequest(ctx, bindingRequest("Bearer", token, "", other), "")
+			token := mintBoundAccessToken(t, ctx, store, access, "", oauth2.X509CertificateSHA256Thumbprint(cert))
 
-		require.Error(t, err)
-		assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
-	})
+			_, err := auth.AuthenticateClientRegistrationRequest(ctx, bindingRequest("Bearer", token, "", tc.certificate), "")
 
-	t.Run("ShouldRejectNoCertificate", func(t *testing.T) {
-		auth, _, store, access := newBindingFixtures(t)
-
-		token := mintBoundAccessToken(t, ctx, store, access, "", oauth2.X509CertificateSHA256Thumbprint(cert))
-
-		_, err := auth.AuthenticateClientRegistrationRequest(ctx, bindingRequest("Bearer", token, "", nil), "")
-
-		require.Error(t, err)
-		assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
-	})
+			require.Error(t, err)
+			assert.ErrorIs(t, err, oauth2.ErrInvalidToken)
+		})
+	}
 
 	t.Run("ShouldReadTheConfiguredProxyHeader", func(t *testing.T) {
 		auth, config, store, access := newBindingFixtures(t)

@@ -48,15 +48,25 @@ func TestSSFVerification(t *testing.T) {
 		assert.False(t, h.stored(t, "a", id).LastVerificationAt.IsZero())
 	})
 
-	t.Run("ShouldAllowMissingState", func(t *testing.T) {
-		h, rec, id := newHarness(t, 0)
+	stateless := []struct {
+		name   string
+		member string
+	}{
+		{"ShouldAllowMissingState", ``},
+		{"ShouldNotMatchMemberOfOtherCase", `,"State":"s-1"`},
+	}
 
-		_, err := h.doVerify(t, "a", http.MethodPost, "application/json", `{"stream_id":"`+id+`"}`)
-		require.NoError(t, err)
+	for _, tc := range stateless {
+		t.Run(tc.name, func(t *testing.T) {
+			h, rec, id := newHarness(t, 0)
 
-		assert.Equal(t, 1, rec.calls)
-		assert.Nil(t, rec.state)
-	})
+			_, err := h.doVerify(t, "a", http.MethodPost, "application/json", `{"stream_id":"`+id+`"`+tc.member+`}`)
+			require.NoError(t, err)
+
+			require.Equal(t, 1, rec.calls)
+			assert.Nil(t, rec.state)
+		})
+	}
 
 	t.Run("ShouldPassState", func(t *testing.T) {
 		testCases := []struct {
@@ -109,16 +119,6 @@ func TestSSFVerification(t *testing.T) {
 
 		assert.Equal(t, http.StatusBadRequest, rw.Code)
 		assert.Equal(t, 0, rec.calls)
-	})
-
-	t.Run("ShouldNotMatchMemberOfOtherCase", func(t *testing.T) {
-		h, rec, id := newHarness(t, 0)
-
-		_, err := h.doVerify(t, "a", http.MethodPost, "application/json", `{"stream_id":"`+id+`","State":"s-1"}`)
-		require.NoError(t, err)
-
-		require.Equal(t, 1, rec.calls)
-		assert.Nil(t, rec.state)
 	})
 
 	t.Run("ShouldAcceptMissingContentType", func(t *testing.T) {

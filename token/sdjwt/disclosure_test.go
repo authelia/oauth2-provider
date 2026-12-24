@@ -102,23 +102,29 @@ func TestNewDisclosure(t *testing.T) {
 	assert.True(t, element.IsArrayElement)
 	assert.Equal(t, []any{"lklxF5jMYlGTPUovMNIvCA", "FR"}, decodeTestDisclosureArray(t, element.Encoded))
 
-	for _, reserved := range []string{ClaimSD, ArrayElementKey} {
-		_, err = NewDisclosure("salt", &reserved, "x")
+	reserved, array := ClaimSD, ArrayElementKey
 
-		assert.ErrorIs(t, err, ErrReservedClaimName)
+	testCases := []struct {
+		name     string
+		salt     string
+		claim    *string
+		value    any
+		expected error
+	}{
+		{"ShouldRejectTheReservedDigestsClaim", "salt", &reserved, "x", ErrReservedClaimName},
+		{"ShouldRejectTheReservedArrayElementKey", "salt", &array, "x", ErrReservedClaimName},
+		{"ShouldRejectAnEmptySalt", "", &name, "x", ErrInvalidDisclosure},
+		{"ShouldRejectARepeatedMember", "salt", &name, json.RawMessage(`{"a":1,"a":2}`), ErrInvalidDisclosure},
+		{"ShouldRejectAValueWhichIsNotJSON", "salt", &name, func() {}, ErrInvalidDisclosure},
 	}
 
-	_, err = NewDisclosure("", &name, "x")
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewDisclosure(tc.salt, tc.claim, tc.value)
 
-	assert.ErrorIs(t, err, ErrInvalidDisclosure)
-
-	_, err = NewDisclosure("salt", &name, json.RawMessage(`{"a":1,"a":2}`))
-
-	assert.ErrorIs(t, err, ErrInvalidDisclosure)
-
-	_, err = NewDisclosure("salt", &name, func() {})
-
-	assert.ErrorIs(t, err, ErrInvalidDisclosure)
+			assert.ErrorIs(t, err, tc.expected)
+		})
+	}
 }
 
 func decodeTestDisclosureArray(t *testing.T, encoded string) []any {

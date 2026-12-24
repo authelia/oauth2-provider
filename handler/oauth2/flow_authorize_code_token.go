@@ -91,8 +91,9 @@ func validateAuthorizeCodeBinding(authorizeRequest oauth2.Requester, request oau
 	return nil
 }
 
-// HandleTokenEndpointRequest implements
-// * https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.3 (everything).
+// HandleTokenEndpointRequest implements RFC 6749 Section 4.1.3.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.3
 //
 //nolint:gocyclo
 func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
@@ -259,9 +260,9 @@ func refreshTokenScopeNames(scopes, online []string) (names []string) {
 // so the code is read again once the transaction has rolled back. A code another request has invalidated is a replay,
 // and any other outcome is answered as a server error so the client can retry.
 //
-// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2
-//
 // TODO: Refactor time permitting.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2
 //
 //nolint:gocyclo
 func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {

@@ -28,17 +28,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testAnchorID       = "https://ta.example"
-	testIntermediateID = "https://im.example"
-	testLeafID         = "https://rp.example"
-	testAnchorHost     = "ta.example"
-	testIntermediate   = "im.example"
-	testLeafHost       = "rp.example"
-	testEvilID         = "https://evil.example"
-	testEvilHost       = "evil.example"
-)
-
 func TestNewChainResolver(t *testing.T) {
 	f := federationtest.New(t)
 	anchor := f.AddEntity(testAnchorID).TrustAnchor()
@@ -1316,7 +1305,6 @@ func TestResolveOptions(t *testing.T) {
 		assert.NotEqual(t, old, cache.get(testIntermediateID, testLeafID))
 		assert.Equal(t, chain.Raw()[1], cache.get(testIntermediateID, testLeafID))
 
-		// One which can not be fetched is not taken from the cache either.
 		s.f.Fail(testAnchorHost, http.StatusServiceUnavailable)
 
 		_, err = resolver.ResolveAll(t.Context(), testLeafID, federation.WithFreshStatements())
@@ -1932,7 +1920,6 @@ func TestResolveErrors(t *testing.T) {
 		assert.Equal(t, 5, s.f.Requests(""))
 		assert.Empty(t, cache.keys())
 
-		// A Trust Chain which is not valid for another reason beside it does not change the error.
 		s.f.AddEntity("https://im2.example").SetAuthorityHints(testAnchorID)
 		s.rp.SetAuthorityHints("https://im2.example", testIntermediateID)
 
@@ -1940,7 +1927,6 @@ func TestResolveErrors(t *testing.T) {
 
 		testAssertError(t, err, federation.ErrInvalidMetadata)
 
-		// A Trust Chain which is valid beside it is returned.
 		s.f.AddEntity("https://im3.example", testAnchorID)
 		s.f.AddEntity("https://rp3.example", testIntermediateID, "https://im3.example").SetMetadata(federation.Metadata{federation.EntityTypeOpenIDRelyingParty: {"client_name": "rp"}})
 		s.im.SetPolicyFor("https://rp3.example", conflict)
@@ -1950,7 +1936,6 @@ func TestResolveErrors(t *testing.T) {
 
 		assert.Equal(t, "https://im3.example", chain.Statements[1].Issuer)
 
-		// A failure for a transient reason is reported before it.
 		s.f.Fail("im2.example", http.StatusServiceUnavailable)
 
 		_, err = resolver.Resolve(t.Context(), testLeafID)

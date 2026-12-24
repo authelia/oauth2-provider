@@ -182,9 +182,8 @@ func (e *Error) WithCause(err error) (caused *Error) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.9
 func WriteError(rw http.ResponseWriter, err error) {
-	var e *Error
-
-	if !errors.As(err, &e) || e == nil || e.Status == 0 {
+	e, ok := errors.AsType[*Error](err)
+	if !ok || e == nil || e.Status == 0 {
 		e = ErrServerError
 	}
 

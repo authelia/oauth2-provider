@@ -152,7 +152,8 @@ func resolveBearerClient(ctx context.Context, config any, store ClientGetter, re
 //
 // Errors from the underlying strategies are returned unwrapped, as the response writers depend on their codes.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9449 and https://www.rfc-editor.org/rfc/rfc8705
+// See: https://www.rfc-editor.org/rfc/rfc9449
+// See: https://www.rfc-editor.org/rfc/rfc8705
 func validateBearerProofOfPossession(ctx context.Context, config BearerAuthorizationConfig, r *http.Request, requester Requester, client Client, token string, endpoints []string, required bool) (err error) {
 	// A nil session, and one whose type cannot record a binding, both leave the thumbprint empty below rather than
 	// returning early, which would bypass enforcement.

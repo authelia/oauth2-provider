@@ -178,43 +178,27 @@ func TestDPoPIsEnforcedWhenAnAccessTokenAuthenticatesIntrospection(t *testing.T)
 		assert.Equal(t, true, body["active"])
 	})
 
-	t.Run("ShouldRejectABoundCredentialPresentedAsABearerToken", func(t *testing.T) {
-		_, err := chainIntrospectAs(t, provider, subject, "Bearer", caller, "")
+	testCases := []struct {
+		name   string
+		scheme string
+		proof  string
+		err    string
+	}{
+		{"ShouldRejectABoundCredentialPresentedAsABearerToken", "Bearer", "", "The access token provided is expired, revoked, malformed, or invalid for other reasons. The DPoP-bound access token was not presented using the DPoP authentication scheme. The access token must be presented via the DPoP scheme and match the introspected token (dpop scheme used: false, token matches: true)."},
+		{"ShouldRejectTheDPoPSchemeWithoutAProof", "DPoP", "", "The DPoP proof is missing or invalid. The request to the protected resource requires a DPoP proof but none was provided."},
+		{"ShouldRejectAProofFromAnotherKey", "DPoP", chainProofWithATH(t, newPARProofKey(t), "auth-2", chainIntrospectEndpoint, caller), "The DPoP proof is missing or invalid. The DPoP proof key does not match the key the access token is bound to."},
+		{"ShouldRejectAProofWhoseATHNamesAnotherToken", "DPoP", chainProofWithATH(t, key, "auth-3", chainIntrospectEndpoint, subject), "The DPoP proof is missing or invalid. The DPoP proof 'ath' claim does not match the access token."},
+		{"ShouldRejectAProofMintedForAnotherURI", "DPoP", chainProofWithATH(t, key, "auth-4", testTokenEndpoint, caller), "The DPoP proof is missing or invalid. The DPoP proof 'htu' claim 'https://as.example.com/token' does not match the request URI 'https://as.example.com/introspect'."},
+	}
 
-		require.Error(t, err)
-		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The access token provided is expired, revoked, malformed, or invalid for other reasons. The DPoP-bound access token was not presented using the DPoP authentication scheme. The access token must be presented via the DPoP scheme and match the introspected token (dpop scheme used: false, token matches: true).")
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := chainIntrospectAs(t, provider, subject, tc.scheme, caller, tc.proof)
 
-	t.Run("ShouldRejectTheDPoPSchemeWithoutAProof", func(t *testing.T) {
-		_, err := chainIntrospectAs(t, provider, subject, "DPoP", caller, "")
-
-		require.Error(t, err)
-		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The request to the protected resource requires a DPoP proof but none was provided.")
-	})
-
-	t.Run("ShouldRejectAProofFromAnotherKey", func(t *testing.T) {
-		_, err := chainIntrospectAs(t, provider, subject, "DPoP", caller,
-			chainProofWithATH(t, newPARProofKey(t), "auth-2", chainIntrospectEndpoint, caller))
-
-		require.Error(t, err)
-		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof key does not match the key the access token is bound to.")
-	})
-
-	t.Run("ShouldRejectAProofWhoseATHNamesAnotherToken", func(t *testing.T) {
-		_, err := chainIntrospectAs(t, provider, subject, "DPoP", caller,
-			chainProofWithATH(t, key, "auth-3", chainIntrospectEndpoint, subject))
-
-		require.Error(t, err)
-		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof 'ath' claim does not match the access token.")
-	})
-
-	t.Run("ShouldRejectAProofMintedForAnotherURI", func(t *testing.T) {
-		_, err := chainIntrospectAs(t, provider, subject, "DPoP", caller,
-			chainProofWithATH(t, key, "auth-4", testTokenEndpoint, caller))
-
-		require.Error(t, err)
-		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof 'htu' claim 'https://as.example.com/token' does not match the request URI 'https://as.example.com/introspect'.")
-	})
+			require.Error(t, err)
+			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.err)
+		})
+	}
 
 	t.Run("ShouldStillAcceptAnUnboundBearerCredential", func(t *testing.T) {
 		unbound, _ := chainAccessToken(t, provider, nil, "auth-unbound")
@@ -260,19 +244,23 @@ func TestMTLSIsEnforcedWhenAnAccessTokenAuthenticatesIntrospection(t *testing.T)
 		assert.Equal(t, true, body["active"])
 	})
 
-	t.Run("ShouldRejectWhenNoCertificateIsPresented", func(t *testing.T) {
-		_, err := chainIntrospectAsWithCert(t, provider, subject, "Bearer", caller, "", nil)
+	testCases := []struct {
+		name        string
+		certificate *x509.Certificate
+		err         string
+	}{
+		{"ShouldRejectWhenNoCertificateIsPresented", nil, "The access token provided is expired, revoked, malformed, or invalid for other reasons. The access token is bound to a client certificate but the request was not made over a mutually authenticated TLS connection."},
+		{"ShouldRejectADifferentCertificate", other, "The access token provided is expired, revoked, malformed, or invalid for other reasons. The client certificate does not match the certificate the access token is bound to."},
+	}
 
-		require.Error(t, err)
-		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The access token provided is expired, revoked, malformed, or invalid for other reasons. The access token is bound to a client certificate but the request was not made over a mutually authenticated TLS connection.")
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := chainIntrospectAsWithCert(t, provider, subject, "Bearer", caller, "", tc.certificate)
 
-	t.Run("ShouldRejectADifferentCertificate", func(t *testing.T) {
-		_, err := chainIntrospectAsWithCert(t, provider, subject, "Bearer", caller, "", other)
-
-		require.Error(t, err)
-		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The access token provided is expired, revoked, malformed, or invalid for other reasons. The client certificate does not match the certificate the access token is bound to.")
-	})
+			require.Error(t, err)
+			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.err)
+		})
+	}
 
 	t.Run("ShouldReadTheConfiguredProxyHeader", func(t *testing.T) {
 		config.MTLSClientCertificateHeader = "X-Forwarded-Tls-Client-Cert"
@@ -529,12 +517,12 @@ func TestRefreshRequiresTheMTLSBindingTheGrantCarries(t *testing.T) {
 	})
 
 	t.Run("ShouldAcceptTheBoundCertificateAndStayBound", func(t *testing.T) {
-		response, err := chainTokenRequestWithCert(t, provider, chainRefreshForm(refresh), "", cert)
+		renewed, err := chainTokenRequestWithCert(t, provider, chainRefreshForm(refresh), "", cert)
 		require.NoError(t, err)
 
-		requireCertBound(t, provider, response.GetAccessToken(), cert)
+		requireCertBound(t, provider, renewed.GetAccessToken(), cert)
 
-		rotated, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
+		rotated, _ := renewed.ToMap()[consts.AccessResponseRefreshToken].(string)
 		require.NotEmpty(t, rotated)
 
 		_, err = chainTokenRequestWithCert(t, provider, chainRefreshForm(rotated), "", nil)
@@ -547,15 +535,15 @@ func TestRefreshRequiresTheMTLSBindingTheGrantCarries(t *testing.T) {
 		client.TLSClientCertificateBoundAccessTokens = true
 		defer func() { client.TLSClientCertificateBoundAccessTokens = false }()
 
-		requestURI, _ := chainPushedRequestURI(t, provider, chainPARForm())
+		dormantRequestURI, _ := chainPushedRequestURI(t, provider, chainPARForm())
 
-		code, _, err := chainAuthorizeCode(t, provider, requestURI, nil)
+		dormantCode, _, err := chainAuthorizeCode(t, provider, dormantRequestURI, nil)
 		require.NoError(t, err)
 
-		response, err := chainTokenRequestWithCert(t, provider, chainCodeExchangeForm(code), "", cert)
+		renewed, err := chainTokenRequestWithCert(t, provider, chainCodeExchangeForm(dormantCode), "", cert)
 		require.NoError(t, err)
 
-		dormant, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
+		dormant, _ := renewed.ToMap()[consts.AccessResponseRefreshToken].(string)
 		require.NotEmpty(t, dormant)
 
 		config.MTLSEnabled = false
@@ -932,13 +920,13 @@ func TestDPoPRefreshStepEnforcement(t *testing.T) {
 	})
 
 	t.Run("ShouldAcceptTheRefreshWithTheBoundKeyAndStayBound", func(t *testing.T) {
-		response, err := chainTokenRequest(t, provider, chainRefreshForm(refreshToken),
+		renewed, err := chainTokenRequest(t, provider, chainRefreshForm(refreshToken),
 			signPARProof(t, key, "chain-refresh-2", testTokenEndpoint, nil))
 		require.NoError(t, err)
 
-		assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
+		assert.Equal(t, oauth2.DPoPAccessToken, renewed.GetTokenType())
 
-		rotated, _ := response.ToMap()[consts.AccessResponseRefreshToken].(string)
+		rotated, _ := renewed.ToMap()[consts.AccessResponseRefreshToken].(string)
 		require.NotEmpty(t, rotated)
 
 		_, err = chainTokenRequest(t, provider, chainRefreshForm(rotated), "")
@@ -946,11 +934,11 @@ func TestDPoPRefreshStepEnforcement(t *testing.T) {
 		require.Error(t, err)
 		assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The request requires a DPoP proof but none was provided.")
 
-		response, err = chainTokenRequest(t, provider, chainRefreshForm(rotated),
+		renewed, err = chainTokenRequest(t, provider, chainRefreshForm(rotated),
 			signPARProof(t, key, "chain-refresh-3", testTokenEndpoint, nil))
 		require.NoError(t, err)
 
-		assert.Equal(t, oauth2.DPoPAccessToken, response.GetTokenType())
+		assert.Equal(t, oauth2.DPoPAccessToken, renewed.GetTokenType())
 	})
 }
 

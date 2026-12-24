@@ -73,16 +73,30 @@ func TestNonceTampered(t *testing.T) {
 
 	require.NoError(t, err)
 
-	for _, i := range []int{0, 1, len(raw) - 1} {
+	flip := func(i int) string {
 		tampered := append([]byte(nil), raw...)
 		tampered[i] ^= 0x01
 
-		assert.ErrorIs(t, strategy.ValidateCredentialNonce(t.Context(), base64.RawURLEncoding.EncodeToString(tampered)), oauth2.ErrInvalidNonce)
+		return base64.RawURLEncoding.EncodeToString(tampered)
 	}
 
-	assert.ErrorIs(t, strategy.ValidateCredentialNonce(t.Context(), ""), oauth2.ErrInvalidNonce)
-	assert.ErrorIs(t, strategy.ValidateCredentialNonce(t.Context(), "!"), oauth2.ErrInvalidNonce)
-	assert.ErrorIs(t, strategy.ValidateCredentialNonce(t.Context(), nonce[:len(nonce)-1]), oauth2.ErrInvalidNonce)
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{"ShouldRejectAModifiedFirstByte", flip(0)},
+		{"ShouldRejectAModifiedSecondByte", flip(1)},
+		{"ShouldRejectAModifiedLastByte", flip(len(raw) - 1)},
+		{"ShouldRejectAnEmptyValue", ""},
+		{"ShouldRejectAnUndecodableValue", "!"},
+		{"ShouldRejectATruncatedValue", nonce[:len(nonce)-1]},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.ErrorIs(t, strategy.ValidateCredentialNonce(t.Context(), tc.have), oauth2.ErrInvalidNonce)
+		})
+	}
 }
 
 func TestNonceRotatedSecret(t *testing.T) {

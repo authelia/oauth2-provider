@@ -290,9 +290,7 @@ func TestOperatorApplyErrorHasNoValue(t *testing.T) {
 			assert.NotContains(t, err.Error(), secret)
 			assert.NotContains(t, err.Error(), "§")
 
-			var concealed *concealedError
-
-			if errors.As(err, &concealed) {
+			if concealed, ok := errors.AsType[*concealedError](err); ok {
 				assert.Error(t, errors.Unwrap(concealed))
 			}
 
@@ -480,7 +478,7 @@ func TestOperatorMerge(t *testing.T) {
 func TestCheckCombinationPairs(t *testing.T) {
 	names := []string{operatorValue, operatorAdd, operatorDefault, operatorOneOf, operatorSubsetOf, operatorSupersetOf, operatorEssential}
 
-	// The "MAY be combined with" list of each operator, Sections 6.1.3.1.1 to 6.1.3.1.7.
+	// Sections 6.1.3.1.1 to 6.1.3.1.7.
 	lists := map[string][]string{
 		operatorValue:      {operatorAdd, operatorDefault, operatorOneOf, operatorSubsetOf, operatorSupersetOf, operatorEssential},
 		operatorAdd:        {operatorValue, operatorDefault, operatorSubsetOf, operatorSupersetOf, operatorEssential},

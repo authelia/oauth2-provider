@@ -594,13 +594,29 @@ func TestStatelessJWTValidatorIssuerAndExpiry(t *testing.T) {
 func TestStatelessJWTValidatorRejectsAnEpochExpiry(t *testing.T) {
 	validator := &StatelessJWTValidator{Config: &oauth2.Config{}}
 
-	for _, exp := range []any{json.Number("0"), json.Number("0.4"), float64(0.4), json.Number("-1")} {
-		err := validator.validateIssuerAndExpiry(t.Context(), &jwt.Token{Claims: jwt.MapClaims{consts.ClaimExpirationTime: exp}})
-
-		require.ErrorIs(t, err, oauth2.ErrRequestUnauthorized, "exp %v", exp)
+	testCases := []struct {
+		name     string
+		exp      any
+		expected error
+	}{
+		{"ShouldRejectZero", json.Number("0"), oauth2.ErrRequestUnauthorized},
+		{"ShouldRejectAFractionOfASecond", json.Number("0.4"), oauth2.ErrRequestUnauthorized},
+		{"ShouldRejectAFloatFractionOfASecond", float64(0.4), oauth2.ErrRequestUnauthorized},
+		{"ShouldRejectANegativeValue", json.Number("-1"), oauth2.ErrRequestUnauthorized},
+		{"ShouldAcceptAFutureValue", json.Number(strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)), nil},
 	}
 
-	require.NoError(t, validator.validateIssuerAndExpiry(t.Context(), &jwt.Token{Claims: jwt.MapClaims{consts.ClaimExpirationTime: json.Number(strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))}}))
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validator.validateIssuerAndExpiry(t.Context(), &jwt.Token{Claims: jwt.MapClaims{consts.ClaimExpirationTime: tc.exp}})
+
+			if tc.expected == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tc.expected)
+			}
+		})
+	}
 }
 
 func TestStatelessJWTValidatorTokenFormat(t *testing.T) {

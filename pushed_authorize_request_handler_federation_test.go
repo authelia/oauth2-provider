@@ -156,7 +156,6 @@ func TestAutomaticRegistrationPushWithoutClientAuthentication(t *testing.T) {
 		err     error
 		debug   string
 	}{
-		// 1. Only a client of automatic registration.
 		{name: "ShouldRefuseAClientOfExplicitRegistration", setup: become("Explicit"), err: ErrInvalidClient},
 		{name: "ShouldRefuseARegisteredClient", setup: become("OrdinaryWithAURL"), err: ErrInvalidClient},
 		{name: "ShouldRefuseAClientOfAClientIDMetadataDocument", setup: become("ClientIDMetadataDocument"), err: ErrInvalidClient},
@@ -165,7 +164,7 @@ func TestAutomaticRegistrationPushWithoutClientAuthentication(t *testing.T) {
 			env.config.OpenIDFederationClientRegistrationTypes = []string{OpenIDFederationRegistrationTypeExplicit}
 		}, err: ErrInvalidClient},
 
-		// 2. A Request Object which a key of the client signed and which meets Section 12.1.1.1.
+		// Section 12.1.1.1.
 		{name: "ShouldRefuseWithoutARequestObject", form: func(*testing.T, *federationTestEnv) url.Values {
 			return url.Values{"client_id": {federationTestEntity}, "scope": {"openid"}, "response_type": {"code"}, "redirect_uri": {federationTestCallback}, "state": {federationTestState}}
 		}, err: ErrInvalidClient},
@@ -194,7 +193,6 @@ func TestAutomaticRegistrationPushWithoutClientAuthentication(t *testing.T) {
 		{name: "ShouldRefuseWithoutAnExpiration", form: object(map[string]any{"exp": nil}), err: ErrInvalidRequestObject, debug: "'exp'"},
 		{name: "ShouldRefuseALateExpiration", form: object(map[string]any{"exp": time.Now().Add(24*time.Hour + time.Minute).Unix()}), err: ErrInvalidRequestObject, debug: "'exp'"},
 
-		// 3. The 'client_id' of the request is the one of the Request Object.
 		{name: "ShouldRefuseAnotherClientID", form: object(map[string]any{"client_id": "https://other.example"}), err: ErrInvalidRequestObject, debug: "'client_id'"},
 		{name: "ShouldRefuseWithoutAClientID", form: object(map[string]any{"client_id": nil}), err: ErrInvalidRequestObject, debug: "'client_id'"},
 		{name: "ShouldRefuseWithoutAClientIDOutside", form: func(t *testing.T, env *federationTestEnv) url.Values {
@@ -209,7 +207,6 @@ func TestAutomaticRegistrationPushWithoutClientAuthentication(t *testing.T) {
 			return url.Values{"client_id": {federationTestEntity}}
 		}, query: []string{"request"}, err: ErrInvalidClient},
 
-		// 5. Every parameter is of the Request Object.
 		{name: "ShouldRefuseAScopeOutside", form: outer("scope", "openid"), err: ErrInvalidRequest, debug: "'scope'"},
 		{name: "ShouldRefuseTheResponseTypeOutside", form: outer("response_type", "code"), err: ErrInvalidRequest, debug: "'response_type'"},
 		{name: "ShouldRefuseARedirectURIOutside", form: outer("redirect_uri", federationTestCallback), err: ErrInvalidRequest, debug: "'redirect_uri'"},
@@ -218,11 +215,9 @@ func TestAutomaticRegistrationPushWithoutClientAuthentication(t *testing.T) {
 		{name: "ShouldRefuseTheRecordOutside", form: outer(federationTestParameter, "proved"), err: ErrInvalidRequest, debug: "'" + federationTestParameter + "'"},
 		{name: "ShouldRefuseAParameterOfTheQuery", request: func(r *http.Request) { r.URL.RawQuery = "scope=openid" }, err: ErrInvalidRequest, debug: "'scope'"},
 
-		// 6. No redirect URI which is not registered.
 		{name: "ShouldRefuseARedirectURIWhichIsNotRegistered", form: object(map[string]any{"redirect_uri": federationTestHostile}), err: ErrInvalidRequest, debug: "'redirect_uris'"},
 		{name: "ShouldRefuseWithoutARedirectURI", form: object(map[string]any{"redirect_uri": nil}), err: ErrInvalidRequest},
 
-		// 7. A client held to a FAPI profile authenticates.
 		{name: "ShouldRefuseWithTheFAPI2Profile", setup: func(_ *testing.T, env *federationTestEnv) { env.config.FAPI2SecurityProfile = true }, err: ErrInvalidClient},
 		{name: "ShouldRefuseAClientOfTheFAPI2Profile", setup: func(_ *testing.T, env *federationTestEnv) { env.client.FAPI2SecurityProfile = true }, err: ErrInvalidClient},
 		{name: "ShouldRefuseWithTheFAPI1BaselineProfile", setup: func(_ *testing.T, env *federationTestEnv) {
@@ -238,13 +233,11 @@ func TestAutomaticRegistrationPushWithoutClientAuthentication(t *testing.T) {
 			env.client.FAPI1SecurityProfile = FAPI1SecurityProfileAdvanced
 		}, err: ErrInvalidClient},
 
-		// 9. The trust codes are named.
 		{name: "ShouldNameATrustChainWhichIsNotValid", setup: trust(ErrInvalidTrustChain), err: ErrInvalidTrustChain},
 		{name: "ShouldNameATrustAnchorWhichIsNotValid", setup: trust(ErrInvalidTrustAnchor), err: ErrInvalidTrustAnchor},
 		{name: "ShouldNameMetadataWhichIsNotValid", setup: trust(ErrInvalidMetadata), err: ErrInvalidMetadata},
 		{name: "ShouldRefuseAClientWhichHasToRegisterAgain", setup: trust(ErrInvalidClient), err: ErrInvalidClient},
 
-		// Credentials which fail.
 		{name: "ShouldRefuseAnAssertionWhichFails", form: func(t *testing.T, env *federationTestEnv) url.Values {
 			form := env.form(t, nil)
 			form.Set("client_assertion_type", consts.ClientAssertionTypeJWTBearer)
@@ -478,7 +471,6 @@ func TestAutomaticRegistrationPushWithoutClientAuthenticationDPoP(t *testing.T) 
 	}
 }
 
-// newFederationTestPushEnv has the client authentication of the provider and not the one of the environment.
 func newFederationTestPushEnv(t *testing.T, store Storage) (env *federationTestEnv) {
 	t.Helper()
 

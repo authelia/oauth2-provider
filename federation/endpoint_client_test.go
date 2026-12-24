@@ -30,20 +30,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const (
-	testEndpointID     = "https://endpoint.example"
-	testEndpointHost   = "endpoint.example"
-	testEndpointURL    = "https://endpoint.example/federation"
-	testClientID       = "https://client.example"
-	testOtherHost      = "other.example"
-	testAssertionType  = "urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer"
-	testMarkTypeQuery  = "https%3A%2F%2Fta.example%2Fmarks%2Fa+b%26c%3Dd"
-	testMarkTypeValue  = "https://ta.example/marks/a b&c=d"
-	testStatusHost     = "status.tmi.example"
-	testStatusEndpoint = "https://status.tmi.example/status?tenant=a"
-	testRemoteText     = "REMOTE-TEXT"
-)
-
 func TestEndpointClientRequests(t *testing.T) {
 	yes, no := true, false
 
@@ -312,9 +298,7 @@ func TestEndpointClientEndpointQuery(t *testing.T) {
 					for _, name := range tc.accepted {
 						_, err := calls[tc.call](t.Context(), e.client(signer), testEndpointURL+"?"+name+"=x")
 
-						var coded *federation.Error
-
-						if errors.As(err, &coded) {
+						if coded, ok := errors.AsType[*federation.Error](err); ok {
 							assert.NotEqual(t, federation.ErrInvalidRequest.Code, coded.Code, name)
 						}
 					}
@@ -2103,8 +2087,6 @@ func (s *testStatusIssuer) assertRequest(t *testing.T, tc testStatusAuthenticati
 	assert.Equal(t, testLeafID, issuer)
 }
 
-// testLateClient returns the client with responses whose body ends without an error, but only once the context of the
-// request ended, which the function makes happen when there is one.
 func testLateClient(client *retryablehttp.Client, end func()) (late *retryablehttp.Client) {
 	inner := *client.HTTPClient
 
@@ -2226,9 +2208,7 @@ func testStatusBody(status int, contentType, content string) (handler http.Handl
 }
 
 func testEndpointError(err error) (remote *federation.EndpointError) {
-	if !errors.As(err, &remote) {
-		return nil
-	}
+	remote, _ = errors.AsType[*federation.EndpointError](err)
 
 	return remote
 }
@@ -2359,10 +2339,4 @@ func testChangePayload(t *testing.T, compact string, claims map[string]any) (cha
 	require.NoError(t, err)
 
 	return segments[0] + "." + testEncodeSegment(string(payload)) + "." + segments[2]
-}
-
-var testEndpointNames = []string{
-	federation.MetadataFetchEndpoint, federation.MetadataListEndpoint, federation.MetadataResolveEndpoint,
-	federation.MetadataTrustMarkStatusEndpoint, federation.MetadataTrustMarkListEndpoint,
-	federation.MetadataTrustMarkEndpoint, federation.MetadataHistoricalKeysEndpoint,
 }

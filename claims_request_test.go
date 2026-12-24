@@ -173,14 +173,24 @@ func TestClaimRequestMatches(t *testing.T) {
 }
 
 func TestClaimRequestHasValues(t *testing.T) {
-	var absent *oauth2.ClaimRequest
+	testCases := []struct {
+		name     string
+		have     *oauth2.ClaimRequest
+		expected bool
+	}{
+		{"ShouldNotHaveValuesWhenNil", nil, false},
+		{"ShouldNotHaveValuesWhenOnlyEssential", &oauth2.ClaimRequest{Essential: true}, false},
+		{"ShouldNotHaveValuesWhenValuesEmpty", &oauth2.ClaimRequest{Values: []any{}}, false},
+		{"ShouldNotHaveValuesWhenValueNil", &oauth2.ClaimRequest{Essential: true, Value: nil}, false},
+		{"ShouldHaveValuesWithValue", &oauth2.ClaimRequest{Value: "a"}, true},
+		{"ShouldHaveValuesWithValues", &oauth2.ClaimRequest{Values: []any{"a"}}, true},
+	}
 
-	assert.False(t, absent.HasValues())
-	assert.False(t, (&oauth2.ClaimRequest{Essential: true}).HasValues())
-	assert.False(t, (&oauth2.ClaimRequest{Values: []any{}}).HasValues())
-	assert.False(t, (&oauth2.ClaimRequest{Essential: true, Value: nil}).HasValues())
-	assert.True(t, (&oauth2.ClaimRequest{Value: "a"}).HasValues())
-	assert.True(t, (&oauth2.ClaimRequest{Values: []any{"a"}}).HasValues())
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, tc.have.HasValues())
+		})
+	}
 }
 
 func TestClaimsRequestClone(t *testing.T) {

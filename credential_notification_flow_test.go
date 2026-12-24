@@ -6,7 +6,6 @@ package oauth2_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -349,10 +348,6 @@ func TestNotificationJWTAccessToken(t *testing.T) {
 		})
 	}
 }
-
-var errTestNotificationHook = errors.New("the notification queue is unavailable")
-
-var errTestNotificationCreate = errors.New("the notification store is unavailable")
 
 func TestNotificationWithoutIssuanceProviders(t *testing.T) {
 	for _, sc := range grantManagementAPIStores {

@@ -256,9 +256,7 @@ func (e *Entity) ServeTrustMark(rw http.ResponseWriter, r *http.Request) {
 
 	compact, valid, err := e.trustMark(r.Context(), markType, subject)
 	if err != nil {
-		var unissued *delegationError
-
-		if errors.As(err, &unissued) {
+		if unissued, ok := errors.AsType[*delegationError](err); ok {
 			e.once(r.Context(), unissued.cause)
 		}
 

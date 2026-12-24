@@ -28,8 +28,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// TestDiscoveryAgreesWithAutomaticRegistration compares whether the metadata builder advertises automatic registration
-// with whether an RP registers and authenticates with any method which is permitted for automatic registration.
 func TestDiscoveryAgreesWithAutomaticRegistration(t *testing.T) {
 	methods := [][]string{
 		nil,
@@ -72,7 +70,6 @@ func TestDiscoveryAgreesWithAutomaticRegistration(t *testing.T) {
 						case strings.Contains(err.Error(), "ClientAssertionSigningAlgValues"):
 							refused++
 						default:
-							// The document is refused for another rule, with or without a registration type.
 							e.provider.OpenIDFederationClientRegistrationTypes = nil
 
 							_, plain := e.server.NewOAuth2AuthorizationServerMetadata(t.Context())

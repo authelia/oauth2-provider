@@ -50,7 +50,6 @@ func testClientAuthenticationOfAnUnknownKey(t *testing.T, store func() oauth2.St
 		return e, first
 	}
 
-	// The client is authenticated when the code is what the request is refused for.
 	exchange := func(t *testing.T, e *authorizeTestEnv, key *testRotatedKey) (err error) {
 		t.Helper()
 
@@ -100,7 +99,6 @@ func testClientAuthenticationOfAnUnknownKey(t *testing.T, store func() oauth2.St
 		e.private, e.key = second.private, jose.JSONWebKey{Key: second.private.Public(), KeyID: "rotated", Use: "sig", Certificates: []*x509.Certificate{certificate}}
 		e.setMetadata(map[string]any{"token_endpoint_auth_method": "self_signed_tls_client_auth"})
 
-		// The method of the registration which has the key is the one which is compared.
 		require.ErrorIs(t, exchange(t, e, second), oauth2.ErrInvalidClient)
 		assert.Equal(t, "self_signed_tls_client_auth", e.record(t, testRP).Metadata.TokenEndpointAuthMethod)
 	})

@@ -135,7 +135,7 @@ func RFC8693TxnTokenTypeFactory(config oauth2.Configurator, storage any, strateg
 	}
 }
 
-// RFC8693ActorTokenValidationFactory creates the handler that enforces the RFC 8693 §4.4 'may_act' authorization
+// RFC8693ActorTokenValidationFactory creates the handler that enforces the RFC 8693 Section 4.4 'may_act' authorization
 // constraint on delegation requests. It MUST be registered LAST in the RFC 8693 chain so the token-type handlers
 // have populated session.ActorToken before this handler reads it.
 func RFC8693ActorTokenValidationFactory(_ oauth2.Configurator, _ any, _ any) any {

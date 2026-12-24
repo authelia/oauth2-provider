@@ -66,9 +66,7 @@ func (e *Entity) SubordinateStatement(ctx context.Context, subject string) (comp
 	}
 
 	if compact, err = e.issue(ctx, subordinate); err != nil {
-		var keyless *keylessError
-
-		if errors.As(err, &keyless) {
+		if keyless, ok := errors.AsType[*keylessError](err); ok {
 			return "", federation.ErrNotFound.WithDescription("The Entity issues no statement about the Entity at this time.").WithCause(keyless)
 		}
 
@@ -101,9 +99,7 @@ func (e *Entity) CheckSubordinate(ctx context.Context, subordinate *Subordinate)
 	}
 
 	if _, err = e.issue(ctx, subordinate); err != nil {
-		var keyless *keylessError
-
-		if errors.As(err, &keyless) {
+		if keyless, ok := errors.AsType[*keylessError](err); ok {
 			return federation.ErrServerError.WithCause(keyless)
 		}
 
@@ -170,9 +166,7 @@ func (e *Entity) ServeFetch(rw http.ResponseWriter, r *http.Request) {
 
 	compact, err := e.SubordinateStatement(r.Context(), subject)
 	if err != nil {
-		var keyless *keylessError
-
-		if errors.As(err, &keyless) {
+		if keyless, ok := errors.AsType[*keylessError](err); ok {
 			e.once(r.Context(), keyless)
 		}
 

@@ -79,7 +79,6 @@ func (d AuthorizationDetail) MarshalJSON() ([]byte, error) {
 // null array elements. A repeated member name at any depth is an error.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9396#section-2.2
-//
 // See: https://www.rfc-editor.org/rfc/rfc9396#section-5
 func (d *AuthorizationDetail) UnmarshalJSON(data []byte) (err error) {
 	var raw map[string]json.RawMessage

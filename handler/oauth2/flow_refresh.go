@@ -37,9 +37,11 @@ type RefreshTokenGrantHandler struct {
 	}
 }
 
-// HandleTokenEndpointRequest implements https://datatracker.ietf.org/doc/html/rfc6749#section-6
+// HandleTokenEndpointRequest implements RFC 6749 Section 6.
 //
 // TODO: Refactor time permitting.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc6749#section-6
 //
 //nolint:gocyclo
 func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Context, request oauth2.AccessRequester) (err error) {
@@ -113,23 +115,16 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		request.SetClaims(requester.GetClaims())
 	}
 
-	/*
-			There are two key points in the following spec section this addresses:
-				1. If omitted the scope param should be treated as the same as the scope originally granted by the resource owner.
-				2. The REQUESTED scope MUST NOT include any scope not originally granted.
-
-			scope
-					OPTIONAL.  The scope of the access request as described by Section 3.3.  The requested scope MUST NOT
-		  			include any scope not originally granted by the resource owner, and if omitted is treated as equal to
-		   			the scope originally granted by the resource owner.
-
-			See https://datatracker.ietf.org/doc/html/rfc6749#section-6
-	*/
+	// There are two key points in RFC 6749 Section 6 this addresses:
+	//  1. If omitted the scope param should be treated as the same as the scope originally granted by the resource owner.
+	//  2. The REQUESTED scope MUST NOT include any scope not originally granted.
+	//
+	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-6
 
 	scopes := orequest.GetGrantedScopes()
 	oscopes := false
 
-	// Addresses point 1 of the text in RFC6749 Section 6.
+	// Addresses point 1 of the text in RFC 6749 Section 6.
 	if len(request.GetRequestedScopes()) == 0 {
 		request.SetRequestedScopes(scopes)
 
@@ -154,12 +149,12 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 	for _, scope := range request.GetRequestedScopes() {
 		if !oscopes && !scopes.Has(scope) {
 			if client, ok := client.(oauth2.RefreshFlowScopeClient); ok && client.GetRefreshFlowIgnoreOriginalGrantedScopes(ctx) {
-				// Skips addressing point 2 of the text in RFC6749 Section 6 and instead just prevents the scope
+				// Skips addressing point 2 of the text in RFC 6749 Section 6 and instead just prevents the scope
 				// requested from being granted.
 				continue
 			}
 
-			// Addresses point 2 of the text in RFC6749 Section 6.
+			// Addresses point 2 of the text in RFC 6749 Section 6.
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The requested scope '%s' was not originally granted by the resource owner.", scope))
 		}
 
@@ -265,7 +260,9 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 	return nil
 }
 
-// PopulateTokenEndpointResponse implements https://datatracker.ietf.org/doc/html/rfc6749#section-6
+// PopulateTokenEndpointResponse implements RFC 6749 Section 6.
+//
+// See: https://datatracker.ietf.org/doc/html/rfc6749#section-6
 //
 //nolint:gocyclo
 func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {

@@ -312,10 +312,22 @@ func TestVerifyPreservesNumbers(t *testing.T) {
 }
 
 func TestVerifyMalformedInput(t *testing.T) {
-	for _, have := range []string{"", "a.b.c", "a.b.c~x", strings.Repeat("~", 10)} {
-		actual, err := Verify(t.Context(), have, nil)
+	testCases := []struct {
+		name string
+		have string
+	}{
+		{"ShouldRejectEmpty", ""},
+		{"ShouldRejectAJWTWithoutATilde", "a.b.c"},
+		{"ShouldRejectAnUnterminatedDisclosure", "a.b.c~x"},
+		{"ShouldRejectOnlyTildes", strings.Repeat("~", 10)},
+	}
 
-		assert.Error(t, err)
-		assert.Nil(t, actual)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, err := Verify(t.Context(), tc.have, nil)
+
+			assert.Error(t, err)
+			assert.Nil(t, actual)
+		})
 	}
 }

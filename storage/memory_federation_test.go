@@ -5,14 +5,7 @@
 package storage
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/sha1"
-	"crypto/sha256"
-	"crypto/x509"
 	"fmt"
-	"math/big"
 	"sync"
 	"testing"
 	"time"
@@ -125,7 +118,6 @@ func TestMemoryStoreOpenIDFederationRegistration(t *testing.T) {
 				refuse(0)
 				refuse(first.Version + 1)
 
-				// A registration which is made again does not have the version of the one which was removed.
 				require.NoError(t, store.DeleteOpenIDFederationRegistration(t.Context(), id))
 				refuse(first.Version)
 				require.NoError(t, store.SetOpenIDFederationRegistration(t.Context(), testFederationRegistration(id, "example.com", time.Hour)))
@@ -201,7 +193,6 @@ func TestMemoryStoreOpenIDFederationRegistration(t *testing.T) {
 
 				assert.Equal(t, 2, testFederationCount(t, store, "example.com"))
 
-				// No write is lost.
 				for _, current := range []string{"https://rp0.example.com", "https://rp1.example.com"} {
 					stored, err := store.GetOpenIDFederationRegistration(t.Context(), current)
 					require.NoError(t, err)
@@ -212,31 +203,6 @@ func TestMemoryStoreOpenIDFederationRegistration(t *testing.T) {
 		})
 	}
 }
-
-var testFederationTime = time.Date(2026, time.December, 13, 12, 0, 0, 0, time.UTC)
-
-var testFederationKey = func() (key jose.JSONWebKey) {
-	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		panic(err)
-	}
-
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: testFederationTime, NotAfter: testFederationTime.Add(time.Hour)}
-
-	der, err := x509.CreateCertificate(rand.Reader, template, template, private.Public(), private)
-	if err != nil {
-		panic(err)
-	}
-
-	certificate, err := x509.ParseCertificate(der)
-	if err != nil {
-		panic(err)
-	}
-
-	thumbprint, sum := sha1.Sum(der), sha256.Sum256(der)
-
-	return jose.JSONWebKey{Key: private.Public(), KeyID: "rp", Algorithm: "ES256", Use: "sig", Certificates: []*x509.Certificate{certificate}, CertificateThumbprintSHA1: thumbprint[:], CertificateThumbprintSHA256: sum[:]}
-}()
 
 func testFederationRegistration(id, domain string, lifespan time.Duration) (registration *oauth2.OpenIDFederationRegistration) {
 	return &oauth2.OpenIDFederationRegistration{

@@ -642,11 +642,11 @@ func TestApplyFAPI2SecurityProfile(t *testing.T) {
 		{"ShouldReplaceIntrospectionClientMethodsNonePermitted", []string{consts.ClientAuthMethodClientSecretBasic, consts.AuthSchemeBearer}, append(slices.Clone(oauth2.FAPI2SecurityProfileClientAuthMethods), consts.AuthSchemeBearer)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			config := &oauth2.Config{IntrospectionEndpointAuthMethods: tc.methods}
+			custom := &oauth2.Config{IntrospectionEndpointAuthMethods: tc.methods}
 
-			ApplyFAPI2SecurityProfile(config)
+			ApplyFAPI2SecurityProfile(custom)
 
-			assert.Equal(t, tc.expected, config.IntrospectionEndpointAuthMethods)
+			assert.Equal(t, tc.expected, custom.IntrospectionEndpointAuthMethods)
 		})
 	}
 }

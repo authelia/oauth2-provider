@@ -34,7 +34,6 @@ import (
 // See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
 // See: https://www.rfc-editor.org/rfc/rfc8725#section-3.2
-//
 // See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
 func ApplyFAPICIBAProfile(config *oauth2.Config) {
 	modes := slices.DeleteFunc(slices.Clone(config.CIBATokenDeliveryModes), func(mode string) bool {

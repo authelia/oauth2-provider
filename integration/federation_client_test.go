@@ -39,20 +39,9 @@ import (
 	"authelia.com/provider/oauth2/handler/oidfed"
 )
 
-const (
-	// The names of the HTTP clients of the Relying Party in what federationEnv.fetched returns, beside that of its Chains.
-	federationFetcherClient      = "client"
-	federationFetcherApplication = "application"
-
-	// The lifetime of the statements of a federation whose time is moved. It is within the clock skew which the provider
-	// permits, as the Relying Party signs its requests with the time of the federation.
-	federationShortLifetime = 30 * time.Second
-)
-
 func TestFederationClientAutomaticRegistration(t *testing.T) {
 	discovered := federationDiscovery(federationFetcherStatements, 1, federationRP, federationIntermediate, federationAnchor)
 
-	// The provider confirms a Trust Chain which it is given with the Entity Configuration of each Entity but the anchor.
 	confirmed := map[string]int{
 		federationFetcherStatements + " " + federationRP + federation.WellKnownPath:           1,
 		federationFetcherStatements + " " + federationIntermediate + federation.WellKnownPath: 1,
@@ -101,7 +90,6 @@ func TestFederationClientAutomaticRegistration(t *testing.T) {
 				assert.Equal(t, oauth2.OpenIDFederationRegistrationTypeAutomatic, registration.RegistrationType)
 				assert.Equal(t, login.provider.TrustAnchor, registration.TrustAnchor)
 
-				// What is known on both sides is not asked for again.
 				login = party.login()
 				login.complete(tc.send(login))
 
@@ -126,9 +114,6 @@ func TestFederationClientAutomaticRegistration(t *testing.T) {
 	})
 }
 
-// TestFederationClientAutomaticRegistrationUpdate replaces the protocol key of the Relying Party. A provider which still
-// has the registration with the former one resolves the keys again for the 'kid' which it does not have, and uses a
-// 'trust_chain' which the Relying Party tells it.
 func TestFederationClientAutomaticRegistrationUpdate(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, tc := range []struct {
@@ -146,7 +131,6 @@ func TestFederationClientAutomaticRegistrationUpdate(t *testing.T) {
 
 				first := env.stored()
 
-				// The Client has the Trust Chain for 30 seconds.
 				env.advance(30 * time.Second)
 
 				party.replaceProtocolKey()
@@ -201,7 +185,6 @@ func TestFederationClientExplicitRegistration(t *testing.T) {
 				login.complete(tc.send(login))
 
 				expected := federationRequests(
-					// Each of the two, and the provider before the request once more.
 					federationDiscovery(federationFetcherParty, 2, federationOP, federationAnchor),
 					federationDiscovery(federationFetcherParty, 1, federationRP, federationIntermediate, federationAnchor),
 					map[string]int{
@@ -224,7 +207,6 @@ func TestFederationClientExplicitRegistration(t *testing.T) {
 
 				assert.Equal(t, expected, party.fetched())
 
-				// A second interaction uses the registration.
 				again := party.login()
 				assert.Equal(t, registration, again.registration)
 				again.complete(tc.send(again))
@@ -253,7 +235,6 @@ func TestFederationClientExplicitRegistrationRenewal(t *testing.T) {
 				party.metadata = federationMembers(party.metadata, map[string]any{"redirect_uris": []string{replaced}})
 				require.NoError(t, party.entity.Refresh(t.Context()))
 
-				// Without Replaces the registration stays as it is.
 				registration, err := party.client.Register(t.Context(), former.provider, party.request(nil))
 				require.NoError(t, err)
 				assert.Equal(t, former.registration, registration)
@@ -262,7 +243,6 @@ func TestFederationClientExplicitRegistrationRenewal(t *testing.T) {
 				assert.NotEqual(t, former.registration.Response, registration.Response)
 				assert.Equal(t, []any{replaced}, registration.Metadata["redirect_uris"])
 
-				// Another caller which renews the same registration gets the new one.
 				same, err := party.client.Register(t.Context(), former.provider, party.request(former.registration))
 				require.NoError(t, err)
 				assert.Equal(t, registration, same)
@@ -275,7 +255,6 @@ func TestFederationClientExplicitRegistrationRenewal(t *testing.T) {
 					assertFederationRefusal(t, former.token(form), http.StatusUnauthorized, "invalid_client")
 				}
 
-				// The login which was in progress goes on with the new registration.
 				former.registration = registration
 
 				tokens := former.token(form)
@@ -294,7 +273,6 @@ func TestFederationClientExplicitRegistrationRenewal(t *testing.T) {
 	})
 }
 
-// TestFederationClientRegistrationLost follows the fifth step of the documentation of federationclient.
 func TestFederationClientRegistrationLost(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, tc := range []struct {
@@ -322,10 +300,8 @@ func TestFederationClientRegistrationLost(t *testing.T) {
 				assertFederationRefusal(t, login.token(login.exchange()), tc.status, "invalid_client")
 				assertFederationRefusal(t, lost.pushed(lost.parameters()), tc.status, "invalid_client")
 
-				// The End-User sees this one, and the Relying Party does not.
 				assertFederationRefusal(t, lost.get(lost.parameters()), http.StatusBadRequest, "invalid_client")
 
-				// Each of the two which were refused asks for another one.
 				registration := party.register(login.provider, login.registration)
 
 				same, err := party.client.Register(t.Context(), lost.provider, party.request(lost.registration))
@@ -345,7 +321,6 @@ func TestFederationClientRegistrationLost(t *testing.T) {
 	})
 }
 
-// TestFederationClientRegistrationResponseLost has a renewal which the provider made, and its response does not arrive.
 func TestFederationClientRegistrationResponseLost(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env, party := newFederationApplication(t, store(), withFederationTypes("explicit"), withFederationClientSecret)
@@ -376,7 +351,6 @@ func TestFederationClientRegistrationResponseLost(t *testing.T) {
 
 		env.federation.Handle(federationHostOP, env.provider.Config.Handler)
 
-		// The provider has another secret than the Relying Party.
 		former := party.login()
 		assert.Equal(t, login.registration, former.registration)
 		assertFederationRefusal(t, login.token(login.exchange()), http.StatusUnauthorized, "invalid_client")
@@ -415,7 +389,6 @@ func TestFederationClientRegistrationExpired(t *testing.T) {
 
 				env.advance(time.Second)
 
-				// Both sides ended the registration at the same time.
 				assert.Equal(t, env.federation.Now().Unix(), registration.ExpiresAt.Unix())
 
 				_, err = party.client.Registration(t.Context(), login.provider)
@@ -450,8 +423,6 @@ func TestFederationClientRegistrationExpired(t *testing.T) {
 	})
 }
 
-// TestFederationClientProviderKey replaces the Federation Entity Key of the provider while the Relying Party has the
-// provider and a registration with the former one.
 func TestFederationClientProviderKey(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		t.Run("ShouldRegisterWithTheNewKey", func(t *testing.T) {
@@ -466,7 +437,6 @@ func TestFederationClientProviderKey(t *testing.T) {
 			env.op.RotateKey()
 			require.NoError(t, env.entity.Refresh(t.Context()))
 
-			// The registration is as good as it was.
 			login = party.login()
 			login.complete(login.get(login.parameters()))
 
@@ -474,7 +444,6 @@ func TestFederationClientProviderKey(t *testing.T) {
 			assert.NotEqual(t, federationHeaderOf(t, login.registration.Response)["kid"], federationHeaderOf(t, registration.Response)["kid"])
 			assert.Equal(t, federationHeaderOf(t, party.published(federationOP))["kid"], federationHeaderOf(t, registration.Response)["kid"])
 
-			// The provider which is kept has the former key, and the registration is found nevertheless.
 			login = party.login()
 			assert.Equal(t, registration, login.registration)
 			assert.NotEqual(t, registration.TrustChain, login.provider.TrustChain)
@@ -497,8 +466,6 @@ func TestFederationClientProviderKey(t *testing.T) {
 	})
 }
 
-// TestFederationClientIntermediate has the provider and the Relying Party below one Intermediate Entity. The policies
-// change the metadata of both.
 func TestFederationClientIntermediate(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, types := range []string{"automatic", "explicit"} {
@@ -539,7 +506,6 @@ func TestFederationClientIntermediate(t *testing.T) {
 
 				login.complete(login.get(login.object(true, true)))
 
-				// The key which signs the Request Object is chosen among what the superiors left.
 				assert.Contains(t, party.keys, federationclient.ProtocolKeyRequest{Provider: federationOP, Purpose: federationclient.ProtocolKeyPurposeRequestObject, Algorithms: []string{"ES256"}})
 
 				registration := env.stored()
@@ -558,8 +524,6 @@ func TestFederationClientIntermediate(t *testing.T) {
 	})
 }
 
-// TestFederationClientTrustAnchors has a provider below two Trust Anchors and a Relying Party which trusts both and is
-// below one of them.
 func TestFederationClientTrustAnchors(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, types := range []string{"automatic", "explicit"} {
@@ -575,7 +539,6 @@ func TestFederationClientTrustAnchors(t *testing.T) {
 
 					party.trust(federationAnchor, federationOtherAnchor)
 
-					// The Relying Party finds out which of the Trust Anchors it has in common it is below itself.
 					candidates, err := party.client.CommonTrustAnchors(t.Context(), party.provider())
 					require.NoError(t, err)
 					require.ElementsMatch(t, []string{federationAnchor, federationOtherAnchor}, candidates)
@@ -622,8 +585,6 @@ func TestFederationClientTrustAnchors(t *testing.T) {
 	})
 }
 
-// TestFederationClientSelectedTrustAnchor has an intermediate of the Relying Party and a provider which are both below
-// the same two Trust Anchors, and the application selects one of them.
 func TestFederationClientSelectedTrustAnchor(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, types := range []string{"automatic", "explicit"} {
@@ -662,7 +623,6 @@ func TestFederationClientSelectedTrustAnchor(t *testing.T) {
 	})
 }
 
-// TestFederationClientTrustAnchorHints has a provider below two Trust Anchors which trusts one and names it.
 func TestFederationClientTrustAnchorHints(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, trusted := range []string{federationAnchor, federationOtherAnchor} {
@@ -689,8 +649,6 @@ func TestFederationClientTrustAnchorHints(t *testing.T) {
 	})
 }
 
-// TestFederationClientRequiredTrustChain has a provider which discovers no Trust Chain, and ends a registration before
-// its Trust Chain expires.
 func TestFederationClientRequiredTrustChain(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		for _, types := range []string{"automatic", "explicit"} {
@@ -717,7 +675,6 @@ func TestFederationClientRequiredTrustChain(t *testing.T) {
 
 				env.advance(federationShortLifetime)
 
-				// The Relying Party notices the end by its registration, or by nothing as it sends its Trust Chain each time.
 				login = party.login()
 				login.complete(login.get(login.object(true, true)))
 
@@ -733,8 +690,6 @@ func TestFederationClientRequiredTrustChain(t *testing.T) {
 	})
 }
 
-// TestFederationClientEntity replaces the Federation Entity Key of the Relying Party in the order which entity.Config
-// describes. One Signer signs the Entity Configuration and the registration requests.
 func TestFederationClientEntity(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		env, party := newFederationApplication(t, store(), withFederationTypes("explicit"))
@@ -772,7 +727,6 @@ func TestFederationClientEntity(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, statement.JWKS.Keys, keys)
 
-			// The request is the last one which the provider received.
 			requested := party.sent[len(party.sent)-1]
 			assert.Equal(t, federationHeaderOf(t, configuration)["kid"], federationHeaderOf(t, requested)["kid"])
 			assert.Equal(t, configuration, federationHeaderOf(t, requested)["trust_chain"].([]any)[0])
@@ -810,7 +764,6 @@ func TestFederationClientRefusesUntrustedProvider(t *testing.T) {
 					party.explicit("private_key_jwt")
 				}
 
-				// What a Relying Party which trusts the Trust Anchor of the provider has.
 				trusted := party.provider()
 
 				before := party.fetched()
@@ -839,7 +792,6 @@ func TestFederationClientRefusesUntrustedProvider(t *testing.T) {
 				assert.Nil(t, env.found())
 				assert.Empty(t, party.keys)
 
-				// The superiors of the provider are asked, and the provider for nothing but its Entity Configuration.
 				assert.Equal(t, federationRequests(before, map[string]int{
 					federationFetcherParty + " " + federationOP + federation.WellKnownPath:     1,
 					federationFetcherParty + " " + federationAnchor + federation.WellKnownPath: 1,
@@ -861,7 +813,6 @@ func TestFederationClientProviderLeft(t *testing.T) {
 
 			env.anchor.RemoveSubordinate(federationOP)
 
-			// The Trust Chain is valid until it expires.
 			env.advance(federationShortLifetime - time.Second)
 
 			login = party.login()
@@ -890,7 +841,6 @@ func TestFederationClientProviderLeft(t *testing.T) {
 			env.advance(time.Second)
 			env.anchor.RemoveSubordinate(federationOP)
 
-			// A registration is never renewed at a provider which left.
 			_, err := party.client.Register(t.Context(), login.provider, party.request(login.registration))
 			require.ErrorIs(t, err, federation.ErrInvalidTrustChain)
 			require.NotErrorIs(t, err, federationclient.ErrMayBeRegistered)
@@ -900,8 +850,6 @@ func TestFederationClientProviderLeft(t *testing.T) {
 	})
 }
 
-// TestFederationClientUnknownRelyingParty has a Relying Party which the provider does not trust, and what the provider
-// answers to what the Client sends nevertheless.
 func TestFederationClientUnknownRelyingParty(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
 		t.Run("ShouldBeRefusedByTheProviderWithoutATrustChain", func(t *testing.T) {
@@ -938,8 +886,6 @@ func TestFederationClientUnknownRelyingParty(t *testing.T) {
 			assert.Nil(t, env.found())
 		})
 
-		// The provider is below two Trust Anchors and trusts one, which it does not say. The Relying Party is below the
-		// other.
 		for _, types := range []string{"automatic", "explicit"} {
 			t.Run("ShouldBeRefusedByTheProviderWhichDoesNotTrustTheAnchor "+types, func(t *testing.T) {
 				env, party := newFederationApplication(t, store(), withFederationTypes(types), withFederationOtherAnchor, func(env *federationEnv, _ *oauth2.Config, resolver *oidfed.Config) {
@@ -955,7 +901,6 @@ func TestFederationClientUnknownRelyingParty(t *testing.T) {
 
 					assertFederationRefusal(t, login.get(login.object(true, true)), http.StatusBadRequest, "invalid_client")
 
-					// The provider does not use the 'trust_chain', and the 'peer_trust_chain' alone tells it the Trust Anchor.
 					assertFederationRefusal(t, login.pushed(login.object(true, false)), http.StatusBadRequest, "invalid_trust_chain")
 					assertFederationRefusal(t, login.pushed(login.object(true, true)), http.StatusNotFound, "invalid_trust_anchor")
 					assert.Nil(t, env.found())
@@ -979,8 +924,6 @@ func TestFederationClientUnknownRelyingParty(t *testing.T) {
 	})
 }
 
-// federationApplication is a Relying Party which is built as the documentation of federationclient and
-// federation/entity tells an application to build one. It knows of the provider what Client.Provider returns.
 type federationApplication struct {
 	t   *testing.T
 	env *federationEnv
@@ -995,10 +938,8 @@ type federationApplication struct {
 	callback  string
 	options   []federationclient.ProviderOption
 
-	// Whether it registers explicitly.
 	registers bool
 
-	// Whether the provider has an error for its log.
 	refusals bool
 
 	errs     *federationErrors
@@ -1008,13 +949,10 @@ type federationApplication struct {
 	sequence int
 }
 
-// withFederationClockSkew permits the time of the federation, which the Relying Party signs with, to be moved by up to
-// a minute from that of the provider.
 func withFederationClockSkew(_ *federationEnv, config *oauth2.Config, _ *oidfed.Config) {
 	config.JWTClockSkew = time.Minute
 }
 
-// newFederationApplication returns the Relying Party of a new environment, with Automatic Registration.
 func newFederationApplication(t *testing.T, store federationStore, options ...federationOption) (env *federationEnv, party *federationApplication) {
 	t.Helper()
 
@@ -1060,8 +998,6 @@ func newFederationApplication(t *testing.T, store federationStore, options ...fe
 	return env, party
 }
 
-// publish makes the Entity which publishes the Entity Configuration of the Relying Party. Its Signer is that of the
-// Client.
 func (a *federationApplication) publish() {
 	a.t.Helper()
 
@@ -1085,7 +1021,6 @@ func (a *federationApplication) publish() {
 	a.env.federation.Handle(strings.TrimPrefix(a.env.rp.ID(), "https://"), router)
 }
 
-// trust makes the Client, which trusts the Trust Anchors.
 func (a *federationApplication) trust(anchors ...string) {
 	a.t.Helper()
 
@@ -1128,7 +1063,6 @@ func (a *federationApplication) trust(anchors ...string) {
 	require.NoError(a.t, err)
 }
 
-// join makes the Relying Party another Entity, which has the superiors.
 func (a *federationApplication) join(superiors ...string) {
 	a.t.Helper()
 
@@ -1138,7 +1072,6 @@ func (a *federationApplication) join(superiors ...string) {
 	a.publish()
 }
 
-// explicit makes the Relying Party register explicitly, with the 'token_endpoint_auth_method'.
 func (a *federationApplication) explicit(method string) {
 	a.t.Helper()
 
@@ -1186,7 +1119,6 @@ func (a *federationApplication) request(replaces *federationclient.Registration)
 	return federationclient.RegistrationRequest{Metadata: a.metadata, AuthorityHints: a.superiors, Replaces: replaces, PeerTrustChain: true}
 }
 
-// register registers the Relying Party, and checks the Trust Chains of the request which it sent.
 func (a *federationApplication) register(provider *federationclient.Provider, replaces *federationclient.Registration) (registration *federationclient.Registration) {
 	a.t.Helper()
 
@@ -1212,13 +1144,11 @@ func (a *federationApplication) register(provider *federationclient.Provider, re
 	require.Greater(a.t, len(chain), 1)
 	assert.Equal(a.t, configuration, chain[0])
 
-	// The Client resolves the provider again before the request.
 	assert.Equal(a.t, registration.TrustChain, federationChainOf(a.t, request, "peer_trust_chain"))
 
 	return registration
 }
 
-// login begins an interaction with the provider, with the first two steps of the documentation.
 func (a *federationApplication) login() (login *federationLogin) {
 	a.t.Helper()
 
@@ -1239,7 +1169,6 @@ func (a *federationApplication) login() (login *federationLogin) {
 	return login
 }
 
-// published returns the Entity Configuration which the Entity publishes.
 func (a *federationApplication) published(id string) (configuration string) {
 	a.t.Helper()
 
@@ -1249,7 +1178,6 @@ func (a *federationApplication) published(id string) (configuration string) {
 	return configuration
 }
 
-// fetched returns the requests of both sides, those of the application without their query components.
 func (a *federationApplication) fetched() (requests map[string]int) {
 	a.t.Helper()
 
@@ -1266,7 +1194,6 @@ func (a *federationApplication) fetched() (requests map[string]int) {
 	return requests
 }
 
-// federationLogin is a login of one End-User at the provider, with the registration or nil.
 type federationLogin struct {
 	party        *federationApplication
 	provider     *federationclient.Provider
@@ -1302,7 +1229,6 @@ func (l *federationLogin) parameters() (form url.Values) {
 	}
 }
 
-// object returns the parameters as a Request Object, with the Trust Chains of the Relying Party and of the provider.
 func (l *federationLogin) object(chained, peer bool) (form url.Values) {
 	l.party.t.Helper()
 
@@ -1382,7 +1308,6 @@ func (l *federationLogin) post(form url.Values) (response *federationResponse) {
 	return l.send(http.MethodPost, l.endpoint("authorization_endpoint"), "", form)
 }
 
-// authenticated sends the form with the client authentication of the Relying Party.
 func (l *federationLogin) authenticated(location string, form url.Values) (response *federationResponse) {
 	l.party.t.Helper()
 
@@ -1408,7 +1333,6 @@ func (l *federationLogin) pushed(form url.Values) (response *federationResponse)
 	return l.authenticated(l.endpoint("pushed_authorization_request_endpoint"), form)
 }
 
-// push returns the parameters of the authorization request after the form was pushed.
 func (l *federationLogin) push(form url.Values) (parameters url.Values) {
 	l.party.t.Helper()
 
@@ -1418,7 +1342,6 @@ func (l *federationLogin) push(form url.Values) (parameters url.Values) {
 	return url.Values{"client_id": {l.clientID()}, "request_uri": {response.text("request_uri")}}
 }
 
-// accept takes the authorization code of the response.
 func (l *federationLogin) accept(response *federationResponse) {
 	l.party.t.Helper()
 
@@ -1452,7 +1375,6 @@ func (l *federationLogin) token(form url.Values) (response *federationResponse) 
 	return l.authenticated(l.endpoint("token_endpoint"), form)
 }
 
-// accepted returns the successful token response after its ID Token was validated.
 func (l *federationLogin) accepted(response *federationResponse) (tokens *federationResponse) {
 	t := l.party.t
 
@@ -1501,7 +1423,6 @@ func (l *federationLogin) accepted(response *federationResponse) (tokens *federa
 	return response
 }
 
-// complete goes on from the authorization response to the tokens, and refreshes them.
 func (l *federationLogin) complete(response *federationResponse) {
 	l.party.t.Helper()
 
@@ -1510,7 +1431,6 @@ func (l *federationLogin) complete(response *federationResponse) {
 	l.accepted(l.token(l.refresh(l.accepted(l.token(l.exchange())))))
 }
 
-// federationErrors keeps what an OnError receives.
 type federationErrors struct {
 	mu   sync.Mutex
 	errs []error
@@ -1530,8 +1450,6 @@ func (e *federationErrors) all() (errs []error) {
 	return slices.Clone(e.errs)
 }
 
-// federationDiscovery returns the requests of the fetcher for the Trust Chain from the first Entity to the last, as
-// often as the count.
 func federationDiscovery(fetcher string, count int, path ...string) (requests map[string]int) {
 	requests = map[string]int{}
 
@@ -1558,7 +1476,6 @@ func federationRequests(sets ...map[string]int) (requests map[string]int) {
 	return requests
 }
 
-// federationChainOf returns the Trust Chain which the header parameter of the JWT has, or nil without it.
 func federationChainOf(t *testing.T, compact, name string) (chain []string) {
 	t.Helper()
 
@@ -1577,7 +1494,6 @@ func federationChainOf(t *testing.T, compact, name string) (chain []string) {
 	return chain
 }
 
-// federationHeaderOf returns the header of the JWT.
 func federationHeaderOf(t *testing.T, compact string) (header map[string]any) {
 	t.Helper()
 

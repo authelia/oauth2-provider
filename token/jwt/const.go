@@ -249,90 +249,96 @@ const (
 	SecurityEventTypeSSFStreamUpdated = "https://schemas.openid.net/secevent/ssf/event-type/stream-updated"
 )
 
-// The initiating_entity values (CAEP 1.0 §2).
+// The initiating_entity values (CAEP 1.0 Section 2).
 const (
-	// SecurityEventInitiatingEntityAdmin means an administrative action triggered the event (CAEP 1.0 §2).
+	// SecurityEventInitiatingEntityAdmin means an administrative action triggered the event (CAEP 1.0 Section 2).
 	SecurityEventInitiatingEntityAdmin = "admin"
-	// SecurityEventInitiatingEntityUser means an end-user action triggered the event (CAEP 1.0 §2).
+	// SecurityEventInitiatingEntityUser means an end-user action triggered the event (CAEP 1.0 Section 2).
 	SecurityEventInitiatingEntityUser = "user"
-	// SecurityEventInitiatingEntityPolicy means a policy evaluation triggered the event (CAEP 1.0 §2).
+	// SecurityEventInitiatingEntityPolicy means a policy evaluation triggered the event (CAEP 1.0 Section 2).
 	SecurityEventInitiatingEntityPolicy = "policy"
-	// SecurityEventInitiatingEntitySystem means a system or platform assertion triggered the event (CAEP 1.0 §2).
+	// SecurityEventInitiatingEntitySystem means a system or platform assertion triggered the event (CAEP 1.0 Section
+	// 2).
 	SecurityEventInitiatingEntitySystem = "system"
 )
 
-// The credential_type values (CAEP 1.0 §3.3.1). The set is open to any other value the Transmitter and the Receiver
-// both support.
+// The credential_type values (CAEP 1.0 Section 3.3.1). The set is open to any other value the Transmitter and the
+// Receiver both support.
 const (
-	// CAEPCredentialTypePassword is the credential_type value for a password (CAEP 1.0 §3.3.1).
+	// CAEPCredentialTypePassword is the credential_type value for a password (CAEP 1.0 Section 3.3.1).
 	CAEPCredentialTypePassword = "password"
-	// CAEPCredentialTypePIN is the credential_type value for a PIN (CAEP 1.0 §3.3.1).
+	// CAEPCredentialTypePIN is the credential_type value for a PIN (CAEP 1.0 Section 3.3.1).
 	CAEPCredentialTypePIN = "pin"
-	// CAEPCredentialTypeX509 is the credential_type value for an X.509 certificate (CAEP 1.0 §3.3.1).
+	// CAEPCredentialTypeX509 is the credential_type value for an X.509 certificate (CAEP 1.0 Section 3.3.1).
 	CAEPCredentialTypeX509 = "x509"
 	// CAEPCredentialTypeFIDO2Platform is the credential_type value for a FIDO2 platform authenticator (CAEP 1.0
-	// §3.3.1).
+	// Section 3.3.1).
 	CAEPCredentialTypeFIDO2Platform = "fido2-platform"
-	// CAEPCredentialTypeFIDO2Roaming is the credential_type value for a FIDO2 roaming authenticator (CAEP 1.0 §3.3.1).
+	// CAEPCredentialTypeFIDO2Roaming is the credential_type value for a FIDO2 roaming authenticator (CAEP 1.0 Section
+	// 3.3.1).
 	CAEPCredentialTypeFIDO2Roaming = "fido2-roaming"
-	// CAEPCredentialTypeFIDOU2F is the credential_type value for a FIDO U2F authenticator (CAEP 1.0 §3.3.1).
+	// CAEPCredentialTypeFIDOU2F is the credential_type value for a FIDO U2F authenticator (CAEP 1.0 Section 3.3.1).
 	CAEPCredentialTypeFIDOU2F = "fido-u2f"
 	// CAEPCredentialTypeVerifiableCredential is the credential_type value for a verifiable credential (CAEP 1.0
-	// §3.3.1).
+	// Section 3.3.1).
 	CAEPCredentialTypeVerifiableCredential = "verifiable-credential" //nolint:gosec // G101: credential type name, not a credential.
-	// CAEPCredentialTypePhoneVoice is the credential_type value for a phone voice call (CAEP 1.0 §3.3.1).
+	// CAEPCredentialTypePhoneVoice is the credential_type value for a phone voice call (CAEP 1.0 Section 3.3.1).
 	CAEPCredentialTypePhoneVoice = "phone-voice"
-	// CAEPCredentialTypePhoneSMS is the credential_type value for a phone text message (CAEP 1.0 §3.3.1).
+	// CAEPCredentialTypePhoneSMS is the credential_type value for a phone text message (CAEP 1.0 Section 3.3.1).
 	CAEPCredentialTypePhoneSMS = "phone-sms"
-	// CAEPCredentialTypeApp is the credential_type value for an application (CAEP 1.0 §3.3.1).
+	// CAEPCredentialTypeApp is the credential_type value for an application (CAEP 1.0 Section 3.3.1).
 	CAEPCredentialTypeApp = "app"
 )
 
-// The change_type values (CAEP 1.0 §3.3.1).
+// The change_type values (CAEP 1.0 Section 3.3.1).
 const (
-	// CAEPChangeTypeCreate is the change_type value for a credential that was created (CAEP 1.0 §3.3.1).
+	// CAEPChangeTypeCreate is the change_type value for a credential that was created (CAEP 1.0 Section 3.3.1).
 	CAEPChangeTypeCreate = "create"
-	// CAEPChangeTypeRevoke is the change_type value for a credential that was revoked (CAEP 1.0 §3.3.1).
+	// CAEPChangeTypeRevoke is the change_type value for a credential that was revoked (CAEP 1.0 Section 3.3.1).
 	CAEPChangeTypeRevoke = "revoke"
-	// CAEPChangeTypeUpdate is the change_type value for a credential that was updated (CAEP 1.0 §3.3.1).
+	// CAEPChangeTypeUpdate is the change_type value for a credential that was updated (CAEP 1.0 Section 3.3.1).
 	CAEPChangeTypeUpdate = "update"
-	// CAEPChangeTypeDelete is the change_type value for a credential that was deleted (CAEP 1.0 §3.3.1).
+	// CAEPChangeTypeDelete is the change_type value for a credential that was deleted (CAEP 1.0 Section 3.3.1).
 	CAEPChangeTypeDelete = "delete"
 )
 
-// The change_direction values (CAEP 1.0 §3.4.1).
+// The change_direction values (CAEP 1.0 Section 3.4.1).
 const (
-	// CAEPChangeDirectionIncrease is the change_direction value for an assurance level that increased (CAEP 1.0 §3.4.1).
+	// CAEPChangeDirectionIncrease is the change_direction value for an assurance level that increased (CAEP 1.0 Section
+	// 3.4.1).
 	CAEPChangeDirectionIncrease = "increase"
-	// CAEPChangeDirectionDecrease is the change_direction value for an assurance level that decreased (CAEP 1.0 §3.4.1).
+	// CAEPChangeDirectionDecrease is the change_direction value for an assurance level that decreased (CAEP 1.0 Section
+	// 3.4.1).
 	CAEPChangeDirectionDecrease = "decrease"
 )
 
-// The device compliance status values (CAEP 1.0 §3.5.1).
+// The device compliance status values (CAEP 1.0 Section 3.5.1).
 const (
-	// CAEPDeviceComplianceCompliant is the status value for a device that is compliant (CAEP 1.0 §3.5.1).
+	// CAEPDeviceComplianceCompliant is the status value for a device that is compliant (CAEP 1.0 Section 3.5.1).
 	CAEPDeviceComplianceCompliant = "compliant"
-	// CAEPDeviceComplianceNotCompliant is the status value for a device that is not compliant (CAEP 1.0 §3.5.1).
+	// CAEPDeviceComplianceNotCompliant is the status value for a device that is not compliant (CAEP 1.0 Section 3.5.1).
 	CAEPDeviceComplianceNotCompliant = "not-compliant"
 )
 
-// The risk level values (CAEP 1.0 §3.8.1).
+// The risk level values (CAEP 1.0 Section 3.8.1).
 const (
-	// CAEPRiskLevelLow is the risk level value 'LOW' (CAEP 1.0 §3.8.1).
+	// CAEPRiskLevelLow is the risk level value 'LOW' (CAEP 1.0 Section 3.8.1).
 	CAEPRiskLevelLow = "LOW"
-	// CAEPRiskLevelMedium is the risk level value 'MEDIUM' (CAEP 1.0 §3.8.1).
+	// CAEPRiskLevelMedium is the risk level value 'MEDIUM' (CAEP 1.0 Section 3.8.1).
 	CAEPRiskLevelMedium = "MEDIUM"
-	// CAEPRiskLevelHigh is the risk level value 'HIGH' (CAEP 1.0 §3.8.1).
+	// CAEPRiskLevelHigh is the risk level value 'HIGH' (CAEP 1.0 Section 3.8.1).
 	CAEPRiskLevelHigh = "HIGH"
 )
 
-// The stream status values (SSF 1.0 §8.1.2.1).
+// The stream status values (SSF 1.0 Section 8.1.2.1).
 const (
-	// SSFStreamStatusEnabled means the Transmitter delivers events on the stream (SSF 1.0 §8.1.2.1).
+	// SSFStreamStatusEnabled means the Transmitter delivers events on the stream (SSF 1.0 Section 8.1.2.1).
 	SSFStreamStatusEnabled = "enabled"
-	// SSFStreamStatusPaused means the Transmitter withholds events on the stream and should keep them (SSF 1.0 §8.1.2.1).
+	// SSFStreamStatusPaused means the Transmitter withholds events on the stream and should keep them (SSF 1.0 Section
+	// 8.1.2.1).
 	SSFStreamStatusPaused = "paused"
-	// SSFStreamStatusDisabled means the Transmitter neither delivers nor holds events on the stream (SSF 1.0 §8.1.2.1).
+	// SSFStreamStatusDisabled means the Transmitter neither delivers nor holds events on the stream (SSF 1.0 Section
+	// 8.1.2.1).
 	SSFStreamStatusDisabled = "disabled"
 )
 
@@ -375,20 +381,20 @@ const (
 	// security event.
 	SecurityEventTypeRISCRecoveryInformationChanged = "https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed"
 	// SecurityEventTypeRISCSessionsRevoked is the event type URI of the RISC sessions revoked security event. A SET of
-	// this event type is refused (RISC 1.0 §2.11), other than by a Receiver that validates with
+	// this event type is refused (RISC 1.0 Section 2.11), other than by a Receiver that validates with
 	// ValidateSecurityEventReceiver.
 	//
 	// Deprecated: use SecurityEventTypeCAEPSessionRevoked.
 	SecurityEventTypeRISCSessionsRevoked = "https://schemas.openid.net/secevent/risc/event-type/sessions-revoked"
 )
 
-// The account-disabled reason values (RISC 1.0 §2.3).
+// The account-disabled reason values (RISC 1.0 Section 2.3).
 const (
 	// RISCAccountDisabledReasonHijacking is the reason value for an account that was disabled because it was hijacked
-	// (RISC 1.0 §2.3).
+	// (RISC 1.0 Section 2.3).
 	RISCAccountDisabledReasonHijacking = "hijacking"
 	// RISCAccountDisabledReasonBulkAccount is the reason value for an account that was disabled as a bulk account
-	// (RISC 1.0 §2.3).
+	// (RISC 1.0 Section 2.3).
 	RISCAccountDisabledReasonBulkAccount = "bulk-account"
 )
 

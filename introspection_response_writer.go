@@ -7,6 +7,7 @@ package oauth2
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,9 +44,7 @@ func (f *Fosite) WriteIntrospectionError(ctx context.Context, rw http.ResponseWr
 	}
 
 	// RFC 9701 Section 5: an inactive token is answered in the format the authenticated caller is due.
-	var inactive *inactiveIntrospectionError
-
-	if errors.As(err, &inactive) {
+	if inactive, ok := stderrors.AsType[*inactiveIntrospectionError](err); ok {
 		f.WriteIntrospectionResponse(ctx, rw, inactive.responder)
 
 		return

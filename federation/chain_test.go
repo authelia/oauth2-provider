@@ -1436,13 +1436,6 @@ func TestChainExpiryNow(t *testing.T) {
 	})
 }
 
-const (
-	testChainNow    int64 = 1767800000
-	testOtherAnchor       = "https://other.example.net"
-	testAttacker          = "https://attacker.example.com"
-	testUnderscore        = "https://credential_issuer.example.org"
-)
-
 type testEntity struct {
 	id  string
 	kid string

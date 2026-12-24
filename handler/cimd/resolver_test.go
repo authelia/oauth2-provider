@@ -37,17 +37,29 @@ func TestNewResolver(t *testing.T) {
 	client := oauth2.NewSpecialUseAddressGuardedHTTPClient()
 	store := storage.NewMemoryStore()
 
-	_, err := NewResolver(Config{HTTPClient: client, ValidatorConfig: &oauth2.Config{}})
-	assert.Error(t, err)
+	testCases := []struct {
+		name   string
+		config Config
+		err    string
+	}{
+		{"ShouldRequireAStorage", Config{HTTPClient: client, ValidatorConfig: &oauth2.Config{}}, "cimd: the storage is required"},
+		{"ShouldRequireAnHTTPClient", Config{Storage: store, ValidatorConfig: &oauth2.Config{}}, "cimd: the http client is required"},
+		{"ShouldRequireAValidatorConfig", Config{Storage: store, HTTPClient: client}, "cimd: the validator config is required when no validators are configured"},
+		{"ShouldAcceptValidatorsWithoutAValidatorConfig", Config{Storage: store, HTTPClient: client, Validators: []oauth2.ClientRegistrationValidator{}}, ""},
+		{"ShouldRefuseAMethodWhichRequiresASecret", Config{Storage: store, HTTPClient: client, ValidatorConfig: &oauth2.Config{}, TokenEndpointAuthMethods: []string{"none", "Client_Secret_Basic"}}, "cimd: the token endpoint authentication method 'Client_Secret_Basic' requires a client secret"},
+	}
 
-	_, err = NewResolver(Config{Storage: store, ValidatorConfig: &oauth2.Config{}})
-	assert.Error(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewResolver(tc.config)
 
-	_, err = NewResolver(Config{Storage: store, HTTPClient: client})
-	assert.Error(t, err)
-
-	_, err = NewResolver(Config{Storage: store, HTTPClient: client, Validators: []oauth2.ClientRegistrationValidator{}})
-	assert.NoError(t, err)
+			if tc.err == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.EqualError(t, err, tc.err)
+			}
+		})
+	}
 
 	resolver, err := NewResolver(Config{Storage: store, HTTPClient: client, ValidatorConfig: &oauth2.Config{}})
 	require.NoError(t, err)
@@ -88,9 +100,6 @@ func TestNewResolver(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, 0, resolver.config.MaxDocumentsPerDomain)
-
-	_, err = NewResolver(Config{Storage: store, HTTPClient: client, ValidatorConfig: &oauth2.Config{}, TokenEndpointAuthMethods: []string{"none", "Client_Secret_Basic"}})
-	assert.EqualError(t, err, "cimd: the token endpoint authentication method 'Client_Secret_Basic' requires a client secret")
 }
 
 func TestResolverResolvesADocument(t *testing.T) {

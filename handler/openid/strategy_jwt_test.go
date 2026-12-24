@@ -858,8 +858,8 @@ func TestJWTStrategy_GenerateIDTokenClientAuthenticationTime(t *testing.T) {
 				r.Client = client
 			}
 
-			for key, values := range tc.form {
-				requester.GetRequestForm()[key] = values
+			for parameter, values := range tc.form {
+				requester.GetRequestForm()[parameter] = values
 			}
 
 			token, err := strategy.GenerateIDToken(t.Context(), time.Hour, requester)
@@ -943,7 +943,7 @@ func TestJWTStrategy_GenerateIDTokenEssentialAuthTime(t *testing.T) {
 				EnforceClaimsParameter: tc.enforce,
 			}
 
-			strategy := newRS256IDTokenStrategy(config)
+			idTokenStrategy := newRS256IDTokenStrategy(config)
 
 			requester := tc.request()
 
@@ -972,7 +972,7 @@ func TestJWTStrategy_GenerateIDTokenEssentialAuthTime(t *testing.T) {
 				requester.(oauth2.ClaimsRequester).SetClaims(claims)
 			}
 
-			token, err := strategy.GenerateIDToken(t.Context(), time.Hour, requester)
+			token, err := idTokenStrategy.GenerateIDToken(t.Context(), time.Hour, requester)
 
 			if tc.err != "" {
 				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), tc.err)
@@ -1036,8 +1036,8 @@ func TestJWTStrategy_GenerateIDTokenMinimumACR(t *testing.T) {
 			requester.Client = &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "foo"}, DefaultACRValues: tc.defaults}
 			requester.SetClaims(tc.claims)
 
-			for key, values := range tc.form {
-				requester.Form[key] = values
+			for parameter, values := range tc.form {
+				requester.Form[parameter] = values
 			}
 
 			token, err := strategy.GenerateIDToken(t.Context(), time.Duration(0), requester)
@@ -1128,7 +1128,7 @@ func TestDefaultStrategy_GenerateIDTokenConfirmation(t *testing.T) {
 	}
 
 	t.Run("ShouldEmitConfirmationForBoundGrant", func(t *testing.T) {
-		strategy, config := newTestIDTokenStrategy(t)
+		idTokenStrategy, config := newTestIDTokenStrategy(t)
 		config.OIDCKeyBindingEnabled = true
 		config.DPoPEnabled = true
 
@@ -1141,7 +1141,7 @@ func TestDefaultStrategy_GenerateIDTokenConfirmation(t *testing.T) {
 
 		ctx := context.WithValue(t.Context(), oauth2.AccessRequestContextKey, oauth2.AccessRequester(request))
 
-		token, err := strategy.GenerateIDToken(ctx, time.Hour, request)
+		token, err := idTokenStrategy.GenerateIDToken(ctx, time.Hour, request)
 		require.NoError(t, err)
 
 		assert.Equal(t, jwt.JSONWebTokenTypeDPoPIDToken, headerTypeOf(t, token))
@@ -1149,7 +1149,7 @@ func TestDefaultStrategy_GenerateIDTokenConfirmation(t *testing.T) {
 	})
 
 	t.Run("ShouldNotEmitConfirmationWithoutAccessRequestInContext", func(t *testing.T) {
-		strategy, config := newTestIDTokenStrategy(t)
+		idTokenStrategy, config := newTestIDTokenStrategy(t)
 		config.OIDCKeyBindingEnabled = true
 		config.DPoPEnabled = true
 
@@ -1160,7 +1160,7 @@ func TestDefaultStrategy_GenerateIDTokenConfirmation(t *testing.T) {
 		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
 		request.GrantedScope = oauth2.Arguments{consts.ScopeOpenID, consts.ScopeBoundKey}
 
-		token, err := strategy.GenerateIDToken(t.Context(), time.Hour, request)
+		token, err := idTokenStrategy.GenerateIDToken(t.Context(), time.Hour, request)
 		require.NoError(t, err)
 
 		assert.NotContains(t, string(payloadOf(t, token)), `"cnf"`)
@@ -1199,7 +1199,7 @@ func TestDefaultStrategy_GenerateIDTokenRefusesSigningAlgorithmNone(t *testing.T
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			strategy, _ := newTestIDTokenStrategy(t)
+			idTokenStrategy, _ := newTestIDTokenStrategy(t)
 
 			session := NewDefaultSession()
 			session.Claims.Subject = "peter"
@@ -1209,12 +1209,12 @@ func TestDefaultStrategy_GenerateIDTokenRefusesSigningAlgorithmNone(t *testing.T
 			request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
 			request.GrantedScope = oauth2.Arguments{consts.ScopeOpenID}
 
-			token, err := strategy.GenerateIDToken(t.Context(), time.Hour, request)
+			token, err := idTokenStrategy.GenerateIDToken(t.Context(), time.Hour, request)
 
 			assert.ErrorContains(t, err, "the signing algorithm 'none' is not permitted")
 			assert.Empty(t, token)
 
-			token, err = strategy.GenerateBackChannelLogoutToken(t.Context(), tc.client, time.Minute, "peter", "sid", []string{"client"}, nil)
+			token, err = idTokenStrategy.GenerateBackChannelLogoutToken(t.Context(), tc.client, time.Minute, "peter", "sid", []string{"client"}, nil)
 
 			assert.ErrorContains(t, err, "the signing algorithm 'none' is not permitted")
 			assert.Empty(t, token)

@@ -151,7 +151,8 @@ func matchesAlternate(expected string, alternates []string) bool {
 // NewDPoPNonce generates a DPoP nonce valid for the configured nonce lifespan. A stateless nonce carries the time at
 // the server and is authenticated with a key derived from the global secret, otherwise a random nonce is stored.
 //
-// See: https://www.rfc-editor.org/rfc/rfc9449#section-8, https://www.rfc-editor.org/rfc/rfc9449#section-11.1
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-8
+// See: https://www.rfc-editor.org/rfc/rfc9449#section-11.1
 func (s *DefaultStrategy) NewDPoPNonce(ctx context.Context) (nonce string, err error) {
 	clock := oauth2.GetClock(ctx, s.Config)
 

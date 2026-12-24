@@ -69,41 +69,34 @@ func TestReceiverTransmit(t *testing.T) {
 		assert.Equal(t, "abc", value)
 	})
 
-	t.Run("ShouldRefuseAnEndpointWhichHasTheQueryParameter", func(t *testing.T) {
-		server := newTestManagementServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
-			w.WriteHeader(http.StatusNoContent)
+	queries := []struct {
+		name  string
+		query string
+		err   string
+	}{
+		{"ShouldRefuseAnEndpointWhichHasTheQueryParameter", "?tenant=a&stream_id=other", "ssfreceiver: the endpoint already has the query parameter 'stream_id'"},
+		{"ShouldRefuseAnEndpointWhoseQueryCanNotBeParsed", "?tenant=a&stream_id=other%ZZ", "ssfreceiver: the query of the endpoint is not valid"},
+	}
+
+	for _, tc := range queries {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newTestManagementServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			receiver := testTransmitterReceiver(server, &testAuthorizer{})
+
+			_, err := receiver.transmit(t.Context(), server.URL, transmitterRequest{
+				method:   http.MethodDelete,
+				endpoint: server.URL + testTransmitterPath + tc.query,
+				scope:    oauth2.ScopeSSFManage,
+				query:    map[string][]string{"stream_id": {"abc"}},
+			})
+
+			require.EqualError(t, err, tc.err)
+			assert.Empty(t, server.received())
 		})
-
-		receiver := testTransmitterReceiver(server, &testAuthorizer{})
-
-		_, err := receiver.transmit(t.Context(), server.URL, transmitterRequest{
-			method:   http.MethodDelete,
-			endpoint: server.URL + testTransmitterPath + "?tenant=a&stream_id=other",
-			scope:    oauth2.ScopeSSFManage,
-			query:    map[string][]string{"stream_id": {"abc"}},
-		})
-
-		require.EqualError(t, err, "ssfreceiver: the endpoint already has the query parameter 'stream_id'")
-		assert.Empty(t, server.received())
-	})
-
-	t.Run("ShouldRefuseAnEndpointWhoseQueryCanNotBeParsed", func(t *testing.T) {
-		server := newTestManagementServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
-			w.WriteHeader(http.StatusNoContent)
-		})
-
-		receiver := testTransmitterReceiver(server, &testAuthorizer{})
-
-		_, err := receiver.transmit(t.Context(), server.URL, transmitterRequest{
-			method:   http.MethodDelete,
-			endpoint: server.URL + testTransmitterPath + "?tenant=a&stream_id=other%ZZ",
-			scope:    oauth2.ScopeSSFManage,
-			query:    map[string][]string{"stream_id": {"abc"}},
-		})
-
-		require.EqualError(t, err, "ssfreceiver: the query of the endpoint is not valid")
-		assert.Empty(t, server.received())
-	})
+	}
 
 	t.Run("ShouldSendNoBodyOrContentTypeWithoutBody", func(t *testing.T) {
 		server := newTestManagementServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {

@@ -25,9 +25,6 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-// A store which keeps the identifier of the client of a session, and reads the client again when it reads the
-// session, must read it with oauth2.GetClient: the client of a registration of OpenID Federation is not among the
-// clients which the store has.
 func TestOpenIDFederationClientRebuiltByTheStore(t *testing.T) {
 	for name, store := range federationRebuildingStores() {
 		t.Run(name, func(t *testing.T) {
@@ -45,7 +42,6 @@ func TestOpenIDFederationClientRebuiltByTheStore(t *testing.T) {
 				assert.Positive(t, rebuilder.rebuilt.Load())
 				assert.Empty(t, rebuilder.failures())
 
-				// The stored registration serves each of them.
 				assert.Equal(t, env.resolutions(1), env.fetched())
 			})
 
@@ -82,7 +78,6 @@ func TestOpenIDFederationClientRebuiltByTheStore(t *testing.T) {
 				assert.Empty(t, rebuilder.failures())
 			})
 
-			// The clients of the store are those which were created in it.
 			t.Run("ShouldNotExchangeACodeWithAClientReadFromTheStoreAlone", func(t *testing.T) {
 				env, rebuilder := newFederationRehydrationEnv(t, store(false))
 
@@ -111,11 +106,7 @@ func TestOpenIDFederationClientRebuiltByTheStore(t *testing.T) {
 	}
 }
 
-// federationRebuilder makes the request of a session again as a store does which has columns and not the request: the
-// client is read by its identifier, the form is a string and the session is JSON. The other members of the request
-// are those which such a store has.
 type federationRebuilder struct {
-	// Whether the client is read with oauth2.GetClient, and not with the GetClient of the store.
 	resolve bool
 	clients oauth2.ClientGetter
 	config  *oauth2.Config
@@ -177,8 +168,6 @@ func (b *federationRebuilder) failures() (errs []error) {
 	return append(errs, b.errs...)
 }
 
-// session returns what a store returns for the session which the inner store returned. A store returns the request
-// with some errors, such as that of a code which was used.
 func (b *federationRebuilder) session(ctx context.Context, session oauth2.Session) (rebuild func(request oauth2.Requester, err error) (rebuilt oauth2.Requester, rerr error)) {
 	return func(request oauth2.Requester, err error) (rebuilt oauth2.Requester, rerr error) {
 		if request == nil {

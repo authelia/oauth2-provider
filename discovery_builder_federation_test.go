@@ -28,12 +28,6 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-const (
-	testFederationRegistration = "https://auth.example.com/federation/register"
-	testFederationSignedJWKS   = "https://auth.example.com/signed_jwks.jose"
-	testFederationNoMethod     = "requires TokenEndpointAuthMethods with 'self_signed_tls_client_auth' and MTLSEnabled, or with 'private_key_jwt' and an asymmetric algorithm in ClientAssertionSigningAlgValues"
-)
-
 func TestDiscoveryOpenIDFederation(t *testing.T) {
 	public := gen.MustES256Key().Public()
 
@@ -294,7 +288,6 @@ func TestDiscoveryOpenIDFederationMembers(t *testing.T) {
 }
 
 func TestDiscoveryOpenIDFederationWithoutATypeChangesNothing(t *testing.T) {
-	// Automatic registration is refused with these.
 	common := func(config *oauth2.Config) *oauth2.Config {
 		config.TokenEndpointAuthMethods = []string{"client_secret_basic"}
 		config.EndpointURLs.JWKS = "http://auth.example.com/jwks.json"
@@ -316,7 +309,6 @@ func TestDiscoveryOpenIDFederationWithoutATypeChangesNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := common(newFederationDiscoveryConfig())
 
-			// Every value is one which is refused, or is contradicted, when there is a registration type.
 			config.OpenIDFederationClientRegistrationTypes = tc.types
 			config.EndpointURLs.FederationRegistration = "http://auth.example.com/register#a"
 			config.OpenIDFederationHTTPClient = nil

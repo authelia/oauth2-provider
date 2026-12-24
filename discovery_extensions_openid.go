@@ -128,7 +128,6 @@ type OpenIDConnectIdentityAssuranceMetadata struct {
 // OpenIDConnectAdvancedSyntaxForClaimsMetadata is the OpenID Connect Advanced Syntax for Claims draft 02 metadata.
 //
 // See: https://openid.net/specs/openid-connect-advanced-syntax-for-claims-1_0-02.html#section-7.3
-//
 // See: https://openid.net/specs/openid-connect-advanced-syntax-for-claims-1_0-02.html#section-8.6
 type OpenIDConnectAdvancedSyntaxForClaimsMetadata struct {
 	SelectiveAbortOmitSupported         bool           `json:"selective_abort_omit_supported,omitempty"`

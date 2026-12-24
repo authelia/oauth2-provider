@@ -58,7 +58,12 @@ func TestOpenIDConnectHandlersDetectReusedNonces(t *testing.T) {
 				actual, ok := store.OpenIDConnectNonces[storage.ClientValueMarker{ClientID: "client-a", Value: testNonce}]
 				require.True(t, ok)
 
-				assert.WithinDuration(t, flow.expiresAt, actual, time.Second*5)
+				expiresAt := flow.expiresAt
+				if flow.lifespan != 0 {
+					expiresAt = time.Now().UTC().Add(flow.lifespan)
+				}
+
+				assert.WithinDuration(t, expiresAt, actual, time.Second*5)
 			})
 		})
 	}
@@ -108,6 +113,7 @@ type nonceFlow struct {
 	name      string
 	run       func(t *testing.T, store *storage.MemoryStore, clientID, nonce string) error
 	expiresAt time.Time
+	lifespan  time.Duration
 }
 
 func newNonceFlows() []nonceFlow {
@@ -128,14 +134,14 @@ func newNonceFlows() []nonceFlow {
 			run: func(t *testing.T, store *storage.MemoryStore, clientID, nonce string) error {
 				return runNonceImplicit(t, store, clientID, nonce, time.Hour*2, time.Time{})
 			},
-			expiresAt: time.Now().UTC().Add(time.Hour * 2),
+			lifespan: time.Hour * 2,
 		},
 		{
 			name: "ImplicitFlowWithTheDefaultIDTokenLifespan",
 			run: func(t *testing.T, store *storage.MemoryStore, clientID, nonce string) error {
 				return runNonceImplicit(t, store, clientID, nonce, 0, time.Time{})
 			},
-			expiresAt: time.Now().UTC().Add(time.Hour),
+			lifespan: time.Hour,
 		},
 		{
 			name: "ImplicitFlowWithALaterIDTokenExpiry",
@@ -149,7 +155,7 @@ func newNonceFlows() []nonceFlow {
 			run: func(t *testing.T, store *storage.MemoryStore, clientID, nonce string) error {
 				return runNonceHybrid(t, store, clientID, nonce, time.Minute*10, 0, time.Time{})
 			},
-			expiresAt: time.Now().UTC().Add(time.Hour),
+			lifespan: time.Hour,
 		},
 		{
 			name: "HybridFlowWithALaterIDTokenExpiry",
@@ -163,14 +169,14 @@ func newNonceFlows() []nonceFlow {
 			run: func(t *testing.T, store *storage.MemoryStore, clientID, nonce string) error {
 				return runNonceHybrid(t, store, clientID, nonce, time.Hour*3, time.Hour, time.Time{})
 			},
-			expiresAt: time.Now().UTC().Add(time.Hour * 3),
+			lifespan: time.Hour * 3,
 		},
 		{
 			name: "HybridFlowWithALongerIDTokenLifespan",
 			run: func(t *testing.T, store *storage.MemoryStore, clientID, nonce string) error {
 				return runNonceHybrid(t, store, clientID, nonce, time.Hour, time.Hour*4, time.Time{})
 			},
-			expiresAt: time.Now().UTC().Add(time.Hour * 4),
+			lifespan: time.Hour * 4,
 		},
 		{
 			name: "DeviceFlow",

@@ -26,8 +26,6 @@ import (
 	"authelia.com/provider/oauth2/federation/federationtest"
 )
 
-const testSignedJWKS = testRP + "/jwks.jose"
-
 func TestMetadata(t *testing.T) {
 	t.Run("ShouldDecodeFigure74", func(t *testing.T) {
 		// See: https://openid.net/specs/openid-federation-1_0.html#section-a.3.2
@@ -251,13 +249,11 @@ func TestMetadata(t *testing.T) {
 		}))
 		defer server.Close()
 
-		// An empty client falls back to the default transport, which is made to trust the server.
 		transport := http.DefaultTransport
 		http.DefaultTransport = server.Client().Transport
 
 		defer func() { http.DefaultTransport = transport }()
 
-		// NewResolver refuses such a client.
 		e := newTestEnv(t)
 
 		e.resolver.config.HTTPClient = &retryablehttp.Client{}
@@ -340,7 +336,6 @@ func TestMetadata(t *testing.T) {
 	})
 }
 
-// lateBody ends the context before it ends without an error.
 type lateBody struct {
 	io.ReadCloser
 
@@ -355,8 +350,6 @@ func (b *lateBody) Read(p []byte) (n int, err error) {
 	return n, err
 }
 
-// serve answers the signed JWK Set of the host with the body, and the other paths of the host with the Entity
-// Configuration.
 func (e *testEnv) serve(host string, contentType, body string) {
 	statement := e.f.Entity("https://" + host).Configuration()
 

@@ -388,33 +388,3 @@ func TestHistoricalKeys(t *testing.T) {
 		assert.Empty(t, historical)
 	})
 }
-
-// testFigure43 is Figure 43 of OpenID Federation 1.0 as it is printed, which is not JSON. The text is split where the
-// spell checker of the commit hook would rewrite it.
-const testFigure43 = `{
-    "iss": "https://trust-anchor.federation.example.com",
-    "iat": 1666335600,
-    "keys":
-        [
-            {
-                "kty": "RSA",
-                "n": "5s4qi ...",
-                "e": "AQAB",
-                "kid": "2HnoFS3YnC9tjiCaivhWLVUJ3AxwGGz_98uRFaqMEEs",
-                "iat": 1661151600,
-                "exp": 1677052800
-            },
-            {
-                "kty": "RSA",
-                "n": "ng5jr ...",
-                "e": "AQAB",
-                "kid": "8Kn` + `oFS3YnC9tjiCaivhWLVUJ3AxwGGz_98uRFaqMJJr",
-                "iat": 1647932400,
-                "exp": 1663830000,
-                "revoked": {
-                  "revoked_at": 1661151600,
-                  "reason": "compromised",
-                }
-            }
-        ]
-}`

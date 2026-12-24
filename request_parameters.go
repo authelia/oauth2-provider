@@ -16,8 +16,10 @@ import (
 // interpreted by this library that the form includes more than once. The 'resource' and 'audience' parameters are
 // defined as repeatable and are not checked, nor are parameters this library does not interpret.
 //
-// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.1, https://www.rfc-editor.org/rfc/rfc6749#section-3.2,
-// https://www.rfc-editor.org/rfc/rfc8707#section-2 and https://www.rfc-editor.org/rfc/rfc8693#section-2.1
+// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.1
+// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.2
+// See: https://www.rfc-editor.org/rfc/rfc8707#section-2
+// See: https://www.rfc-editor.org/rfc/rfc8693#section-2.1
 func ValidateRequestParametersNotRepeated(form url.Values) (err error) {
 	return validateRequestParametersNotRepeated(form, singleValuedRequestParameters)
 }

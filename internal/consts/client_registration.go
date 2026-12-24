@@ -6,8 +6,8 @@ package consts
 
 // Client registration response parameters.
 //
-// See https://datatracker.ietf.org/doc/html/rfc7591#section-3.2.1 and
-// https://datatracker.ietf.org/doc/html/rfc7592#section-3.
+// See: https://datatracker.ietf.org/doc/html/rfc7591#section-3.2.1
+// See: https://datatracker.ietf.org/doc/html/rfc7592#section-3
 const (
 	ClientRegistrationResponseClientID                = "client_id"
 	ClientRegistrationResponseClientSecret            = "client_secret"
@@ -19,8 +19,8 @@ const (
 
 // Client metadata parameters validated by name.
 //
-// See https://datatracker.ietf.org/doc/html/rfc7591#section-2 and
-// https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata.
+// See: https://datatracker.ietf.org/doc/html/rfc7591#section-2
+// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
 const (
 	ClientMetadataRedirectURIs                 = "redirect_uris"
 	ClientMetadataGrantTypes                   = "grant_types"
@@ -89,7 +89,7 @@ const (
 
 // RFC 8705 client metadata parameters validated by name.
 //
-// See https://datatracker.ietf.org/doc/html/rfc8705#section-2.1.2.
+// See: https://datatracker.ietf.org/doc/html/rfc8705#section-2.1.2
 const (
 	ClientMetadataTLSClientAuthSubjectDN = "tls_client_auth_subject_dn"
 	ClientMetadataTLSClientAuthSANDNS    = "tls_client_auth_san_dns"
@@ -100,7 +100,7 @@ const (
 
 // Client metadata 'application_type' values.
 //
-// See https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata.
+// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
 const (
 	ApplicationTypeWeb    = "web"
 	ApplicationTypeNative = "native"

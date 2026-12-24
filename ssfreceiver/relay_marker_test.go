@@ -427,27 +427,41 @@ func TestRelayPrepareMarkerConfiguration(t *testing.T) {
 func TestRelayStorage(t *testing.T) {
 	for _, st := range testStores() {
 		t.Run(st.name, func(t *testing.T) {
-			clock := &testRelayClock{now: time.Unix(1700000000, 0).UTC()}
-
-			store, ok := st.new(clock.Now).(ssfreceiver.RelayStorage)
-			require.True(t, ok)
-
 			ctx := t.Context()
-			expiry := clock.now.Add(time.Hour)
+			start := time.Unix(1700000000, 0).UTC()
+			expiry := start.Add(time.Hour)
+
+			newStore := func(t *testing.T) (store ssfreceiver.RelayStorage, clock *testRelayClock) {
+				t.Helper()
+
+				clock = &testRelayClock{now: start}
+
+				store, ok := st.new(clock.Now).(ssfreceiver.RelayStorage)
+				require.True(t, ok)
+
+				return store, clock
+			}
 
 			t.Run("ShouldReturnKnownForAnotherOrigin", func(t *testing.T) {
+				store, _ := newStore(t)
+
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-1", expiry))
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-2", expiry), ssfreceiver.ErrRelayKnown)
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "", expiry.Add(time.Hour)), ssfreceiver.ErrRelayKnown)
 			})
 
 			t.Run("ShouldAcceptTheSameOriginAgain", func(t *testing.T) {
+				store, _ := newStore(t)
+
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-1", expiry))
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-1", expiry.Add(-time.Minute)))
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-2", expiry), ssfreceiver.ErrRelayKnown)
 			})
 
 			t.Run("ShouldKeyByTxnTypeAndPrincipal", func(t *testing.T) {
+				store, _ := newStore(t)
+
+				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-1", expiry))
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-2", []string{"type-1"}, "user-1", "origin-2", expiry))
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-2"}, "user-1", "origin-2", expiry))
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-2", "origin-2", expiry))
@@ -458,6 +472,8 @@ func TestRelayStorage(t *testing.T) {
 			})
 
 			t.Run("ShouldMarkEveryTypeOrNone", func(t *testing.T) {
+				store, _ := newStore(t)
+
 				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-3", []string{"type-b"}, "user-1", "origin-1", expiry))
 
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-3", []string{"type-a", "type-b"}, "user-1", "origin-2", expiry), ssfreceiver.ErrRelayKnown)
@@ -468,6 +484,8 @@ func TestRelayStorage(t *testing.T) {
 			})
 
 			t.Run("ShouldMarkOnceConcurrently", func(t *testing.T) {
+				store, _ := newStore(t)
+
 				var (
 					group  sync.WaitGroup
 					marked atomic.Int32
@@ -487,6 +505,10 @@ func TestRelayStorage(t *testing.T) {
 			})
 
 			t.Run("ShouldForgetAfterExpiry", func(t *testing.T) {
+				store, clock := newStore(t)
+
+				require.NoError(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-1", expiry))
+
 				clock.now = expiry
 
 				require.ErrorIs(t, store.MarkSSFRelayedEvent(ctx, "txn-1", []string{"type-1"}, "user-1", "origin-2", expiry.Add(time.Hour)), ssfreceiver.ErrRelayKnown)

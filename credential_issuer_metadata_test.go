@@ -223,21 +223,32 @@ func TestNewCredentialIssuerMetadata_KeyAttestations(t *testing.T) {
 		return string(data)
 	}
 
-	t.Run("ShouldPublishTheRequirementOnTheJWTProofType", func(t *testing.T) {
-		actual := proofTypes(t, func(config *CredentialIssuerConfig) {
-			config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{KeyStorage: []string{"iso_18045_moderate"}, UserAuthentication: []string{"iso_18045_moderate"}}
+	testCases := []struct {
+		name     string
+		have     *KeyAttestationRequirement
+		expected string
+	}{
+		{
+			"ShouldPublishTheRequirementOnTheJWTProofType",
+			&KeyAttestationRequirement{KeyStorage: []string{"iso_18045_moderate"}, UserAuthentication: []string{"iso_18045_moderate"}},
+			`{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{"key_storage":["iso_18045_moderate"],"user_authentication":["iso_18045_moderate"]}}}`,
+		},
+		{
+			"ShouldPublishAnEmptyRequirement",
+			&KeyAttestationRequirement{},
+			`{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{}}}`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual := proofTypes(t, func(config *CredentialIssuerConfig) {
+				config.Configurations[0].KeyAttestationsRequired = tc.have
+			})
+
+			assert.JSONEq(t, tc.expected, actual)
 		})
-
-		assert.JSONEq(t, `{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{"key_storage":["iso_18045_moderate"],"user_authentication":["iso_18045_moderate"]}}}`, actual)
-	})
-
-	t.Run("ShouldPublishAnEmptyRequirement", func(t *testing.T) {
-		actual := proofTypes(t, func(config *CredentialIssuerConfig) {
-			config.Configurations[0].KeyAttestationsRequired = &KeyAttestationRequirement{}
-		})
-
-		assert.JSONEq(t, `{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{}}}`, actual)
-	})
+	}
 
 	t.Run("ShouldPublishTheAttestationProofType", func(t *testing.T) {
 		actual := proofTypes(t, func(config *CredentialIssuerConfig) {

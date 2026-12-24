@@ -26,76 +26,7 @@ import (
 	"authelia.com/provider/oauth2/storage"
 )
 
-const (
-	testHostLeaf     = "leaf.example"
-	testHostDocument = "client.example"
-
-	testLeaf     = "https://" + testHostLeaf
-	testAttacker = "https://attacker.example/callback"
-
-	testDocument         = "https://" + testHostDocument + "/client"
-	testDocumentCallback = "https://" + testHostDocument + "/callback"
-)
-
-var testLocations = []struct {
-	name  string
-	serve http.HandlerFunc
-	final bool
-	valid bool
-}{
-	{"WhichPublishesNothing", http.NotFound, true, true},
-	{"WhichRefuses", func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(http.StatusForbidden) }, false, true},
-	{"WhichDoesNotAnswer", testAbort, false, true},
-	{"WhichAnswersWithAnotherMediaType", func(rw http.ResponseWriter, _ *http.Request) { _, _ = rw.Write([]byte("<html></html>")) }, true, true},
-	{"WhichAnswersWithGarbage", func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, "a.b.c") }, true, false},
-}
-
-// documentConfigs are configurations of Client ID Metadata Documents, and whether they apply to testDocument.
-var documentConfigs = []struct {
-	name    string
-	mutate  func(e *testEnv)
-	applies bool
-}{
-	{"WithoutAResolver", func(e *testEnv) { e.provider.ClientIDMetadataDocumentResolver = nil }, false},
-	{"ForAnotherDomain", func(e *testEnv) {
-		e.provider.ClientIDMetadataDocumentAllowedDomainSuffixes = []string{"other.example"}
-	}, false},
-	{"ForTheDomain", func(e *testEnv) {
-		e.provider.ClientIDMetadataDocumentAllowedDomainSuffixes = []string{testHostDocument}
-	}, true},
-	{"WhenItIsNotKnown", func(e *testEnv) { e.resolver.config.RegistrationTypes = testTypes{} }, true},
-}
-
-// newTakeoverEnv publishes the RP with the time of now, and returns a later Trust Chain of the attacker for it.
-func newTakeoverEnv(t *testing.T, mutate ...func(e *testEnv)) (e *testEnv, chain []string) {
-	t.Helper()
-
-	e = newTestEnv(t, mutate...)
-
-	published := e.rp.Configuration()
-
-	e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, published) }))
-	e.f.SetNow(e.f.Now().Add(time.Second))
-
-	return e, e.rogue(t, testRP).Chain(testA)
-}
-
-func requireRegistrationUnchanged(t *testing.T, e *testEnv, client oauth2.Client, err error) {
-	t.Helper()
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{testCallback}, client.GetRedirectURIs())
-	assert.Equal(t, "rp", client.(*Client).GetJSONWebKeys().Keys[0].KeyID)
-
-	client, err = e.resolve(t)
-	require.NoError(t, err)
-	assert.Equal(t, []string{testCallback}, client.GetRedirectURIs())
-}
-
-// TestResolveTrustChainOfAnotherPartyForARegistration sends Trust Chains which another party made for an entity which
-// is registered, one after another.
 func TestResolveTrustChainOfAnotherPartyForARegistration(t *testing.T) {
-	// Each request has another forged Entity Configuration, which is later than the stored one.
 	t.Run("ShouldKeepARegistrationAfterOneRequestWhenNothingLaterIsPublished", func(t *testing.T) {
 		for _, required := range []bool{false, true} {
 			e, _ := newTakeoverEnv(t)
@@ -129,7 +60,6 @@ func TestResolveTrustChainOfAnotherPartyForARegistration(t *testing.T) {
 		}
 	})
 
-	// The entity publishes a later Entity Configuration itself, which is used in place of the forged one.
 	t.Run("ShouldUseALaterPublishedConfigurationInPlaceOfAnotherParty", func(t *testing.T) {
 		e, _ := newTakeoverEnv(t)
 
@@ -150,7 +80,6 @@ func TestResolveTrustChainOfAnotherPartyForARegistration(t *testing.T) {
 		assert.Equal(t, []string{testRP + "/next"}, e.record(t, testRP).Metadata.RedirectURIs)
 	})
 
-	// The entity signs with a key which its location does not have yet, and names another Trust Anchor.
 	t.Run("ShouldUseThePublishedConfigurationForAnotherTrustAnchor", func(t *testing.T) {
 		e, _ := newTakeoverEnv(t)
 
@@ -168,8 +97,6 @@ func TestResolveTrustChainOfAnotherPartyForARegistration(t *testing.T) {
 	})
 }
 
-// TestResolveTrustChainOfAnotherParty sends a Trust Chain which a leaf of the Trust Anchor A made for an identifier it
-// does not control.
 func TestResolveTrustChainOfAnotherParty(t *testing.T) {
 	setup, requireUnchanged := newTakeoverEnv, requireRegistrationUnchanged
 
@@ -186,7 +113,6 @@ func TestResolveTrustChainOfAnotherParty(t *testing.T) {
 			client, err := e.resolveWith(t, chain)
 			requireUnchanged(t, e, client, err)
 
-			// It is tried once.
 			requests := e.f.Requests("")
 
 			for range 3 {
@@ -247,8 +173,6 @@ func TestResolveTrustChainOfAnotherParty(t *testing.T) {
 		assert.Nil(t, e.record(t, testStranger))
 	})
 
-	// The Entity Configuration is the one which the RP publishes, and the statement about the Intermediate Entity which
-	// is its superior is one of the leaf.
 	t.Run("ShouldNotUseAStatementAboutTheSuperior", func(t *testing.T) {
 		for _, tc := range []struct{ required, absent bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
 			e, _ := setup(t, func(e *testEnv) { e.config.RequireTrustChain = tc.required })
@@ -284,9 +208,6 @@ func TestResolveTrustChainOfAnotherParty(t *testing.T) {
 		}
 	})
 
-	// The Entity Configuration is the one which the RP publishes, and the statement about the RP is one of the leaf,
-	// which the RP does not name in its 'authority_hints'.
-	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-3.2
 	t.Run("ShouldNotUseAStatementOfAMemberAboutAnEntityWhichPublishes", func(t *testing.T) {
 		for _, required := range []bool{false, true} {
@@ -346,7 +267,6 @@ func TestResolveTrustChainOfAnotherParty(t *testing.T) {
 		}
 	})
 
-	// The Intermediate Entity signed its statement, and the one about it is of a superior it does not have.
 	t.Run("ShouldNotUseAStatementOfAnotherSuperiorOfTheSuperior", func(t *testing.T) {
 		e, _ := setup(t, func(e *testEnv) { e.config.RequireTrustChain = true })
 
@@ -362,9 +282,6 @@ func TestResolveTrustChainOfAnotherParty(t *testing.T) {
 	})
 }
 
-// TestResolveTrustChainOfAnotherPartyWithoutConfirmation sends a Trust Chain which a leaf of the Trust Anchor A made
-// for an identifier whose own location does not confirm it.
-//
 // See: https://openid.net/specs/openid-federation-1_0.html#section-9
 func TestResolveTrustChainOfAnotherPartyWithoutConfirmation(t *testing.T) {
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
@@ -391,7 +308,6 @@ func TestResolveTrustChainOfAnotherPartyWithoutConfirmation(t *testing.T) {
 		}
 	})
 
-	// Neither a name below a permitted domain nor one at the host of an entity has an Entity Configuration.
 	t.Run("ShouldNotRegisterAMadeUpName", func(t *testing.T) {
 		for _, id := range []string{"https://app." + testHostRP, testRP + "/%2e", testRP + "/app"} {
 			for _, required := range []bool{false, true} {
@@ -414,7 +330,6 @@ func TestResolveTrustChainOfAnotherPartyWithoutConfirmation(t *testing.T) {
 		}
 	})
 
-	// The registration expired, and the entity does not answer.
 	t.Run("ShouldNotReplaceAnExpiredRegistrationWhileTheEntityDoesNotAnswer", func(t *testing.T) {
 		for _, location := range testLocations {
 			for _, required := range []bool{false, true} {
@@ -453,7 +368,6 @@ func TestResolveTrustChainOfAnotherPartyWithoutConfirmation(t *testing.T) {
 		}
 	})
 
-	// A domain has no place left when it has 100 registrations.
 	t.Run("ShouldNotFillTheDomainOfAnEntityWithMadeUpNames", func(t *testing.T) {
 		e, _ := newTakeoverEnv(t)
 
@@ -475,12 +389,8 @@ func TestResolveTrustChainOfAnotherPartyWithoutConfirmation(t *testing.T) {
 	})
 }
 
-// TestResolveTrustChainOfARegisteredEntityWithoutConfirmation sends the Trust Chain which the entity made, while its
-// own location does not confirm it.
-//
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 func TestResolveTrustChainOfARegisteredEntityWithoutConfirmation(t *testing.T) {
-	// The registration ended, and a key of its Entity Configuration signed the later one.
 	t.Run("ShouldRenewWithTheKeyOfTheRegistrationWhileTheEntityDoesNotAnswer", func(t *testing.T) {
 		for _, tc := range []struct {
 			name    string
@@ -525,7 +435,6 @@ func TestResolveTrustChainOfARegisteredEntityWithoutConfirmation(t *testing.T) {
 	})
 }
 
-// TestResolveTrustChainOfAnEntity sends the Trust Chain which the entity or its superior made.
 func TestResolveTrustChainOfAnEntity(t *testing.T) {
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 	t.Run("ShouldNotRegisterAnEntityFromItsTrustChainAlone", func(t *testing.T) {
@@ -560,7 +469,6 @@ func TestResolveTrustChainOfAnEntity(t *testing.T) {
 		}
 	})
 
-	// The registration ended because its Entity Configuration did.
 	t.Run("ShouldKnowTheKeyOfARegistrationWhoseStatementExpired", func(t *testing.T) {
 		for _, known := range []bool{true, false} {
 			e := newTestEnv(t)
@@ -614,7 +522,6 @@ func TestResolveTrustChainOfAnEntity(t *testing.T) {
 		})
 	}
 
-	// A request to each Intermediate Entity follows the one to the entity.
 	t.Run("ShouldConfirmTheIntermediateEntities", func(t *testing.T) {
 		for anchor, requests := range map[string]int{testA: 1, testB: 2} {
 			for _, required := range []bool{false, true} {
@@ -698,7 +605,6 @@ func TestResolveTrustChainOfAnEntity(t *testing.T) {
 		}
 	})
 
-	// The Trust Chain is signed with the old key, which the superiors still know, and the new one is published.
 	t.Run("ShouldUseTheTrustChainWhenNoSuperiorKnowsThePublishedKey", func(t *testing.T) {
 		for _, required := range []bool{false, true} {
 			e := newTestEnv(t, func(e *testEnv) { e.config.RequireTrustChain = required })
@@ -726,7 +632,6 @@ func TestResolveTrustChainOfAnEntity(t *testing.T) {
 		}
 	})
 
-	// The new key is in the Trust Chain before it is published: the entity is registered when it is published.
 	t.Run("ShouldNotUseAKeyWhichIsNotPublished", func(t *testing.T) {
 		e := newTestEnv(t)
 
@@ -747,7 +652,6 @@ func TestResolveTrustChainOfAnEntity(t *testing.T) {
 	})
 }
 
-// TestResolveTrustChainOfADocumentClient sends Trust Chains for the identifier of a Client ID Metadata Document.
 func TestResolveTrustChainOfADocumentClient(t *testing.T) {
 	setup := func(t *testing.T, location http.HandlerFunc, mutate ...func(e *testEnv)) (e *testEnv) {
 		t.Helper()
@@ -830,7 +734,6 @@ func TestResolveTrustChainOfADocumentClient(t *testing.T) {
 
 		e.f.SetNow(e.f.Now().Add(time.Second))
 
-		// What was confirmed stays when the location is empty, for the entity too.
 		e.documents(t, http.NotFound)
 
 		for _, chain := range [][]string{e.rogue(t, testDocument).Chain(testA), rp.Chain(testA), nil} {
@@ -842,7 +745,6 @@ func TestResolveTrustChainOfADocumentClient(t *testing.T) {
 
 		e.f.SetNow(e.f.Now().Add(time.Minute))
 
-		// What the entity publishes is broken: its stored key speaks for it, and that of another party does not.
 		e.documents(t, func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, "a.b.c") })
 
 		for _, tc := range []struct {
@@ -873,7 +775,6 @@ func TestResolveTrustChainOfADocumentClient(t *testing.T) {
 		}
 	})
 
-	// The entity does not answer, and a key of its registration signed the later Trust Chain.
 	t.Run("ShouldUseTheKeyOfTheRegistrationOnlyWhenDocumentsDoNotApply", func(t *testing.T) {
 		for _, tc := range documentConfigs {
 			t.Run(tc.name, func(t *testing.T) {
@@ -906,26 +807,36 @@ func TestResolveTrustChainOfADocumentClient(t *testing.T) {
 	})
 }
 
-// endedKeys are the limits of what the key of a stored registration confirms, while the entity publishes nothing usable.
-var endedKeys = []struct {
-	name   string
-	before func(t *testing.T, e *testEnv)
-	after  time.Duration
-	known  bool
-}{
-	{"ShouldConfirmWithTheKeyOfARegistrationWhichExpiredLessThanADayAgo", beforeOldRegistration, time.Minute + evidenceLifespan - time.Second, true},
-	{"ShouldNotConfirmWithTheKeyOfARegistrationWhichExpiredADayAgo", beforeOldRegistration, time.Minute + evidenceLifespan, false},
-	{"ShouldConfirmWithAKeyWhichDidNotExpire", beforeKeyExpires, time.Hour - time.Second, true},
-	{"ShouldNotConfirmWithAKeyWhichExpired", beforeKeyExpires, time.Hour, false},
+func newTakeoverEnv(t *testing.T, mutate ...func(e *testEnv)) (e *testEnv, chain []string) {
+	t.Helper()
+
+	e = newTestEnv(t, mutate...)
+
+	published := e.rp.Configuration()
+
+	e.f.Handle(testHostRP, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { testWriteStatement(rw, published) }))
+	e.f.SetNow(e.f.Now().Add(time.Second))
+
+	return e, e.rogue(t, testRP).Chain(testA)
 }
 
-// beforeOldRegistration keeps the registrations which are to be removed, as when the storage fails.
+func requireRegistrationUnchanged(t *testing.T, e *testEnv, client oauth2.Client, err error) {
+	t.Helper()
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{testCallback}, client.GetRedirectURIs())
+	assert.Equal(t, "rp", client.(*Client).GetJSONWebKeys().Keys[0].KeyID)
+
+	client, err = e.resolve(t)
+	require.NoError(t, err)
+	assert.Equal(t, []string{testCallback}, client.GetRedirectURIs())
+}
+
 func beforeOldRegistration(_ *testing.T, e *testEnv) {
 	e.rp.SetLifetime(time.Minute)
 	e.fault("prune", errors.New("not available"))
 }
 
-// beforeKeyExpires ends the key of the entity after an hour, and the registration before that.
 func beforeKeyExpires(t *testing.T, e *testEnv) {
 	t.Helper()
 
@@ -947,8 +858,6 @@ func beforeKeyExpires(t *testing.T, e *testEnv) {
 	e.rp.SetClaim("jwks", claims.JWKS)
 }
 
-// foreign returns a federation with the keys of the Trust Anchor A and of a leaf of it, in which the leaf has
-// subordinates. The leaf serves them to the federation of the test.
 func (e *testEnv) foreign(t *testing.T) (g *federationtest.Federation) {
 	t.Helper()
 
@@ -976,13 +885,11 @@ func (e *testEnv) foreign(t *testing.T) (g *federationtest.Federation) {
 	return g
 }
 
-// rogue returns an entity with the identifier of the victim, keys of the attacker and the leaf as its superior.
 func (e *testEnv) rogue(t *testing.T, victim string) (entity *federationtest.Entity) {
 	t.Helper()
 
 	entity = e.foreign(t).AddEntity(victim, testLeaf)
 
-	// The fixture gives the first key of an entity the same value every time.
 	entity.RotateKey()
 	entity.RotateKey()
 
@@ -994,7 +901,6 @@ func (e *testEnv) rogue(t *testing.T, victim string) (entity *federationtest.Ent
 	return entity
 }
 
-// documents publishes a Client ID Metadata Document, with the location at the well-known path below it.
 func (e *testEnv) documents(t *testing.T, location http.HandlerFunc) {
 	t.Helper()
 
@@ -1017,7 +923,6 @@ func (e *testEnv) documents(t *testing.T, location http.HandlerFunc) {
 	}))
 }
 
-// renew replaces the resolver by one with the present config and no memory.
 func (e *testEnv) renew(t *testing.T) {
 	t.Helper()
 
@@ -1027,7 +932,6 @@ func (e *testEnv) renew(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// testAbort ends the connection in the body of a response, as the client repeats a request which had none.
 func testAbort(rw http.ResponseWriter, _ *http.Request) {
 	rw.Header().Set("Content-Length", "1024")
 

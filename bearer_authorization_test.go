@@ -105,25 +105,28 @@ func TestValidateBearerAuthorizationScope(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("ShouldRejectWhenNoneHeld", func(t *testing.T) {
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), newBearerRequester([]string{"read"}, []string{"urn:aud"}), "token", auth)
+	testCases := []struct {
+		name   string
+		scopes []string
+	}{
+		{"ShouldRejectWhenNoneHeld", []string{"read"}},
+		{"ShouldNotUseTheScopeStrategyForWildcardMatching", []string{"*"}},
+	}
 
-		require.Error(t, err)
-		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The request requires higher privileges than provided by the Access Token. The credential used to authenticate the request is not granted any of the scopes 'urn:a', 'urn:b', at least one of which is required.")
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), newBearerRequester(tc.scopes, []string{"urn:aud"}), "token", auth)
+
+			require.Error(t, err)
+			assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The request requires higher privileges than provided by the Access Token. The credential used to authenticate the request is not granted any of the scopes 'urn:a', 'urn:b', at least one of which is required.")
+		})
+	}
 
 	t.Run("ShouldSkipCheckWhenNoScopesRequired", func(t *testing.T) {
 		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), newBearerRequester(nil, []string{"urn:aud"}), "token",
 			BearerAuthorization{Audiences: []string{"urn:aud"}})
 
 		assert.NoError(t, err)
-	})
-
-	t.Run("ShouldNotUseTheScopeStrategyForWildcardMatching", func(t *testing.T) {
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), newBearerRequester([]string{"*"}, []string{"urn:aud"}), "token", auth)
-
-		require.Error(t, err)
-		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The request requires higher privileges than provided by the Access Token. The credential used to authenticate the request is not granted any of the scopes 'urn:a', 'urn:b', at least one of which is required.")
 	})
 
 	t.Run("ShouldRecordTheRequiredScopesForTheChallenge", func(t *testing.T) {
@@ -168,47 +171,83 @@ func TestValidateBearerAuthorizationResourceIndicatorsCountAsAudience(t *testing
 func TestValidateBearerAuthorizationBinding(t *testing.T) {
 	ctx := t.Context()
 
-	t.Run("ShouldFailClosedOnUnverifiableDPoPBinding", func(t *testing.T) {
-		config := &Config{DPoPEnabled: true}
+	testCases := []struct {
+		name     string
+		config   *Config
+		session  Session
+		expected error
+		err      string
+	}{
+		{
+			name:     "ShouldFailClosedOnUnverifiableDPoPBinding",
+			config:   &Config{DPoPEnabled: true},
+			session:  &DefaultSession{JWKThumbprint: "some-thumbprint"},
+			expected: ErrInvalidToken,
+			err:      "The access token provided is expired, revoked, malformed, or invalid for other reasons. The access token is invalid or was not presented in the manner it is bound to. The credential used to authenticate the request is bound to a DPoP key but the configured DPoP strategy cannot validate resource access.",
+		},
+		{
+			name:     "ShouldRejectDPoPBindingWhenDisabled",
+			config:   &Config{DPoPEnabled: false},
+			session:  &DefaultSession{JWKThumbprint: "some-thumbprint"},
+			expected: ErrInvalidToken,
+		},
+		{
+			name:    "ShouldSkipDPoPBindingWhenDisabledAndBoundTokensAccepted",
+			config:  &Config{DPoPEnabled: false, AcceptBoundTokensWhenBindingDisabled: true},
+			session: &DefaultSession{JWKThumbprint: "some-thumbprint"},
+		},
+		{
+			name:     "ShouldRejectMTLSBindingWhenDisabled",
+			config:   &Config{MTLSEnabled: false},
+			session:  &DefaultSession{ClientCertificateThumbprint: "some-x5t"},
+			expected: ErrInvalidToken,
+		},
+		{
+			name:    "ShouldSkipMTLSBindingWhenDisabledAndBoundTokensAccepted",
+			config:  &Config{MTLSEnabled: false, AcceptBoundTokensWhenBindingDisabled: true},
+			session: &DefaultSession{ClientCertificateThumbprint: "some-x5t"},
+		},
+		{
+			name:     "ShouldRejectMTLSBindingWithNoCertificate",
+			config:   &Config{MTLSEnabled: true},
+			session:  &DefaultSession{ClientCertificateThumbprint: "some-x5t"},
+			expected: ErrInvalidToken,
+			err:      "The access token provided is expired, revoked, malformed, or invalid for other reasons. The access token is bound to a client certificate but the request was not made over a mutually authenticated TLS connection.",
+		},
+		{
+			name:    "ShouldAdmitAnUnboundCredential",
+			config:  &Config{DPoPEnabled: true, MTLSEnabled: true},
+			session: &DefaultSession{},
+		},
+		{
+			name:   "ShouldAdmitANilSession",
+			config: &Config{DPoPEnabled: true, MTLSEnabled: true},
+		},
+	}
 
-		requester := NewRequest()
-		requester.Session = &DefaultSession{JWKThumbprint: "some-thumbprint"}
-		requester.GrantAudience("urn:aud")
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			requester := NewRequest()
+			requester.Session = tc.session
+			requester.GrantAudience("urn:aud")
 
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
-			BearerAuthorization{Audiences: []string{"urn:aud"}})
+			_, err := ValidateBearerAuthorization(ctx, tc.config, nil, newBearerRequest(), requester, "token",
+				BearerAuthorization{Audiences: []string{"urn:aud"}})
 
-		require.Error(t, err)
-		rfc := ErrorToRFC6749Error(err)
-		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The access token provided is expired, revoked, malformed, or invalid for other reasons. The access token is invalid or was not presented in the manner it is bound to. The credential used to authenticate the request is bound to a DPoP key but the configured DPoP strategy cannot validate resource access.")
-		assert.Equal(t, http.StatusUnauthorized, rfc.CodeField)
-	})
+			if tc.expected == nil {
+				assert.NoError(t, err)
 
-	t.Run("ShouldRejectDPoPBindingWhenDisabled", func(t *testing.T) {
-		config := &Config{DPoPEnabled: false}
+				return
+			}
 
-		requester := NewRequest()
-		requester.Session = &DefaultSession{JWKThumbprint: "some-thumbprint"}
-		requester.GrantAudience("urn:aud")
+			require.ErrorIs(t, err, tc.expected)
+			assert.Equal(t, http.StatusUnauthorized, ErrorToRFC6749Error(err).CodeField)
 
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
-			BearerAuthorization{Audiences: []string{"urn:aud"}})
-
-		assert.ErrorIs(t, err, ErrInvalidToken)
-	})
-
-	t.Run("ShouldSkipDPoPBindingWhenDisabledAndBoundTokensAccepted", func(t *testing.T) {
-		config := &Config{DPoPEnabled: false, AcceptBoundTokensWhenBindingDisabled: true}
-
-		requester := NewRequest()
-		requester.Session = &DefaultSession{JWKThumbprint: "some-thumbprint"}
-		requester.GrantAudience("urn:aud")
-
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
-			BearerAuthorization{Audiences: []string{"urn:aud"}})
-
-		assert.NoError(t, err)
-	})
+			if tc.err != "" {
+				assert.EqualError(t, ErrorToDebugRFC6749Error(err), tc.err)
+			}
+		})
+	}
 
 	t.Run("ShouldRejectAnUnboundCredentialPresentedUsingTheDPoPScheme", func(t *testing.T) {
 		config := &Config{DPoPEnabled: true}
@@ -233,74 +272,6 @@ func TestValidateBearerAuthorizationBinding(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer token")
 
 		_, err := ValidateBearerAuthorization(ctx, config, nil, r, newBearerRequester(nil, []string{"urn:aud"}), "token",
-			BearerAuthorization{Audiences: []string{"urn:aud"}})
-
-		assert.NoError(t, err)
-	})
-
-	t.Run("ShouldRejectMTLSBindingWhenDisabled", func(t *testing.T) {
-		config := &Config{MTLSEnabled: false}
-
-		requester := NewRequest()
-		requester.Session = &DefaultSession{ClientCertificateThumbprint: "some-x5t"}
-		requester.GrantAudience("urn:aud")
-
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
-			BearerAuthorization{Audiences: []string{"urn:aud"}})
-
-		assert.ErrorIs(t, err, ErrInvalidToken)
-	})
-
-	t.Run("ShouldSkipMTLSBindingWhenDisabledAndBoundTokensAccepted", func(t *testing.T) {
-		config := &Config{MTLSEnabled: false, AcceptBoundTokensWhenBindingDisabled: true}
-
-		requester := NewRequest()
-		requester.Session = &DefaultSession{ClientCertificateThumbprint: "some-x5t"}
-		requester.GrantAudience("urn:aud")
-
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
-			BearerAuthorization{Audiences: []string{"urn:aud"}})
-
-		assert.NoError(t, err)
-	})
-
-	t.Run("ShouldRejectMTLSBindingWithNoCertificate", func(t *testing.T) {
-		config := &Config{MTLSEnabled: true}
-
-		requester := NewRequest()
-		requester.Session = &DefaultSession{ClientCertificateThumbprint: "some-x5t"}
-		requester.GrantAudience("urn:aud")
-
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
-			BearerAuthorization{Audiences: []string{"urn:aud"}})
-
-		require.Error(t, err)
-		rfc := ErrorToRFC6749Error(err)
-		assert.EqualError(t, ErrorToDebugRFC6749Error(err), "The access token provided is expired, revoked, malformed, or invalid for other reasons. The access token is bound to a client certificate but the request was not made over a mutually authenticated TLS connection.")
-		assert.Equal(t, http.StatusUnauthorized, rfc.CodeField)
-	})
-
-	t.Run("ShouldAdmitAnUnboundCredential", func(t *testing.T) {
-		config := &Config{DPoPEnabled: true, MTLSEnabled: true}
-
-		requester := NewRequest()
-		requester.Session = &DefaultSession{}
-		requester.GrantAudience("urn:aud")
-
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
-			BearerAuthorization{Audiences: []string{"urn:aud"}})
-
-		assert.NoError(t, err)
-	})
-
-	t.Run("ShouldAdmitANilSession", func(t *testing.T) {
-		config := &Config{DPoPEnabled: true, MTLSEnabled: true}
-
-		requester := NewRequest()
-		requester.Session = nil
-		requester.GrantAudience("urn:aud")
-
-		_, err := ValidateBearerAuthorization(ctx, config, nil, newBearerRequest(), requester, "token",
 			BearerAuthorization{Audiences: []string{"urn:aud"}})
 
 		assert.NoError(t, err)

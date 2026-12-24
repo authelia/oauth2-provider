@@ -87,21 +87,25 @@ func TestAuthorizeCodeReplayByAPublicClientRequiresTheCodeVerifier(t *testing.T)
 	require.NotEmpty(t, token.AccessToken)
 	require.Equal(t, http.StatusOK, active(t, &token))
 
-	t.Run("ShouldNotRevokeTheGrantForAReplayWithoutTheCodeVerifier", func(t *testing.T) {
-		status, _ := exchange(t, "")
-		assert.Equal(t, http.StatusBadRequest, status)
-		assert.Equal(t, http.StatusOK, active(t, &token))
-	})
+	testCases := []struct {
+		name     string
+		verifier string
+	}{
+		{"ShouldNotRevokeTheGrantForAReplayWithoutTheCodeVerifier", ""},
+		{"ShouldNotRevokeTheGrantForAReplayWithAnotherCodeVerifier", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	}
 
-	t.Run("ShouldNotRevokeTheGrantForAReplayWithAnotherCodeVerifier", func(t *testing.T) {
-		status, _ := exchange(t, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-		assert.Equal(t, http.StatusBadRequest, status)
-		assert.Equal(t, http.StatusOK, active(t, &token))
-	})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			replayStatus, _ := exchange(t, tc.verifier)
+			assert.Equal(t, http.StatusBadRequest, replayStatus)
+			assert.Equal(t, http.StatusOK, active(t, &token))
+		})
+	}
 
 	t.Run("ShouldRevokeTheGrantForAReplayWithTheCodeVerifier", func(t *testing.T) {
-		status, _ := exchange(t, verifier)
-		assert.Equal(t, http.StatusBadRequest, status)
+		replayStatus, _ := exchange(t, verifier)
+		assert.Equal(t, http.StatusBadRequest, replayStatus)
 		assert.Equal(t, http.StatusUnauthorized, active(t, &token))
 	})
 }

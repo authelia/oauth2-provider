@@ -114,9 +114,9 @@ type ProofKeyCodeExchangeClient interface {
 // ClientAuthenticationPolicyClient is a Client implementation which also provides client authentication policy values.
 type ClientAuthenticationPolicyClient interface {
 	// GetAllowMultipleAuthenticationMethods should return true if the client policy allows multiple authentication
-	// methods due to the client implementation breaching RFC6749 Section 2.3.
+	// methods due to the client implementation breaching RFC 6749 Section 2.3.
 	//
-	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-2.3.
+	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-2.3
 	GetAllowMultipleAuthenticationMethods() (allow bool)
 
 	Client
@@ -635,7 +635,7 @@ func GetCIBADeliveryMode(client Client) (mode string) {
 	return ""
 }
 
-// JWTProfileClient represents a client with can handle RFC9068 responses; i.e. the JWT Profile for OAuth 2.0 Access
+// JWTProfileClient represents a client with can handle RFC 9068 responses; i.e. the JWT Profile for OAuth 2.0 Access
 // Tokens.
 type JWTProfileClient interface {
 	// GetAccessTokenSignedResponseKeyID returns the specific key identifier used to satisfy JWS requirements for
@@ -1022,7 +1022,8 @@ type DefaultCIBAClient struct {
 // both RFC 8705 authentication methods are read through, and supplies the 'jwks'/'jwks_uri' metadata
 // 'self_signed_tls_client_auth' reads the accepted certificates from.
 //
-// See: https://www.rfc-editor.org/rfc/rfc8705#section-2.1.2 and https://www.rfc-editor.org/rfc/rfc8705#section-2.2.2
+// See: https://www.rfc-editor.org/rfc/rfc8705#section-2.1.2
+// See: https://www.rfc-editor.org/rfc/rfc8705#section-2.2.2
 type DefaultMTLSClient struct {
 	TLSClientAuthSubjectDN string `json:"tls_client_auth_subject_dn"`
 	TLSClientAuthSANDNS    string `json:"tls_client_auth_san_dns"`

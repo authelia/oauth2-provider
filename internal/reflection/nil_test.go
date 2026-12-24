@@ -20,11 +20,23 @@ func TestIsNil(t *testing.T) {
 		nonempty = &example{}
 	)
 
-	assert.True(t, IsNil(nil))
-	assert.True(t, IsNil(typed))
-	assert.True(t, IsNil(iface))
-	assert.True(t, IsNil(m))
-	assert.False(t, IsNil(nonempty))
-	assert.False(t, IsNil(example{}))
-	assert.False(t, IsNil(1))
+	testCases := []struct {
+		name     string
+		have     any
+		expected bool
+	}{
+		{"ShouldBeNilForNil", nil, true},
+		{"ShouldBeNilForATypedNilPointer", typed, true},
+		{"ShouldBeNilForAnInterfaceWithATypedNilPointer", iface, true},
+		{"ShouldBeNilForANilMap", m, true},
+		{"ShouldNotBeNilForAPointer", nonempty, false},
+		{"ShouldNotBeNilForAStruct", example{}, false},
+		{"ShouldNotBeNilForAnInt", 1, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, IsNil(tc.have))
+		})
+	}
 }

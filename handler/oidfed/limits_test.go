@@ -28,7 +28,6 @@ func TestLimits(t *testing.T) {
 		return err
 	}
 
-	// occupy starts a resolution of each identifier, whose host does not answer until the test ends.
 	occupy := func(t *testing.T, e *testEnv, ids ...string) {
 		t.Helper()
 
@@ -76,7 +75,6 @@ func TestLimits(t *testing.T) {
 		requireUndetermined(t, get(e, one.ID()))
 		assert.Equal(t, 0, e.f.Requests("")-before)
 
-		// Another domain, a valid Trust Chain and a registration which is stored are not held back.
 		requireNotFound(t, get(e, testStranger))
 
 		one.SetMetadata(nil)
@@ -101,7 +99,6 @@ func TestLimits(t *testing.T) {
 		requireUndetermined(t, get(e, testStranger))
 		requireUndetermined(t, get(e, testRP))
 
-		// An answer of the last hour is used in place of the limit, which is not an answer itself.
 		_, _, answered := e.resolver.answers.get(testStranger, e.f.Now())
 		assert.False(t, answered)
 
@@ -123,7 +120,6 @@ func TestLimits(t *testing.T) {
 		requireUndetermined(t, get(e, "https://document.example"))
 	})
 
-	// An entity which is known is refused, as it could otherwise be a client by its document without a Trust Chain.
 	t.Run("ShouldRefuseAnIdentifierWithEvidenceAtALimit", func(t *testing.T) {
 		e := newTestEnv(t, func(e *testEnv) { e.config.MaxConcurrentResolutions = 2 })
 
@@ -151,7 +147,6 @@ func TestLimits(t *testing.T) {
 		requireRefused(t, get(e, testRP), oauth2.ErrTemporarilyUnavailable)
 	})
 
-	// The limit is reached by the registration which was stored after the request was sent.
 	t.Run("ShouldRefuseAtTheLimitOfTheDomainWhenTheRegistrationIsStored", func(t *testing.T) {
 		e := newTestEnv(t, func(e *testEnv) {
 			e.config.MaxRegistrationsPerDomain = 1
@@ -197,7 +192,6 @@ func TestLimits(t *testing.T) {
 		requireUndetermined(t, get(e, "https://x3.rp.example"))
 		assert.Equal(t, 0, e.f.Requests("")-before)
 
-		// Half of the burst is left for a registration which is stored.
 		require.NoError(t, get(e, testRP))
 
 		e.f.SetNow(e.f.Now().Add(time.Second))
@@ -229,7 +223,6 @@ func TestLimits(t *testing.T) {
 		require.NoError(t, get(e, testRP))
 	})
 
-	// The registration of the identifier has its place already.
 	t.Run("ShouldUpdateARegistrationAtTheLimitOfTheDomain", func(t *testing.T) {
 		for _, required := range []bool{false, true} {
 			e := newTestEnv(t, func(e *testEnv) {
@@ -262,7 +255,6 @@ func TestLimits(t *testing.T) {
 		assert.True(t, e.f.Now().Before(e.record(t, testRP).ExpiresAt))
 	})
 
-	// The registration is deleted and its place is taken while the update is resolved.
 	t.Run("ShouldHoldTheLimitOfTheDomainForAnUpdateWhoseRegistrationWasDeleted", func(t *testing.T) {
 		for _, required := range []bool{false, true} {
 			e := newTestEnv(t, func(e *testEnv) {
@@ -283,7 +275,6 @@ func TestLimits(t *testing.T) {
 			e.f.SetNow(e.f.Now().Add(time.Second))
 			e.setMetadata(map[string]any{"redirect_uris": []string{testRP + "/next"}})
 
-			// The registration which was read is served, and is not stored again.
 			client, err := e.resolveWith(t, e.rp.Chain(testA))
 			require.NoError(t, err)
 			assert.Equal(t, []string{testCallback}, client.GetRedirectURIs())
@@ -459,15 +450,23 @@ func TestMemory(t *testing.T) {
 }
 
 func TestRegistrableDomain(t *testing.T) {
-	for id, want := range map[string]string{
-		"https://a.b.Example.com./x":    "example.com",
-		"https://a.b.example.co.uk":     "example.co.uk",
-		"https://localhost":             "localhost",
-		"https://192.0.2.1:8443":        "192.0.2.1",
-		"https://[::ffff:192.0.2.1]":    "192.0.2.1",
-		"https://[2001:db8:1:2::3]/x":   "2001:db8:1::/48",
-		"https://tenant.github.io/path": "tenant.github.io",
-	} {
-		assert.Equal(t, want, registrableDomain(id), id)
+	testCases := []struct {
+		name     string
+		have     string
+		expected string
+	}{
+		{"ShouldNormalizeCaseAndTrailingDot", "https://a.b.Example.com./x", "example.com"},
+		{"ShouldUseThePublicSuffix", "https://a.b.example.co.uk", "example.co.uk"},
+		{"ShouldReturnAHostWithoutASuffix", "https://localhost", "localhost"},
+		{"ShouldReturnAnIPv4Address", "https://192.0.2.1:8443", "192.0.2.1"},
+		{"ShouldReturnAMappedIPv4Address", "https://[::ffff:192.0.2.1]", "192.0.2.1"},
+		{"ShouldReturnAnIPv6Prefix", "https://[2001:db8:1:2::3]/x", "2001:db8:1::/48"},
+		{"ShouldUseAPrivateSuffix", "https://tenant.github.io/path", "tenant.github.io"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, registrableDomain(tc.have))
+		})
 	}
 }

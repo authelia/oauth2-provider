@@ -141,6 +141,7 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 	metadata := requester.GetMetadata()
 
 	// A PUT must carry metadata; GetMetadata is nil for GET and DELETE.
+	//
 	// See: https://www.rfc-editor.org/rfc/rfc7592#section-2.2
 	if metadata == nil {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHint("The request did not contain any client metadata."))

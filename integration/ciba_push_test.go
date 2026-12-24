@@ -150,7 +150,7 @@ func TestCIBAPushFlow(t *testing.T) {
 			t.Cleanup(notification.Close)
 
 			flow := newCIBAFlow(t, func() (any, map[string]oauth2.Client) {
-				store, clients := st.new()
+				cibaStore, clients := st.new()
 
 				clients[cibaPushClientID] = &oauth2.DefaultCIBAClient{
 					BackChannelTokenDeliveryMode:          consts.CIBAModePush,
@@ -163,7 +163,7 @@ func TestCIBAPushFlow(t *testing.T) {
 					},
 				}
 
-				return store, clients
+				return cibaStore, clients
 			}, func(config *oauth2.Config) {
 				config.BackChannelNotifier = oauth2.NewHTTPBackChannelNotifier(notification.Client())
 			})

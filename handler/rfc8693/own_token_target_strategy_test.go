@@ -64,12 +64,12 @@ func TestOwnTokenExchangeTargetUsesHandlerStrategies(t *testing.T) {
 					TokenExchangeOwnAccessTokenRestrictTargets: true,
 				}
 
-				subjectTokenType, key := consts.TokenTypeRFC8693AccessToken, oauth2.AccessToken
+				subjectTokenType, tokenUse := consts.TokenTypeRFC8693AccessToken, oauth2.AccessToken
 				if tc.refresh {
-					subjectTokenType, key = consts.TokenTypeRFC8693RefreshToken, oauth2.RefreshToken
+					subjectTokenType, tokenUse = consts.TokenTypeRFC8693RefreshToken, oauth2.RefreshToken
 				}
 
-				issued := newUnaddressedRequest(client, "peter", []string{consts.ScopeOpenID}, key)
+				issued := newUnaddressedRequest(client, "peter", []string{consts.ScopeOpenID}, tokenUse)
 				issued.GrantAudience(audience)
 				issued.GrantResource(resource)
 

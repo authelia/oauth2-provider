@@ -1372,7 +1372,7 @@ func TestLocalValidatorAuthMethodCredentials(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err = validateAuthMethodCredentials(&tc.metadata)
+			err := validateAuthMethodCredentials(&tc.metadata)
 
 			if tc.expected == "" {
 				require.NoError(t, err)

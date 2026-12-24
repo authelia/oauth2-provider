@@ -10,6 +10,6 @@
 // or by an application resolver when the verifier policy selects one; the token never chooses the mechanism
 // (Section 2.5). The iss claim is surfaced unauthenticated unless an IssuerBinder binds it.
 //
-// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-sd-jwt-vc-28 and
-// https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-sd-jwt-vc-28
+// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html
 package sdjwtvc

@@ -154,9 +154,9 @@ func TestHTTPFetcher(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			compact, err := fetcher.FetchStatusListToken(t.Context(), server.URL+tc.path)
+			fetched, err := fetcher.FetchStatusListToken(t.Context(), server.URL+tc.path)
 			require.NoError(t, err)
-			assert.Equal(t, tc.expected, compact)
+			assert.Equal(t, tc.expected, fetched)
 		})
 	}
 
@@ -184,18 +184,18 @@ func TestHTTPFetcher(t *testing.T) {
 
 	for _, tc := range rejects {
 		t.Run(tc.name, func(t *testing.T) {
-			compact, err := fetcher.FetchStatusListToken(t.Context(), tc.uri)
+			fetched, err := fetcher.FetchStatusListToken(t.Context(), tc.uri)
 			assert.ErrorIs(t, err, ErrFetch)
-			assert.Empty(t, compact)
+			assert.Empty(t, fetched)
 		})
 	}
 
 	t.Run("ShouldRejectHTTPWithoutRequest", func(t *testing.T) {
 		before := requests.Load()
 
-		compact, err := fetcher.FetchStatusListToken(t.Context(), plain.URL+"/token")
+		fetched, err := fetcher.FetchStatusListToken(t.Context(), plain.URL+"/token")
 		assert.ErrorIs(t, err, ErrFetch)
-		assert.Empty(t, compact)
+		assert.Empty(t, fetched)
 		assert.Equal(t, before, requests.Load())
 	})
 
@@ -228,21 +228,21 @@ func TestHTTPFetcher(t *testing.T) {
 	t.Run("ShouldRejectRedirectFollowedByClient", func(t *testing.T) {
 		following := &HTTPFetcher{Client: &http.Client{Transport: server.Client().Transport}}
 
-		compact, err := following.FetchStatusListToken(t.Context(), server.URL+"/relative")
+		fetched, err := following.FetchStatusListToken(t.Context(), server.URL+"/relative")
 		assert.ErrorIs(t, err, ErrFetch)
-		assert.Empty(t, compact)
+		assert.Empty(t, fetched)
 
-		compact, err = following.FetchStatusListToken(t.Context(), server.URL+"/ok")
+		fetched, err = following.FetchStatusListToken(t.Context(), server.URL+"/ok")
 		require.NoError(t, err)
-		assert.Equal(t, "header.payload.signature", compact)
+		assert.Equal(t, "header.payload.signature", fetched)
 	})
 
 	t.Run("ShouldCapMaxBytes", func(t *testing.T) {
 		unbounded := &HTTPFetcher{Client: client, MaxBytes: math.MaxInt64}
 
-		compact, err := unbounded.FetchStatusListToken(t.Context(), server.URL+"/ok")
+		fetched, err := unbounded.FetchStatusListToken(t.Context(), server.URL+"/ok")
 		require.NoError(t, err)
-		assert.Equal(t, "header.payload.signature", compact)
+		assert.Equal(t, "header.payload.signature", fetched)
 	})
 
 	t.Run("ShouldRejectNilClient", func(t *testing.T) {

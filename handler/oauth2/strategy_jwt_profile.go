@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	stderrors "errors"
 	"fmt"
 	"strings"
 
@@ -334,7 +335,7 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 		return "", "", err
 	}
 
-	// RFC9068 Section 2.2 requires 'client_id'. It identifies the client the token was issued to, so it is taken
+	// RFC 9068 Section 2.2 requires 'client_id'. It identifies the client the token was issued to, so it is taken
 	// from the request rather than the session, whose extra claims are not authoritative for it. StatelessJWTValidator
 	// reads it back to reconstruct that client.
 	//
@@ -455,7 +456,7 @@ func fmtValidateJWTError(token *jwt.Token, client jwt.Client, inner error) (err 
 		encKID, encAlg, enc = client.GetEncryptionKeyID(), client.GetEncryptionAlg(), client.GetEncryptionEnc()
 	}
 
-	if errJWTValidation := new(jwt.ValidationError); errors.As(inner, &errJWTValidation) {
+	if errJWTValidation, ok := stderrors.AsType[*jwt.ValidationError](inner); ok {
 		switch {
 		case errJWTValidation.Has(jwt.ValidationErrorHeaderKeyIDInvalid):
 			return oauth2.ErrInvalidTokenFormat.WithDebugf("Token %sis expected to be signed with the 'kid' header value '%s' but it was signed with the 'kid' header value '%s'.", clientText, sigKID, token.KeyID)
@@ -528,7 +529,7 @@ func fmtValidateJWTError(token *jwt.Token, client jwt.Client, inner error) (err 
 		default:
 			return oauth2.ErrTokenClaim.WithDebugf("Token %scould not be validated. Error occurred trying to validate the token: %s", clientText, strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
 		}
-	} else if errJWKLookup := new(jwt.JWKLookupError); errors.As(inner, &errJWKLookup) {
+	} else if errJWKLookup, ok := stderrors.AsType[*jwt.JWKLookupError](inner); ok {
 		return oauth2.ErrRequestUnauthorized.WithDebugf("Token %scould not be validated due to a key lookup error. %s.", clientText, errJWKLookup.Description)
 	} else {
 		return oauth2.ErrRequestUnauthorized.WithDebugf("Token %scould not be validated. %s", clientText, oauth2.ErrorToDebugRFC6749Error(inner).Error())

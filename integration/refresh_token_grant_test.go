@@ -7,7 +7,6 @@ package integration_test
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -26,67 +25,26 @@ import (
 )
 
 func TestRefreshTokenFlow(t *testing.T) {
-	session := &defaultSession{
-		DefaultSession: &openid.DefaultSession{
-			Claims: &jwt.IDTokenClaims{
-				Subject: "peter",
-			},
-			Headers:  &jwt.Headers{},
-			Subject:  "peter",
-			Username: "peteru",
-		},
-	}
-	fc := &oauth2.Config{RedirectSecureChecker: oauth2.IsRedirectURISecure}
-	fc.RefreshTokenLifespan = -1
-	fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-")
-	fc.RFC7591ClientRegistrationGlobalSecret = []byte("a-completely-different-secret-at-least-32b")
-	f := compose.ComposeAllEnabled(fc, store, gen.MustRSAKey())
-	ts := mockServer(t, f, session)
-
-	defer ts.Close()
-
-	oauthClient := newOAuth2Client(ts)
-	state := "1234567890"
-	store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
-
-	refreshCheckClient := &oauth2.DefaultClient{
-		ID:            "refresh-client",
-		ClientSecret:  oauth2.NewBCryptClientSecret(`$2a$04$6i/O2OM9CcEVTRLq9uFDtOze4AtISH79iYkZeEUsos4WzWtCnJ52y`),
-		RedirectURIs:  []string{ts.URL + "/callback"},
-		ResponseTypes: []string{"id_token", "code", "token", "token code", "id_token code", "token id_token", "token code id_token"},
-		GrantTypes:    []string{"implicit", "refresh_token", "authorization_code", "password", "client_credentials"},
-		Scopes:        []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID},
-		Audience:      []string{"https://www.authelia.com/api"},
-	}
-
-	store.Clients["refresh-client"] = refreshCheckClient
-	store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
-
-	var elapsed time.Duration
-
 	testCases := []struct {
 		name          string
-		setup         func(t *testing.T)
+		clientID      string
+		scopes        []string
+		configure     func(config *oauth2.Config)
 		pass          bool
 		params        []xoauth2.AuthCodeOption
-		check         func(t *testing.T, original, refreshed *xoauth2.Token, or, rr *introspectionResponse)
-		beforeRefresh func(t *testing.T)
-		mockServer    func(t *testing.T) *httptest.Server
+		check         func(t *testing.T, client *xoauth2.Config, elapsed time.Duration, original, refreshed *xoauth2.Token, or, rr *introspectionResponse)
+		beforeRefresh func(registered *oauth2.DefaultClient)
 	}{
 		{
-			name: "should fail because refresh scope missing",
-			setup: func(t *testing.T) {
-				oauthClient.Scopes = []string{"oauth2"}
-			},
-			pass: false,
+			name:   "should fail because refresh scope missing",
+			scopes: []string{"oauth2"},
+			pass:   false,
 		},
 		{
-			name: "should pass but not yield id token",
-			setup: func(t *testing.T) {
-				oauthClient.Scopes = []string{consts.ScopeOffline}
-			},
-			pass: true,
-			check: func(t *testing.T, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
+			name:   "should pass but not yield id token",
+			scopes: []string{consts.ScopeOffline},
+			pass:   true,
+			check: func(t *testing.T, client *xoauth2.Config, elapsed time.Duration, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
 				assert.NotEqual(t, original.RefreshToken, refreshed.RefreshToken)
 				assert.NotEqual(t, original.AccessToken, refreshed.AccessToken)
 				assert.Nil(t, refreshed.Extra("id_token"))
@@ -95,11 +53,9 @@ func TestRefreshTokenFlow(t *testing.T) {
 		{
 			name:   "should pass and yield id token",
 			params: []xoauth2.AuthCodeOption{xoauth2.SetAuthURLParam("audience", "https://www.authelia.com/api")},
-			setup: func(t *testing.T) {
-				oauthClient.Scopes = []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID}
-			},
-			pass: true,
-			check: func(t *testing.T, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
+			scopes: []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID},
+			pass:   true,
+			check: func(t *testing.T, client *xoauth2.Config, elapsed time.Duration, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
 				assert.NotEqual(t, original.RefreshToken, refreshed.RefreshToken)
 				assert.NotEqual(t, original.AccessToken, refreshed.AccessToken)
 				assert.NotEqual(t, original.Extra("id_token"), refreshed.Extra("id_token"))
@@ -127,101 +83,71 @@ func TestRefreshTokenFlow(t *testing.T) {
 			},
 		},
 		{
-			name: "should fail because scope is no longer allowed",
-			setup: func(t *testing.T) {
-				oauthClient.ClientID = refreshCheckClient.ID
-				oauthClient.Scopes = []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID}
-			},
-			beforeRefresh: func(t *testing.T) {
-				refreshCheckClient.Scopes = []string{consts.ScopeOffline, consts.ScopeOpenID}
+			name:     "should fail because scope is no longer allowed",
+			clientID: "refresh-client",
+			scopes:   []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID},
+			beforeRefresh: func(registered *oauth2.DefaultClient) {
+				registered.Scopes = []string{consts.ScopeOffline, consts.ScopeOpenID}
 			},
 			pass: false,
 		},
 		{
-			name:   "should fail because audience is no longer allowed",
-			params: []xoauth2.AuthCodeOption{xoauth2.SetAuthURLParam("audience", "https://www.authelia.com/api")},
-			setup: func(t *testing.T) {
-				oauthClient.ClientID = refreshCheckClient.ID
-				oauthClient.Scopes = []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID}
-				refreshCheckClient.Scopes = []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID}
-			},
-			beforeRefresh: func(t *testing.T) {
-				refreshCheckClient.Audience = []string{"https://https://www.not-authelia.com//api"}
+			name:     "should fail because audience is no longer allowed",
+			params:   []xoauth2.AuthCodeOption{xoauth2.SetAuthURLParam("audience", "https://www.authelia.com/api")},
+			clientID: "refresh-client",
+			scopes:   []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID},
+			beforeRefresh: func(registered *oauth2.DefaultClient) {
+				registered.Audience = []string{"https://https://www.not-authelia.com//api"}
 			},
 			pass: false,
 		},
 		{
-			name: "should fail with expired refresh token",
-			setup: func(t *testing.T) {
-				fc = &oauth2.Config{RedirectSecureChecker: oauth2.IsRedirectURISecure}
-				fc.RefreshTokenLifespan = time.Nanosecond
-				fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-")
-				fc.RFC7591ClientRegistrationGlobalSecret = []byte("a-completely-different-secret-at-least-32b")
-				f = compose.ComposeAllEnabled(fc, store, gen.MustRSAKey())
-				ts = mockServer(t, f, session)
-
-				oauthClient = newOAuth2Client(ts)
-				oauthClient.Scopes = []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID}
-				store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
+			name:   "should fail with expired refresh token",
+			scopes: []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID},
+			configure: func(config *oauth2.Config) {
+				config.RefreshTokenLifespan = time.Nanosecond
 			},
 			pass: false,
 		},
 		{
-			name: "should pass with limited but not expired refresh token",
-			setup: func(t *testing.T) {
-				fc = &oauth2.Config{RedirectSecureChecker: oauth2.IsRedirectURISecure}
-				fc.RefreshTokenLifespan = time.Minute
-				fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-")
-				fc.RFC7591ClientRegistrationGlobalSecret = []byte("a-completely-different-secret-at-least-32b")
-				f = compose.ComposeAllEnabled(fc, store, gen.MustRSAKey())
-				ts = mockServer(t, f, session)
-
-				oauthClient = newOAuth2Client(ts)
-				oauthClient.Scopes = []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID}
-				store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
+			name:   "should pass with limited but not expired refresh token",
+			scopes: []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID},
+			configure: func(config *oauth2.Config) {
+				config.RefreshTokenLifespan = time.Minute
 			},
-			beforeRefresh: func(t *testing.T) {
-				refreshCheckClient.Audience = []string{}
-			},
-			pass:  true,
-			check: func(t *testing.T, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {},
-		},
-		{
-			name: "should deny access if original token was reused",
-			setup: func(t *testing.T) {
-				oauthClient.Scopes = []string{consts.ScopeOffline}
+			beforeRefresh: func(registered *oauth2.DefaultClient) {
+				registered.Audience = []string{}
 			},
 			pass: true,
-			check: func(t *testing.T, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
-				tokenSource := oauthClient.TokenSource(t.Context(), original)
+			check: func(t *testing.T, client *xoauth2.Config, elapsed time.Duration, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
+			},
+		},
+		{
+			name:   "should deny access if original token was reused",
+			scopes: []string{consts.ScopeOffline},
+			pass:   true,
+			check: func(t *testing.T, client *xoauth2.Config, elapsed time.Duration, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
+				tokenSource := client.TokenSource(t.Context(), original)
 				_, err := tokenSource.Token()
 				require.Error(t, err)
 				require.Equal(t, http.StatusBadRequest, err.(*xoauth2.RetrieveError).Response.StatusCode)
 
 				refreshed.Expiry = refreshed.Expiry.Add(-time.Hour * 24)
-				tokenSource = oauthClient.TokenSource(t.Context(), refreshed)
+				tokenSource = client.TokenSource(t.Context(), refreshed)
 				_, err = tokenSource.Token()
 				require.Error(t, err)
 				require.Equal(t, http.StatusBadRequest, err.(*xoauth2.RetrieveError).Response.StatusCode)
 			},
 		},
 		{
-			name: "should keep the refresh token when rotation is disabled",
-			setup: func(t *testing.T) {
-				fc = &oauth2.Config{RedirectSecureChecker: oauth2.IsRedirectURISecure}
-				fc.RefreshTokenLifespan = time.Minute
-				fc.DisableRefreshTokenRotation = true
-				fc.GlobalSecret = []byte("some-secret-thats-random-some-secret-thats-random-")
-				fc.RFC7591ClientRegistrationGlobalSecret = []byte("a-completely-different-secret-at-least-32b")
-				f = compose.ComposeAllEnabled(fc, store, gen.MustRSAKey())
-				ts = mockServer(t, f, session)
-
-				oauthClient = newOAuth2Client(ts)
-				oauthClient.Scopes = []string{consts.ScopeOffline}
-				store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
+			name:   "should keep the refresh token when rotation is disabled",
+			scopes: []string{consts.ScopeOffline},
+			configure: func(config *oauth2.Config) {
+				config.RefreshTokenLifespan = time.Minute
+				config.DisableRefreshTokenRotation = true
 			},
 			pass: true,
-			check: func(t *testing.T, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
+			check: func(t *testing.T, client *xoauth2.Config, elapsed time.Duration, original, refreshed *xoauth2.Token, or, rr *introspectionResponse) {
 				assert.Equal(t, original.RefreshToken, refreshed.RefreshToken)
 				assert.NotEqual(t, original.AccessToken, refreshed.AccessToken)
 
@@ -235,7 +161,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 				assert.Nil(t, refreshed.Extra(consts.AccessResponseAuthorizationExpiresIn))
 
 				refreshed.Expiry = refreshed.Expiry.Add(-time.Hour * 24)
-				again, err := oauthClient.TokenSource(t.Context(), refreshed).Token()
+				again, err := client.TokenSource(t.Context(), refreshed).Token()
 				require.NoError(t, err)
 				assert.Equal(t, original.RefreshToken, again.RefreshToken)
 				assert.NotEqual(t, refreshed.AccessToken, again.AccessToken)
@@ -245,7 +171,50 @@ func TestRefreshTokenFlow(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.setup(t)
+			config := &oauth2.Config{
+				RedirectSecureChecker:                 oauth2.IsRedirectURISecure,
+				RefreshTokenLifespan:                  -1,
+				GlobalSecret:                          []byte("some-secret-thats-random-some-secret-thats-random-"),
+				RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+			}
+
+			if tc.configure != nil {
+				tc.configure(config)
+			}
+
+			session := &defaultSession{
+				DefaultSession: &openid.DefaultSession{
+					Claims: &jwt.IDTokenClaims{
+						Subject: "peter",
+					},
+					Headers:  &jwt.Headers{},
+					Subject:  "peter",
+					Username: "peteru",
+				},
+			}
+
+			ts := mockServer(t, compose.ComposeAllEnabled(config, store, gen.MustRSAKey()), session)
+			defer ts.Close()
+
+			registered := &oauth2.DefaultClient{
+				ID:            "refresh-client",
+				ClientSecret:  oauth2.NewBCryptClientSecret(`$2a$04$6i/O2OM9CcEVTRLq9uFDtOze4AtISH79iYkZeEUsos4WzWtCnJ52y`),
+				RedirectURIs:  []string{ts.URL + "/callback"},
+				ResponseTypes: []string{"id_token", "code", "token", "token code", "id_token code", "token id_token", "token code id_token"},
+				GrantTypes:    []string{"implicit", "refresh_token", "authorization_code", "password", "client_credentials"},
+				Scopes:        []string{"oauth2", consts.ScopeOffline, consts.ScopeOpenID},
+				Audience:      []string{"https://www.authelia.com/api"},
+			}
+
+			store.Clients["refresh-client"] = registered
+			store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs[0] = ts.URL + "/callback"
+
+			client := newOAuth2Client(ts)
+			client.Scopes = tc.scopes
+
+			if tc.clientID != "" {
+				client.ClientID = tc.clientID
+			}
 
 			var intro = func(token string, p any) {
 				req, err := http.NewRequest(http.MethodPost, ts.URL+"/introspect", strings.NewReader(url.Values{"token": {token}}.Encode()))
@@ -261,7 +230,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 				require.NoError(t, dec.Decode(p))
 			}
 
-			resp, err := http.Get(oauthClient.AuthCodeURL(state, tc.params...))
+			resp, err := http.Get(client.AuthCodeURL("1234567890", tc.params...))
 			require.NoError(t, err)
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -271,7 +240,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 
 			exchanged := time.Now()
 
-			token, err := oauthClient.Exchange(t.Context(), resp.Request.URL.Query().Get("code"))
+			token, err := client.Exchange(t.Context(), resp.Request.URL.Query().Get("code"))
 			require.NoError(t, err)
 			require.NotEmpty(t, token.AccessToken)
 
@@ -281,23 +250,23 @@ func TestRefreshTokenFlow(t *testing.T) {
 			token.Expiry = token.Expiry.Add(-time.Hour * 24)
 
 			if tc.beforeRefresh != nil {
-				tc.beforeRefresh(t)
+				tc.beforeRefresh(registered)
 			}
 
-			tokenSource := oauthClient.TokenSource(t.Context(), token)
+			tokenSource := client.TokenSource(t.Context(), token)
 
 			time.Sleep(time.Second * 2)
 
 			refreshed, err := tokenSource.Token()
 
-			elapsed = time.Since(exchanged)
+			elapsed := time.Since(exchanged)
 
 			if tc.pass {
 				require.NoError(t, err)
 
 				var rb introspectionResponse
 				intro(refreshed.AccessToken, &rb)
-				tc.check(t, token, refreshed, &ob, &rb)
+				tc.check(t, client, elapsed, token, refreshed, &ob, &rb)
 			} else {
 				require.Error(t, err)
 			}

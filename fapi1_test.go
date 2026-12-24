@@ -5,6 +5,7 @@
 package oauth2
 
 import (
+	"context"
 	"maps"
 	"net/http"
 	"net/url"
@@ -21,19 +22,45 @@ func TestGetFAPI1SecurityProfile(t *testing.T) {
 	baseline := newFAPI1Client(FAPI1SecurityProfileBaseline)
 	advanced := newFAPI1Client(FAPI1SecurityProfileAdvanced)
 
-	assert.Equal(t, FAPI1SecurityProfileNone, GetFAPI1SecurityProfile(t.Context(), &Config{}, &DefaultClient{}))
-	assert.Equal(t, FAPI1SecurityProfileBaseline, GetFAPI1SecurityProfile(t.Context(), &Config{}, baseline))
-	assert.Equal(t, FAPI1SecurityProfileAdvanced, GetFAPI1SecurityProfile(t.Context(), &Config{FAPI1SecurityProfile: FAPI1SecurityProfileBaseline}, advanced))
-	assert.Equal(t, FAPI1SecurityProfileAdvanced, GetFAPI1SecurityProfile(t.Context(), &Config{FAPI1SecurityProfile: FAPI1SecurityProfileAdvanced}, baseline))
-	assert.Equal(t, FAPI1SecurityProfileAdvanced, GetFAPI1SecurityProfile(newSecurityProfileContext(t.Context(), &Config{FAPI1SecurityProfile: FAPI1SecurityProfileAdvanced}), nil, nil))
-	assert.Equal(t, FAPI1SecurityProfileNone, GetFAPI1SecurityProfile(t.Context(), nil, nil))
+	testCases := []struct {
+		name     string
+		ctx      context.Context
+		config   any
+		client   Client
+		expected FAPI1SecurityProfile
+	}{
+		{"ShouldReturnNoneByDefault", t.Context(), &Config{}, &DefaultClient{}, FAPI1SecurityProfileNone},
+		{"ShouldReturnTheClientProfile", t.Context(), &Config{}, baseline, FAPI1SecurityProfileBaseline},
+		{"ShouldReturnTheStricterClientProfile", t.Context(), &Config{FAPI1SecurityProfile: FAPI1SecurityProfileBaseline}, advanced, FAPI1SecurityProfileAdvanced},
+		{"ShouldReturnTheStricterConfigProfile", t.Context(), &Config{FAPI1SecurityProfile: FAPI1SecurityProfileAdvanced}, baseline, FAPI1SecurityProfileAdvanced},
+		{"ShouldReturnTheContextProfile", newSecurityProfileContext(t.Context(), &Config{FAPI1SecurityProfile: FAPI1SecurityProfileAdvanced}), nil, nil, FAPI1SecurityProfileAdvanced},
+		{"ShouldReturnNoneWithoutConfigAndClient", t.Context(), nil, nil, FAPI1SecurityProfileNone},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, GetFAPI1SecurityProfile(tc.ctx, tc.config, tc.client))
+		})
+	}
 }
 
 func TestFAPI1SecurityProfileString(t *testing.T) {
-	assert.Equal(t, "none", FAPI1SecurityProfileNone.String())
-	assert.Equal(t, "FAPI 1.0 Baseline", FAPI1SecurityProfileBaseline.String())
-	assert.Equal(t, "FAPI 1.0 Advanced", FAPI1SecurityProfileAdvanced.String())
-	assert.Equal(t, "FAPI1SecurityProfile(9)", FAPI1SecurityProfile(9).String())
+	testCases := []struct {
+		name     string
+		have     FAPI1SecurityProfile
+		expected string
+	}{
+		{"ShouldReturnNone", FAPI1SecurityProfileNone, "none"},
+		{"ShouldReturnBaseline", FAPI1SecurityProfileBaseline, "FAPI 1.0 Baseline"},
+		{"ShouldReturnAdvanced", FAPI1SecurityProfileAdvanced, "FAPI 1.0 Advanced"},
+		{"ShouldReturnUnknown", FAPI1SecurityProfile(9), "FAPI1SecurityProfile(9)"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, tc.have.String())
+		})
+	}
 }
 
 func TestSecurityProfileSigningAlgValues(t *testing.T) {

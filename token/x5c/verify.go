@@ -154,9 +154,9 @@ func isSelfSigned(certificate *x509.Certificate) (selfSigned bool, err error) {
 		return true, nil
 	}
 
-	var insecure x509.InsecureAlgorithmError
+	_, insecure := errors.AsType[x509.InsecureAlgorithmError](err)
 
-	if bytes.Equal(certificate.RawSubject, certificate.RawIssuer) && (errors.Is(err, x509.ErrUnsupportedAlgorithm) || errors.As(err, &insecure)) {
+	if bytes.Equal(certificate.RawSubject, certificate.RawIssuer) && (insecure || errors.Is(err, x509.ErrUnsupportedAlgorithm)) {
 		return false, fmt.Errorf("%w: %w", ErrChainInvalid, err)
 	}
 

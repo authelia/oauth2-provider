@@ -27,28 +27,28 @@ import (
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
-func TestIntrospectionEndpointAuthMethodsEnforced(t *testing.T) {
-	config := &Config{IntrospectionEndpointAuthMethods: []string{consts.ClientAuthMethodPrivateKeyJWT}}
+func TestEndpointAuthMethodsEnforced(t *testing.T) {
+	testCases := []struct {
+		name     string
+		config   *Config
+		strategy EndpointClientAuthStrategy
+		hint     string
+	}{
+		{"ShouldEnforceAtTheIntrospectionEndpoint", &Config{IntrospectionEndpointAuthMethods: []string{consts.ClientAuthMethodPrivateKeyJWT}}, &IntrospectionEndpointClientAuthStrategy{}, "introspection"},
+		{"ShouldEnforceAtTheRevocationEndpoint", &Config{RevocationEndpointAuthMethods: []string{consts.ClientAuthMethodPrivateKeyJWT}}, &RevocationEndpointClientAuthStrategy{}, "revocation"},
+	}
 
-	err := authenticateWithMethodsConfig(t, config, &IntrospectionEndpointClientAuthStrategy{})
-	require.Error(t, err)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := authenticateWithMethodsConfig(t, tc.config, tc.strategy)
+			require.Error(t, err)
 
-	assert.True(t, errors.Is(err, ErrInvalidClient))
-	assert.Contains(t, ErrorToRFC6749Error(err).HintField, "introspection")
+			assert.True(t, errors.Is(err, ErrInvalidClient))
+			assert.Contains(t, ErrorToRFC6749Error(err).HintField, tc.hint)
 
-	assert.NoError(t, authenticateWithMethodsConfig(t, config, &TokenEndpointClientAuthStrategy{}))
-}
-
-func TestRevocationEndpointAuthMethodsEnforced(t *testing.T) {
-	config := &Config{RevocationEndpointAuthMethods: []string{consts.ClientAuthMethodPrivateKeyJWT}}
-
-	err := authenticateWithMethodsConfig(t, config, &RevocationEndpointClientAuthStrategy{})
-	require.Error(t, err)
-
-	assert.True(t, errors.Is(err, ErrInvalidClient))
-	assert.Contains(t, ErrorToRFC6749Error(err).HintField, "revocation")
-
-	assert.NoError(t, authenticateWithMethodsConfig(t, config, &TokenEndpointClientAuthStrategy{}))
+			assert.NoError(t, authenticateWithMethodsConfig(t, tc.config, &TokenEndpointClientAuthStrategy{}))
+		})
+	}
 }
 
 func TestTokenEndpointAuthMethodsNarrowed(t *testing.T) {
@@ -104,12 +104,25 @@ func TestSupportedEndpointAuthMethods(t *testing.T) {
 }
 
 func TestIsAccessTokenTypeAuthMethod(t *testing.T) {
-	for _, method := range []string{consts.AuthSchemeBearer, consts.AuthSchemeDPoP} {
-		assert.True(t, IsAccessTokenTypeAuthMethod(method), method)
+	testCases := []struct {
+		name     string
+		method   string
+		expected bool
+	}{
+		{"ShouldAcceptBearer", consts.AuthSchemeBearer, true},
+		{"ShouldAcceptDPoP", consts.AuthSchemeDPoP, true},
+		{"ShouldRefuseClientSecretBasic", consts.ClientAuthMethodClientSecretBasic, false},
+		{"ShouldRefusePrivateKeyJWT", consts.ClientAuthMethodPrivateKeyJWT, false},
+		{"ShouldRefuseNone", consts.ClientAuthMethodNone, false},
+		{"ShouldRefuseTLSClientAuth", consts.ClientAuthMethodTLSClientAuth, false},
+		{"ShouldRefuseLowercaseBearer", "bearer", false},
+		{"ShouldRefuseEmpty", "", false},
 	}
 
-	for _, method := range []string{consts.ClientAuthMethodClientSecretBasic, consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodNone, consts.ClientAuthMethodTLSClientAuth, "bearer", ""} {
-		assert.False(t, IsAccessTokenTypeAuthMethod(method), method)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, IsAccessTokenTypeAuthMethod(tc.method))
+		})
 	}
 }
 
@@ -168,8 +181,19 @@ func TestUnconfiguredEndpointListsUnchanged(t *testing.T) {
 	assert.Nil(t, config.GetRevocationEndpointAuthSigningAlgValues(t.Context()))
 	assert.Nil(t, config.GetIntrospectionEndpointAuthSigningAlgValues(t.Context()))
 
-	for _, s := range []EndpointClientAuthStrategy{&TokenEndpointClientAuthStrategy{}, &RevocationEndpointClientAuthStrategy{}, &IntrospectionEndpointClientAuthStrategy{}} {
-		assert.NoError(t, authenticateWithMethodsConfig(t, config, s))
+	testCases := []struct {
+		name     string
+		strategy EndpointClientAuthStrategy
+	}{
+		{"ShouldAuthenticateAtTheTokenEndpoint", &TokenEndpointClientAuthStrategy{}},
+		{"ShouldAuthenticateAtTheRevocationEndpoint", &RevocationEndpointClientAuthStrategy{}},
+		{"ShouldAuthenticateAtTheIntrospectionEndpoint", &IntrospectionEndpointClientAuthStrategy{}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.NoError(t, authenticateWithMethodsConfig(t, config, tc.strategy))
+		})
 	}
 }
 

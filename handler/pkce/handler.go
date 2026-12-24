@@ -58,6 +58,7 @@ func (c *Handler) HandleAuthorizeEndpointRequest(ctx context.Context, request oa
 	}
 
 	// The authorization server makes a reasonable effort at detecting and preventing the use of a constant PKCE challenge.
+	//
 	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 	if err = c.Storage.SetPKCEChallengeUsed(ctx, client.GetID(), challenge, c.getChallengeExpiresAt(ctx, request)); err != nil {
 		if oauth2.IsOutermostError(err, oauth2.ErrPKCEChallengeReused) {
@@ -148,11 +149,13 @@ func validateChallengeSyntax(challenge, method string) (err error) {
 func (c *Handler) validate(ctx context.Context, challenge, method string, client oauth2.Client) (err error) {
 	if len(challenge) == 0 {
 		// A missing 'code_challenge' is 'invalid_request' when PKCE is required.
+		//
 		// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.4.1
 		return c.validateNoPKCE(ctx, consts.FormParameterCodeChallenge, client)
 	}
 
 	// An unsupported transformation is 'invalid_request'.
+	//
 	// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.4.1
 	switch method {
 	case consts.PKCEChallengeMethodSHA256:
@@ -202,6 +205,7 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 	}
 
 	// The method bound to the authorization code when it was issued verifies the 'code_verifier'.
+	//
 	// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.5
 	verifier := request.GetRequestForm().Get(consts.FormParameterCodeVerifier)
 
@@ -219,6 +223,7 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 			}
 
 			// A 'code_verifier' without a 'code_challenge' in the authorization request is 'invalid_request'.
+			//
 			// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-3.2.4
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The PKCE code verifier was provided but the code challenge was absent from the authorization request."))
 		}
@@ -250,6 +255,7 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 	}
 
 	// The code verifier must have enough entropy to make it impractical to guess.
+	//
 	// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.1
 
 	if err = validateVerifier(verifier, challenge, c.Config.GetPKCEMissingVerifierInvalidRequest(ctx)); err != nil {
@@ -258,6 +264,7 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 
 	// Verify the 'code_verifier' against the stored 'code_challenge' using the stored method; a mismatch is
 	// 'invalid_grant'.
+	//
 	// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.6
 	if !oauth2.IsPKCECodeVerifierMatch(method, challenge, verifier) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The PKCE code challenge did not match the code verifier."))
@@ -319,7 +326,9 @@ func (c *Handler) validateNoPKCE(ctx context.Context, parameter string, client o
 	}
 
 	// Public clients MUST use PKCE, and native clients SHOULD be rejected without it whether or not they authenticate.
-	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1 and https://www.rfc-editor.org/rfc/rfc8252#section-8.1
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
+	// See: https://www.rfc-editor.org/rfc/rfc8252#section-8.1
 	if !c.Config.GetAllowPublicClientsWithoutPKCE(ctx) {
 		if client == nil {
 			return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The client for the request wasn't properly loaded."))

@@ -167,7 +167,6 @@ func TestMemoryResolveCacheBytes(t *testing.T) {
 	assert.Greater(t, cache.bytes, 3000)
 	assert.LessOrEqual(t, cache.bytes, 4000)
 
-	// The resolution which was returned least recently is removed first.
 	require.True(t, kept(cache, 0))
 
 	cache.Set(t.Context(), subject(3), "a", resolution(3, 1000))
@@ -178,7 +177,6 @@ func TestMemoryResolveCacheBytes(t *testing.T) {
 	assert.True(t, kept(cache, 2))
 	assert.True(t, kept(cache, 3))
 
-	// A resolution which is larger than the limit is not kept, and removes no other.
 	cache.Set(t.Context(), subject(3), "a", resolution(3, 4000))
 
 	assert.False(t, kept(cache, 3))

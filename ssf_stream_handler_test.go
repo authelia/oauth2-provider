@@ -929,10 +929,21 @@ func TestSSFStreamHandlerReadOnlyScope(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, h.do(t, "a", http.MethodPost, ssfHandlerURL, "application/json", `{}`).Code)
 
-	for _, tc := range []struct{ method, body string }{{http.MethodPost, `{}`}, {http.MethodDelete, ""}} {
-		rw := h.do(t, "a-ro", tc.method, ssfHandlerURL+"?stream_id=x", "application/json", tc.body)
-		assert.Equal(t, http.StatusForbidden, rw.Code, tc.method)
-		assert.Contains(t, rw.Body.String(), "insufficient_scope", tc.method)
+	testCases := []struct {
+		name   string
+		method string
+		body   string
+	}{
+		{"ShouldRefuseCreate", http.MethodPost, `{}`},
+		{"ShouldRefuseDelete", http.MethodDelete, ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			rw := h.do(t, "a-ro", tc.method, ssfHandlerURL+"?stream_id=x", "application/json", tc.body)
+			assert.Equal(t, http.StatusForbidden, rw.Code)
+			assert.Contains(t, rw.Body.String(), "insufficient_scope")
+		})
 	}
 
 	require.NoError(t, h.store.CreateSSFStream(t.Context(), &SSFStream{StreamID: "ro-stream", ClientID: "a-ro", Issuer: "https://ssf.example.com"}))
@@ -955,11 +966,22 @@ func TestSSFStreamRequestDeliveryRedaction(t *testing.T) {
 
 	assert.NotContains(t, string(data), ssfHandlerSecret)
 
-	for _, format := range []string{"%v", "%+v", "%#v"} {
-		out := fmt.Sprintf(format, d)
+	testCases := []struct {
+		name   string
+		format string
+	}{
+		{"ShouldFormatWithValueVerb", "%v"},
+		{"ShouldFormatWithPlusValueVerb", "%+v"},
+		{"ShouldFormatWithGoValueVerb", "%#v"},
+	}
 
-		assert.NotContains(t, out, ssfHandlerSecret, format)
-		assert.Contains(t, out, "[redacted]", format)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out := fmt.Sprintf(tc.format, d)
+
+			assert.NotContains(t, out, ssfHandlerSecret)
+			assert.Contains(t, out, "[redacted]")
+		})
 	}
 }
 

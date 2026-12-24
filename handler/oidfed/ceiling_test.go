@@ -175,8 +175,6 @@ func TestCeiling(t *testing.T) {
 		})
 	}
 
-	// A policy which leaves no value has decided that there is none.
-	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-6.1.3.1.5
 	for _, tc := range []struct {
 		name, parameter, values string
@@ -417,7 +415,6 @@ func (c *methodlessClient) GetOpenIDFederationRegistrationType() (registration s
 	return oauth2.OpenIDFederationRegistrationTypeAutomatic
 }
 
-// fixedStorage returns the same registration on every call, as a storage which shares its memory does.
 type fixedStorage struct {
 	oauth2.OpenIDFederationStorage
 

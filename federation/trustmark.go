@@ -868,9 +868,7 @@ func parseTrustMarkDelegation(compact string, opts *Options) (d *trustMarkDelega
 	d = &trustMarkDelegation{}
 
 	if d.jws, err = parseJWS(compact, TypeTrustMarkDelegation, opts); err != nil {
-		var e *Error
-
-		if errors.As(err, &e) {
+		if e, ok := errors.AsType[*Error](err); ok {
 			return nil, statementError(e.cause, "The Claim 'delegation' is not a Trust Mark delegation: %s", e.Description)
 		}
 
@@ -900,12 +898,9 @@ func parseTrustMarkDelegation(compact string, opts *Options) (d *trustMarkDelega
 }
 
 func trustMarkClaimError(err error, token, name string) (converted error) {
-	var (
-		fault  *claimError
-		reason = reasonNotValid
-	)
+	reason := reasonNotValid
 
-	if errors.As(err, &fault) {
+	if fault, ok := errors.AsType[*claimError](err); ok {
 		reason = fault.reason
 	}
 
@@ -1044,9 +1039,7 @@ func (c *trustMarkCheck) delegated(owner TrustMarkOwner) (err error) {
 	}
 
 	if err = d.jws.verify(owner.JWKS); err != nil {
-		var e *Error
-
-		if errors.As(err, &e) {
+		if e, ok := errors.AsType[*Error](err); ok {
 			return statementError(e.cause, "The Trust Mark delegation is not signed by the owner which the Trust Anchor names: %s", e.Description)
 		}
 
@@ -1085,9 +1078,7 @@ func (c *trustMarkCheck) issuer(ctx context.Context) (err error) {
 
 func (p *parsedTrustMark) signed(keys *jose.JSONWebKeySet) (err error) {
 	if err = p.jws.verify(keys); err != nil {
-		var e *Error
-
-		if errors.As(err, &e) {
+		if e, ok := errors.AsType[*Error](err); ok {
 			return statementError(e.cause, "The Trust Mark is not signed by its issuer: %s", e.Description)
 		}
 
@@ -1101,10 +1092,10 @@ func (c *trustMarkCheck) resolve(ctx context.Context) (err error) {
 	issuer, anchor := c.parsed.mark.Issuer, c.configured.EntityID
 
 	if c.chain, err = c.v.Chains.Resolve(ctx, issuer, WithTrustAnchors(anchor), WithClock(c.clock)); err != nil {
-		var e *Error
+		_, ok := errors.AsType[*Error](err)
 
 		switch {
-		case !errors.As(err, &e), errors.Is(err, ErrServerError):
+		case !ok, errors.Is(err, ErrServerError):
 			return err
 		case errors.Is(err, ErrTemporarilyUnavailable):
 			return ErrTemporarilyUnavailable.WithDescription("The Trust Chain of the issuer of the Trust Mark could not be resolved at this time.").WithCause(withoutCode(err))

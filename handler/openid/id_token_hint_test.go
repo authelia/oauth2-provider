@@ -58,11 +58,11 @@ func TestIDTokenHintSignedWithClientSecret(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			strategy := newHintStrategy()
+			hintStrategy := newHintStrategy()
 
-			hint := newClientSignedHint(t, strategy, tc.signer)
+			hint := newClientSignedHint(t, hintStrategy, tc.signer)
 
-			claims, err := (&DefaultIDTokenValidationStrategy{Strategy: strategy}).ValidateIDToken(t.Context(), &oauth2.Request{Client: tc.verifier}, hint, oauth2.WithIDTokenHint())
+			claims, err := (&DefaultIDTokenValidationStrategy{Strategy: hintStrategy}).ValidateIDToken(t.Context(), &oauth2.Request{Client: tc.verifier}, hint, oauth2.WithIDTokenHint())
 
 			if tc.expected != "" {
 				assert.EqualError(t, err, tc.expected)

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -83,7 +84,7 @@ func TestCIBAPingFlow(t *testing.T) {
 			}
 
 			flow := newCIBAFlow(t, newStore, func(config *oauth2.Config) {
-				config.BackChannelNotifier = oauth2.NewHTTPBackChannelNotifier(notification.Client())
+				config.BackChannelNotifier = oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(notification.Client())))
 			})
 
 			status, body := flow.post(t, "/bc-authorize", cibaPingClientID, url.Values{
@@ -171,7 +172,7 @@ func TestCIBAPingDeliveryFailureStillIssuesTokens(t *testing.T) {
 			}
 
 			flow := newCIBAFlow(t, newStore, func(config *oauth2.Config) {
-				config.BackChannelNotifier = oauth2.NewHTTPBackChannelNotifier(notification.Client())
+				config.BackChannelNotifier = oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(notification.Client())))
 			})
 
 			status, body := flow.post(t, "/bc-authorize", cibaPingClientID, url.Values{

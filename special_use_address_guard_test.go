@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -73,7 +73,7 @@ func TestGuardHTTPClient(t *testing.T) {
 	t.Run("ShouldNotRetryARefusal", func(t *testing.T) {
 		var checks atomic.Int64
 
-		base := retryablehttp.NewClient()
+		base := resilient.New()
 		base.Logger = nil
 		base.RetryMax = 4
 		base.RetryWaitMin = time.Second
@@ -81,7 +81,7 @@ func TestGuardHTTPClient(t *testing.T) {
 		base.CheckRetry = func(ctx context.Context, resp *http.Response, err error) (bool, error) {
 			checks.Add(1)
 
-			return retryablehttp.DefaultRetryPolicy(ctx, resp, err)
+			return resilient.DefaultRetryPolicy(ctx, resp, err)
 		}
 
 		guarded, err := GuardHTTPClient(base)
@@ -105,12 +105,12 @@ func TestGuardHTTPClient(t *testing.T) {
 		}))
 		defer failing.Close()
 
-		base := retryablehttp.NewClient()
+		base := resilient.New()
 		base.Logger = nil
 		base.RetryMax = 2
 		base.RetryWaitMin = time.Millisecond
 		base.RetryWaitMax = time.Millisecond
-		base.ErrorHandler = retryablehttp.PassthroughErrorHandler
+		base.ErrorHandler = resilient.PassthroughErrorHandler
 
 		guarded, err := GuardHTTPClient(base, WithSpecialUseAddressGuardAllowLoopback(netip.MustParseAddr("127.0.0.1")))
 		require.NoError(t, err)
@@ -295,14 +295,11 @@ func TestGuardHTTPClient(t *testing.T) {
 		guarded, err := GuardHTTPClient(sharedGuardTestClient(&http.Transport{Proxy: http.ProxyFromEnvironment}))
 		require.NoError(t, err)
 
-		transport, ok := guarded.HTTPClient.Transport.(*http.Transport)
-		require.True(t, ok)
-
-		assert.Nil(t, transport.Proxy)
+		assert.Equal(t, resilient.SSRFProtected, guarded.SSRFProtection())
 	})
 
 	t.Run("ShouldGuardTheDefaultTransport", func(t *testing.T) {
-		guarded, err := GuardHTTPClient(&retryablehttp.Client{})
+		guarded, err := GuardHTTPClient(&resilient.Client{})
 		require.NoError(t, err)
 
 		_, err = guarded.HTTPClient.Get(server.URL) //nolint:bodyclose,noctx
@@ -311,7 +308,7 @@ func TestGuardHTTPClient(t *testing.T) {
 	})
 
 	t.Run("ShouldRefuseATransportThatCannotBeGuarded", func(t *testing.T) {
-		guarded, err := GuardHTTPClient(&retryablehttp.Client{HTTPClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, nil })}})
+		guarded, err := GuardHTTPClient(&resilient.Client{HTTPClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, nil })}})
 
 		assert.ErrorIs(t, err, ErrSpecialUseAddress)
 		assert.Nil(t, guarded)
@@ -320,7 +317,7 @@ func TestGuardHTTPClient(t *testing.T) {
 	t.Run("ShouldRefuseANilTransportPointer", func(t *testing.T) {
 		var transport *http.Transport
 
-		guarded, err := GuardHTTPClient(&retryablehttp.Client{HTTPClient: &http.Client{Transport: transport}})
+		guarded, err := GuardHTTPClient(&resilient.Client{HTTPClient: &http.Client{Transport: transport}})
 
 		assert.ErrorIs(t, err, ErrSpecialUseAddress)
 		assert.Nil(t, guarded)
@@ -391,7 +388,7 @@ func TestSpecialUseAddressGuardHTTPClient(t *testing.T) {
 	})
 
 	t.Run("ShouldFailWhenTheTransportCannotBeGuarded", func(t *testing.T) {
-		hc, err := SpecialUseAddressGuardHTTPClient(t.Context(), &Config{}, &retryablehttp.Client{HTTPClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, nil })}})
+		hc, err := SpecialUseAddressGuardHTTPClient(t.Context(), &Config{}, &resilient.Client{HTTPClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, nil })}})
 
 		assert.ErrorIs(t, err, ErrSpecialUseAddress)
 		assert.Nil(t, hc)
@@ -497,7 +494,7 @@ func TestSpecialUseAddressGuardAuthorizeRequestURI(t *testing.T) {
 			}))
 			defer server.Close()
 
-			shared := retryablehttp.NewClient()
+			shared := resilient.New()
 			shared.HTTPClient = server.Client()
 			shared.RetryMax = 0
 			shared.Logger = nil
@@ -539,8 +536,8 @@ func TestSpecialUseAddressGuardAuthorizeRequestURI(t *testing.T) {
 	}
 }
 
-func sharedGuardTestClient(transport *http.Transport) *retryablehttp.Client {
-	client := retryablehttp.NewClient()
+func sharedGuardTestClient(transport *http.Transport) *resilient.Client {
+	client := resilient.New()
 	client.RetryMax = 0
 	client.Logger = nil
 
@@ -572,16 +569,18 @@ func mustParseNetworks(cidrs ...string) (networks []*net.IPNet) {
 
 func withGuardTestLookup(addrs ...string) SpecialUseAddressGuardOption {
 	return func(guard *specialUseAddressGuard) {
-		guard.lookupNetIP = func(context.Context, string, string) ([]netip.Addr, error) {
-			parsed := make([]netip.Addr, len(addrs))
-
-			for i, addr := range addrs {
-				parsed[i] = netip.MustParseAddr(addr)
-			}
-
-			return parsed, nil
-		}
+		guard.resolver = guardTestResolver(addrs)
 	}
+}
+
+type guardTestResolver []string
+
+func (r guardTestResolver) LookupNetIP(context.Context, string, string) (addrs []netip.Addr, err error) {
+	for _, addr := range r {
+		addrs = append(addrs, netip.MustParseAddr(addr))
+	}
+
+	return addrs, nil
 }
 
 func guardTestURL(t *testing.T, raw string) string {

@@ -5,13 +5,15 @@
 package httpguard
 
 import (
-	"context"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,28 +49,85 @@ func TestPrefixes(t *testing.T) {
 }
 
 func TestGuardHTTPClient(t *testing.T) {
-	t.Run("ShouldFailWhenDialFunctionReturnsNeitherConnectionNorError", func(t *testing.T) {
-		var dialed []string
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
 
-		guard := &Guard{
-			LookupNetIP: func(_ context.Context, _, _ string) ([]netip.Addr, error) {
-				return []netip.Addr{netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("8.8.4.4")}, nil
-			},
-		}
+	loopback := netip.MustParsePrefix("127.0.0.0/8")
+	permitting := &Guard{Allowed: []netip.Prefix{loopback}}
 
-		client, err := guard.GuardHTTPClient(&retryablehttp.Client{HTTPClient: &http.Client{Transport: &http.Transport{
-			DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
-				dialed = append(dialed, address)
+	t.Run("ShouldKeepTheGuardOfTheApplication", func(t *testing.T) {
+		base := resilient.New(resilient.WithSSRFGuard(resilient.WithSSRFAllow(loopback), resilient.WithSSRFDeny(netip.MustParsePrefix("127.0.0.1/32"))))
 
-				return nil, nil
-			},
-		}}})
+		client, err := permitting.GuardHTTPClient(base)
 		require.NoError(t, err)
 
-		conn, err := client.HTTPClient.Transport.(*http.Transport).DialContext(t.Context(), "tcp", "op.example:443")
-
-		require.ErrorContains(t, err, "neither a connection nor an error")
-		assert.Nil(t, conn)
-		assert.Equal(t, []string{"8.8.8.8:443", "8.8.4.4:443"}, dialed)
+		_, err = client.Get(server.URL) //nolint:bodyclose
+		require.ErrorIs(t, err, ErrSpecialUseAddress)
 	})
+
+	t.Run("ShouldKeepTheMiddlewareAndTheCache", func(t *testing.T) {
+		var seen int
+
+		base := resilient.New(
+			resilient.WithETagCache(resilient.NewMemoryCache(1)),
+			resilient.WithMiddleware(func(next http.RoundTripper) http.RoundTripper {
+				return resilient.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+					seen++
+
+					return next.RoundTrip(r)
+				})
+			}),
+		)
+
+		client, err := permitting.GuardHTTPClient(base)
+		require.NoError(t, err)
+
+		response, err := client.Get(server.URL)
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		assert.Equal(t, 1, seen)
+
+		client, err = (&Guard{}).GuardHTTPClient(base)
+		require.NoError(t, err)
+
+		_, err = client.Get(server.URL) //nolint:bodyclose
+		require.ErrorIs(t, err, ErrSpecialUseAddress)
+	})
+
+	t.Run("ShouldNotShareTheAllowedNetworks", func(t *testing.T) {
+		allowed := make([]netip.Prefix, 1, 2)
+		allowed[0] = netip.MustParsePrefix("10.0.0.0/8")
+
+		(&Guard{Loopback: netip.MustParseAddr("127.0.0.1"), Allowed: allowed}).NewHTTPClient(nil)
+		assert.Equal(t, netip.Prefix{}, allowed[:2][1])
+	})
+}
+
+func TestSingleAttempt(t *testing.T) {
+	var hits atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		rw.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+
+	base := resilient.New(resilient.WithRetryNonIdempotent(true))
+	base.HTTPClient.Jar = jar
+
+	single := SingleAttempt(base)
+
+	assert.Same(t, jar, base.HTTPClient.Jar)
+	assert.Nil(t, single.HTTPClient.Jar)
+
+	response, err := single.Get(server.URL)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+
+	assert.Equal(t, http.StatusServiceUnavailable, response.StatusCode)
+	assert.Equal(t, int32(1), hits.Load())
+	assert.Nil(t, SingleAttempt(&resilient.Client{}).HTTPClient)
 }

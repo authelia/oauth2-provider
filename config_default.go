@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 
@@ -578,7 +578,11 @@ type Config struct {
 	// HTTPClient is the HTTP client to use for requests. URL validation cannot block private addresses because DNS can
 	// change, so a deployment that fetches or delivers to untrusted URLs must also check the resolved address at
 	// connection time. Such fetches refuse special-use addresses unless DisableSpecialUseAddressGuard is set.
-	HTTPClient *retryablehttp.Client
+	//
+	// A cache which the client has from resilient.WithETagCache is used by every fetch of this library. A document or
+	// a JSON Web Key Set which was changed is then only seen once the response in the cache is not fresh, also when a
+	// refresh is forced.
+	HTTPClient *resilient.Client
 
 	// DisableSpecialUseAddressGuard disables the special-use address guard. While the guard is enabled every fetch of,
 	// or delivery to, a location supplied by a client or another party that is not trusted refuses to connect to a
@@ -606,7 +610,7 @@ type Config struct {
 
 	// ClientIDMetadataDocumentHTTPClient is the HTTP client used to fetch a URL taken from a Client ID Metadata
 	// Document. See NewSpecialUseAddressGuardedHTTPClient.
-	ClientIDMetadataDocumentHTTPClient *retryablehttp.Client
+	ClientIDMetadataDocumentHTTPClient *resilient.Client
 
 	// ClientIDMetadataDocumentJWKSFetcherStrategy fetches the 'jwks_uri' of a Client ID Metadata Document. It should
 	// be built on ClientIDMetadataDocumentHTTPClient.
@@ -642,13 +646,13 @@ type Config struct {
 	// configured, see OpenIDFederationConfigProvider. Keep both configured until the last registration has expired.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	OpenIDFederationHTTPClient *retryablehttp.Client
+	OpenIDFederationHTTPClient *resilient.Client
 
 	// OpenIDFederationJWKSFetcherStrategy fetches the 'jwks_uri' of the clients OpenIDFederationHTTPClient is used for.
 	// It must refuse to connect to a special-use address and not follow a redirect to one, as
 	// NewDefaultJWKSFetcherStrategy with JWKSFetcherWithHTTPClient and an HTTP client of
 	// NewSpecialUseAddressGuardedHTTPClient does. Without that option its HTTP client refuses no address, and neither
-	// does the one it has when the option is given a retryablehttp.Client without an HTTPClient. It should not share a
+	// does the one it has when the option is given a resilient.Client without an HTTPClient. It should not share a
 	// cache with JWKSFetcherStrategy. There is no default, and no such 'jwks_uri' is fetched when it is nil.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
@@ -1326,12 +1330,12 @@ func (c *Config) GetRFC7592ClientConfigurationEndpointHandlers(_ context.Context
 	return c.RFC7592ClientConfigurationEndpointHandlers
 }
 
-// GetHTTPClient returns the HTTP client to use for requests. Defaults to a retryablehttp.Client shared by every request,
+// GetHTTPClient returns the HTTP client to use for requests. Defaults to a resilient.Client shared by every request,
 // so they share a connection pool.
-func (c *Config) GetHTTPClient(ctx context.Context) *retryablehttp.Client {
+func (c *Config) GetHTTPClient(ctx context.Context) *resilient.Client {
 	c.httpClientOnce.Do(func() {
 		if c.HTTPClient == nil {
-			c.HTTPClient = retryablehttp.NewClient()
+			c.HTTPClient = resilient.New()
 		}
 	})
 
@@ -1355,7 +1359,7 @@ func (c *Config) GetClientIDMetadataDocumentResolver(_ context.Context) ClientID
 
 // GetClientIDMetadataDocumentHTTPClient returns the HTTP client used to fetch a URL taken from a Client ID Metadata
 // Document. There is no default.
-func (c *Config) GetClientIDMetadataDocumentHTTPClient(_ context.Context) *retryablehttp.Client {
+func (c *Config) GetClientIDMetadataDocumentHTTPClient(_ context.Context) *resilient.Client {
 	return c.ClientIDMetadataDocumentHTTPClient
 }
 
@@ -1388,7 +1392,7 @@ func (c *Config) GetOpenIDFederationClientResolver(_ context.Context) OpenIDFede
 // registered through OpenID Federation. There is no default.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-func (c *Config) GetOpenIDFederationHTTPClient(_ context.Context) *retryablehttp.Client {
+func (c *Config) GetOpenIDFederationHTTPClient(_ context.Context) *resilient.Client {
 	return c.OpenIDFederationHTTPClient
 }
 

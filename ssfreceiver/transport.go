@@ -5,6 +5,7 @@
 package ssfreceiver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -195,7 +196,7 @@ func (r *Receiver) transmit(ctx context.Context, issuer string, request transmit
 		}
 	}
 
-	var client *retryablehttp.Client
+	var client *resilient.Client
 
 	if client, err = r.httpClient(ctx); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter request could not be sent: %w", err)
@@ -230,17 +231,17 @@ func (r *Receiver) transmit(ctx context.Context, issuer string, request transmit
 	}
 }
 
-func (r *Receiver) transmitOnce(ctx context.Context, client *retryablehttp.Client, issuer, location string, body []byte, request transmitterRequest) (response *transmitterResponse, unauthorized bool, err error) {
+func (r *Receiver) transmitOnce(ctx context.Context, client *resilient.Client, issuer, location string, body []byte, request transmitterRequest) (response *transmitterResponse, unauthorized bool, err error) {
 	var (
-		req     *retryablehttp.Request
-		payload any
+		req     *http.Request
+		payload io.Reader
 	)
 
 	if body != nil {
-		payload = body
+		payload = bytes.NewReader(body)
 	}
 
-	if req, err = retryablehttp.NewRequestWithContext(ctx, request.method, location, payload); err != nil {
+	if req, err = http.NewRequestWithContext(ctx, request.method, location, payload); err != nil {
 		return nil, false, fmt.Errorf("ssfreceiver: the transmitter request could not be sent: %w", err)
 	}
 
@@ -255,7 +256,7 @@ func (r *Receiver) transmitOnce(ctx context.Context, client *retryablehttp.Clien
 		req.Header.Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
 	}
 
-	if err = r.Config.Authorizer.AuthorizeRequest(ctx, issuer, request.scope, req.Request); err != nil {
+	if err = r.Config.Authorizer.AuthorizeRequest(ctx, issuer, request.scope, req); err != nil {
 		return nil, false, fmt.Errorf("ssfreceiver: the transmitter request could not be authorized: %w", err)
 	}
 
@@ -442,9 +443,9 @@ func transmitterStatus(response *http.Response, request transmitterRequest) (err
 // may have processed it.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2
-func transmitterRetryPolicy(policy retryablehttp.CheckRetry, method string, once bool) retryablehttp.CheckRetry {
+func transmitterRetryPolicy(policy resilient.CheckRetry, method string, once bool) resilient.CheckRetry {
 	if policy == nil {
-		policy = retryablehttp.DefaultRetryPolicy
+		policy = resilient.DefaultRetryPolicy
 	}
 
 	return func(ctx context.Context, response *http.Response, err error) (retry bool, rerr error) {

@@ -20,7 +20,7 @@ import (
 	"net"
 	"net/netip"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/internal/httpguard"
 )
@@ -64,8 +64,8 @@ func WithAllowedNetworks(networks ...*net.IPNet) (option Option) {
 // times out after ten seconds and opens at most four connections to a host.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
-func NewHTTPClient(opts ...Option) (client *retryablehttp.Client) {
-	return newGuard(opts).NewHTTPClient()
+func NewHTTPClient(opts ...Option) (client *resilient.Client) {
+	return newGuard(opts).NewHTTPClient(nil)
 }
 
 // GuardHTTPClient returns a copy of base, such as one with the TLS settings of the application, which refuses to
@@ -74,12 +74,14 @@ func NewHTTPClient(opts ...Option) (client *retryablehttp.Client) {
 // retries are those of base, except that a refused connection is not tried again. Neither base nor its transport is
 // changed.
 //
-// The transport is an *[http.Transport], or nil for [http.DefaultTransport]. Every other one is an
-// ErrSpecialUseAddress, and so is one with a TLS dial function of its own, which connects before the address can be
-// checked.
+// The transport is an *[http.Transport], or nil for [http.DefaultTransport]. Every other one is an ErrSpecialUseAddress,
+// and so is one with a TLS dial function of its own, which connects before the address can be checked. A guard which base
+// already has from package resilient still applies as well. A response which is in the cache base has from
+// resilient.WithETagCache is returned without a check of its address, so base should not share a cache with a client
+// which is not guarded.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
-func GuardHTTPClient(base *retryablehttp.Client, opts ...Option) (client *retryablehttp.Client, err error) {
+func GuardHTTPClient(base *resilient.Client, opts ...Option) (client *resilient.Client, err error) {
 	return newGuard(opts).GuardHTTPClient(base)
 }
 

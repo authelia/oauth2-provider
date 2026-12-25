@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -42,7 +42,7 @@ func TestSectorIdentifierValidator(t *testing.T) {
 
 	t.Cleanup(server.Close)
 
-	httpClient := retryablehttp.NewClient()
+	httpClient := resilient.New()
 	httpClient.Logger = nil
 	httpClient.RetryMax = 0
 
@@ -122,7 +122,7 @@ func TestSectorIdentifierValidatorSpecialUseAddressGuard(t *testing.T) {
 
 			t.Cleanup(server.Close)
 
-			httpClient := retryablehttp.NewClient()
+			httpClient := resilient.New()
 			httpClient.Logger = nil
 			httpClient.RetryMax = 0
 

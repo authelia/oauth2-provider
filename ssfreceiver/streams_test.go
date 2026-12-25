@@ -9,13 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1281,7 +1282,7 @@ func (tx *testStreamTransmitter) requestedScopes() []string {
 }
 
 func (tx *testStreamTransmitter) receiver(st testStore) *ssfreceiver.Receiver {
-	client := &retryablehttp.Client{HTTPClient: tx.Client(), CheckRetry: retryablehttp.DefaultRetryPolicy, Backoff: retryablehttp.DefaultBackoff}
+	client := &resilient.Client{HTTPClient: tx.Client(), CheckRetry: resilient.DefaultRetryPolicy, Backoff: resilient.DefaultBackoff}
 
 	return &ssfreceiver.Receiver{
 		Store: st.new(nil),
@@ -1389,7 +1390,7 @@ func (tx *testStreamTransmitter) cancelAfterResponse(t *testing.T, receiver *ssf
 
 	t.Cleanup(cancel)
 
-	receiver.Config.HTTPClient.ResponseLogHook = func(_ retryablehttp.Logger, response *http.Response) {
+	receiver.Config.HTTPClient.ResponseLogHook = func(_ *slog.Logger, response *http.Response) {
 		if response.Request.URL.Path == "/.well-known/ssf-configuration" {
 			return
 		}

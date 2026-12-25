@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 
@@ -157,7 +157,7 @@ func (f *Federation) Entity(id string) (entity *Entity) {
 // where it is able, trusts its certificate, does not retry and has no timeout.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-9.1
-func (f *Federation) HTTPClient() (client *retryablehttp.Client) {
+func (f *Federation) HTTPClient() (client *resilient.Client) {
 	address := f.server.Listener.Addr().String()
 
 	pool := x509.NewCertPool()
@@ -172,10 +172,10 @@ func (f *Federation) HTTPClient() (client *retryablehttp.Client) {
 
 	f.t.Cleanup(transport.CloseIdleConnections)
 
-	return &retryablehttp.Client{
+	return &resilient.Client{
 		HTTPClient: &http.Client{Transport: &oneHost{transport: transport, address: address}},
-		CheckRetry: retryablehttp.DefaultRetryPolicy,
-		Backoff:    retryablehttp.DefaultBackoff,
+		CheckRetry: resilient.DefaultRetryPolicy,
+		Backoff:    resilient.DefaultBackoff,
 	}
 }
 

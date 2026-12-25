@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -256,7 +256,7 @@ func TestMetadata(t *testing.T) {
 
 		e := newTestEnv(t)
 
-		e.resolver.config.HTTPClient = &retryablehttp.Client{}
+		e.resolver.config.HTTPClient = &resilient.Client{}
 
 		e.setMetadata(map[string]any{"signed_jwks_uri": server.URL + "/jwks.jose"})
 
@@ -301,7 +301,7 @@ func TestMetadata(t *testing.T) {
 		})
 
 		config := e.config
-		config.HTTPClient = &retryablehttp.Client{HTTPClient: &client, CheckRetry: retryablehttp.DefaultRetryPolicy}
+		config.HTTPClient = &resilient.Client{HTTPClient: &client, CheckRetry: resilient.DefaultRetryPolicy}
 
 		resolver, err := NewResolver(config)
 		require.NoError(t, err)

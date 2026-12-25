@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/dgraph-io/ristretto/v2"
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 
@@ -37,10 +37,10 @@ import (
 // never be fetched, such as one with a TLS failure or an unsupported scheme, is answered as temporarily unavailable.
 // Failures are not cached.
 type DefaultJWKSFetcherStrategy struct {
-	client           *retryablehttp.Client
+	client           *resilient.Client
 	cache            *ristretto.Cache[string, *jose.JSONWebKeySet]
 	ttl              time.Duration
-	clientSourceFunc func(ctx context.Context) *retryablehttp.Client
+	clientSourceFunc func(ctx context.Context) *resilient.Client
 
 	refreshInterval time.Duration
 	refreshes       map[string]time.Time
@@ -71,7 +71,7 @@ func NewDefaultJWKSFetcherStrategy(opts ...func(*DefaultJWKSFetcherStrategy)) jw
 
 	s := &DefaultJWKSFetcherStrategy{
 		cache:           dc,
-		client:          retryablehttp.NewClient(),
+		client:          resilient.New(),
 		ttl:             time.Hour,
 		refreshInterval: time.Minute,
 	}
@@ -106,14 +106,14 @@ func JWKSFetcherWithCache(cache *ristretto.Cache[string, *jose.JSONWebKeySet]) f
 }
 
 // JWKSFetcherWithHTTPClient sets the HTTP client to use.
-func JWKSFetcherWithHTTPClient(client *retryablehttp.Client) func(*DefaultJWKSFetcherStrategy) {
+func JWKSFetcherWithHTTPClient(client *resilient.Client) func(*DefaultJWKSFetcherStrategy) {
 	return func(s *DefaultJWKSFetcherStrategy) {
 		s.client = client
 	}
 }
 
 // JWKSFetcherWithHTTPClientSource sets the HTTP client source function to use.
-func JWKSFetcherWithHTTPClientSource(clientSourceFunc func(ctx context.Context) *retryablehttp.Client) func(*DefaultJWKSFetcherStrategy) {
+func JWKSFetcherWithHTTPClientSource(clientSourceFunc func(ctx context.Context) *resilient.Client) func(*DefaultJWKSFetcherStrategy) {
 	return func(s *DefaultJWKSFetcherStrategy) {
 		s.clientSourceFunc = clientSourceFunc
 	}
@@ -241,7 +241,10 @@ func (s *DefaultJWKSFetcherStrategy) fetch(ctx context.Context, location, cacheK
 }
 
 func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, guarded *guardedJWKSFetcherStrategy) (*jose.JSONWebKeySet, error) {
-	req, err := retryablehttp.NewRequest(http.MethodGet, location, nil)
+	fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(fetch, http.MethodGet, location, nil)
 	if err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to create HTTP 'GET' request to fetch JSON Web Keys from location '%s'.", location).WithWrap(err).WithDebugError(err))
 	}
@@ -257,10 +260,7 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 		}
 	}
 
-	fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
-	defer cancel()
-
-	response, err := HTTPClientWithoutRedirects(hc).Do(req.WithContext(fetch))
+	response, err := HTTPClientWithoutRedirects(hc).Do(req)
 	if err != nil {
 		rfc := ErrTemporarilyUnavailable
 

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -26,7 +26,7 @@ type Receiver struct {
 	metadata metadataCache
 
 	clientOnce sync.Once
-	client     *retryablehttp.Client
+	client     *resilient.Client
 
 	fetcherOnce sync.Once
 	fetcher     jwt.JWKSFetcherStrategy
@@ -45,7 +45,7 @@ type Config struct {
 	JWKSFetcher jwt.JWKSFetcherStrategy
 
 	// HTTPClient makes the requests to a Transmitter. The default is used when nil.
-	HTTPClient *retryablehttp.Client
+	HTTPClient *resilient.Client
 
 	// SpecialUseAddressGuard is optional and configures the special-use address guard of every request to a
 	// Transmitter, the fetch of its JSON Web Key Set included. When nil the guard applies and permits no network.

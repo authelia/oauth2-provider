@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -1211,7 +1211,7 @@ func TestAuthenticateClient(t *testing.T) {
 			config := &Config{
 				JWKSFetcherStrategy:           NewDefaultJWKSFetcherStrategy(),
 				Issuer:                        "token-url",
-				HTTPClient:                    retryablehttp.NewClient(),
+				HTTPClient:                    resilient.New(),
 				DisableSpecialUseAddressGuard: true,
 			}
 
@@ -1795,8 +1795,8 @@ func (s *failingClientAssertionStore) SetClientAssertionJWT(_ context.Context, _
 	return errors.New("the store is unavailable")
 }
 
-func guardTestHTTPClient() *retryablehttp.Client {
-	client := retryablehttp.NewClient()
+func guardTestHTTPClient() *resilient.Client {
+	client := resilient.New()
 	client.RetryMax = 0
 	client.Logger = nil
 

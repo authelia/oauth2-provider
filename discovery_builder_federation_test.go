@@ -13,7 +13,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -108,13 +108,13 @@ func TestDiscoveryOpenIDFederation(t *testing.T) {
 		}, nil, "", "requires the OpenIDFederationClientResolver"},
 		{"ShouldRejectATypedNilResolver", func(c *oauth2.Config) { c.OpenIDFederationClientResolver = (*federationResolver)(nil) }, nil, "", "requires the OpenIDFederationClientResolver"},
 		{"ShouldRejectANilHTTPClient", func(c *oauth2.Config) { c.OpenIDFederationHTTPClient = nil }, nil, "", "requires the OpenIDFederationHTTPClient"},
-		{"ShouldRejectAnHTTPClientWithoutItsHTTPClient", func(c *oauth2.Config) { c.OpenIDFederationHTTPClient = &retryablehttp.Client{} }, nil, "", "requires the OpenIDFederationHTTPClient"},
+		{"ShouldRejectAnHTTPClientWithoutItsHTTPClient", func(c *oauth2.Config) { c.OpenIDFederationHTTPClient = &resilient.Client{} }, nil, "", "requires the OpenIDFederationHTTPClient"},
 		{"ShouldRejectAnHTTPClientWithoutATransport", func(c *oauth2.Config) {
-			c.OpenIDFederationHTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{}}
+			c.OpenIDFederationHTTPClient = &resilient.Client{HTTPClient: &http.Client{}}
 		}, nil, "", "the OpenIDFederationHTTPClient is refused: the HTTP client has no Transport"},
-		{"ShouldRejectAnHTTPClientWithAProxy", func(c *oauth2.Config) { c.OpenIDFederationHTTPClient = retryablehttp.NewClient() }, nil, "", "the OpenIDFederationHTTPClient is refused: the Transport of the HTTP client has a Proxy"},
+		{"ShouldRejectAnHTTPClientWithAProxy", func(c *oauth2.Config) { c.OpenIDFederationHTTPClient = resilient.New() }, nil, "", "the OpenIDFederationHTTPClient is refused: the Transport of the HTTP client has a Proxy"},
 		{"ShouldRejectAnHTTPClientWhichDialsEveryAddress", func(c *oauth2.Config) {
-			c.OpenIDFederationHTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{Transport: &http.Transport{}}}
+			c.OpenIDFederationHTTPClient = &resilient.Client{HTTPClient: &http.Client{Transport: &http.Transport{}}}
 		}, nil, "", "the OpenIDFederationHTTPClient is refused: the Transport of the HTTP client has neither"},
 		{"ShouldRejectANilJWKSFetcher", func(c *oauth2.Config) { c.OpenIDFederationJWKSFetcherStrategy = nil }, nil, "", "requires the OpenIDFederationJWKSFetcherStrategy"},
 		{"ShouldRejectATypedNilJWKSFetcher", func(c *oauth2.Config) {
@@ -499,7 +499,7 @@ func (c *countingFederationConfig) GetOpenIDFederationClientResolver(ctx context
 	return c.Config.GetOpenIDFederationClientResolver(ctx)
 }
 
-func (c *countingFederationConfig) GetOpenIDFederationHTTPClient(ctx context.Context) (client *retryablehttp.Client) {
+func (c *countingFederationConfig) GetOpenIDFederationHTTPClient(ctx context.Context) (client *resilient.Client) {
 	c.other++
 
 	return c.Config.GetOpenIDFederationHTTPClient(ctx)

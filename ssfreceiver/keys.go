@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 	josejwt "authelia.com/provider/jose/jwt"
@@ -151,7 +151,7 @@ func (r *Receiver) jwksFetcher() (fetcher jwt.JWKSFetcherStrategy) {
 	}
 
 	r.fetcherOnce.Do(func() {
-		r.fetcher = oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClientSource(func(context.Context) *retryablehttp.Client {
+		r.fetcher = oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClientSource(func(context.Context) *resilient.Client {
 			return r.baseHTTPClient()
 		}))
 	})

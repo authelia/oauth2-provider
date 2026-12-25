@@ -5,8 +5,6 @@
 package oauth2
 
 import (
-	"net/http"
-
 	"authelia.com/provider/oauth2/token/statuslist"
 )
 
@@ -17,16 +15,11 @@ import (
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-11.4
 func NewStatusListHTTPFetcher(opts ...SpecialUseAddressGuardOption) (fetcher *statuslist.HTTPFetcher) {
-	guarded := NewSpecialUseAddressGuardedHTTPClient(opts...)
+	client := NewSpecialUseAddressGuardedHTTPClient(opts...)
+	client.Timeout = statusListFetchTimeout
 
 	return &statuslist.HTTPFetcher{
-		Client: &http.Client{
-			Transport: guarded.HTTPClient.Transport,
-			Timeout:   statusListFetchTimeout,
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
+		Client:       client,
 		MaxBytes:     statuslist.DefaultMaxFetchBytes,
 		MaxRedirects: statuslist.DefaultMaxRedirects,
 	}

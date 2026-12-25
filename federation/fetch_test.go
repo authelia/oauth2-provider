@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -111,7 +111,7 @@ func TestHTTPFetcher(t *testing.T) {
 	}
 
 	t.Run("ShouldRefuseClientWhichConnectsToEveryAddress", func(t *testing.T) {
-		for _, fetcher := range []*federation.HTTPFetcher{nil, {}, {Client: &retryablehttp.Client{}}, {Client: retryablehttp.NewClient()}} {
+		for _, fetcher := range []*federation.HTTPFetcher{nil, {}, {Client: &resilient.Client{}}, {Client: resilient.New()}} {
 			_, err := fetcher.EntityConfiguration(t.Context(), id)
 			testAssertError(t, err, federation.ErrServerError)
 

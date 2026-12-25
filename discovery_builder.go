@@ -884,7 +884,7 @@ func validateOpenIDFederationConfig(ctx context.Context, config Configurator, pr
 		return errOpenIDFederationMissing("OpenIDFederationClientResolver")
 	}
 
-	// The retryablehttp.Client makes one which is not guarded when it has no http.Client.
+	// The resilient.Client uses one which is not guarded when it has no http.Client.
 	hc := provider.GetOpenIDFederationHTTPClient(ctx)
 	if hc == nil || hc.HTTPClient == nil {
 		return errOpenIDFederationMissing("OpenIDFederationHTTPClient")

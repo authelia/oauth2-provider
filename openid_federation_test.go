@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -243,7 +243,7 @@ func TestOpenIDFederationConfig(t *testing.T) {
 
 	t.Run("ShouldReturnTheFields", func(t *testing.T) {
 		resolver := &stubFederationResolver{}
-		client := retryablehttp.NewClient()
+		client := resilient.New()
 		strategy := NewDefaultJWKSFetcherStrategy()
 		metadata := &OpenIDFederationMetadata{OrganizationName: "Example"}
 

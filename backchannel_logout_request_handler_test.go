@@ -10,14 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -127,7 +126,7 @@ func TestSendBackChannelLogout_ClosesTheBodyOfARefusedResponse(t *testing.T) {
 
 	body := &bclClosingBody{}
 
-	config.HTTPClient = &retryablehttp.Client{
+	config.HTTPClient = &resilient.Client{
 		HTTPClient: &http.Client{Transport: bclRoundTripper(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusInternalServerError, Body: body, Header: http.Header{}, Request: r}, nil
 		})},
@@ -518,11 +517,6 @@ func TestSendBackChannelLogout_SpecialUseAddressGuard(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestRetryableHTTPClientFieldCount(t *testing.T) {
-	assert.Equal(t, 13, reflect.TypeFor[retryablehttp.Client]().NumField(),
-		"retryablehttp.Client's field count changed: review backChannelLogoutHTTPClient in backchannel_logout_request_handler.go")
 }
 
 func newBCLProvider(t *testing.T) (*oauth2.Fosite, *oauth2.Config) {

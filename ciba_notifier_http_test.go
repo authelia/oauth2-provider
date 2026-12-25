@@ -7,13 +7,17 @@ package oauth2_test
 import (
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -42,7 +46,7 @@ func TestHTTPNotifierPostsPing(t *testing.T) {
 	assert.Equal(t, "c", notification.ClientID)
 	assert.Equal(t, "r1", notification.RequestID)
 
-	require.NoError(t, oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), notification))
+	require.NoError(t, oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(server.Client()))).NotifyBackChannelClient(t.Context(), notification))
 
 	assert.Equal(t, http.MethodPost, method)
 	assert.Equal(t, "Bearer tok", auth)
@@ -66,7 +70,7 @@ func TestHTTPNotifierAccepts200And204(t *testing.T) {
 			}))
 			defer server.Close()
 
-			err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+			err := oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(server.Client()))).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 			assert.NoError(t, err)
 		})
 	}
@@ -78,7 +82,7 @@ func TestHTTPNotifierRejectsOtherStatuses(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+	err := oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(server.Client()))).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "418")
 }
@@ -96,7 +100,7 @@ func TestHTTPNotifierRefusesRedirect(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+	err := oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(server.Client()))).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "302")
 	assert.Equal(t, int32(0), hits.Load())
@@ -119,7 +123,7 @@ func TestHTTPNotifierRejectsHTTP(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := oauth2.NewHTTPBackChannelNotifier(server.Client()).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
+	err := oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(server.Client()))).NotifyBackChannelClient(t.Context(), &oauth2.BackChannelNotification{Endpoint: server.URL, BearerToken: "t", Body: json.RawMessage(`{}`)})
 	require.Error(t, err)
 }
 
@@ -210,18 +214,36 @@ func TestConfigGetBackChannelNotifier(t *testing.T) {
 	assert.IsType(t, &oauth2.HTTPBackChannelNotifier{}, def)
 	assert.Same(t, def, config.GetBackChannelNotifier(ctx))
 
-	custom := oauth2.NewHTTPBackChannelNotifier(http.DefaultClient)
+	custom := oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(http.DefaultClient)))
 	assert.Same(t, custom, (&oauth2.Config{BackChannelNotifier: custom}).GetBackChannelNotifier(ctx))
 }
 
 func TestHTTPNotifierDefaultClientPermitsOnlyBCP195CipherSuites(t *testing.T) {
-	notifier := oauth2.NewHTTPBackChannelNotifier(nil)
+	hello := make(chan *tls.ClientHelloInfo, 1)
 
-	transport, ok := notifier.Client.Transport.(*http.Transport)
-	require.True(t, ok)
-	require.NotNil(t, transport.TLSClientConfig)
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	server.TLS = &tls.Config{GetConfigForClient: func(info *tls.ClientHelloInfo) (*tls.Config, error) {
+		hello <- info
 
-	assert.Equal(t, uint16(tls.VersionTLS12), transport.TLSClientConfig.MinVersion)
+		return nil, errors.New("only the ClientHello is needed")
+	}}
+	server.StartTLS()
+
+	defer server.Close()
+
+	// The guard is replaced by one which permits the server. The TLS settings are kept.
+	client := oauth2.NewHTTPBackChannelNotifier(nil).Client.Clone(resilient.WithSSRFGuard(resilient.WithSSRFAllow(netip.MustParsePrefix("127.0.0.0/8"))))
+
+	_, err := client.Get(server.URL) //nolint:bodyclose
+	require.Error(t, err)
+
+	info := <-hello
+
+	assert.ElementsMatch(t, []uint16{tls.VersionTLS13, tls.VersionTLS12}, info.SupportedVersions)
+
+	// The TLS 1.3 cipher suites are not configurable, and every one of them is permitted.
+	suites := slices.DeleteFunc(slices.Clone(info.CipherSuites), func(suite uint16) bool { return suite>>8 == 0x13 })
+
 	assert.ElementsMatch(t, []uint16{
 		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
 		tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
@@ -229,7 +251,7 @@ func TestHTTPNotifierDefaultClientPermitsOnlyBCP195CipherSuites(t *testing.T) {
 		tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
 		tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
 		tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
-	}, transport.TLSClientConfig.CipherSuites)
+	}, suites)
 }
 
 func TestHTTPNotifierZeroValueRefusesSpecialUseAddress(t *testing.T) {

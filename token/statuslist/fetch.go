@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// HTTPDoer sends an HTTP request. [*http.Client] implements it.
+// HTTPDoer sends an HTTP request. [*http.Client] and *resilient.Client implement it.
 type HTTPDoer interface {
 	Do(request *http.Request) (response *http.Response, err error)
 }
@@ -25,7 +25,7 @@ type HTTPDoer interface {
 type HTTPFetcher struct {
 	// Client sends the requests. It is required and must not follow redirects itself, so that HTTPFetcher applies
 	// the https and redirect rules to every hop: an [*http.Client] needs a CheckRedirect returning
-	// [http.ErrUseLastResponse]. The application supplies the address guard, timeouts and transport. A response whose
+	// [http.ErrUseLastResponse], and a *resilient.Client the option resilient.WithoutRedirects. The application supplies the address guard, timeouts and transport. A response whose
 	// Request URL differs from the URL sent is treated as a followed redirect and refused, so a client that rewrites
 	// response.Request.URL fails every fetch.
 	Client HTTPDoer

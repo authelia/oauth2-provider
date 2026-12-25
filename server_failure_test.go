@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1496,8 +1496,8 @@ func keySetFetchFailureCases(jwks *jose.JSONWebKeySet, rejected *RFC6749Error) [
 	}
 }
 
-func newServerFailureHTTPClient() *retryablehttp.Client {
-	client := retryablehttp.NewClient()
+func newServerFailureHTTPClient() *resilient.Client {
+	client := resilient.New()
 
 	client.RetryMax = 0
 	client.Logger = nil

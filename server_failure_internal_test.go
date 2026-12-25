@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -210,7 +210,7 @@ func TestDefaultJWKSFetcherStrategyClassifiesFailures(t *testing.T) {
 
 		t.Cleanup(server.Close)
 
-		client := retryablehttp.NewClient()
+		client := resilient.New()
 
 		client.RetryMax = 0
 		client.Logger = nil
@@ -750,8 +750,8 @@ func serverFailureTestStatus(status int) http.HandlerFunc {
 	}
 }
 
-func newServerFailureTestHTTPClient() *retryablehttp.Client {
-	client := retryablehttp.NewClient()
+func newServerFailureTestHTTPClient() *resilient.Client {
+	client := resilient.New()
 
 	client.RetryMax = 0
 	client.Logger = nil

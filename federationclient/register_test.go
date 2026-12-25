@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1766,7 +1766,7 @@ func TestRegisterUncertain(t *testing.T) {
 
 		config := e.config()
 
-		config.HTTPClient = &retryablehttp.Client{HTTPClient: config.HTTPClient.HTTPClient, RequestLogHook: func(_ retryablehttp.Logger, _ *http.Request, _ int) {
+		config.HTTPClient = &resilient.Client{HTTPClient: config.HTTPClient.HTTPClient, RequestLogHook: func(_ *slog.Logger, _ *http.Request, _ int) {
 			if panics.Load() {
 				panic("a")
 			}

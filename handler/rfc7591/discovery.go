@@ -13,8 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
-
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/strictjson"
@@ -132,11 +130,11 @@ func discoverJWKSURI(ctx context.Context, config oauth2.HTTPClientProvider, issu
 
 func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, issuer, location string) (uri string, err error) {
 	var (
-		req      *retryablehttp.Request
+		req      *http.Request
 		response *http.Response
 	)
 
-	if req, err = retryablehttp.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
+	if req, err = http.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
 		return "", fmt.Errorf("unable to create the discovery request for the issuer '%s' at '%s': %w", issuer, location, err)
 	}
 

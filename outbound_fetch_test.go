@@ -12,10 +12,11 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -27,17 +28,17 @@ import (
 func TestOutboundFetches(t *testing.T) {
 	testCases := []struct {
 		name  string
-		fetch func(ctx context.Context, t *testing.T, client *retryablehttp.Client)
+		fetch func(ctx context.Context, t *testing.T, client *resilient.Client)
 	}{
 		{
 			name: "ShouldBoundAJWKSFetch",
-			fetch: func(ctx context.Context, _ *testing.T, client *retryablehttp.Client) {
+			fetch: func(ctx context.Context, _ *testing.T, client *resilient.Client) {
 				_, _ = NewDefaultJWKSFetcherStrategy(JWKSFetcherWithHTTPClient(client)).Resolve(ctx, outboundLocation, false)
 			},
 		},
 		{
 			name: "ShouldBoundARequestURIFetch",
-			fetch: func(ctx context.Context, _ *testing.T, client *retryablehttp.Client) {
+			fetch: func(ctx context.Context, _ *testing.T, client *resilient.Client) {
 				store := storage.NewMemoryStore()
 				store.Clients["foo"] = &DefaultJARClient{
 					DefaultClient:           &DefaultClient{ID: "foo", RedirectURIs: []string{"https://example.com/cb"}, ResponseTypes: []string{consts.ResponseTypeAuthorizationCodeFlow}, Scopes: []string{consts.ScopeOpenID}},
@@ -64,7 +65,7 @@ func TestOutboundFetches(t *testing.T) {
 		},
 		{
 			name: "ShouldBoundABackChannelLogoutDelivery",
-			fetch: func(ctx context.Context, t *testing.T, client *retryablehttp.Client) {
+			fetch: func(ctx context.Context, t *testing.T, client *resilient.Client) {
 				provider, _ := newBCLProvider(t)
 				provider.Config.(*Config).HTTPClient = client
 
@@ -111,35 +112,38 @@ func TestOutboundFetches(t *testing.T) {
 				tc.fetch(ctx, t, newOutboundClient(transport))
 
 				assert.Less(t, time.Since(start), 2*time.Second)
-				assert.Len(t, transport.remaining, 2)
+				assert.Len(t, transport.remaining, 1)
 			})
 		})
 	}
 }
 
-func TestHTTPClientWithoutRedirectsCapsTheRetryWait(t *testing.T) {
-	response := &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Retry-After": {"86400"}}}
+func TestHTTPClientWithoutRedirects(t *testing.T) {
+	var followed atomic.Bool
 
-	backoff := HTTPClientWithoutRedirects(retryablehttp.NewClient()).Backoff
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/followed" {
+			followed.Store(true)
 
-	testCases := []struct {
-		name     string
-		maximum  time.Duration
-		expected time.Duration
-	}{
-		{name: "ShouldCapAtAPositiveMaximum", maximum: 10 * time.Millisecond, expected: 10 * time.Millisecond},
-		{name: "ShouldCapAtAZeroMaximum"},
-	}
+			return
+		}
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, backoff(time.Millisecond, tc.maximum, 0, response))
-		})
-	}
+		http.Redirect(rw, r, "/followed", http.StatusFound)
+	}))
+	defer server.Close()
 
-	t.Run("ShouldNotRaiseAShorterWait", func(t *testing.T) {
-		assert.Equal(t, time.Millisecond, backoff(time.Millisecond, time.Second, 0, nil))
-	})
+	base := resilient.New()
+	scoped := HTTPClientWithoutRedirects(base)
+
+	assert.Same(t, base.HTTPClient.Transport, scoped.HTTPClient.Transport)
+	assert.Nil(t, base.RedirectPolicy)
+
+	response, err := scoped.Get(server.URL)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+
+	assert.Equal(t, http.StatusFound, response.StatusCode)
+	assert.False(t, followed.Load())
 }
 
 func TestConfigGetHTTPClientSharesTheDefaultClient(t *testing.T) {
@@ -148,8 +152,8 @@ func TestConfigGetHTTPClientSharesTheDefaultClient(t *testing.T) {
 	assert.Same(t, config.GetHTTPClient(t.Context()), config.GetHTTPClient(t.Context()))
 }
 
-func newOutboundClient(transport http.RoundTripper) *retryablehttp.Client {
-	client := retryablehttp.NewClient()
+func newOutboundClient(transport http.RoundTripper) *resilient.Client {
+	client := resilient.New()
 	client.Logger = nil
 	client.RetryMax = 1
 	client.RetryWaitMin = time.Millisecond

@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -132,18 +132,19 @@ func discoverJWKSURI(ctx context.Context, config oauth2.HTTPClientProvider, issu
 
 func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, issuer, location string) (uri string, err error) {
 	var (
-		req      *retryablehttp.Request
+		req      *http.Request
 		response *http.Response
 	)
 
-	if req, err = retryablehttp.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
+	if req, err = http.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
 		return "", fmt.Errorf("unable to create the discovery request for the issuer '%s' at '%s': %w", issuer, location, err)
 	}
 
 	req.Header.Set(consts.HeaderAccept, consts.MediaTypeApplicationJSON)
 
 	if response, err = oauth2.HTTPClientWithoutRedirects(config.GetHTTPClient(ctx)).Do(req); err != nil {
-		if errors.Is(err, oauth2.ErrSpecialUseAddress) {
+		// Neither an address which is refused nor a response which is larger than the HTTP client permits is transient.
+		if errors.Is(err, oauth2.ErrSpecialUseAddress) || errors.Is(err, resilient.ErrBodyTooLarge) {
 			return "", fmt.Errorf("unable to fetch the discovery metadata of the issuer '%s' from '%s': %w", issuer, location, err)
 		}
 
@@ -168,6 +169,10 @@ func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, is
 	var body []byte
 
 	if body, err = io.ReadAll(io.LimitReader(response.Body, oauth2.MaxFetchedBodyBytes)); err != nil {
+		if errors.Is(err, resilient.ErrBodyTooLarge) {
+			return "", fmt.Errorf("unable to read the discovery metadata of the issuer '%s' from '%s': %w", issuer, location, err)
+		}
+
 		return "", oauth2.ErrTemporarilyUnavailable.WithWrap(err).WithDebugf("Unable to read the discovery metadata of the issuer '%s' from '%s': %s.", issuer, location, err)
 	}
 

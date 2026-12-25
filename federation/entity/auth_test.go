@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1534,7 +1533,7 @@ func TestClientAuthenticationEndpointClient(t *testing.T) {
 
 	t.Run("ShouldFetch", func(t *testing.T) {
 		post := func(form url.Values) (response *http.Response, body string) {
-			request, err := retryablehttp.NewRequestWithContext(t.Context(), http.MethodPost, testServerID+"/fetch", []byte(form.Encode()))
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, testServerID+"/fetch", strings.NewReader(form.Encode()))
 			require.NoError(t, err)
 
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")

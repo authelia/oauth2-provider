@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/dgraph-io/ristretto/v2"
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 
@@ -37,10 +37,10 @@ import (
 // never be fetched, such as one with a TLS failure or an unsupported scheme, is answered as temporarily unavailable.
 // Failures are not cached.
 type DefaultJWKSFetcherStrategy struct {
-	client           *retryablehttp.Client
+	client           *resilient.Client
 	cache            *ristretto.Cache[string, *jose.JSONWebKeySet]
 	ttl              time.Duration
-	clientSourceFunc func(ctx context.Context) *retryablehttp.Client
+	clientSourceFunc func(ctx context.Context) *resilient.Client
 
 	refreshInterval time.Duration
 	refreshes       map[string]time.Time
@@ -71,7 +71,7 @@ func NewDefaultJWKSFetcherStrategy(opts ...func(*DefaultJWKSFetcherStrategy)) jw
 
 	s := &DefaultJWKSFetcherStrategy{
 		cache:           dc,
-		client:          retryablehttp.NewClient(),
+		client:          resilient.New(resilient.WithAttemptTimeout(DefaultFetchAttemptTimeout)),
 		ttl:             time.Hour,
 		refreshInterval: time.Minute,
 	}
@@ -105,15 +105,22 @@ func JWKSFetcherWithCache(cache *ristretto.Cache[string, *jose.JSONWebKeySet]) f
 	}
 }
 
-// JWKSFetcherWithHTTPClient sets the HTTP client to use.
-func JWKSFetcherWithHTTPClient(client *retryablehttp.Client) func(*DefaultJWKSFetcherStrategy) {
+// JWKSFetcherWithHTTPClient sets the HTTP client to use. A cache which it has from resilient.WithETagCache is used.
+// With resilient.WithFreshness the cache answers from a response it stored, without a request, for as long as the
+// headers of that response permit: a JSON Web Key Set which was changed, such as one with a key which was rotated in, is
+// then seen only afterwards, also when a refresh is forced for a key identifier which is not known. Without
+// resilient.WithFreshness that cache asks the server each time.
+//
+// See: https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys
+func JWKSFetcherWithHTTPClient(client *resilient.Client) func(*DefaultJWKSFetcherStrategy) {
 	return func(s *DefaultJWKSFetcherStrategy) {
 		s.client = client
 	}
 }
 
-// JWKSFetcherWithHTTPClientSource sets the HTTP client source function to use.
-func JWKSFetcherWithHTTPClientSource(clientSourceFunc func(ctx context.Context) *retryablehttp.Client) func(*DefaultJWKSFetcherStrategy) {
+// JWKSFetcherWithHTTPClientSource sets the HTTP client source function to use. See JWKSFetcherWithHTTPClient for a
+// client which has a cache.
+func JWKSFetcherWithHTTPClientSource(clientSourceFunc func(ctx context.Context) *resilient.Client) func(*DefaultJWKSFetcherStrategy) {
 	return func(s *DefaultJWKSFetcherStrategy) {
 		s.clientSourceFunc = clientSourceFunc
 	}
@@ -241,7 +248,10 @@ func (s *DefaultJWKSFetcherStrategy) fetch(ctx context.Context, location, cacheK
 }
 
 func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, guarded *guardedJWKSFetcherStrategy) (*jose.JSONWebKeySet, error) {
-	req, err := retryablehttp.NewRequest(http.MethodGet, location, nil)
+	fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(fetch, http.MethodGet, location, nil)
 	if err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to create HTTP 'GET' request to fetch JSON Web Keys from location '%s'.", location).WithWrap(err).WithDebugError(err))
 	}
@@ -257,14 +267,12 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 		}
 	}
 
-	fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
-	defer cancel()
-
-	response, err := HTTPClientWithoutRedirects(hc).Do(req.WithContext(fetch))
+	response, err := HTTPClientWithoutRedirects(hc).Do(req)
 	if err != nil {
 		rfc := ErrTemporarilyUnavailable
 
-		if errors.Is(err, ErrSpecialUseAddress) {
+		// Neither an address which is refused nor a response which is larger than the HTTP client permits is transient.
+		if errors.Is(err, ErrSpecialUseAddress) || errors.Is(err, resilient.ErrBodyTooLarge) {
 			rfc = ErrServerError
 		}
 
@@ -290,7 +298,13 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 	var body []byte
 
 	if body, err = io.ReadAll(io.LimitReader(response.Body, MaxFetchedBodyBytes)); err != nil {
-		return nil, errorsx.WithStack(ErrTemporarilyUnavailable.WithHint("Unable to read the JSON Web Keys response.").WithWrap(err).WithDebugf("The response of location '%s' could not be read: %s.", location, err))
+		rfc := ErrTemporarilyUnavailable
+
+		if errors.Is(err, resilient.ErrBodyTooLarge) {
+			rfc = ErrServerError
+		}
+
+		return nil, errorsx.WithStack(rfc.WithHint("Unable to read the JSON Web Keys response.").WithWrap(err).WithDebugf("The response of location '%s' could not be read: %s.", location, err))
 	}
 
 	var set jose.JSONWebKeySet

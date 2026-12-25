@@ -20,9 +20,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
 const (
@@ -52,8 +54,8 @@ const (
 // HTTP POST request. With a Signer the request is an HTTP POST request with the parameters in the body, followed by
 // 'client_assertion_type' and 'client_assertion', whose value NewEndpointClientAssertion signs for that request alone
 // with the Entity Identifier of the Entity as its audience. The assertion is sent in no other place and is in the text
-// of no error. The hooks and the transport of the Client receive the request with its body, and so the assertion: they
-// MUST NOT record the body.
+// of no error. Neither the logger nor the log hooks of the Client see a request with the assertion. Its Middleware, its
+// AttemptHook and its transport receive the request with its body, and so the assertion: they MUST NOT record the body.
 //
 // ListSubordinates, Resolve, TrustMarkStatus, TrustMark, TrustMarkedEntities and HistoricalKeys do not read the
 // metadata of the Entity. On a client with a Signer each of them sends the client authentication JWT, also to an
@@ -100,11 +102,15 @@ const (
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.9
 // See: https://openid.net/specs/openid-federation-1_0.html#section-18.2
 type EndpointClient struct {
-	// Client is the HTTP client, which is required and has an HTTPClient. Its transport, its timeout and its hooks
-	// are used, and its cookie jar is not.
+	// Client is the HTTP client, which is required and has an HTTPClient. Its transport and its timeout are used, its
+	// hooks are for a request without a client authentication JWT, and its cookie jar is not used.
+	//
+	// A cache which it has from resilient.WithETagCache is used. With resilient.WithFreshness the cache answers from a
+	// response it stored, without a request, for as long as the headers of that response permit: a list, a status or a
+	// resolve response which changed is then seen only afterwards.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	Client *retryablehttp.Client
+	Client *resilient.Client
 
 	// Signer provides the Federation Entity Key which signs the client authentication JWT of every request, and is
 	// optional. Without it no request is authenticated. With it every request is, whatever the endpoint accepts: such a
@@ -794,7 +800,7 @@ func (c *EndpointClient) identifiers(body []byte, subject string) (ids []string,
 
 func (c *EndpointClient) do(ctx context.Context, r *endpointRequest) (body []byte, err error) {
 	var (
-		client *retryablehttp.Client
+		client *resilient.Client
 		u      *url.URL
 	)
 
@@ -832,6 +838,9 @@ func (c *EndpointClient) do(ctx context.Context, r *endpointRequest) (body []byt
 		}
 
 		parameters, post = append(parameters, parameterClientAssertionType+"="+url.QueryEscape(clientAssertionTypeJWTBearer), parameterClientAssertion+"="+url.QueryEscape(assertion)), true
+
+		// The assertion authenticates the Entity, so neither the logger nor the log hooks of the Client see the request.
+		client = httpguard.Unlogged(client)
 	}
 
 	var form []byte
@@ -850,7 +859,7 @@ func (c *EndpointClient) do(ctx context.Context, r *endpointRequest) (body []byt
 	return c.exchange(ctx, client, r, method, u.String(), form, assertion)
 }
 
-func (c *EndpointClient) exchange(ctx context.Context, client *retryablehttp.Client, r *endpointRequest, method, location string, form []byte, assertion string) (body []byte, err error) {
+func (c *EndpointClient) exchange(ctx context.Context, client *resilient.Client, r *endpointRequest, method, location string, form []byte, assertion string) (body []byte, err error) {
 	timeout, limit := c.Timeout, c.MaxBodyBytes
 
 	if timeout <= 0 {
@@ -865,7 +874,7 @@ func (c *EndpointClient) exchange(ctx context.Context, client *retryablehttp.Cli
 	defer cancel()
 
 	var (
-		request  *retryablehttp.Request
+		request  *http.Request
 		response *http.Response
 		complete bool
 	)
@@ -904,6 +913,11 @@ func endpointContextError(ctx context.Context) (err error) {
 }
 
 func endpointFailure(ctx context.Context, cause error) (err error) {
+	// The Client has a limit of its own, which a response can exceed before MaxBodyBytes is checked.
+	if errors.Is(cause, resilient.ErrBodyTooLarge) {
+		return ErrInvalidTrustChain.WithDescription("The response of the federation endpoint is larger than is permitted.").WithCause(cause)
+	}
+
 	if ctx.Err() != nil {
 		return endpointContextError(ctx)
 	}

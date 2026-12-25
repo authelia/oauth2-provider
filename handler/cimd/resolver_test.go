@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -2102,10 +2102,10 @@ func (s *pruneStorage) DeleteExpiredClientIDMetadataDocuments(ctx context.Contex
 	return s.ClientIDMetadataDocumentStorage.DeleteExpiredClientIDMetadataDocuments(ctx, before)
 }
 
-func loopbackClient(server *httptest.Server) *retryablehttp.Client {
+func loopbackClient(server *httptest.Server) *resilient.Client {
 	client := oauth2.NewSpecialUseAddressGuardedHTTPClient(oauth2.WithSpecialUseAddressGuardAllowLoopback(netip.MustParseAddr("127.0.0.1")))
 
-	client.HTTPClient.Transport.(*http.Transport).TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	client = client.Clone(resilient.WithTLSClientConfig(server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()))
 
 	return client
 }

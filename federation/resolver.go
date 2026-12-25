@@ -139,10 +139,10 @@ type resolveOptions struct {
 //
 // A Fetcher which is an *HTTPFetcher is refused as well when its Client evidently can not refuse a special-use address:
 // one without an HTTPClient or a Transport, and one whose Transport is an [http.Transport] which has a Proxy, as the
-// proxy connects to the address, or neither a DialContext nor a DialTLSContext. The client of retryablehttp.NewClient
-// is therefore refused. That a Client is accepted does not say that it refuses an address, which is the duty of the
-// caller. A Client whose guard is the older Dial field of the [http.Transport], or a proxy which filters, needs an
-// [http.RoundTripper] of another type around its Transport.
+// proxy connects to the address, or neither a DialContext nor a DialTLSContext. The client of resilient.New is
+// therefore refused, unless it has resilient.WithSSRFGuard with resilient.WithSSRFNoProxy. That a Client is accepted does
+// not say that it refuses an address, which is the duty of the caller. A Client whose guard is the older Dial field of
+// the [http.Transport], or a proxy which filters, needs an [http.RoundTripper] of another type around its Transport.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-10
 func NewChainResolver(config ChainResolverConfig) (resolver *ChainResolver, err error) {

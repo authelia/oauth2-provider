@@ -5,6 +5,7 @@
 package federation
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/internal/httpguard"
 )
@@ -82,8 +83,13 @@ type HTTPFetcher struct {
 	// Client is the HTTP client, which is required and has an HTTPClient. Its transport, its timeout and its hooks
 	// are used, and its cookie jar is not.
 	//
+	// A cache which it has from resilient.WithETagCache is used. With resilient.WithFreshness the cache answers from a
+	// response it stored, without a request, for as long as the headers of that response permit: a statement which was
+	// replaced, such as one with other keys, is then seen only afterwards, also when it is fetched again for a key
+	// identifier which is not known, and a statement which is expired is returned until then.
+	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	Client *retryablehttp.Client
+	Client *resilient.Client
 
 	// Timeout is the time which a request and the reading of its response is permitted to take. The default is
 	// DefaultFetchTimeout.
@@ -224,7 +230,7 @@ func isEndpointQuery(query string, parameters []string) (valid bool) {
 	return true
 }
 
-func (f *HTTPFetcher) client() (client *retryablehttp.Client, err error) {
+func (f *HTTPFetcher) client() (client *resilient.Client, err error) {
 	if f == nil {
 		return nil, ErrServerError.WithCause(errors.New("federation: the HTTP client of the fetcher is nil"))
 	}
@@ -232,33 +238,16 @@ func (f *HTTPFetcher) client() (client *retryablehttp.Client, err error) {
 	return scopedClient(f.Client, "fetcher")
 }
 
-func scopedClient(client *retryablehttp.Client, owner string) (scoped *retryablehttp.Client, err error) {
+func scopedClient(client *resilient.Client, owner string) (scoped *resilient.Client, err error) {
 	if err = httpguard.Validate(client); err != nil {
 		return nil, ErrServerError.WithCause(fmt.Errorf("federation: the client of the %s is refused: %w", owner, err))
 	}
 
-	inner := *client.HTTPClient
-
-	inner.Jar = nil
-
-	inner.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	return &retryablehttp.Client{
-		HTTPClient:      &inner,
-		Logger:          client.Logger,
-		RequestLogHook:  client.RequestLogHook,
-		ResponseLogHook: client.ResponseLogHook,
-		CheckRetry: func(_ context.Context, _ *http.Response, _ error) (bool, error) {
-			return false, nil
-		},
-		ErrorHandler: retryablehttp.PassthroughErrorHandler,
-	}, nil
+	return httpguard.SingleAttempt(client), nil
 }
 
 func (f *HTTPFetcher) get(ctx context.Context, location string) (compact string, err error) {
-	var client *retryablehttp.Client
+	var client *resilient.Client
 
 	if client, err = f.client(); err != nil {
 		return "", err
@@ -278,7 +267,7 @@ func (f *HTTPFetcher) get(ctx context.Context, location string) (compact string,
 	defer cancel()
 
 	var (
-		request  *retryablehttp.Request
+		request  *http.Request
 		response *http.Response
 	)
 
@@ -312,14 +301,14 @@ func (f *HTTPFetcher) get(ctx context.Context, location string) (compact string,
 	return string(body), nil
 }
 
-func newRequest(ctx context.Context, method, location, accept string, form []byte) (request *retryablehttp.Request, err error) {
-	var body any
+func newRequest(ctx context.Context, method, location, accept string, form []byte) (request *http.Request, err error) {
+	var body io.Reader
 
 	if form != nil {
-		body = form
+		body = bytes.NewReader(form)
 	}
 
-	if request, err = retryablehttp.NewRequestWithContext(ctx, method, location, body); err != nil {
+	if request, err = http.NewRequestWithContext(ctx, method, location, body); err != nil {
 		return nil, err
 	}
 
@@ -332,7 +321,7 @@ func newRequest(ctx context.Context, method, location, accept string, form []byt
 	return request, nil
 }
 
-func doRequest(client *retryablehttp.Client, request *retryablehttp.Request) (response *http.Response, err error) {
+func doRequest(client *resilient.Client, request *http.Request) (response *http.Response, err error) {
 	if response, err = client.Do(request); err != nil {
 		if response != nil {
 			_ = response.Body.Close()
@@ -368,6 +357,11 @@ func readBody(ctx context.Context, body io.Reader, limit int64) (data []byte, co
 }
 
 func fetchFailure(ctx context.Context, cause error) (err error) {
+	// The Client has a limit of its own, which a response can exceed before MaxBodyBytes is checked.
+	if errors.Is(cause, resilient.ErrBodyTooLarge) {
+		return ErrInvalidTrustChain.WithDescription("The Entity Statement is larger than is permitted.").WithCause(cause)
+	}
+
 	if ctx.Err() != nil {
 		return contextError(ctx)
 	}

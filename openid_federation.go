@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"golang.org/x/net/idna"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -180,8 +180,11 @@ type OpenIDFederationConfigProvider interface {
 	// document does not manage streams. It uses this HTTP client for a Client Identifier URL which is an Entity
 	// Identifier also while Client ID Metadata Documents are resolved, see SSFConfig.
 	//
+	// A cache which it has from resilient.WithETagCache with resilient.WithFreshness answers without a request while a
+	// response in it is fresh, also when a refresh is forced.
+	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	GetOpenIDFederationHTTPClient(ctx context.Context) (client *retryablehttp.Client)
+	GetOpenIDFederationHTTPClient(ctx context.Context) (client *resilient.Client)
 
 	// GetOpenIDFederationJWKSFetcherStrategy returns the strategy used to fetch the 'jwks_uri' of the clients
 	// GetOpenIDFederationHTTPClient is used for. It must refuse to connect to a special-use address, also when a redirect
@@ -547,9 +550,9 @@ func IsOpenIDFederationConfigured(ctx context.Context, config any) (configured b
 		!reflection.IsNil(provider.GetOpenIDFederationJWKSFetcherStrategy(ctx))
 }
 
-func openIDFederationHTTPClient(ctx context.Context, config any) (hc *retryablehttp.Client, err error) {
+func openIDFederationHTTPClient(ctx context.Context, config any) (hc *resilient.Client, err error) {
 	if provider, ok := config.(OpenIDFederationConfigProvider); ok {
-		// The retryablehttp.Client makes one which is not guarded when it has no http.Client.
+		// The resilient.Client uses one which is not guarded when it has no http.Client.
 		if hc = provider.GetOpenIDFederationHTTPClient(ctx); hc != nil && hc.HTTPClient != nil {
 			// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
 			if err = httpguard.Validate(hc); err != nil {

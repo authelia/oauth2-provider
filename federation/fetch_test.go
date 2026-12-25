@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -111,7 +111,7 @@ func TestHTTPFetcher(t *testing.T) {
 	}
 
 	t.Run("ShouldRefuseClientWhichConnectsToEveryAddress", func(t *testing.T) {
-		for _, fetcher := range []*federation.HTTPFetcher{nil, {}, {Client: &retryablehttp.Client{}}, {Client: retryablehttp.NewClient()}} {
+		for _, fetcher := range []*federation.HTTPFetcher{nil, {}, {Client: &resilient.Client{}}, {Client: resilient.New()}} {
 			_, err := fetcher.EntityConfiguration(t.Context(), id)
 			testAssertError(t, err, federation.ErrServerError)
 
@@ -482,4 +482,45 @@ func testAssertContextError(t *testing.T, err, expected error) {
 
 	require.ErrorIs(t, err, expected)
 	assert.NotErrorAs(t, err, &coded)
+}
+
+func TestHTTPFetcherBodyLimitOfTheClient(t *testing.T) {
+	const (
+		host = "entity.example"
+		id   = "https://entity.example"
+	)
+
+	testCases := []struct {
+		name    string
+		chunked bool
+	}{
+		{"ShouldRefuseLengthOverTheLimit", false},
+		{"ShouldRefuseBodyOverTheLimit", true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := federationtest.New(t)
+			f.Handle(host, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.Header().Set("Content-Type", federation.MediaTypeEntityStatement)
+
+				if tc.chunked {
+					rw.(http.Flusher).Flush()
+				}
+
+				_, _ = rw.Write([]byte("a.b.c"))
+			}))
+
+			client := f.HTTPClient()
+			client.MaxResponseBodySize = 4
+
+			fetcher := &federation.HTTPFetcher{Client: client}
+
+			actual, err := fetcher.EntityConfiguration(t.Context(), id)
+
+			testAssertError(t, err, federation.ErrInvalidTrustChain)
+			assert.ErrorIs(t, err, resilient.ErrBodyTooLarge)
+			assert.Empty(t, actual)
+		})
+	}
 }

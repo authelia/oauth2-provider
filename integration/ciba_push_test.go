@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -165,7 +166,7 @@ func TestCIBAPushFlow(t *testing.T) {
 
 				return cibaStore, clients
 			}, func(config *oauth2.Config) {
-				config.BackChannelNotifier = oauth2.NewHTTPBackChannelNotifier(notification.Client())
+				config.BackChannelNotifier = oauth2.NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(notification.Client())))
 			})
 
 			id := flow.authenticate(t, cibaPushClientID, cibaPushOptions(&cibaRequestOptions{form: url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}}}))

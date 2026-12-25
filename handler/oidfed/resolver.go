@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 
@@ -181,9 +181,13 @@ type Config struct {
 	// registration is made again, so a key which the entity adds is not accepted and one which it removes is accepted
 	// until then. A 'jwks_uri' is not fixed in this way.
 	//
+	// A cache which it has from resilient.WithETagCache is used. With resilient.WithFreshness the cache answers from a
+	// response it stored, without a request, for as long as the headers of that response permit, so a signed JWK Set
+	// which was replaced is then not seen when the registration is made again before that.
+	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	HTTPClient *retryablehttp.Client
+	HTTPClient *resilient.Client
 
 	// TrustMarks validates Trust Marks. Required when RequiredTrustMarks is not empty. No Trust Mark is validated when
 	// it is nil, and Policy is then called without any. Its Status must return when the context ends, see Config.
@@ -1416,10 +1420,10 @@ func (e *quotedError) Unwrap() (cause error) {
 }
 
 type sectorIdentifierConfig struct {
-	client *retryablehttp.Client
+	client *resilient.Client
 }
 
-func (c *sectorIdentifierConfig) GetHTTPClient(context.Context) (client *retryablehttp.Client) {
+func (c *sectorIdentifierConfig) GetHTTPClient(context.Context) (client *resilient.Client) {
 	return c.client
 }
 

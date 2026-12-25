@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,12 +30,12 @@ func TestNewStatusListHTTPFetcher(t *testing.T) {
 		assert.Equal(t, int64(statuslist.DefaultMaxFetchBytes), fetcher.MaxBytes)
 		assert.Equal(t, statuslist.DefaultMaxRedirects, fetcher.MaxRedirects)
 
-		client, ok := fetcher.Client.(*http.Client)
+		client, ok := fetcher.Client.(*resilient.Client)
 
 		require.True(t, ok)
-		require.NotNil(t, client.CheckRedirect)
+		require.NotNil(t, client.RedirectPolicy)
 		assert.Equal(t, 10*time.Second, client.Timeout)
-		assert.ErrorIs(t, client.CheckRedirect(nil, nil), http.ErrUseLastResponse)
+		assert.ErrorIs(t, client.RedirectPolicy(nil, nil), http.ErrUseLastResponse)
 	})
 
 	t.Run("ShouldRefuseSpecialUseAddresses", func(t *testing.T) {
@@ -75,7 +76,7 @@ func TestNewStatusListHTTPFetcher(t *testing.T) {
 		pool := x509.NewCertPool()
 		pool.AddCert(server.Certificate())
 
-		fetcher.Client.(*http.Client).Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		fetcher.Client = fetcher.Client.(*resilient.Client).Clone(resilient.WithTLSClientConfig(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}))
 
 		compact, err := fetcher.FetchStatusListToken(t.Context(), server.URL+"/moved")
 

@@ -28,8 +28,9 @@
 // of its last refresh is fetched once the limit has passed (OpenID Connect Core Section 10.1.1). Any other fetcher has
 // such a SET refused.
 //
-// A Config.HTTPClient with a request timeout must have one longer than Config.LongPollTimeout, or each long poll of a
-// quiet stream ends as an error and the Poller backs off.
+// A Config.HTTPClient is used as it is. One with a timeout must have one longer than Config.LongPollTimeout, or each
+// long poll of a quiet stream ends as an error and the Poller backs off, and the client of resilient.New has an
+// AttemptTimeout of 30 seconds. See Config.HTTPClient for the suggested settings.
 //
 // # Authorization
 //

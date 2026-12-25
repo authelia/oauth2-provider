@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 
@@ -283,7 +283,7 @@ func (r *Resolver) resolveKeys(ctx context.Context, chain *federation.TrustChain
 //
 //nolint:gocyclo
 func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustChain, location string) (jwks *jose.JSONWebKeySet, expires time.Time, err error) {
-	// The retryablehttp.Client makes one which is not guarded when it has no http.Client.
+	// The resilient.Client uses one which is not guarded when it has no http.Client.
 	if r.config.HTTPClient == nil || r.config.HTTPClient.HTTPClient == nil {
 		return nil, time.Time{}, errServer("The signed JWK Set %q was not fetched as no HTTP client is configured.", location)
 	}
@@ -295,11 +295,11 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 	}
 
 	var (
-		request  *retryablehttp.Request
+		request  *http.Request
 		response *http.Response
 	)
 
-	if request, err = retryablehttp.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
+	if request, err = http.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
 		return nil, time.Time{}, errMetadata(err, "The request for the signed JWK Set %q could not be built: %s.", location, quote(err))
 	}
 
@@ -310,6 +310,11 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 	client.HTTPClient.Jar = nil
 
 	if response, err = client.Do(request); err != nil {
+		// The client has a limit of its own, which a response can exceed before the one of the resolver is checked.
+		if errors.Is(err, resilient.ErrBodyTooLarge) {
+			return nil, time.Time{}, errMetadata(err, "The signed JWK Set %q is larger than the HTTP client permits: %s.", location, quote(err))
+		}
+
 		return nil, time.Time{}, errTemporary("The signed JWK Set %q could not be fetched: %s.", location, quote(err))
 	}
 
@@ -335,6 +340,10 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 	// A body which ends after the context may have ended with the request.
 	if body, large, err = iox.ReadLimited(response.Body, maxSignedJWKSBytes); err == nil {
 		err = ctx.Err()
+	}
+
+	if errors.Is(err, resilient.ErrBodyTooLarge) {
+		return nil, time.Time{}, errMetadata(err, "The signed JWK Set %q is larger than the HTTP client permits: %s.", location, quote(err))
 	}
 
 	if err != nil {

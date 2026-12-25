@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -26,7 +26,7 @@ type Receiver struct {
 	metadata metadataCache
 
 	clientOnce sync.Once
-	client     *retryablehttp.Client
+	client     *resilient.Client
 
 	fetcherOnce sync.Once
 	fetcher     jwt.JWKSFetcherStrategy
@@ -44,8 +44,18 @@ type Config struct {
 	// authorized to push could otherwise cause a fetch of the key set with each request.
 	JWKSFetcher jwt.JWKSFetcherStrategy
 
-	// HTTPClient makes the requests to a Transmitter. The default is used when nil.
-	HTTPClient *retryablehttp.Client
+	// HTTPClient makes the requests to a Transmitter, and is used as it is: its timeouts, its limits and a cache it has
+	// apply, except that neither its logger nor its log hooks see a request which has the authorization of the
+	// Receiver. The default is used when nil, which has no timeout and no limit of the response body of its own, as each
+	// request has a deadline and its body is read up to MaxResponseBytes.
+	//
+	// The client of resilient.New ends each attempt without a response after 30 seconds, and does not read a body of
+	// more than 100 MiB, so it is suggested that a client for a stream which is polled has:
+	//   - an AttemptTimeout and a Timeout which are zero or longer than LongPollTimeout, such as with
+	//     resilient.WithAttemptTimeout(0) and resilient.WithTimeout(0);
+	//   - a MaxResponseBodySize which is zero or not less than MaxResponseBytes, such as with
+	//     resilient.WithMaxResponseBodySize(0).
+	HTTPClient *resilient.Client
 
 	// SpecialUseAddressGuard is optional and configures the special-use address guard of every request to a
 	// Transmitter, the fetch of its JSON Web Key Set included. When nil the guard applies and permits no network.
@@ -109,9 +119,9 @@ type Config struct {
 
 	// LongPollTimeout bounds a poll request which waits for a SET, and must be longer than the Transmitter holds one.
 	// DefaultLongPollTimeout is used when it is not positive. A poll request which returns immediately is bounded as
-	// any other request is. A Config.HTTPClient whose http.Client has a shorter Timeout ends the long poll at that,
-	// which is an error and not the end of a long poll, so a Poller backs off after each one of a quiet stream: its
-	// Timeout is zero or longer than this.
+	// any other request is. A Config.HTTPClient with a shorter AttemptTimeout or Timeout, or whose http.Client has a
+	// shorter Timeout, ends the long poll at that, which is an error and not the end of a long poll, so a Poller backs
+	// off after each one of a quiet stream: each is zero or longer than this. See HTTPClient.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8936#section-2.2
 	LongPollTimeout time.Duration

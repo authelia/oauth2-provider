@@ -536,6 +536,11 @@ const MaxFetchedBodyBytes = 1 << 20
 // See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
 const FetchTimeout = 30 * time.Second
 
+// DefaultFetchAttemptTimeout is the time each attempt of a request of a default HTTP client of this library has for the
+// header of its response, which is less than FetchTimeout so that a server which does not answer leaves time for
+// another attempt. It is not applied to an HTTP client which the application supplies.
+const DefaultFetchAttemptTimeout = 10 * time.Second
+
 const (
 	// maxPresentedIntermediates bounds the certificates a client or proxy can present for chain building.
 	maxPresentedIntermediates = 10

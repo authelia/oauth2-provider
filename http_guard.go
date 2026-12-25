@@ -12,13 +12,15 @@ import (
 	"strings"
 	"weak"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
-// IsSpecialUseAddress reports whether addr is within the IANA IPv4 or IPv6 Special-Purpose Address Registries or is
-// a multicast address. An IPv4-mapped IPv6 address is tested as its IPv4 address. An invalid address is special-use.
+// IsSpecialUseAddress reports whether addr is not an address of the public internet: it is within the IANA IPv4 or IPv6
+// Special-Purpose Address Registries, is a multicast address, is an IPv6 address outside of the global unicast space, or
+// is the platform endpoint of a cloud provider. An IPv4-mapped IPv6 address, and one of the well-known NAT64 prefix, is
+// tested as its IPv4 address. An invalid address is special-use.
 //
 // See: https://www.rfc-editor.org/rfc/rfc6890
 // See: https://www.iana.org/assignments/iana-ipv4-special-registry
@@ -31,7 +33,7 @@ type specialUseAddressGuard struct {
 	loopback netip.Addr
 	allowed  []netip.Prefix
 
-	lookupNetIP func(ctx context.Context, network, host string) ([]netip.Addr, error)
+	resolver resilient.SSRFResolver
 }
 
 func newSpecialUseAddressGuard(opts ...SpecialUseAddressGuardOption) (guard *httpguard.Guard) {
@@ -47,7 +49,7 @@ func newSpecialUseAddressGuard(opts ...SpecialUseAddressGuardOption) (guard *htt
 }
 
 func (g *specialUseAddressGuard) guard() (guard *httpguard.Guard) {
-	return &httpguard.Guard{Loopback: g.loopback, Allowed: g.allowed, LookupNetIP: g.lookupNetIP}
+	return &httpguard.Guard{Loopback: g.loopback, Allowed: g.allowed, Resolver: g.resolver}
 }
 
 // SpecialUseAddressGuardOption configures NewSpecialUseAddressGuardedHTTPClient and GuardHTTPClient.
@@ -81,21 +83,26 @@ func WithSpecialUseAddressGuardAllowedNetworks(networks ...*net.IPNet) SpecialUs
 // follow redirects, does not retry, times out after ten seconds, and opens at most four connections to a host.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
-func NewSpecialUseAddressGuardedHTTPClient(opts ...SpecialUseAddressGuardOption) (client *retryablehttp.Client) {
-	return newSpecialUseAddressGuard(opts...).NewHTTPClient()
+func NewSpecialUseAddressGuardedHTTPClient(opts ...SpecialUseAddressGuardOption) (client *resilient.Client) {
+	return newSpecialUseAddressGuard(opts...).NewHTTPClient(nil)
 }
 
 // GuardHTTPClient returns a copy of base whose transport refuses to connect to a special-use address. A host name is
 // resolved and every address it resolves to is checked before the transport's own dial function is called with each
 // address in turn, the next attempt starting when the previous one fails or has not connected within 250 milliseconds,
 // and the remote address of the established connection is checked again before any request is sent. The proxy of the
-// transport is ignored. The transport must be a non-nil *[http.Transport] without a custom TLS dial function, or nil for
-// [http.DefaultTransport], since a custom TLS dial function connects before its address can be checked. A refused
-// connection is never retried, as the same address would be refused again, and the retry policy of base decides every
-// other retry. Neither base nor its transport is mutated.
+// transport is ignored. A guard which base already has from package resilient still applies, so an address must be
+// permitted by both. The transport must be a non-nil *[http.Transport] without a custom TLS dial function, or nil for
+// [http.DefaultTransport], since a custom TLS dial function connects before its address can be checked; the cache of
+// resilient.WithETagCache is kept above the guard, and the middleware of base, such as one for tracing, still applies.
+// A refused connection is not retried by resilient.DefaultRetryPolicy, as the same address would be refused again, and
+// the retry policy of base decides every retry. Neither base nor its transport is mutated.
+//
+// A cache which base has from resilient.WithETagCache is kept. A response which is in it is returned without a
+// connection, so without a check of its address, and base should not share a cache with a client which is not guarded.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
-func GuardHTTPClient(base *retryablehttp.Client, opts ...SpecialUseAddressGuardOption) (client *retryablehttp.Client, err error) {
+func GuardHTTPClient(base *resilient.Client, opts ...SpecialUseAddressGuardOption) (client *resilient.Client, err error) {
 	return newSpecialUseAddressGuard(opts...).GuardHTTPClient(base)
 }
 
@@ -136,7 +143,7 @@ func SpecialUseAddressGuardAllowedNetworks(ctx context.Context, config any) (net
 // made once for each set of allowed networks and reused, so it keeps its own connection pool.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
-func SpecialUseAddressGuardHTTPClient(ctx context.Context, config any, base *retryablehttp.Client) (client *retryablehttp.Client, err error) {
+func SpecialUseAddressGuardHTTPClient(ctx context.Context, config any, base *resilient.Client) (client *resilient.Client, err error) {
 	if !SpecialUseAddressGuardEnabled(ctx, config) {
 		return base, nil
 	}
@@ -145,7 +152,7 @@ func SpecialUseAddressGuardHTTPClient(ctx context.Context, config any, base *ret
 }
 
 type guardedHTTPClientKey struct {
-	base    weak.Pointer[retryablehttp.Client]
+	base    weak.Pointer[resilient.Client]
 	allowed string
 }
 
@@ -159,7 +166,7 @@ func allowedNetworksKey(allowed []netip.Prefix) string {
 	return strings.Join(parts, ",")
 }
 
-func guardedHTTPClient(base *retryablehttp.Client, allowed []netip.Prefix) (client *retryablehttp.Client, err error) {
+func guardedHTTPClient(base *resilient.Client, allowed []netip.Prefix) (client *resilient.Client, err error) {
 	opt := func(guard *specialUseAddressGuard) { guard.allowed = allowed }
 
 	if base == nil {
@@ -169,7 +176,7 @@ func guardedHTTPClient(base *retryablehttp.Client, allowed []netip.Prefix) (clie
 	key := guardedHTTPClientKey{base: weak.Make(base), allowed: allowedNetworksKey(allowed)}
 
 	if value, ok := guardedHTTPClients.Load(key); ok {
-		return value.(*retryablehttp.Client), nil
+		return value.(*resilient.Client), nil
 	}
 
 	if client, err = GuardHTTPClient(base, opt); err != nil {
@@ -182,5 +189,5 @@ func guardedHTTPClient(base *retryablehttp.Client, allowed []netip.Prefix) (clie
 		runtime.AddCleanup(base, func(key guardedHTTPClientKey) { guardedHTTPClients.Delete(key) }, key)
 	}
 
-	return value.(*retryablehttp.Client), nil
+	return value.(*resilient.Client), nil
 }

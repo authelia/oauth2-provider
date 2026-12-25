@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -28,7 +28,7 @@ import (
 )
 
 func TestHTTPClientForClient(t *testing.T) {
-	base := retryablehttp.NewClient()
+	base := resilient.New()
 	guarded := NewSpecialUseAddressGuardedHTTPClient()
 
 	registered := &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "registered"}}
@@ -40,7 +40,7 @@ func TestHTTPClientForClient(t *testing.T) {
 		name     string
 		config   any
 		client   any
-		expected *retryablehttp.Client
+		expected *resilient.Client
 	}{
 		{"ShouldUseBaseForRegisteredClient", &Config{ClientIDMetadataDocumentHTTPClient: guarded, DisableSpecialUseAddressGuard: true}, registered, base},
 		{"ShouldUseGuardedForDocumentClient", &Config{ClientIDMetadataDocumentHTTPClient: guarded}, document, guarded},
@@ -136,7 +136,7 @@ func TestAuthorizeRequestFetchesTheRequestURIOfADocumentClientOverTheGuardedClie
 			}))
 			defer server.Close()
 
-			shared := retryablehttp.NewClient()
+			shared := resilient.New()
 			shared.HTTPClient = server.Client()
 			shared.RetryMax = 0
 			shared.Logger = nil
@@ -168,7 +168,7 @@ func TestAuthorizeRequestFetchesTheRequestURIOfADocumentClientOverTheGuardedClie
 
 			if tc.guarded {
 				guarded := NewSpecialUseAddressGuardedHTTPClient(WithSpecialUseAddressGuardAllowLoopback(netip.MustParseAddr("127.0.0.1")))
-				guarded.HTTPClient.Transport.(*http.Transport).TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+				guarded = guarded.Clone(resilient.WithTLSClientConfig(server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()))
 
 				config.ClientIDMetadataDocumentHTTPClient = guarded
 			}

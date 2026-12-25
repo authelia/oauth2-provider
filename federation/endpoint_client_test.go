@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -20,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -201,7 +202,7 @@ func TestEndpointClientRequests(t *testing.T) {
 
 func TestEndpointClientRefusals(t *testing.T) {
 	t.Run("ShouldRefuseClientWhichConnectsToEveryAddress", func(t *testing.T) {
-		for _, client := range []*federation.EndpointClient{nil, {}, {Client: &retryablehttp.Client{}}, {Client: retryablehttp.NewClient()}} {
+		for _, client := range []*federation.EndpointClient{nil, {}, {Client: &resilient.Client{}}, {Client: resilient.New()}} {
 			for _, call := range testEndpointCalls() {
 				_, err := call(t.Context(), client, testEndpointURL)
 				testAssertError(t, err, federation.ErrServerError)
@@ -1061,11 +1062,18 @@ func TestEndpointClientErrors(t *testing.T) {
 			testBody(federation.MediaTypeJWKSet, "k.e.y")(rw, r)
 		})
 
-		var logged []string
+		var logged, hooked []string
 
+		// The log hooks do not see a request with the assertion, and the hook which instruments the client does.
 		client := e.client(e.entity.Signer())
-		client.Client.RequestLogHook = func(_ retryablehttp.Logger, r *http.Request, _ int) {
-			logged = append(logged, r.Method+" "+r.URL.String())
+		client.Client.RequestLogHook = func(_ *slog.Logger, r *http.Request, _ int) {
+			hooked = append(hooked, r.Method+" "+r.URL.String())
+		}
+		client.Client.ResponseLogHook = func(_ *slog.Logger, r *http.Response) {
+			hooked = append(hooked, r.Request.Method+" "+r.Request.URL.String())
+		}
+		client.Client.AttemptHook = func(_ context.Context, info resilient.AttemptInfo) {
+			logged = append(logged, info.Request.Method+" "+info.Request.URL.String())
 		}
 
 		for _, call := range testEndpointCalls() {
@@ -1077,6 +1085,7 @@ func TestEndpointClientErrors(t *testing.T) {
 			assert.Empty(t, r.Header.Get("Authorization"))
 		}
 
+		assert.Empty(t, hooked)
 		require.Len(t, logged, 6)
 
 		for _, line := range logged {
@@ -2087,7 +2096,7 @@ func (s *testStatusIssuer) assertRequest(t *testing.T, tc testStatusAuthenticati
 	assert.Equal(t, testLeafID, issuer)
 }
 
-func testLateClient(client *retryablehttp.Client, end func()) (late *retryablehttp.Client) {
+func testLateClient(client *resilient.Client, end func()) (late *resilient.Client) {
 	inner := *client.HTTPClient
 
 	inner.Transport = testTransport(func(r *http.Request) (response *http.Response, err error) {
@@ -2098,7 +2107,7 @@ func testLateClient(client *retryablehttp.Client, end func()) (late *retryableht
 		return response, err
 	})
 
-	return &retryablehttp.Client{HTTPClient: &inner}
+	return &resilient.Client{HTTPClient: &inner}
 }
 
 type testTransport func(r *http.Request) (response *http.Response, err error)

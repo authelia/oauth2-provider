@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"golang.org/x/net/publicsuffix"
 
 	"authelia.com/provider/oauth2"
@@ -38,8 +38,15 @@ type Config struct {
 	// HTTPClient fetches documents. Required. It must refuse special-use addresses, see
 	// oauth2.NewSpecialUseAddressGuardedHTTPClient.
 	//
+	// The resolver is the cache of the documents, see Storage, so the client should have none of its own. The one of
+	// resilient.WithETagCache with resilient.WithFreshness answers from a response it stored, without a request, for as
+	// long as the headers of that response permit, which no limit of the resolver bounds: a document is then not fetched
+	// again when the resolver asks for it, and an error response which has an expiration time is cached, which Section
+	// 6.2 forbids. Without resilient.WithFreshness that cache asks the server each time and may be used.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
-	HTTPClient *retryablehttp.Client
+	HTTPClient *resilient.Client
 
 	// Policy decides whether a valid Client Identifier URL may be resolved, before storage is read or a request is
 	// made. A nil Policy allows every Client Identifier URL.
@@ -505,9 +512,9 @@ func (r *Resolver) fetch(ctx context.Context, id string) (record *oauth2.ClientI
 	requestCtx, cancel := context.WithTimeout(ctx, r.config.FetchTimeout)
 	defer cancel()
 
-	var request *retryablehttp.Request
+	var request *http.Request
 
-	if request, err = retryablehttp.NewRequestWithContext(requestCtx, http.MethodGet, id, nil); err != nil {
+	if request, err = http.NewRequestWithContext(requestCtx, http.MethodGet, id, nil); err != nil {
 		return nil, errResolve(err, "The request for the Client ID Metadata Document '%s' could not be built: %v.", id, err)
 	}
 
@@ -517,6 +524,11 @@ func (r *Resolver) fetch(ctx context.Context, id string) (record *oauth2.ClientI
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
 	if response, err = oauth2.HTTPClientWithoutRedirects(r.config.HTTPClient).Do(request); err != nil {
+		// The client has a limit of its own, which a document can exceed before the one of the resolver is checked.
+		if errors.Is(err, resilient.ErrBodyTooLarge) {
+			return nil, errResolve(err, "The Client ID Metadata Document '%s' is larger than the HTTP client permits: %v.", id, err)
+		}
+
 		return nil, errTransient(err, "The Client ID Metadata Document '%s' could not be fetched: %v.", id, err)
 	}
 
@@ -544,6 +556,10 @@ func (r *Resolver) fetch(ctx context.Context, id string) (record *oauth2.ClientI
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.11
 	if body, large, err = iox.ReadLimited(response.Body, r.config.MaxBodyBytes); err != nil {
+		if errors.Is(err, resilient.ErrBodyTooLarge) {
+			return nil, errResolve(err, "The Client ID Metadata Document '%s' is larger than the HTTP client permits: %v.", id, err)
+		}
+
 		return nil, errTransient(err, "The Client ID Metadata Document '%s' could not be read: %v.", id, err)
 	}
 

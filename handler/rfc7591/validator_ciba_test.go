@@ -10,7 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -233,7 +233,7 @@ func TestSectorDocumentMustListCIBAURIs(t *testing.T) {
 
 	t.Cleanup(server.Close)
 
-	httpClient := retryablehttp.NewClient()
+	httpClient := resilient.New()
 	httpClient.Logger = nil
 	httpClient.RetryMax = 0
 	httpClient.HTTPClient = server.Client()

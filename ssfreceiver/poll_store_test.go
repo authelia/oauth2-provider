@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -695,7 +695,7 @@ func newTestStorePoll(t *testing.T, st testStore) *testStorePoll {
 
 	t.Cleanup(p.server.Close)
 
-	client := &retryablehttp.Client{HTTPClient: p.server.Client(), CheckRetry: retryablehttp.DefaultRetryPolicy, Backoff: retryablehttp.DefaultBackoff}
+	client := &resilient.Client{HTTPClient: p.server.Client(), CheckRetry: resilient.DefaultRetryPolicy, Backoff: resilient.DefaultBackoff}
 
 	p.receiver = &ssfreceiver.Receiver{
 		Store: p.store,

@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,8 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-resilient/resilient"
 	"github.com/google/uuid"
-	"github.com/hashicorp/go-retryablehttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -379,7 +380,7 @@ func TestTxnTokenSelfSignedClientKeysSpecialUseAddressGuard(t *testing.T) {
 			}))
 			defer server.Close()
 
-			httpClient := retryablehttp.NewClient()
+			httpClient := resilient.New()
 			httpClient.Logger = nil
 			httpClient.RetryMax = 0
 
@@ -409,13 +410,13 @@ func TestTxnTokenSelfSignedClientKeysSpecialUseAddressGuard(t *testing.T) {
 }
 
 func TestTxnTokenSelfSignedClientKeysSpecialUseAddressGuardOfAFederationClient(t *testing.T) {
-	unguarded := retryablehttp.NewClient()
+	unguarded := resilient.New()
 	unguarded.Logger = nil
 	unguarded.RetryMax = 0
 
 	testCases := []struct {
 		name       string
-		federation *retryablehttp.Client
+		federation *resilient.Client
 		accepted   bool
 		guarded    bool
 	}{
@@ -436,10 +437,10 @@ func TestTxnTokenSelfSignedClientKeysSpecialUseAddressGuardOfAFederationClient(t
 			}))
 			defer server.Close()
 
-			httpClient := retryablehttp.NewClient()
+			httpClient := resilient.New()
 			httpClient.Logger = nil
 			httpClient.RetryMax = 0
-			httpClient.RequestLogHook = func(retryablehttp.Logger, *http.Request, int) { ordinary.Add(1) }
+			httpClient.RequestLogHook = func(*slog.Logger, *http.Request, int) { ordinary.Add(1) }
 
 			f.config.DisableSpecialUseAddressGuard = true
 			f.config.JWKSFetcherStrategy = oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClient(httpClient))

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"golang.org/x/net/http/httpguts"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -129,7 +129,7 @@ func (f *Fosite) PushSecurityEventToken(ctx context.Context, client Client, deli
 		return SSFPushResult{Outcome: SSFPushRejected, Err: err}
 	}
 
-	var httpClient *http.Client
+	var httpClient *resilient.Client
 
 	if httpClient, err = f.ssfPushHTTPClient(ctx, config, client); err != nil {
 		return SSFPushResult{Outcome: SSFPushRejected, Err: errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))}
@@ -310,8 +310,8 @@ func newSSFPushRequest(ctx context.Context, delivery SSFDelivery, token string) 
 	return request, nil
 }
 
-func (f *Fosite) ssfPushHTTPClient(ctx context.Context, config *SSFConfig, receiver Client) (client *http.Client, err error) {
-	var base *retryablehttp.Client
+func (f *Fosite) ssfPushHTTPClient(ctx context.Context, config *SSFConfig, receiver Client) (client *resilient.Client, err error) {
+	var base *resilient.Client
 
 	if isOpenIDFederationFetchClient(ctx, f.Config, receiver) {
 		base, err = openIDFederationHTTPClient(ctx, f.Config)
@@ -327,20 +327,12 @@ func (f *Fosite) ssfPushHTTPClient(ctx context.Context, config *SSFConfig, recei
 		return nil, err
 	}
 
-	// The caller owns retries and a log hook would see the secret request, so only the inner client is used. It shares
-	// its transport with the pushes to every other receiver, which a failed push must not close the idle connections of.
-	client = &http.Client{}
-
-	if base != nil && base.HTTPClient != nil {
-		copied := *base.HTTPClient
-		client = &copied
+	if base == nil {
+		base = resilient.New()
 	}
 
-	client.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	return client, nil
+	// The caller owns retries and a log hook would see the secret request.
+	return secretHTTPClient(base), nil
 }
 
 func ssfPushRefused(hint string) (result SSFPushResult) {

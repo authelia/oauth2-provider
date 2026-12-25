@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 
@@ -120,12 +120,13 @@ type Config struct {
 	//
 	// New refuses a client which evidently connects to every address: one without an HTTPClient or a Transport, such as
 	// the zero value, and one whose Transport is an [http.Transport] which has a Proxy, or neither a DialContext nor a
-	// DialTLSContext. The client of retryablehttp.NewClient is therefore refused. A client which is accepted is not
-	// proven to refuse an address. One whose guard is the older Dial field of the [http.Transport], or a proxy which
-	// filters, needs an [http.RoundTripper] of another type around its Transport.
+	// DialTLSContext. The client of resilient.New is therefore refused, unless it has resilient.WithSSRFGuard with
+	// resilient.WithSSRFNoProxy. A client which is accepted is not proven to refuse an address. One whose guard is the
+	// older Dial field of the [http.Transport], or a proxy which filters, needs an [http.RoundTripper] of another type
+	// around its Transport.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	HTTPClient *retryablehttp.Client
+	HTTPClient *resilient.Client
 
 	// Storage keeps the registrations with their client secrets, see NewMemoryStorage.
 	//

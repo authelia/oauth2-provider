@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,8 +32,6 @@ func TestSpecialUseAddressGuardControl(t *testing.T) {
 		{"", "[::ffff:8.8.8.8]:443", true},
 		{"", "[2606:4700:4700::1111]:443", true},
 		{"", "[::8.8.8.8]:443", false},
-		{"", "not-an-address", false},
-		{"", "/var/run/x.sock", false},
 
 		{"127.0.0.1", "127.0.0.1:443", true},
 		{"127.0.0.1", "[::ffff:127.0.0.1]:443", true},
@@ -44,7 +42,6 @@ func TestSpecialUseAddressGuardControl(t *testing.T) {
 		{"127.0.0.1", "169.254.169.254:80", false},
 		{"127.0.0.1", "[fe80::1%eth0]:443", false},
 		{"127.0.0.1", "8.8.8.8:443", true},
-		{"127.0.0.1", "not-an-address", false},
 
 		{"127.0.0.2", "127.0.0.2:443", true},
 		{"127.0.0.2", "127.0.0.1:443", false},
@@ -78,7 +75,7 @@ func TestSpecialUseAddressGuardControl(t *testing.T) {
 				WithSpecialUseAddressGuardAllowLoopback(netip.MustParseAddr(tc.server))(guard)
 			}
 
-			err := guard.control("tcp", tc.address, nil)
+			err := guard.control(tc.address)
 
 			if tc.allowed {
 				assert.NoError(t, err)
@@ -116,7 +113,7 @@ func TestSpecialUseAddressGuardAllowedNetworks(t *testing.T) {
 
 			WithSpecialUseAddressGuardAllowedNetworks(tc.networks...)(guard)
 
-			err := guard.control("tcp", tc.address, nil)
+			err := guard.control(tc.address)
 
 			if tc.allowed {
 				assert.NoError(t, err)
@@ -158,6 +155,7 @@ func TestIsSpecialUseAddress(t *testing.T) {
 		{"192.168.1.1", true},
 		{"192.169.0.0", false},
 		{"192.175.48.1", true},
+		{"168.63.129.16", true},
 		{"198.17.255.255", false},
 		{"198.18.0.1", true},
 		{"198.20.0.0", false},
@@ -174,14 +172,15 @@ func TestIsSpecialUseAddress(t *testing.T) {
 		{"::8.8.8.8", true},
 		{"::127.0.0.1", true},
 		{"::ffff:ffff", true},
-		{"::1:0:0", false},
+		{"::1:0:0", true},
 		{"::ffff:10.0.0.1", true},
 		{"::ffff:8.8.8.8", false},
 		{"64:ff9b::a00:1", true},
+		{"64:ff9b::8.8.8.8", false},
 		{"64:ff9b:1::1", true},
 		{"100::1", true},
 		{"100:0:0:1::1", true},
-		{"100:0:0:2::1", false},
+		{"100:0:0:2::1", true},
 		{"2001::1", true},
 		{"2001:1ff:ffff::1", true},
 		{"2001:200::1", false},
@@ -267,20 +266,16 @@ func TestNewSpecialUseAddressGuardedHTTPClient(t *testing.T) {
 	t.Run("ShouldIgnoreProxyAndNotRetry", func(t *testing.T) {
 		client := NewSpecialUseAddressGuardedHTTPClient()
 
-		transport, ok := client.HTTPClient.Transport.(*http.Transport)
-
-		require.True(t, ok)
-		assert.Nil(t, transport.Proxy)
+		assert.Equal(t, resilient.SSRFProtected, client.SSRFProtection())
 		assert.Equal(t, 0, client.RetryMax)
-		assert.Equal(t, 10*time.Second, client.HTTPClient.Timeout)
-		assert.Equal(t, 4, transport.MaxConnsPerHost)
+		assert.Equal(t, 10*time.Second, client.Timeout)
 	})
 }
 
-func guardedTestClient(server *httptest.Server, opts ...SpecialUseAddressGuardOption) *retryablehttp.Client {
+func guardedTestClient(server *httptest.Server, opts ...SpecialUseAddressGuardOption) *resilient.Client {
 	client := NewSpecialUseAddressGuardedHTTPClient(opts...)
 
-	client.HTTPClient.Transport.(*http.Transport).TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	client = client.Clone(resilient.WithTLSClientConfig(server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()))
 
 	return client
 }

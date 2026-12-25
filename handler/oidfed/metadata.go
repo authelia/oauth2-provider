@@ -17,8 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
-
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
@@ -283,7 +281,7 @@ func (r *Resolver) resolveKeys(ctx context.Context, chain *federation.TrustChain
 //
 //nolint:gocyclo
 func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustChain, location string) (jwks *jose.JSONWebKeySet, expires time.Time, err error) {
-	// The retryablehttp.Client makes one which is not guarded when it has no http.Client.
+	// The resilient.Client uses one which is not guarded when it has no http.Client.
 	if r.config.HTTPClient == nil || r.config.HTTPClient.HTTPClient == nil {
 		return nil, time.Time{}, errServer("The signed JWK Set %q was not fetched as no HTTP client is configured.", location)
 	}
@@ -295,11 +293,11 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 	}
 
 	var (
-		request  *retryablehttp.Request
+		request  *http.Request
 		response *http.Response
 	)
 
-	if request, err = retryablehttp.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
+	if request, err = http.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
 		return nil, time.Time{}, errMetadata(err, "The request for the signed JWK Set %q could not be built: %s.", location, quote(err))
 	}
 

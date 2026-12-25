@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -366,7 +366,7 @@ type cimdEnv struct {
 type cimdOption func(env *cimdEnv, config *oauth2.Config)
 
 func withSharedUnguardedClient(env *cimdEnv, config *oauth2.Config) {
-	client := retryablehttp.NewClient()
+	client := resilient.New()
 	client.HTTPClient = env.documents.Client()
 	client.RetryMax = 0
 
@@ -452,10 +452,10 @@ func newCIMDEnv(t *testing.T, store cimdStore, enabled, fetcher bool, options ..
 	return env
 }
 
-func cimdHTTPClient(server *httptest.Server) *retryablehttp.Client {
+func cimdHTTPClient(server *httptest.Server) *resilient.Client {
 	client := oauth2.NewSpecialUseAddressGuardedHTTPClient(oauth2.WithSpecialUseAddressGuardAllowLoopback(netip.MustParseAddr("127.0.0.1")))
 
-	client.HTTPClient.Transport.(*http.Transport).TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	client = client.Clone(resilient.WithTLSClientConfig(server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()))
 
 	return client
 }

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
@@ -88,7 +88,7 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 }
 
 type backChannelLogoutHTTPClients struct {
-	ordinary, document, federation *retryablehttp.Client
+	ordinary, document, federation *resilient.Client
 	ordinaryErr, federationErr     error
 }
 
@@ -96,7 +96,7 @@ func newBackChannelLogoutHTTPClients(ctx context.Context, config Configurator) (
 	clients = &backChannelLogoutHTTPClients{}
 
 	var (
-		hc  *retryablehttp.Client
+		hc  *resilient.Client
 		err error
 	)
 
@@ -119,7 +119,7 @@ func newBackChannelLogoutHTTPClients(ctx context.Context, config Configurator) (
 	return clients
 }
 
-func (c *backChannelLogoutHTTPClients) forClient(ctx context.Context, config Configurator, client Client) (hc *retryablehttp.Client, err error) {
+func (c *backChannelLogoutHTTPClients) forClient(ctx context.Context, config Configurator, client Client) (hc *resilient.Client, err error) {
 	switch {
 	case isClientIDMetadataDocumentFetchClient(ctx, config, client):
 		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
@@ -147,7 +147,7 @@ func (f *Fosite) sendBackChannelLogout(ctx context.Context, strategy BackChannel
 	}
 
 	var (
-		httpClient *retryablehttp.Client
+		httpClient *resilient.Client
 		token      string
 		err        error
 	)
@@ -177,15 +177,15 @@ func (f *Fosite) sendBackChannelLogout(ctx context.Context, strategy BackChannel
 	return result
 }
 
-func postBackChannelLogout(ctx context.Context, client *retryablehttp.Client, uri, token string) (status int, err error) {
+func postBackChannelLogout(ctx context.Context, client *resilient.Client, uri, token string) (status int, err error) {
 	body := url.Values{consts.FormParameterLogoutToken: []string{token}}
 
 	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
 
-	var request *retryablehttp.Request
+	var request *http.Request
 
-	if request, err = retryablehttp.NewRequestWithContext(ctx, http.MethodPost, uri, strings.NewReader(body.Encode())); err != nil {
+	if request, err = http.NewRequestWithContext(ctx, http.MethodPost, uri, strings.NewReader(body.Encode())); err != nil {
 		return 0, errorsx.WithStack(ErrServerError.WithHint("Failed to create the Back-Channel Logout request.").WithWrap(err).WithDebugError(err))
 	}
 
@@ -221,30 +221,12 @@ func postBackChannelLogout(ctx context.Context, client *retryablehttp.Client, ur
 // response and error once retries are exhausted, so the Relying Party's actual status code can be reported, and
 // never follows redirects, so the Logout Token is only ever sent to the registered URI.
 //
-// Both base and base.HTTPClient are shared, so they are copied and never mutated.
-func backChannelLogoutHTTPClient(base *retryablehttp.Client) (client *retryablehttp.Client) {
-	httpClient := &http.Client{}
-
-	if base.HTTPClient != nil {
-		copied := *base.HTTPClient
-		httpClient = &copied
-	}
-
-	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	return &retryablehttp.Client{
-		HTTPClient:      httpClient,
-		Logger:          base.Logger,
-		RetryWaitMin:    base.RetryWaitMin,
-		RetryWaitMax:    base.RetryWaitMax,
-		RetryMax:        base.RetryMax,
-		RequestLogHook:  base.RequestLogHook,
-		ResponseLogHook: base.ResponseLogHook,
-		CheckRetry:      checkRetryOrDefault(base.CheckRetry),
-		Backoff:         boundedBackoff(base.Backoff),
-		PrepareRetry:    base.PrepareRetry,
-		ErrorHandler:    retryablehttp.PassthroughErrorHandler,
-	}
+// A Logout Token is sent again after a failure although the method is not idempotent, as a second one for the same
+// session has no effect. base is shared, so it is copied and never mutated.
+func backChannelLogoutHTTPClient(base *resilient.Client) (client *resilient.Client) {
+	return base.Clone(
+		resilient.WithoutRedirects(),
+		resilient.WithErrorHandler(resilient.PassthroughErrorHandler),
+		resilient.WithRetryNonIdempotent(true),
+	)
 }

@@ -20,7 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/jose"
 )
@@ -104,7 +104,7 @@ type EndpointClient struct {
 	// are used, and its cookie jar is not.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	Client *retryablehttp.Client
+	Client *resilient.Client
 
 	// Signer provides the Federation Entity Key which signs the client authentication JWT of every request, and is
 	// optional. Without it no request is authenticated. With it every request is, whatever the endpoint accepts: such a
@@ -794,7 +794,7 @@ func (c *EndpointClient) identifiers(body []byte, subject string) (ids []string,
 
 func (c *EndpointClient) do(ctx context.Context, r *endpointRequest) (body []byte, err error) {
 	var (
-		client *retryablehttp.Client
+		client *resilient.Client
 		u      *url.URL
 	)
 
@@ -850,7 +850,7 @@ func (c *EndpointClient) do(ctx context.Context, r *endpointRequest) (body []byt
 	return c.exchange(ctx, client, r, method, u.String(), form, assertion)
 }
 
-func (c *EndpointClient) exchange(ctx context.Context, client *retryablehttp.Client, r *endpointRequest, method, location string, form []byte, assertion string) (body []byte, err error) {
+func (c *EndpointClient) exchange(ctx context.Context, client *resilient.Client, r *endpointRequest, method, location string, form []byte, assertion string) (body []byte, err error) {
 	timeout, limit := c.Timeout, c.MaxBodyBytes
 
 	if timeout <= 0 {
@@ -865,7 +865,7 @@ func (c *EndpointClient) exchange(ctx context.Context, client *retryablehttp.Cli
 	defer cancel()
 
 	var (
-		request  *retryablehttp.Request
+		request  *http.Request
 		response *http.Response
 		complete bool
 	)

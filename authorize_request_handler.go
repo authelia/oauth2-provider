@@ -18,8 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
-
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -464,15 +462,15 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 
 		hc := HTTPClientWithoutRedirects(base)
 
-		req, err := retryablehttp.NewRequest(http.MethodGet, requestURI, nil)
+		fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
+		defer cancel()
+
+		req, err := http.NewRequestWithContext(fetch, http.MethodGet, requestURI, nil)
 		if err != nil {
 			return errorsx.WithStack(ErrInvalidRequestURI.WithHintf(hintRequestObjectFetchRequestURI, hintRequestObjectPrefix(openid)).WithWrap(err).WithDebugf("The OAuth 2.0 client with id '%s' provided the 'request_uri' parameter with value '%s' which could not be used to build a request: %+v.", request.GetClient().GetID(), requestURI, err))
 		}
 
-		fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
-		defer cancel()
-
-		response, err := hc.Do(req.WithContext(fetch))
+		response, err := hc.Do(req)
 		if err != nil {
 			return errorsx.WithStack(ErrInvalidRequestURI.WithHintf(hintRequestObjectFetchRequestURI, hintRequestObjectPrefix(openid)).WithWrap(err).WithDebugf("The OAuth 2.0 client with id '%s' failed to fetch the request object from the URI '%s' with an error: %+v.", request.GetClient().GetID(), requestURI, err))
 		}

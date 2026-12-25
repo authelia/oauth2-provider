@@ -6,11 +6,11 @@ package oauth2
 
 import (
 	"sync"
+	"time"
 
 	"github.com/pkg/errors"
 
 	"authelia.com/provider/oauth2/internal/gen"
-	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
 const pipelineTestGrantType = "urn:test:params:grant-type:stored"
@@ -35,7 +35,7 @@ const (
 
 var errRoundTrip = errors.New("roundtrip error")
 
-const addressDialDelay = httpguard.AddressDialDelay
+const addressDialDelay = 250 * time.Millisecond
 
 const testFederationIssuer = "https://op.example.net"
 

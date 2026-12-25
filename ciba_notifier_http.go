@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/internal/httpguard"
 	"authelia.com/provider/oauth2/internal/reflection"
@@ -34,7 +34,7 @@ type HTTPBackChannelNotifier struct {
 	// It is never used as it is for a client of OpenID Federation, see Config. When Config is nil, a client which
 	// implements OpenIDFederationClient is delivered to with a copy of it which is guarded without exception, see
 	// GuardHTTPClient, and not at all when it can not be guarded.
-	Client *http.Client
+	Client *resilient.Client
 
 	// Config is read for each delivery. A client of OpenID Federation is delivered to with the HTTP client of
 	// OpenIDFederationConfigProvider, whose TLS settings apply, whether or not Client is set, and not at all without
@@ -48,40 +48,35 @@ type HTTPBackChannelNotifier struct {
 	// without exception to every client.
 	Config any
 
-	once     sync.Once
-	base     *retryablehttp.Client
-	supplied *retryablehttp.Client
+	once sync.Once
+	base *resilient.Client
 }
 
 // NewHTTPBackChannelNotifier returns an HTTPBackChannelNotifier. When client is nil the notifier uses the guarded
 // client of NewSpecialUseAddressGuardedHTTPClient with TLS 1.2 as the minimum version and only the TLS 1.2 cipher
 // suites BCP 195 recommends, which refuses special-use addresses. A supplied client is used as is, except that it
-// never follows redirects and is not used as is for a client of OpenID Federation. Set Config of the returned notifier
-// when OpenID Federation is configured.
+// makes one attempt, never follows redirects, has no cookies, does not log the request and is not used as is for a
+// client of OpenID Federation. Set Config of the returned notifier when OpenID Federation is configured.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9325#section-4.2
 // See: https://openid.github.io/fapi/fapi-ciba.html#section-5.6
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.2.1
-func NewHTTPBackChannelNotifier(client *http.Client) (notifier *HTTPBackChannelNotifier) {
+func NewHTTPBackChannelNotifier(client *resilient.Client) (notifier *HTTPBackChannelNotifier) {
 	if client == nil {
-		client = newGuardedBackChannelHTTPClient()
+		client = (&httpguard.Guard{}).NewHTTPClient(newBackChannelTLSConfig())
 	}
 
 	return &HTTPBackChannelNotifier{Client: client}
 }
 
-func (n *HTTPBackChannelNotifier) deliveryClient(ctx context.Context, notification *BackChannelNotification) (client *http.Client, err error) {
+func (n *HTTPBackChannelNotifier) deliveryClient(ctx context.Context, notification *BackChannelNotification) (client *resilient.Client, err error) {
 	n.once.Do(func() {
 		if n.base == nil {
 			n.base = newBackChannelBaseHTTPClient()
 		}
-
-		if n.Client != nil {
-			n.supplied = &retryablehttp.Client{HTTPClient: n.Client}
-		}
 	})
 
-	var hc *retryablehttp.Client
+	var hc *resilient.Client
 
 	recipient, configured := backChannelNotificationClient(notification), !reflection.IsNil(n.Config)
 
@@ -93,7 +88,7 @@ func (n *HTTPBackChannelNotifier) deliveryClient(ctx context.Context, notificati
 
 		return boundedBackChannelHTTPClient(hc, err)
 	case n.Client != nil && jwt.OpenIDFederationRegistrationType(recipient) != "":
-		hc, err = guardedHTTPClient(n.supplied, nil)
+		hc, err = guardedHTTPClient(n.Client, nil)
 
 		return boundedBackChannelHTTPClient(hc, err)
 	case n.Client != nil:
@@ -104,25 +99,22 @@ func (n *HTTPBackChannelNotifier) deliveryClient(ctx context.Context, notificati
 		hc, err = SpecialUseAddressGuardHTTPClient(ctx, n.Config, n.base)
 	}
 
-	if err != nil {
-		return nil, err
-	}
-
-	return hc.HTTPClient, nil
+	return hc, err
 }
 
-func boundedBackChannelHTTPClient(hc *retryablehttp.Client, failure error) (client *http.Client, err error) {
+func boundedBackChannelHTTPClient(hc *resilient.Client, failure error) (client *resilient.Client, err error) {
 	if failure != nil {
 		return nil, failure
 	}
 
-	bounded := *hc.HTTPClient
+	bounded := hc.Clone()
 
-	if bounded.Timeout <= 0 {
+	// The default of the client is for a call of any kind, and is not a choice of the application.
+	if hc.HTTPClient.Timeout <= 0 && (hc.Timeout <= 0 || hc.Timeout >= resilient.DefaultTimeout) {
 		bounded.Timeout = FetchTimeout
 	}
 
-	return &bounded, nil
+	return bounded, nil
 }
 
 func backChannelNotificationClient(notification *BackChannelNotification) (client any) {
@@ -133,8 +125,8 @@ func backChannelNotificationClient(notification *BackChannelNotification) (clien
 	return &DefaultClient{ID: notification.ClientID}
 }
 
-func newBackChannelBaseHTTPClient() (client *retryablehttp.Client) {
-	return httpguard.NewBackChannelHTTPClient(nil, newBackChannelTLSConfig())
+func newBackChannelBaseHTTPClient() (client *resilient.Client) {
+	return httpguard.NewBackChannelHTTPClient(newBackChannelTLSConfig())
 }
 
 func newBackChannelTLSConfig() *tls.Config {
@@ -149,16 +141,6 @@ func newBackChannelTLSConfig() *tls.Config {
 			tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
 		},
 	}
-}
-
-func newGuardedBackChannelHTTPClient() (client *http.Client) {
-	client = NewSpecialUseAddressGuardedHTTPClient().HTTPClient
-
-	if transport, ok := client.Transport.(*http.Transport); ok {
-		transport.TLSClientConfig = newBackChannelTLSConfig()
-	}
-
-	return client
 }
 
 // NotifyBackChannelClient implements BackChannelNotifier. The endpoint must be https; 200 and 204 are success, the
@@ -183,21 +165,15 @@ func (n *HTTPBackChannelNotifier) NotifyBackChannelClient(ctx context.Context, n
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+notification.BearerToken)
 
-	var base *http.Client
+	var client *resilient.Client
 
-	if base, err = n.deliveryClient(ctx, notification); err != nil {
+	if client, err = n.deliveryClient(ctx, notification); err != nil {
 		return fmt.Errorf("could not deliver the notification: %w", err)
-	}
-
-	client := *base
-
-	client.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
 	}
 
 	var resp *http.Response
 
-	if resp, err = client.Do(req); err != nil {
+	if resp, err = secretHTTPClient(client).Do(req); err != nil {
 		return fmt.Errorf("could not deliver the notification: %w", err)
 	}
 

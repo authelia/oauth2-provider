@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -882,13 +882,13 @@ func TestNewResolver(t *testing.T) {
 		}, "registration types"},
 		{"ShouldRequireTrustMarksForRequiredTrustMarks", func(c *Config) { c.TrustMarks, c.RequiredTrustMarks = nil, []string{testMarkType} }, "Trust Mark"},
 		{"ShouldAcceptNoHTTPClient", func(c *Config) { c.HTTPClient = nil }, ""},
-		{"ShouldRefuseHTTPClientWithoutAnHTTPClient", func(c *Config) { c.HTTPClient = &retryablehttp.Client{} }, "the HTTP client is refused"},
-		{"ShouldRefuseHTTPClientWithoutATransport", func(c *Config) { c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{}} }, "no Transport"},
+		{"ShouldRefuseHTTPClientWithoutAnHTTPClient", func(c *Config) { c.HTTPClient = &resilient.Client{} }, "the HTTP client is refused"},
+		{"ShouldRefuseHTTPClientWithoutATransport", func(c *Config) { c.HTTPClient = &resilient.Client{HTTPClient: &http.Client{}} }, "no Transport"},
 		{"ShouldRefuseHTTPClientWithAProxy", func(c *Config) {
-			c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{}).DialContext}}}
+			c.HTTPClient = &resilient.Client{HTTPClient: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{}).DialContext}}}
 		}, "Proxy"},
 		{"ShouldRefuseHTTPClientWhichDialsEveryAddress", func(c *Config) {
-			c.HTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{Transport: &http.Transport{}}}
+			c.HTTPClient = &resilient.Client{HTTPClient: &http.Client{Transport: &http.Transport{}}}
 		}, "DialContext"},
 		{"ShouldRefuseSecret", func(c *Config) { c.TokenEndpointAuthMethods = []string{"client_secret_basic"} }, "client_secret_basic"},
 		{"ShouldRefusePublicClient", func(c *Config) { c.TokenEndpointAuthMethods = []string{"private_key_jwt", "none"} }, "none"},

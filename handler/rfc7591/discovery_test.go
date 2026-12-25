@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -229,7 +229,7 @@ func TestAuthenticateClientRegistrationJWTReportsAnUnreachableKeySetAsTemporaril
 
 	signer := newJWTAuthKeyedSigner(t, config, gen.MustRSAKey(), "unreachable-1")
 
-	client := retryablehttp.NewClient()
+	client := resilient.New()
 	client.RetryMax = 0
 
 	config.JWKSFetcherStrategy = oauth2.NewDefaultJWKSFetcherStrategy(oauth2.JWKSFetcherWithHTTPClient(client))

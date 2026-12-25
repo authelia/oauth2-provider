@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -59,7 +59,7 @@ func (r *Receiver) Discover(ctx context.Context, issuer string) (configuration *
 }
 
 func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (configuration *oauth2.SSFConfiguration, err error) {
-	var client *retryablehttp.Client
+	var client *resilient.Client
 
 	if client, err = r.httpClient(ctx); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata could not be fetched: %w", err)
@@ -68,9 +68,9 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 	ctx, cancel := context.WithTimeout(ctx, oauth2.FetchTimeout)
 	defer cancel()
 
-	var req *retryablehttp.Request
+	var req *http.Request
 
-	if req, err = retryablehttp.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
+	if req, err = http.NewRequestWithContext(ctx, http.MethodGet, location, nil); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata could not be fetched: %w", err)
 	}
 
@@ -133,7 +133,7 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 
 // httpClient returns the client for a request to a Transmitter, which refuses a special-use address unless
 // Config.SpecialUseAddressGuard permits it and never follows a redirect.
-func (r *Receiver) httpClient(ctx context.Context) (client *retryablehttp.Client, err error) {
+func (r *Receiver) httpClient(ctx context.Context) (client *resilient.Client, err error) {
 	if client, err = oauth2.SpecialUseAddressGuardHTTPClient(ctx, r.Config.SpecialUseAddressGuard, r.baseHTTPClient()); err != nil {
 		return nil, err
 	}
@@ -141,16 +141,13 @@ func (r *Receiver) httpClient(ctx context.Context) (client *retryablehttp.Client
 	return oauth2.HTTPClientWithoutRedirects(client), nil
 }
 
-func (r *Receiver) baseHTTPClient() (client *retryablehttp.Client) {
+func (r *Receiver) baseHTTPClient() (client *resilient.Client) {
 	if r.Config.HTTPClient != nil {
 		return r.Config.HTTPClient
 	}
 
 	r.clientOnce.Do(func() {
-		r.client = retryablehttp.NewClient()
-
-		// The default logger writes each request URL to the standard error.
-		r.client.Logger = nil
+		r.client = resilient.New()
 	})
 
 	return r.client

@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1052,7 +1052,7 @@ func (c *stubFederationConfig) GetOpenIDFederationClientResolver(_ context.Conte
 	return c.resolver
 }
 
-func (c *stubFederationConfig) GetOpenIDFederationHTTPClient(_ context.Context) *retryablehttp.Client {
+func (c *stubFederationConfig) GetOpenIDFederationHTTPClient(_ context.Context) *resilient.Client {
 	return nil
 }
 

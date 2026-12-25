@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -112,7 +112,7 @@ type ClientIDMetadataDocumentConfigProvider interface {
 	// Metadata Document, which must refuse special-use addresses. Such a fetch fails when it is nil.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
-	GetClientIDMetadataDocumentHTTPClient(ctx context.Context) (client *retryablehttp.Client)
+	GetClientIDMetadataDocumentHTTPClient(ctx context.Context) (client *resilient.Client)
 
 	// GetClientIDMetadataDocumentJWKSFetcherStrategy returns the strategy used to fetch the 'jwks_uri' of a Client ID
 	// Metadata Document, which must refuse special-use addresses. Such a fetch fails when it is nil.
@@ -406,7 +406,7 @@ func isClientIDMetadataDocumentFetchClient(ctx context.Context, config any, clie
 	return ok && IsClientIdentifierURL(c.GetID())
 }
 
-func httpClientForClient(ctx context.Context, config any, base *retryablehttp.Client, client any) (hc *retryablehttp.Client, err error) {
+func httpClientForClient(ctx context.Context, config any, base *resilient.Client, client any) (hc *resilient.Client, err error) {
 	if !isClientIDMetadataDocumentFetchClient(ctx, config, client) {
 		if isOpenIDFederationFetchClient(ctx, config, client) {
 			return openIDFederationHTTPClient(ctx, config)

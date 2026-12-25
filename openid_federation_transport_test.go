@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -32,9 +32,9 @@ import (
 )
 
 func TestOpenIDFederationClientFetchers(t *testing.T) {
-	base, document, federation := retryablehttp.NewClient(), NewSpecialUseAddressGuardedHTTPClient(), NewSpecialUseAddressGuardedHTTPClient()
+	base, document, federation := resilient.New(), NewSpecialUseAddressGuardedHTTPClient(), NewSpecialUseAddressGuardedHTTPClient()
 
-	clients := map[string]*retryablehttp.Client{fetchOrdinary: base, fetchDocument: document, fetchFederation: federation}
+	clients := map[string]*resilient.Client{fetchOrdinary: base, fetchDocument: document, fetchFederation: federation}
 	fetchers := map[string]jwt.JWKSFetcherStrategy{fetchOrdinary: &staticJWKSFetcher{location: fetchOrdinary}, fetchDocument: &staticJWKSFetcher{location: fetchDocument}, fetchFederation: &staticJWKSFetcher{location: fetchFederation}}
 
 	fetchersOf := func(config *Config) {
@@ -79,13 +79,13 @@ func TestOpenIDFederationClientFetchers(t *testing.T) {
 			config.OpenIDFederationJWKSFetcherStrategy = (*DefaultJWKSFetcherStrategy)(nil)
 		}}, &DefaultClient{ID: federationFetchHost}, fetchNone},
 		{"ShouldFailClosedWithAnHTTPClientWhichIsEmpty", []setting{resolverOf, typesOf, func(config *Config) {
-			config.OpenIDFederationHTTPClient = &retryablehttp.Client{}
+			config.OpenIDFederationHTTPClient = &resilient.Client{}
 		}}, newFederationFetchClient("automatic", federationFetchHost), fetchNone},
 		{"ShouldFailClosedWithAnHTTPClientWhichConnectsToEveryAddress", []setting{resolverOf, typesOf, func(config *Config) {
-			config.OpenIDFederationHTTPClient = retryablehttp.NewClient()
+			config.OpenIDFederationHTTPClient = resilient.New()
 		}}, newFederationFetchClient("automatic", federationFetchHost), fetchNone},
 		{"ShouldFailClosedWithAnHTTPClientWithoutATransport", []setting{resolverOf, typesOf, func(config *Config) {
-			config.OpenIDFederationHTTPClient = &retryablehttp.Client{HTTPClient: &http.Client{}}
+			config.OpenIDFederationHTTPClient = &resilient.Client{HTTPClient: &http.Client{}}
 		}}, newFederationFetchClient("automatic", federationFetchHost), fetchNone},
 
 		{"ShouldUseTheFederationFetchersForABareClient", []setting{resolverOf, typesOf, fetchersOf}, &DefaultClient{ID: federationFetchHost}, fetchFederation},
@@ -376,7 +376,7 @@ func TestOpenIDFederationHTTPClientWithoutARetryPolicy(t *testing.T) {
 
 			env.config.OpenIDFederationClientResolver = &federationFetchResolver{}
 			env.config.OpenIDFederationClientRegistrationTypes = []string{OpenIDFederationRegistrationTypeAutomatic}
-			env.config.OpenIDFederationHTTPClient = &retryablehttp.Client{HTTPClient: env.httpClient(fetchFederation).HTTPClient}
+			env.config.OpenIDFederationHTTPClient = &resilient.Client{HTTPClient: env.httpClient(fetchFederation).HTTPClient}
 
 			require.NotPanics(t, func() {
 				require.NoError(t, ErrorToDebugRFC6749Error(tc.fetch(t, env)))
@@ -412,7 +412,7 @@ func TestBackChannelLogoutWithoutAnOpenIDFederationHTTPClient(t *testing.T) {
 }
 
 func TestHTTPBackChannelNotifierBoundsADeliveryToAFederationClient(t *testing.T) {
-	hc := &retryablehttp.Client{HTTPClient: &http.Client{Transport: federationFetchTransport(http.DefaultTransport.RoundTrip)}}
+	hc := &resilient.Client{HTTPClient: &http.Client{Transport: federationFetchTransport(http.DefaultTransport.RoundTrip)}}
 	notifier := &HTTPBackChannelNotifier{Config: &Config{OpenIDFederationHTTPClient: hc}}
 
 	client, err := notifier.deliveryClient(t.Context(), &BackChannelNotification{ClientID: federationFetchHost})
@@ -424,7 +424,8 @@ func TestHTTPBackChannelNotifierBoundsADeliveryToAFederationClient(t *testing.T)
 
 	client, err = notifier.deliveryClient(t.Context(), &BackChannelNotification{ClientID: federationFetchHost})
 	require.NoError(t, err)
-	assert.Equal(t, time.Second, client.Timeout)
+	assert.Equal(t, time.Second, client.HTTPClient.Timeout)
+	assert.Zero(t, client.Timeout)
 }
 
 func TestHTTPBackChannelNotifierWithASuppliedClient(t *testing.T) {
@@ -489,7 +490,7 @@ func TestHTTPBackChannelNotifierWithASuppliedClient(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%s/%t", configuration.name, client.name, carried), func(t *testing.T) {
 					env := newFederationFetchEnv(t, client.kind, client.id)
 
-					notifier := NewHTTPBackChannelNotifier(env.httpClient(supplied).HTTPClient)
+					notifier := NewHTTPBackChannelNotifier(env.httpClient(supplied))
 					notifier.Config = configuration.build(env)
 
 					notification := &BackChannelNotification{ClientID: env.registered.ID, Endpoint: env.server.URL + "/notification", BearerToken: "token", Body: []byte(`{}`)}
@@ -525,7 +526,7 @@ func TestHTTPBackChannelNotifierWithASuppliedClient(t *testing.T) {
 func TestHTTPBackChannelNotifierGuardsASuppliedClientWithoutAConfig(t *testing.T) {
 	env := newFederationFetchEnv(t, "automatic", federationFetchPath)
 
-	supplied := env.server.Client()
+	supplied := resilient.New(resilient.WithHTTPClient(env.server.Client()))
 
 	notify := func(notifier *HTTPBackChannelNotifier, endpoint string) (err error) {
 		return notifier.NotifyBackChannelClient(t.Context(), &BackChannelNotification{Client: env.client, Endpoint: endpoint, BearerToken: "token", Body: []byte(`{}`)})
@@ -537,7 +538,7 @@ func TestHTTPBackChannelNotifierGuardsASuppliedClientWithoutAConfig(t *testing.T
 	})
 
 	t.Run("ShouldRefuseAClientWhichCanNotBeGuarded", func(t *testing.T) {
-		assert.ErrorIs(t, notify(NewHTTPBackChannelNotifier(env.httpClient(fetchOrdinary).HTTPClient), env.server.URL+"/notification"), ErrSpecialUseAddress)
+		assert.ErrorIs(t, notify(NewHTTPBackChannelNotifier(env.httpClient(fetchOrdinary)), env.server.URL+"/notification"), ErrSpecialUseAddress)
 		assert.Empty(t, env.requests)
 	})
 
@@ -555,7 +556,7 @@ func TestHTTPBackChannelNotifierGuardsASuppliedClientWithoutAConfig(t *testing.T
 	t.Run("ShouldDeliverToAPublicAddressWithTheSuppliedClient", func(t *testing.T) {
 		var dialed []string
 
-		transport := supplied.Transport.(*http.Transport).Clone()
+		transport := supplied.HTTPClient.Transport.(*http.Transport).Clone()
 		transport.TLSClientConfig.ServerName = "example.com"
 		transport.DialContext = func(ctx context.Context, network, address string) (conn net.Conn, err error) {
 			dialed = append(dialed, address)
@@ -568,7 +569,7 @@ func TestHTTPBackChannelNotifierGuardsASuppliedClientWithoutAConfig(t *testing.T
 		}
 
 		base := &http.Client{Transport: transport}
-		notifier := NewHTTPBackChannelNotifier(base)
+		notifier := NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(base)))
 
 		require.NoError(t, notify(notifier, "https://8.8.8.8/notification"))
 		require.NoError(t, notify(notifier, "https://8.8.8.8/notification"))
@@ -582,7 +583,7 @@ func TestHTTPBackChannelNotifierGuardsASuppliedClientWithoutAConfig(t *testing.T
 		second, err := notifier.deliveryClient(t.Context(), &BackChannelNotification{Client: env.client})
 		require.NoError(t, err)
 
-		assert.Same(t, first.Transport, second.Transport)
+		assert.Same(t, first.HTTPClient.Transport, second.HTTPClient.Transport)
 		assert.Equal(t, FetchTimeout, first.Timeout)
 		assert.Zero(t, base.Timeout)
 	})
@@ -801,8 +802,8 @@ func (e *federationFetchEnv) serve(t *testing.T, rw http.ResponseWriter, r *http
 	}
 }
 
-func (e *federationFetchEnv) httpClient(channel string) (hc *retryablehttp.Client) {
-	hc = retryablehttp.NewClient()
+func (e *federationFetchEnv) httpClient(channel string) (hc *resilient.Client) {
+	hc = resilient.New()
 	hc.Logger = nil
 	hc.RetryMax = 0
 	hc.HTTPClient = &http.Client{Transport: federationFetchTransport(func(r *http.Request) (*http.Response, error) {

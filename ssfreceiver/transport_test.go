@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -945,14 +945,14 @@ func newTestManagementServer(t *testing.T, handler func(w http.ResponseWriter, r
 	return s
 }
 
-func testRetryingHTTPClient(server *httptest.Server) *retryablehttp.Client {
-	return &retryablehttp.Client{
+func testRetryingHTTPClient(server *httptest.Server) *resilient.Client {
+	return &resilient.Client{
 		HTTPClient:   server.Client(),
 		RetryWaitMin: time.Millisecond,
 		RetryWaitMax: 2 * time.Millisecond,
 		RetryMax:     3,
-		CheckRetry:   retryablehttp.DefaultRetryPolicy,
-		Backoff:      retryablehttp.DefaultBackoff,
+		CheckRetry:   resilient.DefaultRetryPolicy,
+		Backoff:      resilient.DefaultBackoff,
 	}
 }
 

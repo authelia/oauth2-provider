@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 
 	"authelia.com/provider/oauth2"
@@ -691,8 +692,8 @@ func TestPushSecurityEventTokenShouldNotCallLogHooks(t *testing.T) {
 	provider := newSSFPushProvider(server)
 	base := provider.Config.(*oauth2.Config).HTTPClient
 
-	base.RequestLogHook = func(retryablehttp.Logger, *http.Request, int) { atomic.AddInt32(&requests, 1) }
-	base.ResponseLogHook = func(retryablehttp.Logger, *http.Response) { atomic.AddInt32(&responses, 1) }
+	base.RequestLogHook = func(*slog.Logger, *http.Request, int) { atomic.AddInt32(&requests, 1) }
+	base.ResponseLogHook = func(*slog.Logger, *http.Response) { atomic.AddInt32(&responses, 1) }
 
 	result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
 
@@ -702,10 +703,31 @@ func TestPushSecurityEventTokenShouldNotCallLogHooks(t *testing.T) {
 	assert.NotNil(t, base.RequestLogHook, "the configured client must not be modified")
 }
 
+type ssfPushConfigWithoutHTTPClient struct {
+	*oauth2.Config
+}
+
+func (ssfPushConfigWithoutHTTPClient) GetHTTPClient(context.Context) (client *resilient.Client) {
+	return nil
+}
+
+func TestPushSecurityEventTokenWithoutAnHTTPClient(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+
+	provider := newSSFPushProvider(server)
+	provider.Config = ssfPushConfigWithoutHTTPClient{Config: provider.Config.(*oauth2.Config)}
+
+	result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
+
+	assert.Equal(t, oauth2.SSFPushRejected, result.Outcome)
+	assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(result.Err).Error(), "certificate", "the default client is used, which does not trust the server")
+}
+
 func TestPushSecurityEventTokenShouldIgnoreConfiguredCheckRetry(t *testing.T) {
 	testCases := []struct {
 		name    string
-		check   retryablehttp.CheckRetry
+		check   resilient.CheckRetry
 		status  int
 		outcome oauth2.SSFPushOutcome
 		hits    int32
@@ -1105,7 +1127,7 @@ func (ssfPushRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 func newSSFPushProvider(server *httptest.Server) *oauth2.Fosite {
 	config := &oauth2.Config{Issuer: ssfHandlerIssuer, SSF: &oauth2.SSFConfig{EndpointValidator: ssfHandlerValidator{}}, DisableSpecialUseAddressGuard: true}
 
-	client := retryablehttp.NewClient()
+	client := resilient.New()
 	client.Logger = nil
 	client.RetryWaitMin = time.Millisecond
 	client.RetryWaitMax = time.Millisecond

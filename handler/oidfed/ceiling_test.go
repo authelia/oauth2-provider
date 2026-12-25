@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -223,7 +223,7 @@ func TestCeiling(t *testing.T) {
 		for _, listed := range []bool{true, false} {
 			var ordinary, fetched atomic.Int32
 
-			base := retryablehttp.NewClient()
+			base := resilient.New()
 			base.Logger = nil
 			base.RetryMax = 0
 			base.HTTPClient = &http.Client{Transport: countingTransport(func(*http.Request) (*http.Response, error) {
@@ -266,7 +266,7 @@ func TestCeiling(t *testing.T) {
 	})
 
 	t.Run("ShouldRequireTheHTTPClientForASectorIdentifierValidator", func(t *testing.T) {
-		for _, client := range []*retryablehttp.Client{nil, {}} {
+		for _, client := range []*resilient.Client{nil, {}} {
 			e := newTestEnv(t)
 
 			config := e.config

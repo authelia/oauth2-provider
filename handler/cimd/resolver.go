@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"golang.org/x/net/publicsuffix"
 
 	"authelia.com/provider/oauth2"
@@ -39,7 +39,7 @@ type Config struct {
 	// oauth2.NewSpecialUseAddressGuardedHTTPClient.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
-	HTTPClient *retryablehttp.Client
+	HTTPClient *resilient.Client
 
 	// Policy decides whether a valid Client Identifier URL may be resolved, before storage is read or a request is
 	// made. A nil Policy allows every Client Identifier URL.
@@ -505,9 +505,9 @@ func (r *Resolver) fetch(ctx context.Context, id string) (record *oauth2.ClientI
 	requestCtx, cancel := context.WithTimeout(ctx, r.config.FetchTimeout)
 	defer cancel()
 
-	var request *retryablehttp.Request
+	var request *http.Request
 
-	if request, err = retryablehttp.NewRequestWithContext(requestCtx, http.MethodGet, id, nil); err != nil {
+	if request, err = http.NewRequestWithContext(requestCtx, http.MethodGet, id, nil); err != nil {
 		return nil, errResolve(err, "The request for the Client ID Metadata Document '%s' could not be built: %v.", id, err)
 	}
 

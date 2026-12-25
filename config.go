@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -650,7 +650,7 @@ type ClientJWKSFetcherStrategyProvider interface {
 // HTTPClientProvider returns the provider for configuring the HTTP client.
 type HTTPClientProvider interface {
 	// GetHTTPClient returns the HTTP client provider.
-	GetHTTPClient(ctx context.Context) (client *retryablehttp.Client)
+	GetHTTPClient(ctx context.Context) (client *resilient.Client)
 }
 
 // ClientAuthenticationStrategyProvider returns the provider for configuring the client authentication strategy.

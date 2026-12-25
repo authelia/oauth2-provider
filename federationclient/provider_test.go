@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -56,15 +56,15 @@ func TestNew(t *testing.T) {
 		{"ShouldRefuseNilStorage", func(config *federationclient.Config) { config.Storage = nil }, "Storage"},
 		{"ShouldRefuseTypedNilStorage", func(config *federationclient.Config) { config.Storage = (*testStorage)(nil) }, "Storage"},
 		{"ShouldRefuseNilHTTPClient", func(config *federationclient.Config) { config.HTTPClient = nil }, "HTTPClient"},
-		{"ShouldRefuseEmptyHTTPClient", func(config *federationclient.Config) { config.HTTPClient = &retryablehttp.Client{} }, "HTTPClient"},
+		{"ShouldRefuseEmptyHTTPClient", func(config *federationclient.Config) { config.HTTPClient = &resilient.Client{} }, "HTTPClient"},
 		{"ShouldRefuseDefaultHTTPClient", func(config *federationclient.Config) {
-			config.HTTPClient = &retryablehttp.Client{HTTPClient: http.DefaultClient}
+			config.HTTPClient = &resilient.Client{HTTPClient: http.DefaultClient}
 		}, "HTTPClient"},
 		{"ShouldRefuseTypedNilTransport", func(config *federationclient.Config) {
 			config.HTTPClient = testHTTPClient((*http.Transport)(nil))
 		}, "HTTPClient"},
 		{"ShouldRefuseDefaultTransport", func(config *federationclient.Config) { config.HTTPClient = testHTTPClient(http.DefaultTransport) }, "HTTPClient"},
-		{"ShouldRefuseRetryableHTTPNewClient", func(config *federationclient.Config) { config.HTTPClient = retryablehttp.NewClient() }, "HTTPClient"},
+		{"ShouldRefuseRetryableHTTPNewClient", func(config *federationclient.Config) { config.HTTPClient = resilient.New() }, "HTTPClient"},
 		{"ShouldRefuseTransportWithoutDialContext", func(config *federationclient.Config) { config.HTTPClient = testHTTPClient(&http.Transport{}) }, "HTTPClient"},
 		{"ShouldRefuseTransportWithProxy", func(config *federationclient.Config) {
 			config.HTTPClient = testHTTPClient(&http.Transport{DialContext: dial, Proxy: func(_ *http.Request) (*url.URL, error) { return nil, nil }})
@@ -1994,8 +1994,8 @@ func (p testPanicking) EntityConfiguration(ctx context.Context, id string) (comp
 	return p.Fetcher.EntityConfiguration(ctx, id)
 }
 
-func testHTTPClient(transport http.RoundTripper) (client *retryablehttp.Client) {
-	return &retryablehttp.Client{HTTPClient: &http.Client{Transport: transport}}
+func testHTTPClient(transport http.RoundTripper) (client *resilient.Client) {
+	return &resilient.Client{HTTPClient: &http.Client{Transport: transport}}
 }
 
 func testMetadata(name string) (metadata map[string]any) {

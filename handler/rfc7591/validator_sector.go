@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -57,15 +57,15 @@ func (v *SectorIdentifierValidator) ValidateClientRegistrationMetadata(ctx conte
 	ctx, cancel := context.WithTimeout(ctx, oauth2.FetchTimeout)
 	defer cancel()
 
-	var req *retryablehttp.Request
+	var req *http.Request
 
-	if req, err = retryablehttp.NewRequestWithContext(ctx, http.MethodGet, metadata.SectorIdentifierURI, nil); err != nil {
+	if req, err = http.NewRequestWithContext(ctx, http.MethodGet, metadata.SectorIdentifierURI, nil); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' could not be used to construct an HTTP request.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI).WithWrap(err).WithDebugError(err))
 	}
 
 	httpClient := v.config.GetHTTPClient(ctx)
 	if httpClient == nil {
-		httpClient = retryablehttp.NewClient()
+		httpClient = resilient.New()
 	}
 
 	if httpClient, err = oauth2.SpecialUseAddressGuardHTTPClient(ctx, v.config, httpClient); err != nil {

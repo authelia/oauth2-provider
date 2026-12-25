@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/token/jwt"
 )
@@ -98,7 +98,7 @@ type SSFConfig struct {
 	// A transport the application supplies must use TLS 1.2 or later, check the certificate of the Receiver against
 	// the host name of its endpoint, and follow RFC 7525 and its successor RFC 9325 (RFC 8935 Section 5.3, CAEP
 	// Interoperability Profile Section 2.1). The default transport of Go does all three unless it is configured not to.
-	HTTPClient *retryablehttp.Client
+	HTTPClient *resilient.Client
 
 	// PollEndpointURL returns the poll endpoint URL of a stream.
 	PollEndpointURL SSFPollEndpointURLFunc

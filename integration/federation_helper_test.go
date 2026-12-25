@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/jose"
@@ -310,7 +310,7 @@ func (e *federationEnv) newAgent(certificates ...tls.Certificate) (agent *http.C
 	}
 }
 
-func (e *federationEnv) client(fetcher string) (client *retryablehttp.Client) {
+func (e *federationEnv) client(fetcher string) (client *resilient.Client) {
 	client = e.federation.HTTPClient()
 
 	next := client.HTTPClient.Transport

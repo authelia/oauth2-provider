@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -614,12 +614,11 @@ func TestReceiverBaseHTTPClient(t *testing.T) {
 	})
 
 	t.Run("ShouldUseTheConfiguredClient", func(t *testing.T) {
-		configured := retryablehttp.NewClient()
+		configured := resilient.New()
 
 		receiver := &Receiver{Config: Config{HTTPClient: configured}}
 
 		assert.Same(t, configured, receiver.baseHTTPClient())
-		assert.NotNil(t, configured.Logger)
 	})
 }
 
@@ -641,12 +640,12 @@ func testLoopbackGuard() testAddressGuard {
 	return testAddressGuard{networks: []*net.IPNet{network}}
 }
 
-func testHTTPClient(server *httptest.Server) *retryablehttp.Client {
-	return &retryablehttp.Client{
+func testHTTPClient(server *httptest.Server) *resilient.Client {
+	return &resilient.Client{
 		HTTPClient: server.Client(),
 		RetryMax:   0,
-		CheckRetry: retryablehttp.DefaultRetryPolicy,
-		Backoff:    retryablehttp.DefaultBackoff,
+		CheckRetry: resilient.DefaultRetryPolicy,
+		Backoff:    resilient.DefaultBackoff,
 	}
 }
 

@@ -20,10 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
-
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
 const (
@@ -686,7 +685,7 @@ func (c *Client) post(ctx context.Context, e *enrollment, body string) (compact 
 	ctx, cancel := context.WithTimeout(ctx, registrationTimeout)
 	defer cancel()
 
-	request, err := retryablehttp.NewRequestWithContext(ctx, http.MethodPost, e.endpoint, []byte(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint, strings.NewReader(body))
 	if err != nil {
 		return "", federation.ErrInvalidMetadata.WithDescription("The provider has no valid '%s'.", consts.DiscoveryFederationRegistrationEndpoint).WithCause(err)
 	}
@@ -694,7 +693,7 @@ func (c *Client) post(ctx context.Context, e *enrollment, body string) (compact 
 	request.Header.Set(consts.HeaderContentType, federation.MediaTypeEntityStatement)
 	request.Header.Set(consts.HeaderAccept, federation.MediaTypeExplicitRegistrationResponse)
 
-	response, err := c.registrationClient().Do(request)
+	response, err := httpguard.SingleAttempt(c.config.HTTPClient).Do(request)
 	if response != nil {
 		defer response.Body.Close()
 	}
@@ -721,27 +720,6 @@ func (c *Client) post(ctx context.Context, e *enrollment, body string) (compact 
 	}
 
 	return string(raw), nil
-}
-
-func (c *Client) registrationClient() (client *retryablehttp.Client) {
-	inner := *c.config.HTTPClient.HTTPClient
-
-	inner.Jar = nil
-
-	inner.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	return &retryablehttp.Client{
-		HTTPClient:      &inner,
-		Logger:          c.config.HTTPClient.Logger,
-		RequestLogHook:  c.config.HTTPClient.RequestLogHook,
-		ResponseLogHook: c.config.HTTPClient.ResponseLogHook,
-		CheckRetry: func(_ context.Context, _ *http.Response, _ error) (bool, error) {
-			return false, nil
-		},
-		ErrorHandler: retryablehttp.PassthroughErrorHandler,
-	}
 }
 
 // registrationRefusal returns the error for an error response, which is not signed.

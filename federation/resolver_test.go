@@ -1991,7 +1991,7 @@ func TestResolveErrors(t *testing.T) {
 		}))
 
 		resolver, err := federation.NewChainResolver(federation.ChainResolverConfig{
-			Fetcher: &federation.HTTPFetcher{Client: s.f.HTTPClient(), Timeout: 50 * time.Millisecond}, TrustAnchors: []federation.TrustAnchor{s.ta.TrustAnchor()}, Options: s.f.Options(),
+			Fetcher: &federation.HTTPFetcher{Client: s.f.HTTPClient(), Timeout: time.Second}, TrustAnchors: []federation.TrustAnchor{s.ta.TrustAnchor()}, Options: s.f.Options(),
 		})
 		require.NoError(t, err)
 

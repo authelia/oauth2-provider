@@ -10,6 +10,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -602,10 +603,22 @@ func (c *testStrategyConfig) GetDPoPNonceLifespan(context.Context) time.Duration
 
 func (c *testStrategyConfig) GetDPoPNonceStateless(context.Context) bool { return c.stateless }
 
-func (c *testStrategyConfig) GetGlobalSecret(context.Context) ([]byte, error) { return c.secret, nil }
+func (c *testStrategyConfig) GetGlobalSecretKey(context.Context, string) (*oauth2.HMACKey, error) {
+	return &oauth2.HMACKey{ID: "current", Secret: c.secret}, nil
+}
 
-func (c *testStrategyConfig) GetRotatedGlobalSecrets(context.Context) ([][]byte, error) {
-	return c.rotated, nil
+func (c *testStrategyConfig) GetGlobalSecretKeyByID(context.Context, string) (*oauth2.HMACKey, error) {
+	return nil, nil
+}
+
+func (c *testStrategyConfig) GetRotatedGlobalSecretKeys(context.Context) ([]oauth2.HMACKey, error) {
+	keys := make([]oauth2.HMACKey, len(c.rotated))
+
+	for i, secret := range c.rotated {
+		keys[i] = oauth2.HMACKey{ID: fmt.Sprintf("rotated-%d", i), Secret: secret}
+	}
+
+	return keys, nil
 }
 
 var (

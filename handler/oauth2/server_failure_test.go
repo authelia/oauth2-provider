@@ -1612,12 +1612,12 @@ type faultSecretConfig struct {
 	err error
 }
 
-func (c *faultSecretConfig) GetGlobalSecret(ctx context.Context) ([]byte, error) {
+func (c *faultSecretConfig) GetGlobalSecretKey(ctx context.Context, algorithm string) (*oauth2.HMACKey, error) {
 	if c.err != nil {
 		return nil, c.err
 	}
 
-	return c.Config.GetGlobalSecret(ctx)
+	return c.Config.GetGlobalSecretKey(ctx, algorithm)
 }
 
 type faultCoreStrategy struct {

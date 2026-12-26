@@ -107,7 +107,7 @@ func TestNonceRotatedSecret(t *testing.T) {
 	require.NoError(t, err)
 
 	rotated := newTestNonceConfig(clock, testNonceSecretB)
-	rotated.RotatedGlobalSecrets = [][]byte{testNonceSecretA}
+	rotated.RotatedGlobalSecretKeys = []oauth2.HMACKey{{ID: "previous", Secret: testNonceSecretA}}
 
 	assert.NoError(t, (&DefaultStrategy{Config: rotated}).ValidateCredentialNonce(t.Context(), nonce))
 	assert.ErrorIs(t, (&DefaultStrategy{Config: newTestNonceConfig(clock, testNonceSecretB)}).ValidateCredentialNonce(t.Context(), nonce), oauth2.ErrInvalidNonce)

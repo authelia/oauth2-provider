@@ -200,8 +200,7 @@ type Configurator interface {
 	RefreshTokenMaximumLifespanProvider
 	AuthorizeCodeLifespanProvider
 	TokenEntropyProvider
-	RotatedGlobalSecretsProvider
-	GlobalSecretProvider
+	GlobalSecretKeyProvider
 	JWKSFetcherStrategyProvider
 	ClientJWKSFetcherStrategyProvider
 	HTTPClientProvider
@@ -209,6 +208,7 @@ type Configurator interface {
 	ScopeStrategyProvider
 	AudienceStrategyProvider
 	MinParameterEntropyProvider
+	HMACAlgorithmProvider
 	HMACHashingProvider
 	ClientAuthenticationStrategyProvider
 	ResponseModeHandlerProvider

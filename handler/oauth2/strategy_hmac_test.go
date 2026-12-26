@@ -298,7 +298,7 @@ func TestClientRegistrationTokenUsesItsOwnSecret(t *testing.T) {
 
 	assert.Error(t, strategy.ValidateClientRegistrationToken(ctx, request, token))
 
-	config.RFC7591ClientRegistrationRotatedGlobalSecrets = [][]byte{[]byte("a-completely-different-secret-at-least-32b")}
+	config.RFC7591ClientRegistrationRotatedGlobalSecretKeys = []oauth2.HMACKey{{ID: "previous", Secret: []byte("a-completely-different-secret-at-least-32b")}}
 
 	assert.NoError(t, strategy.ValidateClientRegistrationToken(ctx, request, token))
 }

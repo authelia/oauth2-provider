@@ -5,6 +5,7 @@
 package compose
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,6 +72,43 @@ func TestComposeAcceptsAValueCommonStrategy(t *testing.T) {
 
 	assert.Len(t, config.GetRFC7591ClientRegistrationEndpointHandlers(t.Context()), 1)
 	assert.Len(t, config.GetRFC7592ClientConfigurationEndpointHandlers(t.Context()), 1)
+}
+
+func TestComposeAcceptsTheHMACStrategies(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     func(config HMACSHAStrategyConfigurator) *hoauth2.HMACCoreStrategy
+		expected string
+	}{
+		{name: "ShouldComposeWithTheHMACStrategy", have: NewOAuth2HMACStrategy},
+		{name: "ShouldComposeWithTheHMACKeyIDStrategy", have: NewOAuth2HMACKeyIDStrategy, expected: "global-1_"},
+		{name: "ShouldComposeWithTheHMACKeyIDStrategyWithFallback", have: NewOAuth2HMACKeyIDStrategyWithFallback, expected: "global-1_"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newRFC7591Config()
+			config.GlobalSecretKeyID = "global-1"
+			config.RFC7591ClientRegistrationGlobalSecretKeyID = "registration-1"
+
+			strategy := tc.have(config)
+
+			var provider oauth2.Provider
+
+			recovered := recoverPanic(func() {
+				provider = Compose(config, storage.NewMemoryStore(), CommonStrategy{CoreStrategy: strategy}, RFC7591ClientRegistrationFactory, RFC7592ClientConfigurationFactory)
+			})
+
+			require.Nil(t, recovered)
+			require.NotNil(t, provider)
+
+			token, signature, err := strategy.GenerateAccessToken(t.Context(), oauth2.NewRequest())
+			require.NoError(t, err)
+
+			assert.True(t, strings.HasPrefix(token, tc.expected), "got %q", token)
+			assert.Equal(t, signature, strategy.AccessTokenSignature(t.Context(), token))
+		})
+	}
 }
 
 func newRFC7591Config() *oauth2.Config {

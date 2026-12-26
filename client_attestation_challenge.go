@@ -20,14 +20,14 @@ import (
 // newClientAttestationChallenge returns a stateless challenge carrying the time at the server, authenticated with a
 // key derived from the global secret. Attestation-Based Client Authentication draft 12 Section 6 and Section 12.1.
 func newClientAttestationChallenge(ctx context.Context, config any, now time.Time) (challenge string, err error) {
-	provider, ok := config.(GlobalSecretProvider)
+	provider, ok := config.(GlobalSecretKeyProvider)
 	if !ok {
 		return "", errorsx.WithStack(ErrServerError.WithDebug("The configuration provides no global secret to derive the client attestation challenge key from."))
 	}
 
 	var secret, key []byte
 
-	if secret, err = provider.GetGlobalSecret(ctx); err != nil {
+	if secret, err = GetGlobalSecret(ctx, provider); err != nil {
 		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
@@ -83,14 +83,14 @@ func validClientAttestationChallenge(ctx context.Context, config any, challenge 
 }
 
 func clientAttestationChallengeSecrets(ctx context.Context, config any) (secrets [][]byte, err error) {
-	provider, ok := config.(GlobalSecretProvider)
+	provider, ok := config.(GlobalSecretKeyProvider)
 	if !ok {
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The configuration provides no global secret to derive the client attestation challenge key from."))
 	}
 
 	var secret []byte
 
-	if secret, err = provider.GetGlobalSecret(ctx); err != nil {
+	if secret, err = GetGlobalSecret(ctx, provider); err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
@@ -98,17 +98,15 @@ func clientAttestationChallengeSecrets(ctx context.Context, config any) (secrets
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The global secret must be at least %d bytes to derive the client attestation challenge key but it is %d bytes.", clientAttestationChallengeSecretLength, len(secret)))
 	}
 
-	secrets = [][]byte{secret}
+	var others [][]byte
 
-	if rotated, ok := config.(RotatedGlobalSecretsProvider); ok {
-		var others [][]byte
-
-		if others, err = rotated.GetRotatedGlobalSecrets(ctx); err != nil {
-			return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
-		}
-
-		secrets = append(secrets, others...)
+	if others, err = GetRotatedGlobalSecrets(ctx, provider); err != nil {
+		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
+
+	secrets = make([][]byte, 0, 1+len(others))
+	secrets = append(secrets, secret)
+	secrets = append(secrets, others...)
 
 	return secrets, nil
 }

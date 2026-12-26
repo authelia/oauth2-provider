@@ -23,37 +23,122 @@ import (
 // A HMACCoreStrategy must be constructed with this function: a struct literal leaves the client registration token
 // strategy nil, and GenerateClientRegistrationToken and ValidateClientRegistrationToken then return an error.
 func NewHMACCoreStrategy(config HMACCoreStrategyConfigurator, prefix string) (strategy *HMACCoreStrategy) {
-	if len(prefix) == 0 || strings.Count(prefix, "%s") != 1 {
-		return &HMACCoreStrategy{
-			Enigma:                   &hmac.HMACStrategy{Config: config},
-			enigmaClientRegistration: &hmac.HMACStrategy{Config: &clientRegistrationSecretConfig{HMACCoreStrategyConfigurator: config}},
-			Config:                   config,
-			usePrefix:                false,
-		}
-	}
-
-	return &HMACCoreStrategy{
-		Enigma:                   &hmac.HMACStrategy{Config: config},
-		enigmaClientRegistration: &hmac.HMACStrategy{Config: &clientRegistrationSecretConfig{HMACCoreStrategyConfigurator: config}},
-		Config:                   config,
-		prefix:                   prefix,
-		usePrefix:                true,
-	}
+	return newHMACCoreStrategy(
+		&hmac.HMACStrategy{Config: config},
+		&hmac.HMACStrategy{Config: &clientRegistrationSecretConfig{HMACCoreStrategyConfigurator: config}},
+		config, prefix,
+	)
 }
 
-// clientRegistrationSecretConfig adapts an HMACCoreStrategyConfigurator so the embedded hmac.HMACStrategy signs and
-// verifies with the client registration token secrets instead of the global ones. Only the two secret getters are
-// overridden; entropy and hashing come from the embedded configuration.
+// NewHMACKeyIDCoreStrategy creates a new HMACCoreStrategy as NewHMACCoreStrategy does, except that its tokens are those
+// of hmac.HMACKeyIDStrategy: each embeds the identifier of the key it was signed with, after the prefix if there is
+// one, and is verified with that key alone rather than with each configured key in turn.
+//
+// The tokens are not interchangeable with those of a strategy from NewHMACCoreStrategy, so every outstanding token is
+// invalidated by replacing one strategy with the other; NewHMACKeyIDCoreStrategyWithFallback avoids that. As with
+// NewHMACCoreStrategy the signature of an RFC 8628 user code is computed with the current key and names no key, so a
+// pending user code does not survive a rotation.
+//
+// An access token, refresh token or authorization code is signed with the key of the algorithm of its client when that
+// is an oauth2.HMACAlgorithmClient with one, and every other token with the key of the configured algorithm. A token
+// is not issued when the configuration has no key for the algorithm.
+func NewHMACKeyIDCoreStrategy(config HMACCoreStrategyConfigurator, prefix string) (strategy *HMACCoreStrategy) {
+	return newHMACCoreStrategy(
+		&hmac.HMACKeyIDStrategy{Config: config},
+		&hmac.HMACKeyIDStrategy{Config: &clientRegistrationSecretConfig{HMACCoreStrategyConfigurator: config}},
+		config, prefix,
+	)
+}
+
+// NewHMACKeyIDCoreStrategyWithFallback creates a new HMACCoreStrategy as NewHMACKeyIDCoreStrategy does, except that a
+// token which is not valid as one of hmac.HMACKeyIDStrategy is then validated as one of hmac.HMACStrategy, against the
+// current key and each rotated key in turn. It is for the transition from NewHMACCoreStrategy: the tokens already
+// issued remain valid, and every token issued from then on names its key. Replace it with NewHMACKeyIDCoreStrategy
+// once the tokens without a key identifier have expired.
+func NewHMACKeyIDCoreStrategyWithFallback(config HMACCoreStrategyConfigurator, prefix string) (strategy *HMACCoreStrategy) {
+	registration := &clientRegistrationSecretConfig{HMACCoreStrategyConfigurator: config}
+
+	return newHMACCoreStrategy(
+		&hmac.HMACKeyIDStrategy{Config: config, Fallback: &hmac.HMACStrategy{Config: config}},
+		&hmac.HMACKeyIDStrategy{Config: registration, Fallback: &hmac.HMACStrategy{Config: registration}},
+		config, prefix,
+	)
+}
+
+func newHMACCoreStrategy(enigma, enigmaClientRegistration HMACTokenStrategy, config hmacCoreStrategyLifespanConfigurator, prefix string) (strategy *HMACCoreStrategy) {
+	strategy = &HMACCoreStrategy{
+		Enigma:                   enigma,
+		enigmaClientRegistration: enigmaClientRegistration,
+		Config:                   config,
+	}
+
+	if len(prefix) != 0 && strings.Count(prefix, "%s") == 1 {
+		strategy.prefix, strategy.usePrefix = prefix, true
+	}
+
+	return strategy
+}
+
+// HMACTokenStrategy generates and validates the HMAC signed opaque values a HMACCoreStrategy issues. It is implemented
+// by hmac.HMACStrategy and hmac.HMACKeyIDStrategy.
+type HMACTokenStrategy interface {
+	// Generate returns a new token and its signature.
+	Generate(ctx context.Context) (token string, signature string, err error)
+
+	// Validate returns an error unless the token is well formed and its signature is valid.
+	Validate(ctx context.Context, token string) (err error)
+
+	// Signature returns the signature of a token without validating it, or an empty string if it is malformed.
+	Signature(token string) (signature string)
+
+	// GenerateHMACForString returns the encoded HMAC of text, computed with the current secret.
+	GenerateHMACForString(ctx context.Context, text string) (signature string, err error)
+}
+
+// HMACAlgorithmTokenStrategy is a HMACTokenStrategy which signs with the key of an algorithm. It is implemented by
+// hmac.HMACKeyIDStrategy.
+type HMACAlgorithmTokenStrategy interface {
+	HMACTokenStrategy
+
+	// GenerateWithAlgorithm returns a new token and its signature, signed with the key of the given algorithm, or of
+	// the configured algorithm when it is empty.
+	GenerateWithAlgorithm(ctx context.Context, algorithm string) (token string, signature string, err error)
+}
+
+// generate returns a new token of the Enigma, signed with the key of the algorithm of the client of the requester when
+// the Enigma signs by algorithm and the client has one.
+func (s *HMACCoreStrategy) generate(ctx context.Context, requester oauth2.Requester) (token string, signature string, err error) {
+	enigma, ok := s.Enigma.(HMACAlgorithmTokenStrategy)
+	if !ok || requester == nil {
+		return s.Enigma.Generate(ctx)
+	}
+
+	var algorithm string
+
+	if client, ok := requester.GetClient().(oauth2.HMACAlgorithmClient); ok {
+		algorithm = client.GetHMACAlgorithm()
+	}
+
+	return enigma.GenerateWithAlgorithm(ctx, algorithm)
+}
+
+// clientRegistrationSecretConfig adapts an HMACCoreStrategyConfigurator so the embedded strategy of the hmac package
+// signs and verifies with the client registration token secret keys instead of the global ones. Only the key getters
+// are overridden; entropy and hashing come from the embedded configuration.
 type clientRegistrationSecretConfig struct {
 	HMACCoreStrategyConfigurator
 }
 
-func (c *clientRegistrationSecretConfig) GetGlobalSecret(ctx context.Context) (secret []byte, err error) {
-	return c.GetRFC7591ClientRegistrationGlobalSecret(ctx)
+func (c *clientRegistrationSecretConfig) GetGlobalSecretKey(ctx context.Context, algorithm string) (key *oauth2.HMACKey, err error) {
+	return c.GetRFC7591ClientRegistrationGlobalSecretKey(ctx, algorithm)
 }
 
-func (c *clientRegistrationSecretConfig) GetRotatedGlobalSecrets(ctx context.Context) (secrets [][]byte, err error) {
-	return c.GetRFC7591ClientRegistrationRotatedGlobalSecrets(ctx)
+func (c *clientRegistrationSecretConfig) GetGlobalSecretKeyByID(ctx context.Context, id string) (key *oauth2.HMACKey, err error) {
+	return c.GetRFC7591ClientRegistrationGlobalSecretKeyByID(ctx, id)
+}
+
+func (c *clientRegistrationSecretConfig) GetRotatedGlobalSecretKeys(ctx context.Context) (keys []oauth2.HMACKey, err error) {
+	return c.GetRFC7591ClientRegistrationRotatedGlobalSecretKeys(ctx)
 }
 
 // errHMACCoreStrategyMissingClientRegistrationSecret is returned by GenerateClientRegistrationToken and
@@ -66,13 +151,13 @@ func errHMACCoreStrategyMissingClientRegistrationSecret() error {
 // HMACCoreStrategy implements the OAuth 2.0 and RFC 7591/7592 opaque token strategies backed by HMAC-signed tokens.
 // Construct it with NewHMACCoreStrategy, not a struct literal, which leaves enigmaClientRegistration nil.
 type HMACCoreStrategy struct {
-	Enigma *hmac.HMACStrategy
+	Enigma HMACTokenStrategy
 
 	// enigmaClientRegistration signs client registration tokens with their own secret, so that rotating the global
 	// secret does not invalidate tokens that never expire. It is nil unless this HMACCoreStrategy was built by
 	// NewHMACCoreStrategy; GenerateClientRegistrationToken and ValidateClientRegistrationToken guard against that and
 	// return a diagnosable error rather than panicking or falling back to Enigma.
-	enigmaClientRegistration *hmac.HMACStrategy
+	enigmaClientRegistration HMACTokenStrategy
 
 	Config interface {
 		oauth2.AccessTokenLifespanProvider
@@ -100,8 +185,8 @@ func (s *HMACCoreStrategy) AccessTokenSignature(ctx context.Context, tokenString
 }
 
 // GenerateAccessToken implements oauth2.AccessTokenStrategy.
-func (s *HMACCoreStrategy) GenerateAccessToken(ctx context.Context, _ oauth2.Requester) (tokenString string, signature string, err error) {
-	if tokenString, signature, err = s.Enigma.Generate(ctx); err != nil {
+func (s *HMACCoreStrategy) GenerateAccessToken(ctx context.Context, requester oauth2.Requester) (tokenString string, signature string, err error) {
+	if tokenString, signature, err = s.generate(ctx, requester); err != nil {
 		return "", "", err
 	}
 
@@ -203,8 +288,8 @@ func (s *HMACCoreStrategy) RefreshTokenSignature(ctx context.Context, tokenStrin
 }
 
 // GenerateRefreshToken implements oauth2.RefreshTokenStrategy.
-func (s *HMACCoreStrategy) GenerateRefreshToken(ctx context.Context, _ oauth2.Requester) (tokenString string, signature string, err error) {
-	if tokenString, signature, err = s.Enigma.Generate(ctx); err != nil {
+func (s *HMACCoreStrategy) GenerateRefreshToken(ctx context.Context, requester oauth2.Requester) (tokenString string, signature string, err error) {
+	if tokenString, signature, err = s.generate(ctx, requester); err != nil {
 		return "", "", err
 	}
 
@@ -250,8 +335,8 @@ func (s *HMACCoreStrategy) AuthorizeCodeSignature(ctx context.Context, tokenStri
 }
 
 // GenerateAuthorizeCode implements oauth2.AuthorizeCodeStrategy.
-func (s *HMACCoreStrategy) GenerateAuthorizeCode(ctx context.Context, _ oauth2.Requester) (tokenString string, signature string, err error) {
-	if tokenString, signature, err = s.Enigma.Generate(ctx); err != nil {
+func (s *HMACCoreStrategy) GenerateAuthorizeCode(ctx context.Context, requester oauth2.Requester) (tokenString string, signature string, err error) {
+	if tokenString, signature, err = s.generate(ctx, requester); err != nil {
 		return "", "", err
 	}
 
@@ -443,11 +528,18 @@ type HMACCoreStrategyConfigurator interface {
 	oauth2.RefreshTokenLifespanProvider
 	oauth2.AuthorizeCodeLifespanProvider
 	oauth2.TokenEntropyProvider
-	oauth2.GlobalSecretProvider
-	oauth2.RotatedGlobalSecretsProvider
+	oauth2.GlobalSecretKeyProvider
+	oauth2.HMACAlgorithmProvider
 	oauth2.HMACHashingProvider
 	oauth2.RFC8628DeviceAuthorizeConfigProvider
-	oauth2.RFC7591ClientRegistrationTokenSecretProvider
+	oauth2.RFC7591ClientRegistrationTokenSecretKeyProvider
+}
+
+type hmacCoreStrategyLifespanConfigurator interface {
+	oauth2.AccessTokenLifespanProvider
+	oauth2.RefreshTokenLifespanProvider
+	oauth2.AuthorizeCodeLifespanProvider
+	oauth2.RFC8628DeviceAuthorizeConfigProvider
 }
 
 func isCIBAAuthRequestIDRune(r rune) bool {

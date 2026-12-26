@@ -588,16 +588,79 @@ type TokenEntropyProvider interface {
 	GetTokenEntropy(ctx context.Context) (entropy int)
 }
 
-// GlobalSecretProvider returns the provider for configuring the global secret.
-type GlobalSecretProvider interface {
-	// GetGlobalSecret returns the global secret.
-	GetGlobalSecret(ctx context.Context) (secret []byte, err error)
+// HMACKey is a secret used to compute HMAC signatures, with the identifier it is known by.
+type HMACKey struct {
+	// ID is the identifier of the key, which the implementer assigns. It must be unique among every key of the same
+	// purpose, the rotated ones included, and must not be reused for a different secret. It is embedded in the tokens
+	// signed with the key, so it is visible to whoever holds one, and must be 8 to 64 of the characters A-Z, a-z, 0-9
+	// and '-'.
+	ID string
+
+	// Algorithm is the HMAC algorithm the key is used with by the strategies which honor it, such as
+	// hmac.HMACKeyIDStrategy: one of HMACAlgorithmHS256, HMACAlgorithmHS384 and HMACAlgorithmHS512. A key with none is
+	// used with the hash function of the HMACHashingProvider, which is SHA-512/256 by default. A key keeps its
+	// algorithm when it is rotated, so each token is verified with the algorithm it was signed with. A key is only
+	// used to sign for the algorithm it has.
+	Algorithm string
+
+	// Secret is the secret of the key. With an Algorithm it must be at least as long as the output of the hash
+	// function of the algorithm, which is 32 bytes for HS256, 48 bytes for HS384 and 64 bytes for HS512.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc7518#section-3.2
+	Secret []byte
 }
 
-// RotatedGlobalSecretsProvider returns the provider for configuring the rotated global secrets.
-type RotatedGlobalSecretsProvider interface {
-	// GetRotatedGlobalSecrets returns the rotated global secrets.
-	GetRotatedGlobalSecrets(ctx context.Context) (secrets [][]byte, err error)
+// GlobalSecretKeyProvider returns the provider for configuring the global secret keys. A token which names the key it
+// was signed with is verified with that key alone; everything else signed with the global secret is verified with the
+// current key and then each rotated key in turn.
+type GlobalSecretKeyProvider interface {
+	// GetGlobalSecretKey returns the global secret key used to sign with the given algorithm, which is one of
+	// HMACAlgorithmHS256, HMACAlgorithmHS384 and HMACAlgorithmHS512, or the key used to sign with the default
+	// algorithm when it is empty. The Algorithm of the key is the given algorithm unless that is empty. It returns
+	// nil without an error when there is no key for the algorithm, which the caller answers as an error.
+	GetGlobalSecretKey(ctx context.Context, algorithm string) (key *HMACKey, err error)
+
+	// GetGlobalSecretKeyByID returns the global secret key with the given identifier, which is either the key used to
+	// sign or a rotated one, or nil without an error when there is no such key.
+	GetGlobalSecretKeyByID(ctx context.Context, id string) (key *HMACKey, err error)
+
+	// GetRotatedGlobalSecretKeys returns the rotated global secret keys, which are only used to verify.
+	GetRotatedGlobalSecretKeys(ctx context.Context) (keys []HMACKey, err error)
+}
+
+// GetGlobalSecret returns the secret of the global secret key the provider signs with by default, or nil when it has
+// no such key.
+func GetGlobalSecret(ctx context.Context, provider GlobalSecretKeyProvider) (secret []byte, err error) {
+	key, err := provider.GetGlobalSecretKey(ctx, "")
+	if err != nil || key == nil {
+		return nil, err
+	}
+
+	return key.Secret, nil
+}
+
+// GetRotatedGlobalSecrets returns the secret of each rotated global secret key of the provider.
+func GetRotatedGlobalSecrets(ctx context.Context, provider GlobalSecretKeyProvider) (secrets [][]byte, err error) {
+	keys, err := provider.GetRotatedGlobalSecretKeys(ctx)
+	if err != nil || len(keys) == 0 {
+		return nil, err
+	}
+
+	secrets = make([][]byte, len(keys))
+
+	for i := range keys {
+		secrets[i] = keys[i].Secret
+	}
+
+	return secrets, nil
+}
+
+// HMACAlgorithmProvider returns the provider for configuring the HMAC algorithm opaque tokens are signed with.
+type HMACAlgorithmProvider interface {
+	// GetHMACAlgorithm returns the HMAC algorithm the strategies which honor it sign with, which is one of
+	// HMACAlgorithmHS256, HMACAlgorithmHS384 and HMACAlgorithmHS512, or empty to sign with whichever key the
+	// GlobalSecretKeyProvider signs with by default. A client may override it with HMACAlgorithmClient.
+	GetHMACAlgorithm(ctx context.Context) (algorithm string)
 }
 
 // HMACHashingProvider returns the provider for configuring the hash function.
@@ -975,18 +1038,24 @@ type BackChannelNotifierProvider interface {
 	GetBackChannelNotifier(ctx context.Context) (notifier BackChannelNotifier)
 }
 
-// RFC7591ClientRegistrationTokenSecretProvider returns the provider for configuring the secret client registration
+// RFC7591ClientRegistrationTokenSecretKeyProvider returns the provider for configuring the keys client registration
 // tokens are signed and verified with.
-type RFC7591ClientRegistrationTokenSecretProvider interface {
-	// GetRFC7591ClientRegistrationGlobalSecret returns the secret used to sign client registration tokens. It is
-	// deliberately separate from the global secret: a client management token never expires and RFC 7592 provides no
-	// way to re-issue one, so signing it with the global secret would mean routine rotation of that secret
-	// permanently locked every registered client out of its own registration.
-	GetRFC7591ClientRegistrationGlobalSecret(ctx context.Context) (secret []byte, err error)
+type RFC7591ClientRegistrationTokenSecretKeyProvider interface {
+	// GetRFC7591ClientRegistrationGlobalSecretKey returns the key used to sign client registration tokens with the
+	// given algorithm, as GlobalSecretKeyProvider does for the global secret key. It is deliberately separate from
+	// the global secret key: a client management token never expires and RFC 7592 provides no way to re-issue one, so
+	// signing it with the global secret key would mean routine rotation of that key permanently locked every
+	// registered client out of its own registration.
+	GetRFC7591ClientRegistrationGlobalSecretKey(ctx context.Context, algorithm string) (key *HMACKey, err error)
 
-	// GetRFC7591ClientRegistrationRotatedGlobalSecrets returns the rotated client registration token secrets, which
+	// GetRFC7591ClientRegistrationGlobalSecretKeyByID returns the client registration token key with the given
+	// identifier, which is either the key the tokens are signed with or a rotated one, or nil without an error when
+	// there is no such key.
+	GetRFC7591ClientRegistrationGlobalSecretKeyByID(ctx context.Context, id string) (key *HMACKey, err error)
+
+	// GetRFC7591ClientRegistrationRotatedGlobalSecretKeys returns the rotated client registration token keys, which
 	// remain valid for verification but are not used for signing.
-	GetRFC7591ClientRegistrationRotatedGlobalSecrets(ctx context.Context) (secrets [][]byte, err error)
+	GetRFC7591ClientRegistrationRotatedGlobalSecretKeys(ctx context.Context) (keys []HMACKey, err error)
 }
 
 // RFC7591ClientRegistrationGrantTypesProvider returns the provider for the grant types a client may register for.
@@ -1012,7 +1081,7 @@ type RFC7591AllowNativeImplicitGrantProvider interface {
 // RFC7591ClientRegistrationConfigProvider is the configuration provider for RFC 7591, RFC 7592, and OpenID Connect
 // Dynamic Client Registration 1.0.
 type RFC7591ClientRegistrationConfigProvider interface {
-	RFC7591ClientRegistrationTokenSecretProvider
+	RFC7591ClientRegistrationTokenSecretKeyProvider
 	RFC7591ClientRegistrationGrantTypesProvider
 	RFC7591AllowNativeImplicitGrantProvider
 

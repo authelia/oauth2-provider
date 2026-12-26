@@ -821,6 +821,49 @@ func TestEndpointClientTransport(t *testing.T) {
 	})
 }
 
+func TestResponseAfterTheContextEnded(t *testing.T) {
+	const host = "entity.example"
+
+	calls := append(testEndpointCalls(), func(ctx context.Context, client *federation.EndpointClient, _ string) (result any, err error) {
+		return (&federation.HTTPFetcher{Client: client.Client, Timeout: client.Timeout}).EntityConfiguration(ctx, "https://"+host)
+	})
+
+	testCases := []struct {
+		name   string
+		status int
+	}{
+		{"ShouldNotJudgeTheContentType", http.StatusOK},
+		{"ShouldNotJudgeARefusal", http.StatusNotFound},
+		{"ShouldNotJudgeAFailure", http.StatusServiceUnavailable},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, call := range calls {
+				e := testNewEndpoint(t, func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(tc.status) })
+				e.f.Handle(host, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(tc.status) }))
+
+				ctx, cancel := context.WithCancel(t.Context())
+
+				client := e.client(nil)
+				client.Client = testLateResponseClient(e.f.HTTPClient(), cancel)
+
+				_, err := call(ctx, client, testEndpointURL)
+
+				testAssertContextError(t, err, context.Canceled)
+
+				client.Client = testLateResponseClient(e.f.HTTPClient(), nil)
+				client.Timeout = 50 * time.Millisecond
+
+				_, err = call(t.Context(), client, testEndpointURL)
+
+				testAssertError(t, err, federation.ErrTemporarilyUnavailable)
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			}
+		})
+	}
+}
+
 func TestEndpointClientErrors(t *testing.T) {
 	page := "<html><body><h1>" + testRemoteText + "</h1></body></html>"
 
@@ -2105,6 +2148,26 @@ func testLateClient(client *resilient.Client, end func()) (late *resilient.Clien
 		}
 
 		return response, err
+	})
+
+	return &resilient.Client{HTTPClient: &inner}
+}
+
+func testLateResponseClient(client *resilient.Client, end func()) (late *resilient.Client) {
+	inner := *client.HTTPClient
+
+	inner.Transport = testTransport(func(r *http.Request) (response *http.Response, err error) {
+		if response, err = client.HTTPClient.Transport.RoundTrip(r); err != nil {
+			return nil, err
+		}
+
+		if end != nil {
+			end()
+		}
+
+		<-r.Context().Done()
+
+		return response, nil
 	})
 
 	return &resilient.Client{HTTPClient: &inner}

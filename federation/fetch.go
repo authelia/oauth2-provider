@@ -321,8 +321,14 @@ func newRequest(ctx context.Context, method, location, accept string, form []byt
 	return request, nil
 }
 
+// doRequest fails for a response which arrived after the context ended: the server may have answered the end of the
+// request, not the request.
 func doRequest(client *resilient.Client, request *http.Request) (response *http.Response, err error) {
-	if response, err = client.Do(request); err != nil {
+	if response, err = client.Do(request); err == nil {
+		err = request.Context().Err()
+	}
+
+	if err != nil {
 		if response != nil {
 			_ = response.Body.Close()
 		}

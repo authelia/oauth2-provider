@@ -310,6 +310,20 @@ type Config struct {
 	// check_session_iframe page. Nil uses DefaultCheckSessionIFrameTemplate.
 	CheckSessionIFrameHTMLTemplate *template.Template
 
+	// PreserveIDTokenNullClaims keeps a claim of an ID Token whose value is null, such as one of the extra claims of the
+	// session which is nil. Defaults to false, which removes such a claim as a claim that is not returned is omitted,
+	// see RemoveNullClaims.
+	//
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
+	PreserveIDTokenNullClaims bool
+
+	// PreserveUserinfoNullClaims keeps a claim of a UserInfo Response whose value is null, such as one of the extra
+	// claims which is nil. Defaults to false, which removes such a claim: a claim that is not returned SHOULD be omitted
+	// and SHOULD NOT be present with a null value, see RemoveNullClaims.
+	//
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
+	PreserveUserinfoNullClaims bool
+
 	// EnforceClaimsParameter enforces the requirements of the OpenID Connect 1.0 'claims' request parameter: a
 	// requested 'sub' value, an Essential 'acr' value, an Essential 'auth_time' in the ID Token, and the access token
 	// needed for a 'userinfo' request. Defaults to false.
@@ -1841,6 +1855,16 @@ func (c *Config) GetCheckSessionIFrameHTMLTemplate(_ context.Context) (t *templa
 	return c.CheckSessionIFrameHTMLTemplate
 }
 
+// GetPreserveIDTokenNullClaims returns the value of PreserveIDTokenNullClaims.
+func (c *Config) GetPreserveIDTokenNullClaims(ctx context.Context) bool {
+	return c.PreserveIDTokenNullClaims
+}
+
+// GetPreserveUserinfoNullClaims returns the value of PreserveUserinfoNullClaims.
+func (c *Config) GetPreserveUserinfoNullClaims(ctx context.Context) bool {
+	return c.PreserveUserinfoNullClaims
+}
+
 // GetEnforceClaimsParameter returns the value of EnforceClaimsParameter.
 func (c *Config) GetEnforceClaimsParameter(ctx context.Context) bool {
 	return c.EnforceClaimsParameter
@@ -3302,6 +3326,8 @@ var (
 	_ EnablePKCEPlainChallengeMethodProvider                   = (*Config)(nil)
 	_ PKCEMissingVerifierInvalidRequestProvider                = (*Config)(nil)
 	_ ClaimsParameterEnforcementProvider                       = (*Config)(nil)
+	_ IDTokenNullClaimsProvider                                = (*Config)(nil)
+	_ UserinfoNullClaimsProvider                               = (*Config)(nil)
 	_ FrontChannelLogoutProvider                               = (*Config)(nil)
 	_ SessionStateStrategyProvider                             = (*Config)(nil)
 	_ CheckSessionIFrameHTMLTemplateProvider                   = (*Config)(nil)

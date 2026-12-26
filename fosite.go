@@ -166,6 +166,8 @@ type Configurator interface {
 	BackChannelLogoutLifespanProvider
 	BackChannelLogoutConcurrencyProvider
 	IDTokenLifespanProvider
+	IDTokenNullClaimsProvider
+	UserinfoNullClaimsProvider
 	AuthorizationServerIdentificationProvider
 	AllowedPromptsProvider
 	EnforcePKCEProvider

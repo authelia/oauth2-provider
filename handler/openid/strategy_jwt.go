@@ -335,6 +335,8 @@ func (h DefaultStrategy) SigningAlgValues(ctx context.Context) (algs []string) {
 //
 // lifespan is ignored if requester.GetSession().IDTokenClaims().ExpirationTime is not zero.
 //
+// A claim whose value is null is removed, unless the Config is an oauth2.IDTokenNullClaimsProvider which preserves it.
+//
 // A failure to retrieve the JSON Web Key Set of a client the ID Token is encrypted to is returned with its own error
 // name and status, and a hint which names neither the location nor the reason; see oauth2.ClientKeySetEncodeError.
 //
@@ -486,6 +488,11 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 
 	if acr != "" {
 		mapClaims[consts.ClaimAuthenticationContextClassReference] = acr
+	}
+
+	// A claim that is not returned is omitted and is not present with a null value.
+	if !isNullClaimsPreserved(ctx, h.Config) {
+		oauth2.RemoveNullClaims(mapClaims)
 	}
 
 	token, _, err = h.Encode(ctx, mapClaims, slices.Concat(oauth2.SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient()), oauth2.ResponseEncryptionEncodeOptions(ctx, h.Config, oauth2.ResponseEncryptionTargetIDToken), []jwt.StrategyOpt{jwt.WithHeaders(session.IDTokenHeaders()), jwt.WithClient(jwtClient)})...)

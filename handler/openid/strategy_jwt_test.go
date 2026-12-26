@@ -1269,3 +1269,61 @@ func newRS256IDTokenStrategy(config *oauth2.Config) *DefaultStrategy {
 		Config: config,
 	}
 }
+
+func TestJWTStrategy_GenerateIDTokenNullClaims(t *testing.T) {
+	testCases := []struct {
+		name     string
+		preserve bool
+	}{
+		{"ShouldRemove", false},
+		{"ShouldPreserveWhenConfigured", true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &oauth2.Config{
+				MinParameterEntropy:       oauth2.MinParameterEntropy,
+				PreserveIDTokenNullClaims: tc.preserve,
+			}
+
+			strategy := newRS256IDTokenStrategy(config)
+
+			var groups []string
+
+			session := &DefaultSession{
+				Claims: &jwt.IDTokenClaims{
+					Subject: testSubjectPeter,
+					Extra:   map[string]any{"department": nil, "groups": groups, "roles": []any{nil}, "title": ""},
+				},
+				Headers: &jwt.Headers{},
+			}
+
+			requester := oauth2.NewAuthorizeRequest()
+			requester.Session = session
+			requester.Client = &oauth2.DefaultClient{ID: "foo"}
+
+			token, err := strategy.GenerateIDToken(t.Context(), time.Duration(0), requester)
+			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+
+			decoded, err := jwt.Parse(token, func(token *jwt.Token) (any, error) {
+				return key.PublicKey, nil
+			})
+			require.NoError(t, err)
+
+			actual := decoded.Claims.ToMapClaims()
+
+			assert.Equal(t, testSubjectPeter, actual[consts.ClaimSubject])
+			assert.Equal(t, []any{nil}, actual["roles"])
+			assert.Equal(t, "", actual["title"])
+
+			for _, name := range []string{"department", "groups"} {
+				value, ok := actual[name]
+
+				assert.Equal(t, tc.preserve, ok, name)
+				assert.Nil(t, value, name)
+			}
+
+			assert.Contains(t, session.Claims.Extra, "department", "the claims of the session must not be modified")
+		})
+	}
+}

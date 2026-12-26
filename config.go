@@ -614,6 +614,23 @@ type AuthenticationRequirementsEnforcementProvider interface {
 	GetEnforceAuthenticationRequirements(ctx context.Context) (enforce bool)
 }
 
+// IDTokenNullClaimsProvider returns the provider for configuring whether an ID Token keeps a claim whose value is null.
+type IDTokenNullClaimsProvider interface {
+	// GetPreserveIDTokenNullClaims returns true if a claim whose value is null is kept in an ID Token. Such a claim is
+	// removed when it returns false, see RemoveNullClaims.
+	GetPreserveIDTokenNullClaims(ctx context.Context) (preserve bool)
+}
+
+// UserinfoNullClaimsProvider returns the provider for configuring whether a UserInfo Response keeps a claim whose value
+// is null.
+type UserinfoNullClaimsProvider interface {
+	// GetPreserveUserinfoNullClaims returns true if a claim whose value is null is kept in a UserInfo Response. Such a
+	// claim is removed when it returns false, see RemoveNullClaims.
+	//
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
+	GetPreserveUserinfoNullClaims(ctx context.Context) (preserve bool)
+}
+
 // ClaimsParameterEnforcementProvider returns the provider for configuring the enforcement of the OpenID Connect 1.0
 // 'claims' request parameter. It is not part of the Configurator; a configuration which does not implement it is treated as
 // returning false.

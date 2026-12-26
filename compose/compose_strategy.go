@@ -101,17 +101,31 @@ type HMACSHAStrategyConfigurator interface {
 	oauth2.RefreshTokenLifespanProvider
 	oauth2.AuthorizeCodeLifespanProvider
 	oauth2.TokenEntropyProvider
-	oauth2.GlobalSecretProvider
-	oauth2.RotatedGlobalSecretsProvider
+	oauth2.GlobalSecretKeyProvider
+	oauth2.HMACAlgorithmProvider
 	oauth2.HMACHashingProvider
 	oauth2.RFC8628DeviceAuthorizeConfigProvider
-	oauth2.RFC7591ClientRegistrationTokenSecretProvider
+	oauth2.RFC7591ClientRegistrationTokenSecretKeyProvider
 }
 
 // NewOAuth2HMACStrategy returns a hoauth2.HMACCoreStrategy built through hoauth2.NewHMACCoreStrategy, so its client
 // registration token methods sign and verify with their own secret.
 func NewOAuth2HMACStrategy(config HMACSHAStrategyConfigurator) *hoauth2.HMACCoreStrategy {
 	return hoauth2.NewHMACCoreStrategy(config, "")
+}
+
+// NewOAuth2HMACKeyIDStrategy returns a hoauth2.HMACCoreStrategy built through hoauth2.NewHMACKeyIDCoreStrategy, so
+// each token embeds the identifier of the key it was signed with and is verified with that key alone. It does not
+// accept the tokens of NewOAuth2HMACStrategy; see NewOAuth2HMACKeyIDStrategyWithFallback.
+func NewOAuth2HMACKeyIDStrategy(config HMACSHAStrategyConfigurator) *hoauth2.HMACCoreStrategy {
+	return hoauth2.NewHMACKeyIDCoreStrategy(config, "")
+}
+
+// NewOAuth2HMACKeyIDStrategyWithFallback returns a hoauth2.HMACCoreStrategy built through
+// hoauth2.NewHMACKeyIDCoreStrategyWithFallback, which issues the tokens of NewOAuth2HMACKeyIDStrategy and also accepts
+// those of NewOAuth2HMACStrategy, for the transition from one to the other.
+func NewOAuth2HMACKeyIDStrategyWithFallback(config HMACSHAStrategyConfigurator) *hoauth2.HMACCoreStrategy {
+	return hoauth2.NewHMACKeyIDCoreStrategyWithFallback(config, "")
 }
 
 // NewOAuth2JWTStrategy returns a hoauth2.JWTProfileCoreStrategy which issues JWT Profile access tokens using the given

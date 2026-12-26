@@ -25,6 +25,17 @@ import (
 )
 
 const (
+	// HMACAlgorithmHS256 is HMAC using SHA-256.
+	HMACAlgorithmHS256 = consts.JSONWebTokenAlgHMACSHA256
+
+	// HMACAlgorithmHS384 is HMAC using SHA-384.
+	HMACAlgorithmHS384 = consts.JSONWebTokenAlgHMACSHA384
+
+	// HMACAlgorithmHS512 is HMAC using SHA-512.
+	HMACAlgorithmHS512 = consts.JSONWebTokenAlgHMACSHA512
+)
+
+const (
 	// ACRMinimum is the 'acr' value of an End-User authentication which did not meet the requirements of ISO/IEC 29115
 	// level 1.
 	//

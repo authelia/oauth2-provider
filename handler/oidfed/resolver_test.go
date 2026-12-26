@@ -279,6 +279,10 @@ func TestResolveOutcomes(t *testing.T) {
 		_, err = e.resolveWith(t, chain)
 		requireRefused(t, err, oauth2.ErrTemporarilyUnavailable)
 
+		require.Eventually(t, func() bool { return e.active() == 0 }, 5*time.Second, time.Millisecond)
+
+		e.resolver.config.ResolutionTimeout = DefaultResolutionTimeout
+
 		e.f.Handle(testHostRP, nil)
 		e.f.SetNow(e.f.Now().Add(refusalLifespan))
 

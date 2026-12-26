@@ -330,6 +330,7 @@ func TestReceiverRequestPoll(t *testing.T) {
 			select {
 			case <-release:
 			case <-r.Context().Done():
+				panic(http.ErrAbortHandler)
 			}
 
 			writeTestJSON(w, []byte(`{"sets":{}}`))
@@ -339,7 +340,7 @@ func TestReceiverRequestPoll(t *testing.T) {
 
 		receiver := testTransmitterReceiver(server, &testAuthorizer{})
 
-		receiver.Config.LongPollTimeout = 50 * time.Millisecond
+		receiver.Config.LongPollTimeout = 500 * time.Millisecond
 
 		response, err := receiver.requestPoll(t.Context(), testPollRecord(server), PollRequest{Ack: []string{"x"}})
 

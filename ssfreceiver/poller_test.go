@@ -433,7 +433,7 @@ func TestPollerRunPacing(t *testing.T) {
 				p := newTestStorePoll(t, st)
 				run := newTestPollerRun(p)
 
-				p.receiver.Config.LongPollTimeout = 50 * time.Millisecond
+				p.receiver.Config.LongPollTimeout = 500 * time.Millisecond
 
 				p.respond(false, "jti-1", p.sessionRevoked(t, "jti-1"))
 

@@ -634,6 +634,7 @@ func TestReceiverCreateStreamFailure(t *testing.T) {
 
 					select {
 					case <-call.done:
+						panic(http.ErrAbortHandler)
 					case <-time.After(10 * time.Second):
 					}
 

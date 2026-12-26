@@ -279,6 +279,7 @@ func TestExplicitHandlerRequiresAnAuthorizeCodeStrategy(t *testing.T) {
 		request.ResponseTypes = oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow}
 		request.GrantedScope = oauth2.Arguments{consts.ScopeOpenID}
 		request.Form.Set(consts.FormParameterRedirectURI, "https://client.example.com/cb")
+		request.Form.Set(consts.FormParameterNonce, "11111111111111111111111111111")
 
 		response := oauth2.NewAuthorizeResponse()
 		response.AddParameter(consts.FormParameterAuthorizationCode, "key.code")

@@ -21,7 +21,7 @@ import (
 func (s *DefaultStrategy) newStatelessNonce(ctx context.Context, now time.Time) (nonce string, err error) {
 	var secret []byte
 
-	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
+	if secret, err = oauth2.GetGlobalSecret(ctx, s.Config); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
@@ -55,11 +55,11 @@ func (s *DefaultStrategy) statelessNonceExpiry(ctx context.Context, nonce string
 		rotated [][]byte
 	)
 
-	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
+	if secret, err = oauth2.GetGlobalSecret(ctx, s.Config); err != nil {
 		return time.Time{}, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	if rotated, err = s.Config.GetRotatedGlobalSecrets(ctx); err != nil {
+	if rotated, err = oauth2.GetRotatedGlobalSecrets(ctx, s.Config); err != nil {
 		return time.Time{}, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 

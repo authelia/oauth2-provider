@@ -37,3 +37,23 @@ type UserCodeStrategy interface {
 	// has expired.
 	ValidateRFC8628UserCode(ctx context.Context, r oauth2.Requester, code string) (err error)
 }
+
+// UserCodeFallbackStrategy is an optional extension of UserCodeStrategy for a strategy which also accepts the user
+// codes another strategy issued, such as during the transition from one to the other. The handlers look a user code up
+// by the signature of RFC8628UserCodeSignature and then by each of these, and do not issue a user code which is pending
+// under any of them.
+type UserCodeFallbackStrategy interface {
+	// RFC8628UserCodeFallbackSignatures returns the signatures the user code may be stored under other than the one
+	// RFC8628UserCodeSignature returns.
+	RFC8628UserCodeFallbackSignatures(ctx context.Context, code string) (signatures []string, err error)
+}
+
+// userCodeFallbackSignatures returns the fallback signatures of the user code when the strategy has any.
+func userCodeFallbackSignatures(ctx context.Context, strategy any, code string) (signatures []string, err error) {
+	fallback, ok := strategy.(UserCodeFallbackStrategy)
+	if !ok {
+		return nil, nil
+	}
+
+	return fallback.RFC8628UserCodeFallbackSignatures(ctx, code)
+}

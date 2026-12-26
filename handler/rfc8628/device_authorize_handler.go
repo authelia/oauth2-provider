@@ -110,7 +110,17 @@ func (d *DeviceAuthorizeHandler) createWithUniqueUserCode(ctx context.Context, d
 			return "", errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 
+		var fallbacks []string
+
+		if fallbacks, err = userCodeFallbackSignatures(ctx, d.Strategy, code); err != nil {
+			return "", errorsx.WithStack(oauth2.ServerFailureError(err))
+		}
+
 		_, err = d.Storage.GetDeviceCodeSessionByUserCode(ctx, signature, request.GetSession().Clone())
+
+		for i := 0; i < len(fallbacks) && oauth2.IsOutermostError(err, oauth2.ErrNotFound); i++ {
+			_, err = d.Storage.GetDeviceCodeSessionByUserCode(ctx, fallbacks[i], request.GetSession().Clone())
+		}
 
 		switch {
 		case oauth2.IsOutermostError(err, oauth2.ErrNotFound):

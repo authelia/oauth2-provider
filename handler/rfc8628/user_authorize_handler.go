@@ -110,7 +110,21 @@ func (d *UserAuthorizeHandler) HandleRFC8628UserAuthorizeEndpointRequest(ctx con
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
-	switch storedReq, err = d.Storage.GetDeviceCodeSessionByUserCode(ctx, signature, request.GetSession()); {
+	var fallbacks []string
+
+	if fallbacks, err = userCodeFallbackSignatures(ctx, d.Strategy, code); err != nil {
+		return errorsx.WithStack(oauth2.ServerFailureError(err))
+	}
+
+	storedReq, err = d.Storage.GetDeviceCodeSessionByUserCode(ctx, signature, request.GetSession())
+
+	for i := 0; i < len(fallbacks) && oauth2.IsOutermostError(err, oauth2.ErrNotFound); i++ {
+		signature = fallbacks[i]
+
+		storedReq, err = d.Storage.GetDeviceCodeSessionByUserCode(ctx, signature, request.GetSession())
+	}
+
+	switch {
 	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errUserCode(oauth2.ErrUserCodeUnknown)
 	case oauth2.IsOutermostError(err, oauth2.ErrInvalidatedDeviceCode):

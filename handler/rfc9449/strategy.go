@@ -31,10 +31,8 @@ type StrategyConfig interface {
 	// GetDPoPNonceStateless returns true if DPoP server nonces are authenticated with a key derived from the global secret
 	// rather than stored.
 	GetDPoPNonceStateless(ctx context.Context) (stateless bool)
-	// GetGlobalSecret returns the global secret.
-	GetGlobalSecret(ctx context.Context) (secret []byte, err error)
-	// GetRotatedGlobalSecrets returns the rotated global secrets.
-	GetRotatedGlobalSecrets(ctx context.Context) (secrets [][]byte, err error)
+
+	oauth2.GlobalSecretKeyProvider
 }
 
 // DefaultStrategy is the default oauth2.DPoPStrategy implementation.

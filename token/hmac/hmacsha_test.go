@@ -160,9 +160,9 @@ func TestHMACStrategyValidateRotatedSecrets(t *testing.T) {
 			name: "ShouldValidateTokenFromRotatedSecret",
 			config: &oauth2.Config{
 				GlobalSecret: []byte(rotatedSecret),
-				RotatedGlobalSecrets: [][]byte{
-					[]byte(otherSecret),
-					[]byte(validSecret),
+				RotatedGlobalSecretKeys: []oauth2.HMACKey{
+					{ID: "rotated-0", Secret: []byte(otherSecret)},
+					{ID: "rotated-1", Secret: []byte(validSecret)},
 				},
 			},
 			check: func(t *testing.T, current, signer *HMACStrategy) {
@@ -175,9 +175,9 @@ func TestHMACStrategyValidateRotatedSecrets(t *testing.T) {
 			name: "ShouldFailMismatchedSignatureWithRotatedKeys",
 			config: &oauth2.Config{
 				GlobalSecret: []byte(rotatedSecret),
-				RotatedGlobalSecrets: [][]byte{
-					[]byte(otherSecret),
-					[]byte(validSecret),
+				RotatedGlobalSecretKeys: []oauth2.HMACKey{
+					{ID: "rotated-0", Secret: []byte(otherSecret)},
+					{ID: "rotated-1", Secret: []byte(validSecret)},
 				},
 			},
 			check: func(t *testing.T, current, _ *HMACStrategy) {
@@ -191,9 +191,9 @@ func TestHMACStrategyValidateRotatedSecrets(t *testing.T) {
 			name: "ShouldFailWhenARotatedSecretIsTooShort",
 			config: &oauth2.Config{
 				GlobalSecret: []byte(rotatedSecret),
-				RotatedGlobalSecrets: [][]byte{
-					[]byte(shortSecret),
-					[]byte(validSecret),
+				RotatedGlobalSecretKeys: []oauth2.HMACKey{
+					{ID: "rotated-0", Secret: []byte(shortSecret)},
+					{ID: "rotated-1", Secret: []byte(validSecret)},
 				},
 			},
 			check: func(t *testing.T, current, signer *HMACStrategy) {

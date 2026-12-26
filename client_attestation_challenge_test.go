@@ -217,7 +217,7 @@ func TestClientAttestationChallenge(t *testing.T) {
 
 		challenge := issueAttestationTestChallenge(t, attestationTestNow, nil)
 
-		f.config.RotatedGlobalSecrets = [][]byte{f.config.GlobalSecret}
+		f.config.RotatedGlobalSecretKeys = []HMACKey{{ID: "previous", Secret: f.config.GlobalSecret}}
 		f.config.GlobalSecret = []byte("a-completely-different-global-secret")
 
 		_, _, err := f.authenticate(f.request(f.attestation(nil, nil), f.pop(func(claims map[string]any) { claims["challenge"] = challenge }, nil, nil), f.form()))

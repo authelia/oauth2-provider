@@ -55,7 +55,7 @@ func RFC7591ClientRegistrationTokenIntrospectionFactory(config oauth2.Configurat
 //
 // Every call site passes [context.Background](), so the secret getters run with no deadline and no cancellation.
 func mustClientRegistrationSecret(ctx context.Context, config oauth2.Configurator) {
-	secret, err := config.GetRFC7591ClientRegistrationGlobalSecret(ctx)
+	secret, err := getClientRegistrationSecret(ctx, config)
 
 	// Unreachable with the in-tree Config, which always returns a nil error; a third-party
 	// RFC7591ClientRegistrationConfigProvider may have a getter that can fail.
@@ -67,7 +67,7 @@ func mustClientRegistrationSecret(ctx context.Context, config oauth2.Configurato
 		panic(fmt.Errorf("the RFC 7591 client registration handlers require Config.RFC7591ClientRegistrationGlobalSecret to be set to at least %d bytes, which is deliberately separate from the global secret because client management tokens never expire", minimumClientRegistrationSecretLength))
 	}
 
-	global, err := config.GetGlobalSecret(ctx)
+	global, err := oauth2.GetGlobalSecret(ctx, config)
 
 	// Same unreachable-in-tree, kept-for-third-parties reasoning as above: Config.GetGlobalSecret also always
 	// returns a nil error.
@@ -76,8 +76,17 @@ func mustClientRegistrationSecret(ctx context.Context, config oauth2.Configurato
 	}
 
 	// The client registration secret must differ from the current global secret, which rotates routinely while client
-	// management tokens never expire. RotatedGlobalSecrets is deliberately not checked.
+	// management tokens never expire. RotatedGlobalSecretKeys is deliberately not checked.
 	if bytes.Equal(secret, global) {
 		panic(errors.New("the RFC 7591 client registration handlers require Config.RFC7591ClientRegistrationGlobalSecret to differ from Config.GlobalSecret: reusing the global secret defeats the separation this field exists for, because the global secret is expected to rotate routinely while client management tokens never expire, so the first global secret rotation would silently and permanently lock every registered client out of its own registration"))
 	}
+}
+
+func getClientRegistrationSecret(ctx context.Context, config oauth2.RFC7591ClientRegistrationTokenSecretKeyProvider) (secret []byte, err error) {
+	key, err := config.GetRFC7591ClientRegistrationGlobalSecretKey(ctx, "")
+	if err != nil || key == nil {
+		return nil, err
+	}
+
+	return key.Secret, nil
 }

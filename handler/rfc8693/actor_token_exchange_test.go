@@ -388,7 +388,7 @@ func TestExchange_ValidatorOperationalErrorIsNotInvalidRequest(t *testing.T) {
 			}
 
 			cfg.GlobalSecret = []byte("short")
-			cfg.RotatedGlobalSecrets = nil
+			cfg.RotatedGlobalSecretKeys = nil
 
 			req := newExchangeRequest(t, client, newSpecSession("alice"), url.Values{
 				consts.FormParameterSubjectTokenType: {tc.tokenType},

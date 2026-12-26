@@ -66,6 +66,18 @@ type RotatedClientSecretsClient interface {
 	Client
 }
 
+// HMACAlgorithmClient extends Client interface by a method providing the HMAC algorithm the opaque tokens issued to the
+// client are signed with, in place of the one the HMACAlgorithmProvider configures. It applies to the access tokens,
+// refresh tokens and authorization codes of the strategies which honor it, such as one from
+// handler/oauth2.NewHMACKeyIDCoreStrategy. It is an error for the GlobalSecretKeyProvider to have no key for it.
+type HMACAlgorithmClient interface {
+	// GetHMACAlgorithm returns the HMAC algorithm, which is one of HMACAlgorithmHS256, HMACAlgorithmHS384 and
+	// HMACAlgorithmHS512, or empty for the configured one.
+	GetHMACAlgorithm() (algorithm string)
+
+	Client
+}
+
 // ClientIDIssuedAtClient extends Client interface by a method providing the time the client identifier was issued,
 // being the RFC 7591 Section 3.2.1 'client_id_issued_at' value.
 type ClientIDIssuedAtClient interface {

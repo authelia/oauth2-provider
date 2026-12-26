@@ -789,7 +789,7 @@ func TestCredentialOfferTxCodeSignatures(t *testing.T) {
 	require.NoError(t, err)
 
 	rotated := newTestNonceConfig(clock, testNonceSecretB)
-	rotated.RotatedGlobalSecrets = [][]byte{testNonceSecretA}
+	rotated.RotatedGlobalSecretKeys = []oauth2.HMACKey{{ID: "previous", Secret: testNonceSecretA}}
 
 	both, err := (&DefaultStrategy{Config: rotated}).CredentialOfferTxCodeSignatures(t.Context(), "code-a", testTxCode)
 	require.NoError(t, err)

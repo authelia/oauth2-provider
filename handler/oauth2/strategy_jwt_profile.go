@@ -158,6 +158,11 @@ func (s *JWTProfileCoreStrategy) ValidateAuthorizeCode(ctx context.Context, requ
 	return s.HMACCoreStrategy.ValidateAuthorizeCode(ctx, request, tokenString)
 }
 
+// RFC8628UserCodeFallbackSignatures returns the RFC 8628 user code fallback signatures from the HMAC strategy.
+func (s *JWTProfileCoreStrategy) RFC8628UserCodeFallbackSignatures(ctx context.Context, tokenString string) (signatures []string, err error) {
+	return s.HMACCoreStrategy.RFC8628UserCodeFallbackSignatures(ctx, tokenString)
+}
+
 // RFC8628UserCodeSignature returns the RFC 8628 user code signature from the HMAC strategy.
 func (s *JWTProfileCoreStrategy) RFC8628UserCodeSignature(ctx context.Context, tokenString string) (signature string, err error) {
 	return s.HMACCoreStrategy.RFC8628UserCodeSignature(ctx, tokenString)

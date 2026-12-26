@@ -26,8 +26,7 @@ import (
 type DefaultStrategy struct {
 	Config interface {
 		oauth2.CredentialIssuerConfigProvider
-		oauth2.GlobalSecretProvider
-		oauth2.RotatedGlobalSecretsProvider
+		oauth2.GlobalSecretKeyProvider
 		oauth2.ClockProvider
 		oauth2.IssuerProvider
 		oauth2.DPoPClockSkewProvider
@@ -49,7 +48,7 @@ func (s *DefaultStrategy) ValidateCredentialNonce(ctx context.Context, nonce str
 func (s *DefaultStrategy) NewCredentialOfferHandle(ctx context.Context) (value, signature string, err error) {
 	var secret []byte
 
-	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
+	if secret, err = oauth2.GetGlobalSecret(ctx, s.Config); err != nil {
 		return "", "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
@@ -82,11 +81,11 @@ func (s *DefaultStrategy) CredentialOfferHandleSignature(ctx context.Context, va
 		rotated [][]byte
 	)
 
-	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
+	if secret, err = oauth2.GetGlobalSecret(ctx, s.Config); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	if rotated, err = s.Config.GetRotatedGlobalSecrets(ctx); err != nil {
+	if rotated, err = oauth2.GetRotatedGlobalSecrets(ctx, s.Config); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
@@ -114,11 +113,11 @@ func (s *DefaultStrategy) CredentialOfferTxCodeSignatures(ctx context.Context, c
 		rotated [][]byte
 	)
 
-	if secret, err = s.Config.GetGlobalSecret(ctx); err != nil {
+	if secret, err = oauth2.GetGlobalSecret(ctx, s.Config); err != nil {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
-	if rotated, err = s.Config.GetRotatedGlobalSecrets(ctx); err != nil {
+	if rotated, err = oauth2.GetRotatedGlobalSecrets(ctx, s.Config); err != nil {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 

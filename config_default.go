@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/x509"
+	"fmt"
 	"hash"
 	"html/template"
 	"net"
@@ -730,8 +731,24 @@ type Config struct {
 	// GlobalSecret is the global secret used to sign and verify signatures.
 	GlobalSecret []byte
 
-	// RotatedGlobalSecrets is a list of global secrets that are used to verify signatures.
-	RotatedGlobalSecrets [][]byte
+	// GlobalSecretKeyID is the identifier of GlobalSecret, which makes the two the global secret key. It is required by
+	// the strategies which embed the key identifier in a token, and must be changed whenever GlobalSecret is.
+	GlobalSecretKeyID string
+
+	// AdditionalGlobalSecretKeys is a list of global secret keys used to sign with an algorithm other than
+	// HMACAlgorithm, which a client asks for as a HMACAlgorithmClient. The first key with the algorithm is the one
+	// signed with. They are also used to verify signatures, and share their identifiers with no other key.
+	AdditionalGlobalSecretKeys []HMACKey
+
+	// RotatedGlobalSecretKeys is a list of rotated global secret keys, which are used to verify signatures. No two
+	// keys, GlobalSecretKeyID included, may share an identifier.
+	RotatedGlobalSecretKeys []HMACKey
+
+	// HMACAlgorithm is the HMAC algorithm of the global secret key and of the client registration token secret key,
+	// and so the one the strategies which honor it sign with: one of HMACAlgorithmHS256, HMACAlgorithmHS384 and
+	// HMACAlgorithmHS512, or empty to use HMACHasher. A client may override it as a HMACAlgorithmClient, for which a
+	// key with the algorithm must be in AdditionalGlobalSecretKeys. See HMACKey.
+	HMACAlgorithm string
 
 	// HMACHasher is the hasher used to generate HMAC signatures.
 	HMACHasher func() hash.Hash
@@ -991,7 +1008,7 @@ type Config struct {
 	DPoPNonceLifespan time.Duration
 
 	// DPoPNonceStateless issues DPoP server nonces that carry the time at the server and are authenticated with a key
-	// derived from GlobalSecret, so they are validated without storage. Proofs verify against RotatedGlobalSecrets too.
+	// derived from GlobalSecret, so they are validated without storage. Proofs verify against RotatedGlobalSecretKeys too.
 	// Every server must share GlobalSecret. Defaults to false, which stores each nonce.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9449#section-11.1
@@ -1134,9 +1151,15 @@ type Config struct {
 	// locked every registered client out of its own registration.
 	RFC7591ClientRegistrationGlobalSecret []byte
 
-	// RFC7591ClientRegistrationRotatedGlobalSecrets is a list of rotated client registration token secrets, which
-	// remain valid for verification but are not used for signing.
-	RFC7591ClientRegistrationRotatedGlobalSecrets [][]byte
+	// RFC7591ClientRegistrationGlobalSecretKeyID is the identifier of RFC7591ClientRegistrationGlobalSecret, which
+	// makes the two a client registration token secret key. It is required by the strategies which embed the key
+	// identifier in a token, and must be changed whenever RFC7591ClientRegistrationGlobalSecret is.
+	RFC7591ClientRegistrationGlobalSecretKeyID string
+
+	// RFC7591ClientRegistrationRotatedGlobalSecretKeys is a list of rotated client registration token secret keys,
+	// which remain valid for verification but are not used for signing. No two keys,
+	// RFC7591ClientRegistrationGlobalSecretKeyID included, may share an identifier.
+	RFC7591ClientRegistrationRotatedGlobalSecretKeys []HMACKey
 
 	// RFC7591ClientSecretLifespan is the lifespan used to derive 'client_secret_expires_at'. Zero means the secret
 	// does not expire.
@@ -1226,19 +1249,77 @@ type Config struct {
 	revocationEndpointClientAuthStrategyOnce    sync.Once
 }
 
-// GetGlobalSecret returns the global secret used to sign and verify signatures.
-func (c *Config) GetGlobalSecret(ctx context.Context) ([]byte, error) {
-	return c.GlobalSecret, nil
-}
-
 // GetUseLegacyErrorFormat returns whether the legacy error format should be used.
 func (c *Config) GetUseLegacyErrorFormat(ctx context.Context) bool {
 	return c.UseLegacyErrorFormat
 }
 
-// GetRotatedGlobalSecrets returns the rotated global secrets which are only used to verify signatures.
-func (c *Config) GetRotatedGlobalSecrets(ctx context.Context) ([][]byte, error) {
-	return c.RotatedGlobalSecrets, nil
+// GetRotatedGlobalSecretKeys returns the rotated global secret keys which are only used to verify signatures.
+func (c *Config) GetRotatedGlobalSecretKeys(ctx context.Context) (keys []HMACKey, err error) {
+	return c.RotatedGlobalSecretKeys, nil
+}
+
+// GetGlobalSecretKey returns the global secret key used to sign with the given algorithm, or nil when there is none.
+// GlobalSecret identified by GlobalSecretKeyID is the key of HMACAlgorithm and of no particular algorithm, and the key
+// of any other algorithm is the first in AdditionalGlobalSecretKeys which has it.
+func (c *Config) GetGlobalSecretKey(ctx context.Context, algorithm string) (key *HMACKey, err error) {
+	if algorithm == "" || algorithm == c.HMACAlgorithm {
+		return c.globalSecretKey(), nil
+	}
+
+	for i := range c.AdditionalGlobalSecretKeys {
+		if c.AdditionalGlobalSecretKeys[i].Algorithm == algorithm {
+			return &c.AdditionalGlobalSecretKeys[i], nil
+		}
+	}
+
+	return nil, nil
+}
+
+// GetGlobalSecretKeyByID returns the global secret key with the given identifier, or nil when there is none. It is an
+// error for more than one key to have the identifier.
+func (c *Config) GetGlobalSecretKeyByID(ctx context.Context, id string) (key *HMACKey, err error) {
+	return findHMACKey(id, *c.globalSecretKey(), c.AdditionalGlobalSecretKeys, c.RotatedGlobalSecretKeys)
+}
+
+// GetHMACAlgorithm returns the HMAC algorithm opaque tokens are signed with.
+func (c *Config) GetHMACAlgorithm(ctx context.Context) (algorithm string) {
+	return c.HMACAlgorithm
+}
+
+func (c *Config) globalSecretKey() (key *HMACKey) {
+	return &HMACKey{ID: c.GlobalSecretKeyID, Algorithm: c.HMACAlgorithm, Secret: c.GlobalSecret}
+}
+
+func (c *Config) clientRegistrationGlobalSecretKey() (key *HMACKey) {
+	return &HMACKey{ID: c.RFC7591ClientRegistrationGlobalSecretKeyID, Algorithm: c.HMACAlgorithm, Secret: c.RFC7591ClientRegistrationGlobalSecret}
+}
+
+// findHMACKey returns the one key among current and the others with the given identifier, or nil when there is none.
+func findHMACKey(id string, current HMACKey, others ...[]HMACKey) (key *HMACKey, err error) {
+	if id == "" {
+		return nil, nil
+	}
+
+	if current.ID == id {
+		key = &current
+	}
+
+	for _, keys := range others {
+		for i := range keys {
+			if keys[i].ID != id {
+				continue
+			}
+
+			if key != nil {
+				return nil, fmt.Errorf("the HMAC key identifier '%s' is not unique: more than one key is configured with it", id)
+			}
+
+			key = &keys[i]
+		}
+	}
+
+	return key, nil
 }
 
 // GetHMACHasher returns the hasher used to generate HMAC signatures.
@@ -2735,15 +2816,27 @@ func (c *Config) GetMTLSStrictRefreshTokenBinding(ctx context.Context) (strict b
 	return c.MTLSStrictRefreshTokenBinding
 }
 
-// GetRFC7591ClientRegistrationGlobalSecret returns the secret used to sign client registration tokens.
-func (c *Config) GetRFC7591ClientRegistrationGlobalSecret(ctx context.Context) (secret []byte, err error) {
-	return c.RFC7591ClientRegistrationGlobalSecret, nil
+// GetRFC7591ClientRegistrationRotatedGlobalSecretKeys returns the rotated client registration token secret keys which
+// are only used to verify signatures.
+func (c *Config) GetRFC7591ClientRegistrationRotatedGlobalSecretKeys(ctx context.Context) (keys []HMACKey, err error) {
+	return c.RFC7591ClientRegistrationRotatedGlobalSecretKeys, nil
 }
 
-// GetRFC7591ClientRegistrationRotatedGlobalSecrets returns the rotated client registration token secrets which are only
-// used to verify signatures.
-func (c *Config) GetRFC7591ClientRegistrationRotatedGlobalSecrets(ctx context.Context) (secrets [][]byte, err error) {
-	return c.RFC7591ClientRegistrationRotatedGlobalSecrets, nil
+// GetRFC7591ClientRegistrationGlobalSecretKey returns the key used to sign client registration tokens with the given
+// algorithm, or nil when there is none. RFC7591ClientRegistrationGlobalSecret identified by
+// RFC7591ClientRegistrationGlobalSecretKeyID is the key of HMACAlgorithm and of no particular algorithm.
+func (c *Config) GetRFC7591ClientRegistrationGlobalSecretKey(ctx context.Context, algorithm string) (key *HMACKey, err error) {
+	if algorithm == "" || algorithm == c.HMACAlgorithm {
+		return c.clientRegistrationGlobalSecretKey(), nil
+	}
+
+	return nil, nil
+}
+
+// GetRFC7591ClientRegistrationGlobalSecretKeyByID returns the client registration token secret key with the given
+// identifier, or nil when there is none. It is an error for more than one key to have the identifier.
+func (c *Config) GetRFC7591ClientRegistrationGlobalSecretKeyByID(ctx context.Context, id string) (key *HMACKey, err error) {
+	return findHMACKey(id, *c.clientRegistrationGlobalSecretKey(), c.RFC7591ClientRegistrationRotatedGlobalSecretKeys)
 }
 
 // GetRFC7591ClientRegistrationEndpointURL returns the absolute URL of the client registration endpoint, which is
@@ -3100,6 +3193,9 @@ var (
 	_ SignedResponseAlgValuesProvider                          = (*Config)(nil)
 	_ MTLSStrictRefreshTokenBindingProvider                    = (*Config)(nil)
 	_ RFC7591ClientRegistrationConfigProvider                  = (*Config)(nil)
+	_ GlobalSecretKeyProvider                                  = (*Config)(nil)
+	_ HMACAlgorithmProvider                                    = (*Config)(nil)
+	_ RFC7591ClientRegistrationTokenSecretKeyProvider          = (*Config)(nil)
 	_ RFC7591ClientRegistrationPolicyProvider                  = (*Config)(nil)
 	_ RFC7591ClientRegistrationEndpointHandlersProvider        = (*Config)(nil)
 	_ RFC7592ClientConfigurationEndpointHandlersProvider       = (*Config)(nil)

@@ -13,6 +13,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
+	"hash"
 	"strings"
 	"sync"
 
@@ -25,12 +26,15 @@ import (
 // HMACStrategyConfigurator is the configuration the HMAC strategy requires.
 type HMACStrategyConfigurator interface {
 	oauth2.TokenEntropyProvider
-	oauth2.GlobalSecretProvider
-	oauth2.RotatedGlobalSecretsProvider
+	oauth2.GlobalSecretKeyProvider
+	oauth2.HMACAlgorithmProvider
 	oauth2.HMACHashingProvider
 }
 
-// HMACStrategy is responsible for generating and validating challenges.
+// HMACStrategy is responsible for generating and validating challenges. Its tokens do not name the key they were
+// signed with, so one is validated against the global secret key and then each rotated key in turn, and the
+// identifiers and algorithms of the keys are not used: every key is used with the configured hash function, and only
+// the first 32 bytes of its secret. See HMACKeyIDStrategy for tokens which name their key.
 type HMACStrategy struct {
 	sync.Mutex
 	Config HMACStrategyConfigurator
@@ -77,7 +81,7 @@ func (c *HMACStrategy) GenerateHMACForString(ctx context.Context, text string) (
 }
 
 func (c *HMACStrategy) globalSigningKey(ctx context.Context) (*[32]byte, error) {
-	secret, err := c.Config.GetGlobalSecret(ctx)
+	secret, err := oauth2.GetGlobalSecret(ctx, c.Config)
 	if err != nil {
 		return nil, err
 	}
@@ -101,12 +105,12 @@ func newSigningKey(secret []byte) (*[32]byte, error) {
 func (c *HMACStrategy) Validate(ctx context.Context, token string) (err error) {
 	var keys [][]byte
 
-	secrets, err := c.Config.GetGlobalSecret(ctx)
+	secrets, err := oauth2.GetGlobalSecret(ctx, c.Config)
 	if err != nil {
 		return err
 	}
 
-	rotatedSecrets, err := c.Config.GetRotatedGlobalSecrets(ctx)
+	rotatedSecrets, err := oauth2.GetRotatedGlobalSecrets(ctx, c.Config)
 	if err != nil {
 		return err
 	}
@@ -179,13 +183,20 @@ func (c *HMACStrategy) Signature(token string) string {
 }
 
 func (c *HMACStrategy) generateHMAC(ctx context.Context, data []byte, key *[32]byte) []byte {
-	hasher := c.Config.GetHMACHasher(ctx)
+	return generateHMAC(hasherOrDefault(c.Config.GetHMACHasher(ctx)), data, key[:])
+}
+
+func hasherOrDefault(hasher func() hash.Hash) func() hash.Hash {
 	if hasher == nil {
-		hasher = sha512.New512_256
+		return sha512.New512_256
 	}
 
-	h := hmac.New(hasher, key[:])
-	// sha512.digest.Write() always returns nil for err, the panic should never happen.
+	return hasher
+}
+
+func generateHMAC(hasher func() hash.Hash, data, key []byte) []byte {
+	h := hmac.New(hasher, key)
+	// hash.Hash.Write() never returns an error, the panic should never happen.
 	_, err := h.Write(data)
 	if err != nil {
 		panic(err)

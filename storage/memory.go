@@ -491,17 +491,17 @@ func exampleLifespans() *oauth2.ClientLifespanConfig {
 	}
 }
 
-// CreateOpenIDConnectSession stores the request against the authorization code.
-func (s *MemoryStore) CreateOpenIDConnectSession(_ context.Context, authorizeCode string, request oauth2.Requester) error {
-	lockedSet(&s.idSessionsMutex, s.IDSessions, authorizeCode, request)
+// CreateOpenIDConnectSession stores the request against the signature.
+func (s *MemoryStore) CreateOpenIDConnectSession(_ context.Context, signature string, request oauth2.Requester) error {
+	lockedSet(&s.idSessionsMutex, s.IDSessions, signature, request)
 
 	return nil
 }
 
-// GetOpenIDConnectSession returns the request stored against the authorization code, or oauth2.ErrNotFound when no
-// session exists for it.
-func (s *MemoryStore) GetOpenIDConnectSession(_ context.Context, authorizeCode string, request oauth2.Requester) (oauth2.Requester, error) {
-	return lockedGet(&s.idSessionsMutex, s.IDSessions, authorizeCode)
+// GetOpenIDConnectSession returns the request stored against the signature, or oauth2.ErrNotFound when no session exists
+// for it.
+func (s *MemoryStore) GetOpenIDConnectSession(_ context.Context, signature string, request oauth2.Requester) (oauth2.Requester, error) {
+	return lockedGet(&s.idSessionsMutex, s.IDSessions, signature)
 }
 
 // SetOpenIDConnectNonceUsed records the nonce as used by the client until expiresAt, returning
@@ -521,9 +521,9 @@ func (s *MemoryStore) SetOpenIDConnectNonceUsed(_ context.Context, clientID, non
 	return nil
 }
 
-// DeleteOpenIDConnectSession is not really called from anywhere and it is deprecated.
-func (s *MemoryStore) DeleteOpenIDConnectSession(_ context.Context, authorizeCode string) error {
-	lockedDelete(&s.idSessionsMutex, s.IDSessions, authorizeCode)
+// DeleteOpenIDConnectSession deletes the request stored against the signature.
+func (s *MemoryStore) DeleteOpenIDConnectSession(_ context.Context, signature string) error {
+	lockedDelete(&s.idSessionsMutex, s.IDSessions, signature)
 
 	return nil
 }

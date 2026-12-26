@@ -11,20 +11,20 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
-// OpenIDConnectRequestStorage persists the OpenID Connect sessions of authorization requests.
+// OpenIDConnectRequestStorage persists the OpenID Connect sessions of authorization requests. A session is identified by
+// the signature of the authorization code, device code or 'auth_req_id' it was created for, never by the value itself.
 type OpenIDConnectRequestStorage interface {
-	// CreateOpenIDConnectSession creates an open id connect session
-	// for a given authorize code. This is relevant for explicit open id connect flow.
-	CreateOpenIDConnectSession(ctx context.Context, authorizeCode string, request oauth2.Requester) error
+	// CreateOpenIDConnectSession stores the OpenID Connect 1.0 session of the request under the given signature.
+	CreateOpenIDConnectSession(ctx context.Context, signature string, request oauth2.Requester) error
 
 	// GetOpenIDConnectSession returns error
 	// - nil if a session was found,
 	// - ErrNoSessionFound if no session was found
 	// - or an arbitrary error if an error occurred.
-	GetOpenIDConnectSession(ctx context.Context, authorizeCode string, request oauth2.Requester) (oauth2.Requester, error)
+	GetOpenIDConnectSession(ctx context.Context, signature string, request oauth2.Requester) (oauth2.Requester, error)
 
 	// DeleteOpenIDConnectSession deletes the OpenID Connect 1.0 session from storage.
-	DeleteOpenIDConnectSession(ctx context.Context, authorizeCode string) error
+	DeleteOpenIDConnectSession(ctx context.Context, signature string) error
 
 	// SetOpenIDConnectNonceUsed atomically records that the client used the 'nonce' in an accepted authentication
 	// request, keeping the record until expiresAt. It must return oauth2.ErrOpenIDConnectNonceReused, without changing

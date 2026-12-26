@@ -179,7 +179,7 @@ func (c *OpenIDConnectHybridHandler) HandleAuthorizeEndpointRequest(ctx context.
 		claims.CodeHash = hash
 
 		if request.GetGrantedScopes().Has(consts.ScopeOpenID) {
-			if err = c.OpenIDConnectRequestStorage.CreateOpenIDConnectSession(ctx, response.GetCode(), request.Sanitize(oidcParameters)); err != nil {
+			if err = c.OpenIDConnectRequestStorage.CreateOpenIDConnectSession(ctx, signature, request.Sanitize(oidcParameters)); err != nil {
 				return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 			}
 		}

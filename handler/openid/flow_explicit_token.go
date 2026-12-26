@@ -26,10 +26,13 @@ func (c *OpenIDConnectExplicitHandler) PopulateTokenEndpointResponse(ctx context
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
-	code := request.GetRequestForm().Get(consts.FormParameterAuthorizationCode)
+	signature, err := c.authorizeCodeSignature(ctx, request.GetRequestForm().Get(consts.FormParameterAuthorizationCode))
+	if err != nil {
+		return err
+	}
 
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#TokenResponse
-	authorize, err := getOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, code, request, "The 'openid' scope was granted but no OpenID Connect session exists for the authorization code, so no ID Token can be issued.")
+	authorize, err := getOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, signature, request, "The 'openid' scope was granted but no OpenID Connect session exists for the authorization code, so no ID Token can be issued.")
 	if err != nil {
 		return err
 	}
@@ -49,7 +52,7 @@ func (c *OpenIDConnectExplicitHandler) PopulateTokenEndpointResponse(ctx context
 
 	claims := session.IDTokenClaims()
 
-	if err = deleteOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, code, claims); err != nil {
+	if err = deleteOpenIDConnectSession(ctx, c.OpenIDConnectRequestStorage, signature, claims); err != nil {
 		return err
 	}
 

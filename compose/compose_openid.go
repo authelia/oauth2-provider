@@ -16,6 +16,7 @@ import (
 func OpenIDConnectExplicitFactory(config oauth2.Configurator, storage any, strategy any) any {
 	return &openid.OpenIDConnectExplicitHandler{
 		OpenIDConnectRequestStorage:   storage.(openid.OpenIDConnectRequestStorage),
+		AuthorizeCodeStrategy:         strategy.(hoauth2.AuthorizeCodeStrategy),
 		IDTokenHandleHelper:           newIDTokenHandleHelper(strategy),
 		OpenIDConnectRequestValidator: newOpenIDConnectRequestValidator(config, strategy),
 		Config:                        config,

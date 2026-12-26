@@ -72,6 +72,7 @@ func TestAuthorizationCodeGrantRequiresAnOpenIDConnectSessionForTheOpenIDScope(t
 
 				oidc := &openid.OpenIDConnectExplicitHandler{
 					OpenIDConnectRequestStorage: s,
+					AuthorizeCodeStrategy:       core,
 					IDTokenHandleHelper: &openid.IDTokenHandleHelper{
 						IDTokenStrategy: &openid.DefaultStrategy{Strategy: &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}, Config: config},
 					},
@@ -104,7 +105,7 @@ func TestAuthorizationCodeGrantRequiresAnOpenIDConnectSessionForTheOpenIDScope(t
 				require.NoError(t, s.CreateAuthorizeCodeSession(t.Context(), signature, authorize))
 
 				if tc.session {
-					require.NoError(t, s.CreateOpenIDConnectSession(t.Context(), token, authorize))
+					require.NoError(t, s.CreateOpenIDConnectSession(t.Context(), signature, authorize))
 				}
 
 				request := &oauth2.AccessRequest{

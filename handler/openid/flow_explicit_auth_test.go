@@ -70,7 +70,7 @@ func TestExplicit_HandleAuthorizeEndpointRequest(t *testing.T) {
 			setup: func(ctrl *gomock.Controller, request *oauth2.AuthorizeRequest, responder *mock.MockAuthorizeResponder) (handler OpenIDConnectExplicitHandler) {
 				handler, store := makeOpenIDConnectExplicitHandler(ctrl, oauth2.MinParameterEntropy)
 
-				responder.EXPECT().GetCode().AnyTimes().Return("codeexample")
+				responder.EXPECT().GetCode().AnyTimes().Return("key.codeexample")
 
 				store.EXPECT().CreateOpenIDConnectSession(t.Context(), "codeexample", gomock.Eq(request.Sanitize(oidcParameters))).Return(errors.New("connection refused"))
 
@@ -84,7 +84,7 @@ func TestExplicit_HandleAuthorizeEndpointRequest(t *testing.T) {
 			setup: func(ctrl *gomock.Controller, request *oauth2.AuthorizeRequest, responder *mock.MockAuthorizeResponder) (handler OpenIDConnectExplicitHandler) {
 				handler, store := makeOpenIDConnectExplicitHandler(ctrl, oauth2.MinParameterEntropy)
 
-				responder.EXPECT().GetCode().AnyTimes().Return("codeexample")
+				responder.EXPECT().GetCode().AnyTimes().Return("key.codeexample")
 				store.EXPECT().CreateOpenIDConnectSession(t.Context(), "codeexample", gomock.Eq(request.Sanitize(oidcParameters))).AnyTimes().Return(nil)
 
 				return
@@ -97,7 +97,7 @@ func TestExplicit_HandleAuthorizeEndpointRequest(t *testing.T) {
 
 				request.Form.Set(consts.FormParameterNonce, "abc")
 
-				responder.EXPECT().GetCode().Return("codeexample")
+				responder.EXPECT().GetCode().Return("key.codeexample")
 
 				return
 			},
@@ -111,7 +111,7 @@ func TestExplicit_HandleAuthorizeEndpointRequest(t *testing.T) {
 
 				request.Form.Set(consts.FormParameterNonce, "abc")
 
-				responder.EXPECT().GetCode().AnyTimes().Return("codeexample")
+				responder.EXPECT().GetCode().AnyTimes().Return("key.codeexample")
 				store.EXPECT().SetOpenIDConnectNonceUsed(t.Context(), gomock.Any(), "abc", gomock.Any()).Return(nil)
 				store.EXPECT().CreateOpenIDConnectSession(t.Context(), "codeexample", gomock.Eq(request.Sanitize(oidcParameters))).Return(nil)
 
@@ -125,7 +125,7 @@ func TestExplicit_HandleAuthorizeEndpointRequest(t *testing.T) {
 
 				handler, store := makeOpenIDConnectExplicitHandler(ctrl, oauth2.MinParameterEntropy)
 
-				responder.EXPECT().GetCode().Return("codeexample")
+				responder.EXPECT().GetCode().Return("key.codeexample")
 				store.EXPECT().CreateOpenIDConnectSession(gomock.Any(), "codeexample", gomock.Eq(request.Sanitize(oidcParameters))).AnyTimes().Return(nil)
 
 				return
@@ -140,7 +140,7 @@ func TestExplicit_HandleAuthorizeEndpointRequest(t *testing.T) {
 
 				handler, store := makeOpenIDConnectExplicitHandler(ctrl, oauth2.MinParameterEntropy)
 
-				responder.EXPECT().GetCode().Return("codeexample")
+				responder.EXPECT().GetCode().Return("key.codeexample")
 				store.EXPECT().CreateOpenIDConnectSession(gomock.Any(), "codeexample", gomock.Eq(request.Sanitize(oidcParameters))).AnyTimes().Return(nil)
 
 				return
@@ -222,7 +222,7 @@ func TestExplicit_HandleAuthorizeEndpointRequestEnforcesClaims(t *testing.T) {
 			handler.OpenIDConnectRequestValidator = NewOpenIDConnectRequestValidator(nil, &oauth2.Config{EnforceClaimsParameter: tc.enforce, MinParameterEntropy: oauth2.MinParameterEntropy})
 
 			responder := mock.NewMockAuthorizeResponder(ctrl)
-			responder.EXPECT().GetCode().AnyTimes().Return("codeexample")
+			responder.EXPECT().GetCode().AnyTimes().Return("key.codeexample")
 			store.EXPECT().CreateOpenIDConnectSession(gomock.Any(), "codeexample", gomock.Any()).AnyTimes().Return(nil)
 
 			session := NewDefaultSession()
@@ -273,6 +273,7 @@ func makeOpenIDConnectExplicitHandler(ctrl *gomock.Controller, minParameterEntro
 
 	return OpenIDConnectExplicitHandler{
 		OpenIDConnectRequestStorage: store,
+		AuthorizeCodeStrategy:       hmacStrategy,
 		IDTokenHandleHelper: &IDTokenHandleHelper{
 			IDTokenStrategy: j,
 		},

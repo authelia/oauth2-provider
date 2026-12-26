@@ -5,6 +5,7 @@
 package openid
 
 import (
+	"net/url"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 			name: "ShouldFailStorageLookupReturnsNotFound",
 			setup: func(store *mock.MockOpenIDConnectRequestStorage, req *oauth2.AccessRequest) {
 				req.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-				req.Form.Set(consts.FormParameterAuthorizationCode, "foobar")
+				req.Form.Set(consts.FormParameterAuthorizationCode, "key.foobar")
 				store.EXPECT().GetOpenIDConnectSession(t.Context(), "foobar", req).Return(nil, ErrNoSessionFound)
 			},
 			err: "The handler is not responsible for this request. Could not find the requested resource(s).",
@@ -54,7 +55,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 			name: "ShouldFailStorageLookupFails",
 			setup: func(store *mock.MockOpenIDConnectRequestStorage, req *oauth2.AccessRequest) {
 				req.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-				req.Form.Set(consts.FormParameterAuthorizationCode, "foobar")
+				req.Form.Set(consts.FormParameterAuthorizationCode, "key.foobar")
 				store.EXPECT().GetOpenIDConnectSession(t.Context(), "foobar", req).Return(nil, errors.New(""))
 			},
 			err: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request.",
@@ -63,7 +64,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 			name: "ShouldFailStoredRequestIsMissingOpenIDScope",
 			setup: func(store *mock.MockOpenIDConnectRequestStorage, req *oauth2.AccessRequest) {
 				req.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-				req.Form.Set(consts.FormParameterAuthorizationCode, "foobar")
+				req.Form.Set(consts.FormParameterAuthorizationCode, "key.foobar")
 				store.EXPECT().GetOpenIDConnectSession(t.Context(), "foobar", req).Return(oauth2.NewAuthorizeRequest(), nil)
 			},
 			err: "The request failed because of an internal error that is probably caused by misconfiguration. An OpenID Connect 1.0 session was found but the 'openid' scope is missing, probably due to a broken code configuration.",
@@ -75,7 +76,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 					GrantTypes: oauth2.Arguments{"some_other_grant_type"},
 				}
 				req.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-				req.Form.Set(consts.FormParameterAuthorizationCode, "foobar")
+				req.Form.Set(consts.FormParameterAuthorizationCode, "key.foobar")
 
 				storedReq := oauth2.NewAuthorizeRequest()
 				storedReq.GrantedScope = oauth2.Arguments{consts.ScopeOpenID}
@@ -93,7 +94,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 					TokenLifespans: &internal.TestLifespans,
 				}
 				req.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-				req.Form.Set(consts.FormParameterAuthorizationCode, "foobar")
+				req.Form.Set(consts.FormParameterAuthorizationCode, "key.foobar")
 
 				storedSession := &DefaultSession{
 					Claims: &jwt.IDTokenClaims{Subject: testSubjectPeter},
@@ -126,7 +127,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
 				}
 				req.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-				req.Form.Set(consts.FormParameterAuthorizationCode, "foobar")
+				req.Form.Set(consts.FormParameterAuthorizationCode, "key.foobar")
 
 				storedSession := &DefaultSession{
 					Claims: &jwt.IDTokenClaims{Subject: testSubjectPeter},
@@ -156,7 +157,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 			name: "ShouldFailStoredRequestSessionIsMissingSubjectClaim",
 			setup: func(store *mock.MockOpenIDConnectRequestStorage, req *oauth2.AccessRequest) {
 				req.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-				req.Form.Set(consts.FormParameterAuthorizationCode, "foobar")
+				req.Form.Set(consts.FormParameterAuthorizationCode, "key.foobar")
 
 				storedSession := &DefaultSession{
 					Claims: &jwt.IDTokenClaims{Subject: ""},
@@ -172,7 +173,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 			name: "ShouldFailStoredRequestIsMissingSession",
 			setup: func(store *mock.MockOpenIDConnectRequestStorage, req *oauth2.AccessRequest) {
 				req.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
-				req.Form.Set(consts.FormParameterAuthorizationCode, "foobar")
+				req.Form.Set(consts.FormParameterAuthorizationCode, "key.foobar")
 
 				storedReq := oauth2.NewAuthorizeRequest()
 				storedReq.Session = nil
@@ -188,7 +189,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 					GrantTypes: oauth2.Arguments{"authorization_code"},
 				}
 				req.GrantTypes = oauth2.Arguments{"authorization_code"}
-				req.Form.Set("code", "foobar")
+				req.Form.Set("code", "key.foobar")
 
 				storedSession := &DefaultSession{
 					Claims: &jwt.IDTokenClaims{Subject: testSubjectPeter},
@@ -235,6 +236,7 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 
 			h := &OpenIDConnectExplicitHandler{
 				OpenIDConnectRequestStorage: store,
+				AuthorizeCodeStrategy:       hmacStrategy,
 				IDTokenHandleHelper: &IDTokenHandleHelper{
 					IDTokenStrategy: j,
 				},
@@ -255,4 +257,46 @@ func TestExplicit_PopulateTokenEndpointResponse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExplicitHandlerRequiresAnAuthorizeCodeStrategy(t *testing.T) {
+	config := &oauth2.Config{}
+
+	h := &OpenIDConnectExplicitHandler{
+		OpenIDConnectRequestStorage:   mock.NewMockOpenIDConnectRequestStorage(gomock.NewController(t)),
+		OpenIDConnectRequestValidator: NewOpenIDConnectRequestValidator(&jwt.DefaultStrategy{Config: config}, config),
+		Config:                        config,
+	}
+
+	t.Run("ShouldFailAuthorizeEndpoint", func(t *testing.T) {
+		session := NewDefaultSession()
+		session.Claims.Subject = testSubjectPeter
+
+		request := oauth2.NewAuthorizeRequest()
+		request.Session = session
+		request.Client = &oauth2.DefaultClient{ID: "client", RedirectURIs: []string{"https://client.example.com/cb"}}
+		request.RedirectURI = &url.URL{Scheme: "https", Host: "client.example.com", Path: "/cb"}
+		request.ResponseTypes = oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow}
+		request.GrantedScope = oauth2.Arguments{consts.ScopeOpenID}
+		request.Form.Set(consts.FormParameterRedirectURI, "https://client.example.com/cb")
+
+		response := oauth2.NewAuthorizeResponse()
+		response.AddParameter(consts.FormParameterAuthorizationCode, "key.code")
+
+		err := h.HandleAuthorizeEndpointRequest(t.Context(), request, response)
+
+		assert.True(t, oauth2.IsOutermostError(err, oauth2.ErrMisconfiguration), "%v", oauth2.ErrorToDebugRFC6749Error(err))
+		assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), "AuthorizeCodeStrategy")
+	})
+
+	t.Run("ShouldFailTokenEndpoint", func(t *testing.T) {
+		request := oauth2.NewAccessRequest(NewDefaultSession())
+		request.GrantTypes = oauth2.Arguments{consts.GrantTypeAuthorizationCode}
+		request.Form.Set(consts.FormParameterAuthorizationCode, "key.code")
+
+		err := h.PopulateTokenEndpointResponse(t.Context(), request, oauth2.NewAccessResponse())
+
+		assert.True(t, oauth2.IsOutermostError(err, oauth2.ErrMisconfiguration), "%v", oauth2.ErrorToDebugRFC6749Error(err))
+		assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), "AuthorizeCodeStrategy")
+	})
 }

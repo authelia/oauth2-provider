@@ -43,7 +43,7 @@ func TestOpenIDConnectSessionLookupOutermostDecides(t *testing.T) {
 			name:  "AuthorizationCode",
 			grant: consts.GrantTypeAuthorizationCode,
 			populate: func(t *testing.T, store *mock.MockOpenIDConnectRequestStorage, request *oauth2.AccessRequest) error {
-				handler := &OpenIDConnectExplicitHandler{OpenIDConnectRequestStorage: store, Config: &oauth2.Config{}}
+				handler := &OpenIDConnectExplicitHandler{OpenIDConnectRequestStorage: store, AuthorizeCodeStrategy: hmacStrategy, Config: &oauth2.Config{}}
 
 				return handler.PopulateTokenEndpointResponse(t.Context(), request, oauth2.NewAccessResponse())
 			},
@@ -88,7 +88,7 @@ func TestOpenIDConnectSessionLookupOutermostDecides(t *testing.T) {
 				request.Client = &oauth2.DefaultClient{ID: "client", GrantTypes: oauth2.Arguments{flow.grant}}
 				request.GrantTypes = oauth2.Arguments{flow.grant}
 				request.Form = url.Values{
-					consts.FormParameterAuthorizationCode: {"code"},
+					consts.FormParameterAuthorizationCode: {"key.code"},
 					consts.FormParameterDeviceCode:        {"code"},
 					consts.FormParameterAuthReqID:         {"code"},
 				}

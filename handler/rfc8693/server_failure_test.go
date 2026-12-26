@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-resilient/resilient"
 	"github.com/google/uuid"
-	"github.com/hashicorp/go-retryablehttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -405,7 +405,7 @@ func TestCustomJWTIssueDoesNotDiscloseTheKeySetLocation(t *testing.T) {
 
 			f := newCustomJWTConsumeFixture(t, false)
 
-			client := retryablehttp.NewClient()
+			client := resilient.New()
 
 			client.RetryMax = 0
 			client.Logger = nil
@@ -479,7 +479,7 @@ func TestTxnTokenSelfSignedKeySetFetchFailure(t *testing.T) {
 			parsed, err := url.Parse(server.URL)
 			require.NoError(t, err)
 
-			httpClient := retryablehttp.NewClient()
+			httpClient := resilient.New()
 
 			httpClient.RetryMax = 0
 			httpClient.Logger = nil

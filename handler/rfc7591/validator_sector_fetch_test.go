@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -26,7 +26,7 @@ func TestSectorIdentifierValidatorBoundsTheFetch(t *testing.T) {
 	}
 
 	newValidator := func(transport http.RoundTripper) *SectorIdentifierValidator {
-		client := retryablehttp.NewClient()
+		client := resilient.New()
 		client.Logger = nil
 		client.RetryMax = 1
 		client.RetryWaitMin = time.Millisecond
@@ -68,7 +68,7 @@ func TestSectorIdentifierValidatorBoundsTheFetch(t *testing.T) {
 		_ = newValidator(transport).ValidateClientRegistrationMetadata(ctx, nil, metadata)
 
 		assert.Less(t, time.Since(start), 2*time.Second)
-		assert.Equal(t, 2, attempts)
+		assert.Equal(t, 1, attempts)
 	})
 }
 

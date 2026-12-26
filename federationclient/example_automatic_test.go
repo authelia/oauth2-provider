@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"golang.org/x/oauth2"
 
 	"authelia.com/provider/jose"
@@ -87,14 +87,14 @@ type login struct {
 
 // newOutbound returns a client which refuses a special-use address, follows no redirect, and waits for an OpenID
 // Provider which resolves the Relying Party before it answers.
-func newOutbound() (client *retryablehttp.Client, err error) {
-	return addressguard.GuardHTTPClient(&retryablehttp.Client{HTTPClient: &http.Client{
+func newOutbound() (client *resilient.Client, err error) {
+	return addressguard.GuardHTTPClient(&resilient.Client{HTTPClient: &http.Client{
 		Timeout:       30 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}})
 }
 
-func newRelyingParty(signer federation.Signer, key *jose.JSONWebKey, anchor federation.TrustAnchor, verify verifyIDToken, outbound *retryablehttp.Client, opts *federation.Options, registration string) (rp *relyingParty, err error) {
+func newRelyingParty(signer federation.Signer, key *jose.JSONWebKey, anchor federation.TrustAnchor, verify verifyIDToken, outbound *resilient.Client, opts *federation.Options, registration string) (rp *relyingParty, err error) {
 	rp = &relyingParty{verify: verify, outbound: outbound.HTTPClient, jwks: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{key.Public()}}}
 
 	// What the Relying Party publishes. After a change of its metadata or keys the application calls Refresh.

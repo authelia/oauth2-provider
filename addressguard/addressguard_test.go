@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -45,11 +45,11 @@ func TestHTTPClient(t *testing.T) {
 		{"ShouldIgnoreNetworkWithMaskOfOtherLength", []addressguard.Option{addressguard.WithAllowedNetworks(&net.IPNet{IP: net.IP{10, 0, 0, 0}, Mask: net.IPMask{0}})}, false},
 	}
 
-	makers := map[string]func(t *testing.T, opts []addressguard.Option) (client *retryablehttp.Client){
-		"NewHTTPClient": func(_ *testing.T, opts []addressguard.Option) (client *retryablehttp.Client) {
+	makers := map[string]func(t *testing.T, opts []addressguard.Option) (client *resilient.Client){
+		"NewHTTPClient": func(_ *testing.T, opts []addressguard.Option) (client *resilient.Client) {
 			return addressguard.NewHTTPClient(opts...)
 		},
-		"GuardHTTPClient": func(t *testing.T, opts []addressguard.Option) (client *retryablehttp.Client) {
+		"GuardHTTPClient": func(t *testing.T, opts []addressguard.Option) (client *resilient.Client) {
 			base := addressguard.NewHTTPClient()
 			base.HTTPClient.Transport = nil
 
@@ -93,7 +93,7 @@ func TestWithAllowLoopback(t *testing.T) {
 
 		option := addressguard.WithAllowLoopback(netip.MustParseAddr("::ffff:127.0.0.1"))
 
-		clients := make([]*retryablehttp.Client, 2)
+		clients := make([]*resilient.Client, 2)
 
 		var group sync.WaitGroup
 
@@ -125,7 +125,7 @@ func TestErrSpecialUseAddress(t *testing.T) {
 	})
 
 	t.Run("ShouldRefuseClientWhichCanNotBeGuarded", func(t *testing.T) {
-		client, err := addressguard.GuardHTTPClient(&retryablehttp.Client{HTTPClient: &http.Client{Transport: http.NewFileTransport(http.Dir("."))}})
+		client, err := addressguard.GuardHTTPClient(&resilient.Client{HTTPClient: &http.Client{Transport: http.NewFileTransport(http.Dir("."))}})
 
 		require.ErrorIs(t, err, oauth2.ErrSpecialUseAddress)
 		assert.Nil(t, client)

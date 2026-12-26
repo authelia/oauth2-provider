@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/dgraph-io/ristretto/v2"
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -396,7 +396,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 	})
 
 	t.Run("ShouldReturnAPanicOfTheFetch", func(t *testing.T) {
-		s := NewDefaultJWKSFetcherStrategy(JWKSFetcherWithHTTPClientSource(func(context.Context) *retryablehttp.Client { return nil }))
+		s := NewDefaultJWKSFetcherStrategy(JWKSFetcherWithHTTPClientSource(func(context.Context) *resilient.Client { return nil }))
 
 		for range 2 {
 			_, err := s.Resolve(t.Context(), "https://keys.example.com/jwks.json", false)
@@ -514,7 +514,7 @@ func TestDefaultJWKSFetcherStrategyOptions(t *testing.T) {
 		{
 			name: "ShouldUseProvidedHTTPClient",
 			check: func(t *testing.T) {
-				rt := retryablehttp.NewClient()
+				rt := resilient.New()
 				rt.RetryMax = 0
 				rt.HTTPClient = &http.Client{Transport: new(failingTripper)}
 
@@ -527,13 +527,13 @@ func TestDefaultJWKSFetcherStrategyOptions(t *testing.T) {
 		{
 			name: "ShouldPreferHTTPClientSourceOverHTTPClient",
 			check: func(t *testing.T) {
-				rt := retryablehttp.NewClient()
+				rt := resilient.New()
 				rt.RetryMax = 0
 				rt.HTTPClient = &http.Client{Transport: new(failingTripper)}
 
 				s := NewDefaultJWKSFetcherStrategy(
-					JWKSFetcherWithHTTPClient(retryablehttp.NewClient()),
-					JWKSFetcherWithHTTPClientSource(func(ctx context.Context) *retryablehttp.Client {
+					JWKSFetcherWithHTTPClient(resilient.New()),
+					JWKSFetcherWithHTTPClientSource(func(ctx context.Context) *resilient.Client {
 						return rt
 					}),
 				)
@@ -728,4 +728,37 @@ type failingTripper struct{}
 
 func (r *failingTripper) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errRoundTrip
+}
+
+func TestDefaultJWKSFetcherStrategyBodyLimitOfTheClient(t *testing.T) {
+	testCases := []struct {
+		name    string
+		chunked bool
+	}{
+		{"ShouldNotBeTransientWhenTheLengthIsOverTheLimit", false},
+		{"ShouldNotBeTransientWhenTheBodyIsOverTheLimit", true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.chunked {
+					w.(http.Flusher).Flush()
+				}
+
+				_, _ = w.Write([]byte(`{"keys":[]}`))
+			}))
+			t.Cleanup(ts.Close)
+
+			s := NewDefaultJWKSFetcherStrategy(JWKSFetcherWithHTTPClient(resilient.New(resilient.WithMaxResponseBodySize(4))))
+
+			actual, err := s.Resolve(t.Context(), ts.URL, true)
+
+			require.Error(t, err)
+			assert.Nil(t, actual)
+			assert.ErrorIs(t, err, resilient.ErrBodyTooLarge)
+			assert.Equal(t, ErrServerError.ErrorField, ErrorToRFC6749Error(err).ErrorField)
+			assert.False(t, isTransientFetchFailure(err))
+		})
+	}
 }

@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -215,7 +215,7 @@ func newSSFTestTransmitter(t *testing.T, store ssfTestStore, key *rsa.PrivateKey
 		}},
 		Policy:            tx,
 		EndpointValidator: tx,
-		HTTPClient:        &retryablehttp.Client{HTTPClient: tx.server.Client(), CheckRetry: retryablehttp.DefaultRetryPolicy, Backoff: retryablehttp.DefaultBackoff},
+		HTTPClient:        &resilient.Client{HTTPClient: tx.server.Client(), CheckRetry: resilient.DefaultRetryPolicy, Backoff: resilient.DefaultBackoff},
 		PollEndpointURL: func(_ context.Context, streamID string) (endpoint string, err error) {
 			return tx.server.URL + ssfTestPollPath + streamID, nil
 		},
@@ -510,7 +510,7 @@ func newSSFTestReceiver(t *testing.T, store ssfTestStore, clientID string, decry
 		Store: store,
 		Config: ssfreceiver.Config{
 			Strategy:               &jwt.DefaultStrategy{Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{decryption}})},
-			HTTPClient:             &retryablehttp.Client{HTTPClient: rx.server.Client(), CheckRetry: retryablehttp.DefaultRetryPolicy, Backoff: retryablehttp.DefaultBackoff},
+			HTTPClient:             &resilient.Client{HTTPClient: rx.server.Client(), CheckRetry: resilient.DefaultRetryPolicy, Backoff: resilient.DefaultBackoff},
 			SpecialUseAddressGuard: ssfTestLoopbackGuard{},
 			Authorizer: &ssfreceiver.BearerAuthorizer{Token: func(context.Context, string, string) (token string, err error) {
 				return ssfTestTokenPrefix + clientID, nil

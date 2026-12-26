@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -134,7 +135,7 @@ func TestConfigGetBackChannelNotifierDefault(t *testing.T) {
 	})
 
 	t.Run("ShouldReturnTheConfiguredNotifier", func(t *testing.T) {
-		configured := NewHTTPBackChannelNotifier(&http.Client{})
+		configured := NewHTTPBackChannelNotifier(resilient.New(resilient.WithHTTPClient(&http.Client{})))
 
 		config := &Config{BackChannelNotifier: configured}
 

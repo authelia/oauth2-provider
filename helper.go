@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
 // RemoveEmpty returns a new slice containing the non-empty, whitespace-trimmed entries of args. It is commonly used to
@@ -66,59 +66,26 @@ func DeviceAuthorizeStatusToString(status DeviceAuthorizeStatus) string {
 }
 
 // HTTPClientWithoutRedirects returns a copy of client that refuses to follow HTTP redirects, returning the first
-// redirect response as-is. client itself, typically the shared instance, is not mutated: the copy is built from its
-// exported fields, and its unexported [sync.Once] guards are not copied. The wait between retries never exceeds
-// RetryWaitMax, including one a response asks for with a 'Retry-After' header.
-func HTTPClientWithoutRedirects(client *retryablehttp.Client) (scoped *retryablehttp.Client) {
-	refuseRedirect := func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-
-	inner := &http.Client{CheckRedirect: refuseRedirect}
-
-	if client.HTTPClient != nil {
-		innerCopy := *client.HTTPClient
-		innerCopy.CheckRedirect = refuseRedirect
-		inner = &innerCopy
-	}
-
-	return &retryablehttp.Client{
-		HTTPClient:      inner,
-		Logger:          client.Logger,
-		RetryWaitMin:    client.RetryWaitMin,
-		RetryWaitMax:    client.RetryWaitMax,
-		RetryMax:        client.RetryMax,
-		RequestLogHook:  client.RequestLogHook,
-		ResponseLogHook: client.ResponseLogHook,
-		CheckRetry:      checkRetryOrDefault(client.CheckRetry),
-		Backoff:         boundedBackoff(client.Backoff),
-		ErrorHandler:    client.ErrorHandler,
-		PrepareRetry:    client.PrepareRetry,
-	}
+// redirect response as-is. client itself, typically the shared instance, is not mutated, and the copy uses its transport.
+// A response which asks with a 'Retry-After' header for a wait which ends after the deadline of the request, or is longer
+// than the RetryAfterMax of client, ends the retries at once.
+func HTTPClientWithoutRedirects(client *resilient.Client) (scoped *resilient.Client) {
+	return client.Clone(resilient.WithoutRedirects())
 }
 
-func boundedBackoff(backoff retryablehttp.Backoff) retryablehttp.Backoff {
-	if backoff == nil {
-		backoff = retryablehttp.DefaultBackoff
-	}
+// secretHTTPClient returns a copy of client for a request with a secret, which the caller sends again itself if at all:
+// it makes one attempt, and neither its logger nor its log hooks see the request. Its Middleware and its AttemptHook do,
+// as they are what instruments a client. A cache which the client has from resilient.WithETagCache is kept, and logs the
+// URL of a request, without its header, when the cache fails.
+//
+// The limit which the client has for the body of a response does not apply: the caller reads the status code and at most
+// a bounded part of the body, and a response which is larger would otherwise be an error without a status code, also when
+// the request was accepted.
+func secretHTTPClient(client *resilient.Client) (secret *resilient.Client) {
+	secret = httpguard.Unlogged(httpguard.SingleAttempt(client))
+	secret.MaxResponseBodySize = 0
 
-	return func(minimum, maximum time.Duration, attempt int, response *http.Response) time.Duration {
-		wait := backoff(minimum, maximum, attempt, response)
-
-		if wait > maximum {
-			return maximum
-		}
-
-		return wait
-	}
-}
-
-func checkRetryOrDefault(policy retryablehttp.CheckRetry) retryablehttp.CheckRetry {
-	if policy == nil {
-		return retryablehttp.DefaultRetryPolicy
-	}
-
-	return policy
+	return secret
 }
 
 func splitSpaceDelimited(value string) Arguments {

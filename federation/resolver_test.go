@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -51,7 +51,7 @@ func TestNewChainResolver(t *testing.T) {
 		{"ShouldAcceptOtherFetcher", federation.ChainResolverConfig{Fetcher: struct{ *federation.HTTPFetcher }{}, TrustAnchors: []federation.TrustAnchor{anchor}}, true},
 		{"ShouldRefuseNilHTTPFetcher", federation.ChainResolverConfig{Fetcher: (*federation.HTTPFetcher)(nil), TrustAnchors: []federation.TrustAnchor{anchor}}, false},
 		{"ShouldRefuseHTTPFetcherWithoutClient", federation.ChainResolverConfig{Fetcher: &federation.HTTPFetcher{}, TrustAnchors: []federation.TrustAnchor{anchor}}, false},
-		{"ShouldRefuseHTTPFetcherWithRetryableHTTPNewClient", federation.ChainResolverConfig{Fetcher: &federation.HTTPFetcher{Client: retryablehttp.NewClient()}, TrustAnchors: []federation.TrustAnchor{anchor}}, false},
+		{"ShouldRefuseHTTPFetcherWithRetryableHTTPNewClient", federation.ChainResolverConfig{Fetcher: &federation.HTTPFetcher{Client: resilient.New()}, TrustAnchors: []federation.TrustAnchor{anchor}}, false},
 		{"ShouldRefuseHTTPFetcherWithDefaultTransport", testFetcherConfig(anchor, http.DefaultTransport), false},
 		{"ShouldRefuseHTTPFetcherWithoutTransport", testFetcherConfig(anchor, nil), false},
 		{"ShouldRefuseHTTPFetcherWithoutDialContext", testFetcherConfig(anchor, &http.Transport{}), false},
@@ -2743,7 +2743,7 @@ func (c *testCache) keys() (keys [][2]string) {
 
 func testFetcherConfig(anchor federation.TrustAnchor, transport http.RoundTripper) (config federation.ChainResolverConfig) {
 	return federation.ChainResolverConfig{
-		Fetcher:      &federation.HTTPFetcher{Client: &retryablehttp.Client{HTTPClient: &http.Client{Transport: transport}}},
+		Fetcher:      &federation.HTTPFetcher{Client: &resilient.Client{HTTPClient: &http.Client{Transport: transport}}},
 		TrustAnchors: []federation.TrustAnchor{anchor},
 	}
 }

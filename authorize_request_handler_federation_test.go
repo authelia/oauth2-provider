@@ -26,7 +26,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1579,7 +1579,7 @@ func (e *federationTestEnv) publish(t *testing.T, object string) (uri string) {
 
 	e.client.RequestURIs = []string{server.URL + "/object"}
 	e.config.DisableSpecialUseAddressGuard = true
-	e.config.HTTPClient = retryablehttp.NewClient()
+	e.config.HTTPClient = resilient.New()
 	e.config.HTTPClient.Logger = nil
 	e.config.OpenIDFederationHTTPClient = NewSpecialUseAddressGuardedHTTPClient(WithSpecialUseAddressGuardAllowLoopback(netip.MustParseAddr("127.0.0.1")))
 

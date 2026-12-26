@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -256,7 +256,7 @@ func TestMetadata(t *testing.T) {
 
 		e := newTestEnv(t)
 
-		e.resolver.config.HTTPClient = &retryablehttp.Client{}
+		e.resolver.config.HTTPClient = &resilient.Client{}
 
 		e.setMetadata(map[string]any{"signed_jwks_uri": server.URL + "/jwks.jose"})
 
@@ -275,6 +275,19 @@ func TestMetadata(t *testing.T) {
 		_, err := e.resolve(t)
 		requireRefused(t, err, oauth2.ErrInvalidMetadata)
 		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "is larger than 262144 bytes")
+	})
+
+	t.Run("ShouldNotReportSignedJWKSOverTheLimitOfTheClientAsTemporary", func(t *testing.T) {
+		e := newTestEnv(t)
+
+		e.resolver.config.HTTPClient = e.resolver.config.HTTPClient.Clone(resilient.WithMaxResponseBodySize(4))
+
+		e.setMetadata(map[string]any{"signed_jwks_uri": testSignedJWKS})
+		e.serve(testHostRP, federation.MediaTypeJWKSet, "a.b.c")
+
+		_, err := e.resolve(t)
+		requireRefused(t, err, oauth2.ErrInvalidMetadata)
+		assert.Contains(t, oauth2.ErrorToDebugRFC6749Error(err).Error(), "is larger than the HTTP client permits")
 	})
 
 	t.Run("ShouldReportSignedJWKSWhichEndAfterTheContextAsTemporary", func(t *testing.T) {
@@ -301,7 +314,7 @@ func TestMetadata(t *testing.T) {
 		})
 
 		config := e.config
-		config.HTTPClient = &retryablehttp.Client{HTTPClient: &client, CheckRetry: retryablehttp.DefaultRetryPolicy}
+		config.HTTPClient = &resilient.Client{HTTPClient: &client, CheckRetry: resilient.DefaultRetryPolicy}
 
 		resolver, err := NewResolver(config)
 		require.NoError(t, err)

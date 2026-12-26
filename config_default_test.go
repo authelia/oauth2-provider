@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 
 	"authelia.com/provider/oauth2/token/jwt"
@@ -437,4 +438,22 @@ func (h *testAuthorizationDetailsTypeHandler) Validate(context.Context, Requeste
 
 func (h *testAuthorizationDetailsTypeHandler) Assign(_ context.Context, _ AccessRequester, granted, _ AuthorizationDetails) (AuthorizationDetails, error) {
 	return granted, nil
+}
+
+func TestConfigGetHTTPClient(t *testing.T) {
+	t.Run("ShouldDefaultToAnAttemptTimeoutWhichLeavesTimeForARetry", func(t *testing.T) {
+		client := (&Config{}).GetHTTPClient(t.Context())
+
+		assert.Equal(t, DefaultFetchAttemptTimeout, client.AttemptTimeout)
+		assert.Less(t, client.AttemptTimeout, FetchTimeout)
+	})
+
+	t.Run("ShouldUseASuppliedClientAsItIs", func(t *testing.T) {
+		supplied := resilient.New()
+
+		client := (&Config{HTTPClient: supplied}).GetHTTPClient(t.Context())
+
+		assert.Same(t, supplied, client)
+		assert.Equal(t, resilient.DefaultAttemptTimeout, client.AttemptTimeout)
+	})
 }

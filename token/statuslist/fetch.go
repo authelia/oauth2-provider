@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// HTTPDoer sends an HTTP request. [*http.Client] implements it.
+// HTTPDoer sends an HTTP request. [*http.Client] and *resilient.Client implement it.
 type HTTPDoer interface {
 	Do(request *http.Request) (response *http.Response, err error)
 }
@@ -25,9 +25,14 @@ type HTTPDoer interface {
 type HTTPFetcher struct {
 	// Client sends the requests. It is required and must not follow redirects itself, so that HTTPFetcher applies
 	// the https and redirect rules to every hop: an [*http.Client] needs a CheckRedirect returning
-	// [http.ErrUseLastResponse]. The application supplies the address guard, timeouts and transport. A response whose
+	// [http.ErrUseLastResponse], and a *resilient.Client the option resilient.WithoutRedirects. The application supplies the address guard, timeouts and transport. A response whose
 	// Request URL differs from the URL sent is treated as a followed redirect and refused, so a client that rewrites
 	// response.Request.URL fails every fetch.
+	//
+	// The client should have no cache. One which answers by the headers of a response it stored, such as that of
+	// resilient.WithETagCache with resilient.WithFreshness, returns a Status List Token for as long as those headers
+	// permit, and the 'exp' and 'ttl' claims of the token take precedence over them: a token which is fetched again as
+	// its 'ttl' has passed is then the one which was stored. Section 8.2.
 	Client HTTPDoer
 
 	// MaxBytes is the limit of the response body. Zero or less uses DefaultMaxFetchBytes.

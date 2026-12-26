@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
+	"github.com/go-resilient/resilient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -800,7 +800,7 @@ func (f *softwareStatementFixture) config(issuers []oauth2.RFC7591TrustedIssuer)
 		issuers = f.issuers()
 	}
 
-	client := retryablehttp.NewClient()
+	client := resilient.New()
 	client.RetryMax = 0
 
 	return &oauth2.Config{

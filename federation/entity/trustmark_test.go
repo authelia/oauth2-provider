@@ -2499,7 +2499,7 @@ func testNewIssuer(t *testing.T, mutate ...func(t *testing.T, i *testIssuer)) (i
 
 	f.AddEntity(testLeafID, testAnchorID)
 
-	i.signer = &testIssuerSigner{testSigner: testSigner{signer: i.tmi.Signer()}}
+	i.signer = &testIssuerSigner{signer: i.tmi.Signer()}
 
 	i.storage = entity.NewMemoryTrustMarkStorage()
 	i.storage.Grant(testMarkType, testLeafID)

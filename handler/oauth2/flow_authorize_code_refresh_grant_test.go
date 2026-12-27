@@ -69,31 +69,27 @@ func TestAuthorizeCodeRefreshTokenKeepsTheFullGrant(t *testing.T) {
 				session := &oauth2.DefaultSession{ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AuthorizeCode: time.Now().UTC().Add(time.Minute)}}
 
 				require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, &oauth2.AuthorizeRequest{
-					Request: oauth2.Request{
-						ID:                "grant",
-						Client:            client,
-						Form:              url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-						RequestedScope:    oauth2.Arguments{"foo", consts.ScopeOfflineAccess},
-						GrantedScope:      oauth2.Arguments{"foo", consts.ScopeOfflineAccess},
-						RequestedAudience: oauth2.Arguments{cal, con},
-						GrantedAudience:   oauth2.Arguments{cal, con},
-						RequestedResource: oauth2.Arguments{calendar, contacts},
-						GrantedResource:   oauth2.Arguments{calendar, contacts},
-						Session:           session,
-						RequestedAt:       time.Now().UTC(),
-					},
+					ID:                "grant",
+					Client:            client,
+					Form:              url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+					RequestedScope:    oauth2.Arguments{"foo", consts.ScopeOfflineAccess},
+					GrantedScope:      oauth2.Arguments{"foo", consts.ScopeOfflineAccess},
+					RequestedAudience: oauth2.Arguments{cal, con},
+					GrantedAudience:   oauth2.Arguments{cal, con},
+					RequestedResource: oauth2.Arguments{calendar, contacts},
+					GrantedResource:   oauth2.Arguments{calendar, contacts},
+					Session:           session,
+					RequestedAt:       time.Now().UTC(),
 				}))
 
 				request := &oauth2.AccessRequest{
-					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request: oauth2.Request{
-						Client:            client,
-						Form:              url.Values{consts.FormParameterAuthorizationCode: {code}, consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-						RequestedAudience: oauth2.Arguments{cal},
-						RequestedResource: oauth2.Arguments{calendar},
-						Session:           &oauth2.DefaultSession{},
-						RequestedAt:       time.Now().UTC(),
-					},
+					GrantTypes:        oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+					Client:            client,
+					Form:              url.Values{consts.FormParameterAuthorizationCode: {code}, consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+					RequestedAudience: oauth2.Arguments{cal},
+					RequestedResource: oauth2.Arguments{calendar},
+					Session:           &oauth2.DefaultSession{},
+					RequestedAt:       time.Now().UTC(),
 				}
 
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
@@ -120,15 +116,13 @@ func TestAuthorizeCodeRefreshTokenKeepsTheFullGrant(t *testing.T) {
 				t.Helper()
 
 				request := &oauth2.AccessRequest{
-					GrantTypes: oauth2.Arguments{consts.GrantTypeRefreshToken},
-					Request: oauth2.Request{
-						Client:            client,
-						Form:              url.Values{consts.FormParameterRefreshToken: {refresh}},
-						RequestedAudience: audience,
-						RequestedResource: resource,
-						Session:           &oauth2.DefaultSession{},
-						RequestedAt:       time.Now().UTC(),
-					},
+					GrantTypes:        oauth2.Arguments{consts.GrantTypeRefreshToken},
+					Client:            client,
+					Form:              url.Values{consts.FormParameterRefreshToken: {refresh}},
+					RequestedAudience: audience,
+					RequestedResource: resource,
+					Session:           &oauth2.DefaultSession{},
+					RequestedAt:       time.Now().UTC(),
 				}
 
 				return request, handler.HandleTokenEndpointRequest(t.Context(), request)
@@ -248,31 +242,27 @@ func TestTokenRequestRestrictsTheAudienceToTheNamedTargets(t *testing.T) {
 					session.SetExpiresAt(oauth2.AuthorizeCode, time.Now().UTC().Add(time.Minute))
 
 					require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, &oauth2.AuthorizeRequest{
-						Request: oauth2.Request{
-							ID:                "grant",
-							Client:            client,
-							Form:              url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-							RequestedScope:    oauth2.Arguments{"foo", consts.ScopeOfflineAccess},
-							GrantedScope:      oauth2.Arguments{"foo", consts.ScopeOfflineAccess},
-							RequestedAudience: oauth2.Arguments{audience},
-							GrantedAudience:   oauth2.Arguments{audience},
-							RequestedResource: oauth2.Arguments{first, second},
-							GrantedResource:   oauth2.Arguments{first, second},
-							Session:           session,
-							RequestedAt:       time.Now().UTC(),
-						},
+						ID:                "grant",
+						Client:            client,
+						Form:              url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+						RequestedScope:    oauth2.Arguments{"foo", consts.ScopeOfflineAccess},
+						GrantedScope:      oauth2.Arguments{"foo", consts.ScopeOfflineAccess},
+						RequestedAudience: oauth2.Arguments{audience},
+						GrantedAudience:   oauth2.Arguments{audience},
+						RequestedResource: oauth2.Arguments{first, second},
+						GrantedResource:   oauth2.Arguments{first, second},
+						Session:           session,
+						RequestedAt:       time.Now().UTC(),
 					}))
 
 					request := &oauth2.AccessRequest{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-						Request: oauth2.Request{
-							Client:            client,
-							Form:              url.Values{consts.FormParameterAuthorizationCode: {code}, consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-							RequestedAudience: tc.audience,
-							RequestedResource: tc.resource,
-							Session:           &JWTSession{},
-							RequestedAt:       time.Now().UTC(),
-						},
+						GrantTypes:        oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+						Client:            client,
+						Form:              url.Values{consts.FormParameterAuthorizationCode: {code}, consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+						RequestedAudience: tc.audience,
+						RequestedResource: tc.resource,
+						Session:           &JWTSession{},
+						RequestedAt:       time.Now().UTC(),
 					}
 
 					explicit := &AuthorizeExplicitGrantHandler{
@@ -292,15 +282,13 @@ func TestTokenRequestRestrictsTheAudienceToTheNamedTargets(t *testing.T) {
 					refresh := assertIssuedTokenAudience(t, strategy, store, response, tc.expected)
 
 					request = &oauth2.AccessRequest{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeRefreshToken},
-						Request: oauth2.Request{
-							Client:            client,
-							Form:              url.Values{consts.FormParameterRefreshToken: {refresh}},
-							RequestedAudience: tc.audience,
-							RequestedResource: tc.resource,
-							Session:           &JWTSession{},
-							RequestedAt:       time.Now().UTC(),
-						},
+						GrantTypes:        oauth2.Arguments{consts.GrantTypeRefreshToken},
+						Client:            client,
+						Form:              url.Values{consts.FormParameterRefreshToken: {refresh}},
+						RequestedAudience: tc.audience,
+						RequestedResource: tc.resource,
+						Session:           &JWTSession{},
+						RequestedAt:       time.Now().UTC(),
 					}
 
 					handler := &RefreshTokenGrantHandler{

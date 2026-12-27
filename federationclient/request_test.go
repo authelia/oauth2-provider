@@ -16,6 +16,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math/big"
 	"net/http"
 	"slices"
@@ -493,9 +494,7 @@ func TestRequestKey(t *testing.T) {
 
 				metadata := testMetadata("op")
 
-				for parameter, value := range tc.metadata {
-					metadata[parameter] = value
-				}
+				maps.Copy(metadata, tc.metadata)
 
 				e.f.Entity(testProviderID).SetMetadata(federation.Metadata{federation.EntityTypeOpenIDProvider: metadata})
 

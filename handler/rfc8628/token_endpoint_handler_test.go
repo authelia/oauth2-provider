@@ -55,14 +55,12 @@ func TestDeviceAuthorizeCode_PopulateTokenEndpointResponseHMAC(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			name: "ShouldFailDeviceCodeNotFound",
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, config *oauth2.Config) {
@@ -75,15 +73,13 @@ func TestDeviceAuthorizeCode_PopulateTokenEndpointResponseHMAC(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode, consts.GrantTypeRefreshToken},
-					},
-					GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode, consts.GrantTypeRefreshToken},
 				},
+				GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, config *oauth2.Config) {
 				dar := oauth2.NewDeviceAuthorizeRequest()
@@ -113,15 +109,13 @@ func TestDeviceAuthorizeCode_PopulateTokenEndpointResponseHMAC(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode, consts.GrantTypeRefreshToken},
-					},
-					GrantedScope: oauth2.Arguments{"foo"},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode, consts.GrantTypeRefreshToken},
 				},
+				GrantedScope: oauth2.Arguments{"foo"},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, config *oauth2.Config) {
 				config.RefreshTokenScopes = []string{}
@@ -153,15 +147,13 @@ func TestDeviceAuthorizeCode_PopulateTokenEndpointResponseHMAC(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					GrantedScope: oauth2.Arguments{},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				GrantedScope: oauth2.Arguments{},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, config *oauth2.Config) {
 				config.RefreshTokenScopes = []string{}
@@ -193,15 +185,13 @@ func TestDeviceAuthorizeCode_PopulateTokenEndpointResponseHMAC(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					GrantedScope: oauth2.Arguments{"foo"},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				GrantedScope: oauth2.Arguments{"foo"},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, config *oauth2.Config) {
 				deviceRequester := oauth2.NewDeviceAuthorizeRequest()
@@ -314,24 +304,20 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 		},
 		{
 			requester: &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{""}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{""}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			name: "ShouldFailClientNotGrantedGrantType",
 			err:  "The client is not authorized to request a token using this method. The OAuth 2.0 Client is not allowed to use authorization grant 'urn:ietf:params:oauth:grant-type:device_code'.",
 		},
 		{
 			requester: &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Client:      &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			name: "ShouldFailDeviceCodeNotRetrieved",
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, deviceRequester *oauth2.DeviceAuthorizeRequest) {
@@ -344,32 +330,26 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 		},
 		{
 			requester: &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form:        url.Values{consts.FormParameterDeviceCode: {"AAAA"}},
-					Client:      &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Form:        url.Values{consts.FormParameterDeviceCode: {"AAAA"}},
+				Client:      &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			name: "ShouldFailDeviceCodeValidationFailed",
 			err:  "The provided authorization grant (e.g., authorization code, resource owner credentials) or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client. Could not find the requested resource(s).",
 		},
 		{
 			requester: &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			deviceRequester: &oauth2.DeviceAuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         &oauth2.DefaultClient{ID: "bar"},
-					RequestedScope: oauth2.Arguments{"a", "b"},
-					Session:        openid.NewDefaultSession(),
-				},
+				Client:         &oauth2.DefaultClient{ID: "bar"},
+				RequestedScope: oauth2.Arguments{"a", "b"},
+				Session:        openid.NewDefaultSession(),
 			},
 			name: "ShouldFailClientMismatch",
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, deviceRequester *oauth2.DeviceAuthorizeRequest) {
@@ -390,20 +370,16 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 		},
 		{
 			requester: &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			deviceRequester: &oauth2.DeviceAuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
-					Session:        &oauth2.DefaultSession{},
-					RequestedScope: oauth2.Arguments{"a", "b"},
-					RequestedAt:    time.Now().UTC().Add(-time.Minute),
-				},
+				Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeOAuthDeviceCode}},
+				Session:        &oauth2.DefaultSession{},
+				RequestedScope: oauth2.Arguments{"a", "b"},
+				RequestedAt:    time.Now().UTC().Add(-time.Minute),
 			},
 			name: "ShouldPass",
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, deviceRequester *oauth2.DeviceAuthorizeRequest) {
@@ -422,14 +398,12 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, _ *oauth2.DeviceAuthorizeRequest) {
 				device := oauth2.NewDeviceAuthorizeRequest()
@@ -455,14 +429,12 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, _ *oauth2.DeviceAuthorizeRequest) {
 				device := oauth2.NewDeviceAuthorizeRequest()
@@ -488,15 +460,13 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			check: func(t *testing.T, requester *oauth2.AccessRequest, deviceRequester *oauth2.DeviceAuthorizeRequest) {
 				assert.Equal(t, time.Now().Add(time.Minute).UTC().Truncate(jwt.TimePrecision), requester.GetSession().GetExpiresAt(oauth2.AccessToken))
@@ -526,15 +496,13 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, _ *oauth2.DeviceAuthorizeRequest) {
 				device := oauth2.NewDeviceAuthorizeRequest()
@@ -561,15 +529,13 @@ func TestDeviceAuthorizeCode_HandleTokenEndpointRequest(t *testing.T) {
 		{
 			requester: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, requester *oauth2.AccessRequest, _ *oauth2.DeviceAuthorizeRequest) {
 				device := oauth2.NewDeviceAuthorizeRequest()
@@ -619,15 +585,13 @@ func TestDeviceAuthorizeCodeTransactional_HandleTokenEndpointRequest(t *testing.
 	deviceStrategy := o2hmacshaStrategy
 
 	deviceAuthReq := &oauth2.DeviceAuthorizeRequest{
-		Request: oauth2.Request{
-			Client: &oauth2.DefaultClient{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode, consts.GrantTypeRefreshToken},
-			},
-			GrantedScope: oauth2.Arguments{consts.ScopeOffline},
-			Session:      &oauth2.DefaultSession{},
-			RequestedAt:  time.Now().UTC().Add(-time.Minute),
+		Client: &oauth2.DefaultClient{
+			GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode, consts.GrantTypeRefreshToken},
 		},
-		Status: oauth2.DeviceAuthorizeStatusApproved,
+		GrantedScope: oauth2.Arguments{consts.ScopeOffline},
+		Session:      &oauth2.DefaultSession{},
+		RequestedAt:  time.Now().UTC().Add(-time.Minute),
+		Status:       oauth2.DeviceAuthorizeStatusApproved,
 	}
 
 	type coreTransactionalStore struct {
@@ -859,14 +823,12 @@ func TestDeviceAuthorizeCodeTransactional_HandleTokenEndpointRequest(t *testing.
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode, consts.GrantTypeRefreshToken},
-					},
-					GrantedScope: oauth2.Arguments{consts.ScopeOffline},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode, consts.GrantTypeRefreshToken},
 				},
+				GrantedScope: oauth2.Arguments{consts.ScopeOffline},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			}
 			token, signature, err := deviceStrategy.GenerateRFC8628DeviceCode(t.Context())
 			require.NoError(t, err)
@@ -942,15 +904,13 @@ func TestDeviceAuthorizeCodeConcurrentReplayIsRefusedWithInvalidGrantNotServerEr
 
 	requester := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-		Request: oauth2.Request{
-			Client: &oauth2.DefaultClient{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-			},
-			Form:         url.Values{},
-			GrantedScope: oauth2.Arguments{"foo"},
-			Session:      &oauth2.DefaultSession{},
-			RequestedAt:  time.Now().UTC(),
+		Client: &oauth2.DefaultClient{
+			GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 		},
+		Form:         url.Values{},
+		GrantedScope: oauth2.Arguments{"foo"},
+		Session:      &oauth2.DefaultSession{},
+		RequestedAt:  time.Now().UTC(),
 	}
 
 	deviceRequester := oauth2.NewDeviceAuthorizeRequest()
@@ -1021,14 +981,12 @@ func TestDeviceAuthorizeCodeSerializationFailure(t *testing.T) {
 				}
 
 				requester := &oauth2.AccessRequest{
-					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					Request: oauth2.Request{
-						Client:       &oauth2.DefaultClient{GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode}},
-						Form:         url.Values{},
-						GrantedScope: oauth2.Arguments{"foo"},
-						Session:      &oauth2.DefaultSession{},
-						RequestedAt:  time.Now().UTC(),
-					},
+					GrantTypes:   oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+					Client:       &oauth2.DefaultClient{GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode}},
+					Form:         url.Values{},
+					GrantedScope: oauth2.Arguments{"foo"},
+					Session:      &oauth2.DefaultSession{},
+					RequestedAt:  time.Now().UTC(),
 				}
 
 				deviceRequester := oauth2.NewDeviceAuthorizeRequest()
@@ -1109,15 +1067,13 @@ func TestDeviceAuthorizeCodeConcurrentPollIsAnsweredWithSlowDownNotServerError(t
 
 	requester := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-		Request: oauth2.Request{
-			Client: &oauth2.DefaultClient{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-			},
-			Form:         url.Values{},
-			GrantedScope: oauth2.Arguments{"foo"},
-			Session:      &oauth2.DefaultSession{},
-			RequestedAt:  time.Now().UTC(),
+		Client: &oauth2.DefaultClient{
+			GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 		},
+		Form:         url.Values{},
+		GrantedScope: oauth2.Arguments{"foo"},
+		Session:      &oauth2.DefaultSession{},
+		RequestedAt:  time.Now().UTC(),
 	}
 
 	deviceRequester := oauth2.NewDeviceAuthorizeRequest()
@@ -1185,14 +1141,12 @@ func TestDeviceAuthorizeCodeFirstPollDoesNotWaitForTheInterval(t *testing.T) {
 
 			requester := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					Form:        url.Values{},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				Form:        url.Values{},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			}
 
 			deviceRequester := oauth2.NewDeviceAuthorizeRequest()
@@ -1266,15 +1220,13 @@ func TestDeviceAuthorizeCodeReplayRevokesTheGrant(t *testing.T) {
 
 			requester := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-					},
-					Form:         url.Values{},
-					GrantedScope: oauth2.Arguments{"foo"},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
 				},
+				Form:         url.Values{},
+				GrantedScope: oauth2.Arguments{"foo"},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			}
 
 			deviceRequester := oauth2.NewDeviceAuthorizeRequest()
@@ -1321,14 +1273,12 @@ func TestDeviceAuthorizeCodeReplayRevokesTheGrant(t *testing.T) {
 				rtSig = strategy.RefreshTokenSignature(t.Context(), response.GetExtra(consts.AccessResponseRefreshToken).(string))
 
 				replay := &oauth2.AccessRequest{
-					GrantTypes: requester.GrantTypes,
-					Request: oauth2.Request{
-						Client:       requester.Client,
-						Form:         url.Values{consts.FormParameterDeviceCode: {dCode}},
-						GrantedScope: oauth2.Arguments{"foo"},
-						Session:      &oauth2.DefaultSession{},
-						RequestedAt:  time.Now().UTC(),
-					},
+					GrantTypes:   requester.GrantTypes,
+					Client:       requester.Client,
+					Form:         url.Values{consts.FormParameterDeviceCode: {dCode}},
+					GrantedScope: oauth2.Arguments{"foo"},
+					Session:      &oauth2.DefaultSession{},
+					RequestedAt:  time.Now().UTC(),
 				}
 
 				if tc.other {
@@ -1434,13 +1384,11 @@ func TestDeviceAuthorizeCode_AccessTokenDeadline(t *testing.T) {
 			require.NoError(t, store.CreateDeviceCodeSession(t.Context(), dSig, deviceRequester))
 
 			requester := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client:      client,
-					Form:        url.Values{consts.FormParameterDeviceCode: {dCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Client:      client,
+				Form:        url.Values{consts.FormParameterDeviceCode: {dCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			}
 
 			require.NoError(t, h.HandleTokenEndpointRequest(t.Context(), requester))
@@ -1518,13 +1466,11 @@ func TestDeviceAuthorizeCode_PopulateTokenEndpointResponseKeepsSession(t *testin
 			require.NoError(t, store.CreateDeviceCodeSession(t.Context(), dSig, deviceRequester))
 
 			requester := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client:      client,
-					Form:        url.Values{consts.FormParameterDeviceCode: {dCode}},
-					Session:     tc.session(),
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Client:      client,
+				Form:        url.Values{consts.FormParameterDeviceCode: {dCode}},
+				Session:     tc.session(),
+				RequestedAt: time.Now().UTC(),
 			}
 
 			require.NoError(t, h.HandleTokenEndpointRequest(t.Context(), requester))
@@ -1610,13 +1556,11 @@ func TestDeviceAuthorizeCode_RefreshTokenMaximumLifespanSessionWithoutDeadline(t
 			require.NoError(t, store.CreateDeviceCodeSession(t.Context(), dSig, deviceRequester))
 
 			requester := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client:      client,
-					Form:        url.Values{consts.FormParameterDeviceCode: {dCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Client:      client,
+				Form:        url.Values{consts.FormParameterDeviceCode: {dCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			}
 
 			err = h.HandleTokenEndpointRequest(t.Context(), requester)

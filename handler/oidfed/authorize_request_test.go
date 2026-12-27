@@ -366,9 +366,7 @@ func (e *authorizeTestEnv) object(t *testing.T, header, claims map[string]any) (
 
 	members := map[string]any{"typ": "oauth-authz-req+jwt"}
 
-	for name, value := range header {
-		members[name] = value
-	}
+	maps.Copy(members, header)
 
 	all := map[string]any{
 		"iss":           e.rp.ID(),
@@ -382,9 +380,7 @@ func (e *authorizeTestEnv) object(t *testing.T, header, claims map[string]any) (
 		"state":         "a-state-of-some-length",
 	}
 
-	for name, value := range claims {
-		all[name] = value
-	}
+	maps.Copy(all, claims)
 
 	return e.sign(t, members, all)
 }

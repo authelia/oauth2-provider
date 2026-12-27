@@ -130,7 +130,7 @@ func TestIDTokenSubjectTokenInheritsItsConfirmation(t *testing.T) {
 
 		request := &oauth2.AccessRequest{
 			GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-			Request:    oauth2.Request{Session: session},
+			Session:    session,
 		}
 
 		ctx := context.WithValue(t.Context(), oauth2.RequestContextKey, httptest.NewRequest(http.MethodPost, "https://as.example.com/token", nil))

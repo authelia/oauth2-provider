@@ -5,6 +5,7 @@
 package oauth2_test
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -221,9 +222,7 @@ func testCredentialOfferAuthorizeRequest(extra url.Values) *http.Request {
 		consts.FormParameterState:        []string{"abcdefghijklmnop"},
 	}
 
-	for k, v := range extra {
-		form[k] = v
-	}
+	maps.Copy(form, extra)
 
 	return httptest.NewRequest(http.MethodGet, testCredentialIssuer+"/authorize?"+form.Encode(), nil)
 }
@@ -279,9 +278,7 @@ func testCredentialOfferPush(h *credentialHarness, extra url.Values) (string, er
 		consts.FormParameterState:        []string{"abcdefghijklmnop"},
 	}
 
-	for k, v := range extra {
-		form[k] = v
-	}
+	maps.Copy(form, extra)
 
 	r := httptest.NewRequest(http.MethodPost, testCredentialIssuer+"/par", strings.NewReader(form.Encode()))
 	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)

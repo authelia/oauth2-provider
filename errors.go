@@ -580,8 +580,7 @@ func (e *RFC6749Error) getLocalizedHint() string {
 // ErrorToRFC6749ErrorFallback behaves like ErrorToRFC6749Error but returns a copy of fallback (wrapping err) instead of
 // the generic 'unknown_error' when err is not already a known RFC6749Error.
 func ErrorToRFC6749ErrorFallback(err error, fallback *RFC6749Error) *RFC6749Error {
-	var e *RFC6749Error
-	if stderr.As(err, &e) {
+	if e, ok := stderr.AsType[*RFC6749Error](err); ok {
 		return e
 	}
 
@@ -595,9 +594,7 @@ func ErrorToDebugRFC6749Error(err error) (rfc error) {
 		return nil
 	}
 
-	var e *RFC6749Error
-
-	if stderr.As(err, &e) {
+	if e, ok := stderr.AsType[*RFC6749Error](err); ok {
 		return &DebugRFC6749Error{e}
 	}
 

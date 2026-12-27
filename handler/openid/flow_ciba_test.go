@@ -445,14 +445,12 @@ func newCIBAOpenIDFixture(t *testing.T, newStore func() (cibaOpenIDTestStore, *s
 	}
 
 	config.TokenEndpointHandlers.Append(&ciba.TokenEndpointHandler{
-		GenericCodeTokenEndpointHandler: hoauth2.GenericCodeTokenEndpointHandler{
-			CodeTokenEndpointHandler: tokenHandler,
-			AccessTokenStrategy:      strategy,
-			RefreshTokenStrategy:     strategy,
-			CoreStorage:              store,
-			TokenRevocationStorage:   store,
-			Config:                   config,
-		},
+		CodeTokenEndpointHandler: tokenHandler,
+		AccessTokenStrategy:      strategy,
+		RefreshTokenStrategy:     strategy,
+		CoreStorage:              store,
+		TokenRevocationStorage:   store,
+		Config:                   config,
 	})
 	config.TokenEndpointHandlers.Append(handler)
 

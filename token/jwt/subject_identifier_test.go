@@ -205,8 +205,8 @@ func TestSubjectIdentifier(t *testing.T) {
 			name: "ShouldRejectComplexInsideAliases",
 			have: func(t *testing.T) *SubjectIdentifier {
 				return &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{{
-					Format:                          SubjectIdentifierFormatComplex,
-					SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: email()},
+					Format: SubjectIdentifierFormatComplex,
+					User:   email(),
 				}}}
 			},
 			wantErr: "must not be a complex subject",
@@ -215,8 +215,8 @@ func TestSubjectIdentifier(t *testing.T) {
 			name: "ShouldRejectComplexInsideAliasesAfterSimple",
 			have: func(t *testing.T) *SubjectIdentifier {
 				return &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{*email(), {
-					Format:                          SubjectIdentifierFormatComplex,
-					SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{Tenant: &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "t"}},
+					Format: SubjectIdentifierFormatComplex,
+					Tenant: &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "t"},
 				}}}
 			},
 			wantErr: "must not be a complex subject",
@@ -226,10 +226,10 @@ func TestSubjectIdentifier(t *testing.T) {
 			have: func(t *testing.T) *SubjectIdentifier {
 				return &SubjectIdentifier{
 					Format: SubjectIdentifierFormatComplex,
-					SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{{
-						Format:                          SubjectIdentifierFormatComplex,
-						SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: email()},
-					}}}},
+					User: &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{{
+						Format: SubjectIdentifierFormatComplex,
+						User:   email(),
+					}}},
 				}
 			},
 			wantErr: "must not be a complex subject",
@@ -238,8 +238,8 @@ func TestSubjectIdentifier(t *testing.T) {
 			name: "ShouldRejectAliasesNestedThroughComplex",
 			have: func(t *testing.T) *SubjectIdentifier {
 				return &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{{
-					Format:                          SubjectIdentifierFormatComplex,
-					SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{*email()}}},
+					Format: SubjectIdentifierFormatComplex,
+					User:   &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{*email()}},
 				}}}
 			},
 			wantErr: "must not be a complex subject",
@@ -248,8 +248,8 @@ func TestSubjectIdentifier(t *testing.T) {
 			name: "ShouldEncodeAliasesInsideComplex",
 			have: func(t *testing.T) *SubjectIdentifier {
 				return &SubjectIdentifier{
-					Format:                          SubjectIdentifierFormatComplex,
-					SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{*email()}}},
+					Format: SubjectIdentifierFormatComplex,
+					User:   &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{*email()}},
 				}
 			},
 			want: `{"format":"complex","user":{"format":"aliases","identifiers":[{"format":"email","email":"user@example.com"}]}}`,
@@ -259,10 +259,10 @@ func TestSubjectIdentifier(t *testing.T) {
 			have: func(t *testing.T) *SubjectIdentifier {
 				return &SubjectIdentifier{
 					Format: SubjectIdentifierFormatComplex,
-					SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: &SubjectIdentifier{
-						Format:                          SubjectIdentifierFormatComplex,
-						SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: email()},
-					}},
+					User: &SubjectIdentifier{
+						Format: SubjectIdentifierFormatComplex,
+						User:   email(),
+					},
 				}
 			},
 			wantErr: "must not be a complex subject",
@@ -531,7 +531,7 @@ func TestSubjectIdentifierUnmarshalJSON(t *testing.T) {
 		{"ShouldDecodeJWTID", `{"format":"jwt_id","iss":"https://issuer.example.com","jti":"x"}`, &SubjectIdentifier{Format: SubjectIdentifierFormatJWTID, Issuer: "https://issuer.example.com", JWTID: "x"}, false},
 		{"ShouldDecodeIPAddresses", `{"format":"ip-addresses","ip-addresses":["192.0.2.1"]}`, &SubjectIdentifier{Format: SubjectIdentifierFormatIPAddresses, IPAddresses: []string{"192.0.2.1"}}, false},
 		{"ShouldDecodeAliases", `{"format":"aliases","identifiers":[{"format":"opaque","id":"x"}]}`, &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{{Format: SubjectIdentifierFormatOpaque, ID: "x"}}}, false},
-		{"ShouldDecodeComplex", `{"format":"complex","user":{"format":"opaque","id":"u"},"org_unit":{"format":"opaque","id":"o"}}`, &SubjectIdentifier{Format: SubjectIdentifierFormatComplex, SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "u"}, OrgUnit: &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "o"}}}, false},
+		{"ShouldDecodeComplex", `{"format":"complex","user":{"format":"opaque","id":"u"},"org_unit":{"format":"opaque","id":"o"}}`, &SubjectIdentifier{Format: SubjectIdentifierFormatComplex, User: &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "u"}, OrgUnit: &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "o"}}, false},
 		{"ShouldDecodeUnknownFormatForValidate", `{"format":"custom","value":"x"}`, &SubjectIdentifier{Format: "custom"}, true},
 		{"ShouldDecodeMissingFormatForValidate", `{"email":"user@example.com"}`, &SubjectIdentifier{Email: "user@example.com"}, true},
 		{"ShouldDecodeCaseFoldedFormatAsMissing", `{"FORMAT":"email","EMAIL":"user@example.com"}`, &SubjectIdentifier{}, true},
@@ -618,9 +618,7 @@ func TestSubjectIdentifierMarshalOnlyFormatMembers(t *testing.T) {
 		SAMLIssuer:  "https://saml.example.com",
 		AssertionID: "assertion",
 		IPAddresses: []string{"192.0.2.1"},
-		SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{
-			User: &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "u", Email: "inner@example.com"},
-		},
+		User:        &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "u", Email: "inner@example.com"},
 	}
 
 	testCases := []struct {

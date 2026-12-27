@@ -343,14 +343,12 @@ func TestTxnTokenReplacementHandlerChecksTheOptIn(t *testing.T) {
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			Client:  f.client,
-			Session: newSpecSession(""),
-			Form: url.Values{
-				consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693TxnToken},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693TxnToken},
-				consts.FormParameterSubjectToken:       {first},
-			},
+		Client:     f.client,
+		Session:    newSpecSession(""),
+		Form: url.Values{
+			consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693TxnToken},
+			consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693TxnToken},
+			consts.FormParameterSubjectToken:       {first},
 		},
 	}
 

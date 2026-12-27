@@ -61,9 +61,9 @@ func TestSubjectIdentifierDecodeReceiver(t *testing.T) {
 			"ShouldKeepAdditionalComplexMember",
 			`{"format":"complex","user":{"format":"email","email":"user@example.com","extra":1},"catalog":{"format":"catalog_item","catalog_id":"c0384"}}`,
 			&SubjectIdentifier{
-				Format:                          SubjectIdentifierFormatComplex,
-				SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: &SubjectIdentifier{Format: SubjectIdentifierFormatEmail, Email: "user@example.com", Additional: map[string]any{"extra": int64(1)}}},
-				Additional:                      map[string]any{"catalog": map[string]any{"format": "catalog_item", "catalog_id": "c0384"}},
+				Format:     SubjectIdentifierFormatComplex,
+				User:       &SubjectIdentifier{Format: SubjectIdentifierFormatEmail, Email: "user@example.com", Additional: map[string]any{"extra": int64(1)}},
+				Additional: map[string]any{"catalog": map[string]any{"format": "catalog_item", "catalog_id": "c0384"}},
 			},
 			`{"format":"complex","user":{"format":"email","email":"user@example.com"}}`,
 		},
@@ -71,8 +71,8 @@ func TestSubjectIdentifierDecodeReceiver(t *testing.T) {
 			"ShouldKeepUnknownFormatOfComplexMember",
 			`{"format":"complex","tenant":{"format":"catalog_item","catalog_id":"c0384"},"group":null}`,
 			&SubjectIdentifier{
-				Format:                          SubjectIdentifierFormatComplex,
-				SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{Tenant: &SubjectIdentifier{Format: "catalog_item", Additional: map[string]any{"catalog_id": "c0384"}}},
+				Format: SubjectIdentifierFormatComplex,
+				Tenant: &SubjectIdentifier{Format: "catalog_item", Additional: map[string]any{"catalog_id": "c0384"}},
 			},
 			`{"format":"complex","tenant":{"format":"catalog_item"}}`,
 		},

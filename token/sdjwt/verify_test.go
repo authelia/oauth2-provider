@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -85,9 +86,7 @@ func TestVerify(t *testing.T) {
 	base := func(extra map[string]any) map[string]any {
 		payload := map[string]any{"iss": "https://issuer.example.com", "iat": now.Unix()}
 
-		for k, v := range extra {
-			payload[k] = v
-		}
+		maps.Copy(payload, extra)
 
 		return payload
 	}

@@ -60,26 +60,22 @@ func TestAuthorizeCodeGrantOnlineRefreshToken(t *testing.T) {
 				require.NoError(t, err)
 
 				authorize := &oauth2.AuthorizeRequest{
-					Request: oauth2.Request{
-						Client:         client,
-						Form:           url.Values{},
-						RequestedScope: tc.granted,
-						GrantedScope:   tc.granted,
-						Session:        &oauth2.DefaultSession{},
-						RequestedAt:    time.Now().UTC(),
-					},
+					Client:         client,
+					Form:           url.Values{},
+					RequestedScope: tc.granted,
+					GrantedScope:   tc.granted,
+					Session:        &oauth2.DefaultSession{},
+					RequestedAt:    time.Now().UTC(),
 				}
 
 				require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, authorize))
 
 				access := &oauth2.AccessRequest{
-					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request: oauth2.Request{
-						Client:      client,
-						Form:        url.Values{consts.FormParameterAuthorizationCode: []string{code}},
-						Session:     &oauth2.DefaultSession{},
-						RequestedAt: time.Now().UTC(),
-					},
+					GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+					Client:      client,
+					Form:        url.Values{consts.FormParameterAuthorizationCode: []string{code}},
+					Session:     &oauth2.DefaultSession{},
+					RequestedAt: time.Now().UTC(),
 				}
 
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), access)))

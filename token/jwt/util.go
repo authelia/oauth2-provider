@@ -670,23 +670,25 @@ func UnsafeParseSignedAny(tokenString string, dest any) (token *jwt.JSONWebToken
 }
 
 func newError(message string, err error, more ...error) error {
-	format := "%w"
+	var format strings.Builder
+	format.WriteString("%w")
+
 	args := make([]any, 0, 2+len(more))
 	args = append(args, err)
 
 	if message != "" {
-		format += ": %s"
+		format.WriteString(": %s")
 
 		args = append(args, message)
 	}
 
 	for _, e := range more {
-		format += ": %w"
+		format.WriteString(": %w")
 
 		args = append(args, e)
 	}
 
-	return fmt.Errorf(format, args...)
+	return fmt.Errorf(format.String(), args...)
 }
 
 func toMap(obj any) (result map[string]any) {

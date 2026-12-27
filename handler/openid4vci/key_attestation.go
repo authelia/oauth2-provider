@@ -75,15 +75,13 @@ func (s *DefaultStrategy) validateKeyAttestation(ctx context.Context, config *oa
 	}
 
 	policy := &x5c.JWSPolicy{
-		Policy: x5c.Policy{
-			Anchors:             settings.Anchors,
-			Purpose:             x5c.PurposeKeyAttestation,
-			CredentialType:      configuration.VCT,
-			Clock:               oauth2.GetClock(ctx, s.Config),
-			AllowAnchorInChain:  settings.AllowAnchorInChain,
-			AllowSelfSignedLeaf: settings.AllowSelfSignedLeaf,
-			Revocation:          settings.Revocation,
-		},
+		Anchors:             settings.Anchors,
+		Purpose:             x5c.PurposeKeyAttestation,
+		CredentialType:      configuration.VCT,
+		Clock:               oauth2.GetClock(ctx, s.Config),
+		AllowAnchorInChain:  settings.AllowAnchorInChain,
+		AllowSelfSignedLeaf: settings.AllowSelfSignedLeaf,
+		Revocation:          settings.Revocation,
 		Type:                jwt.JSONWebTokenTypeKeyAttestation,
 		SignatureAlgorithms: algorithms,
 	}

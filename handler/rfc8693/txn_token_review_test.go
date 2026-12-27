@@ -6,6 +6,7 @@ package rfc8693_test
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"testing"
 	"time"
@@ -192,9 +193,7 @@ func txnSignedClaims(extra map[string]any) map[string]any {
 		consts.ClaimRequestingWorkload: txnClientID,
 	}
 
-	for name, value := range extra {
-		claims[name] = value
-	}
+	maps.Copy(claims, extra)
 
 	return claims
 }

@@ -393,10 +393,10 @@ func parsePolicyRule(member string, value any) (rule policyRule, err error) {
 	return rule, nil
 }
 func policyReflectStandardMembers() (members []string) {
-	t := reflect.TypeOf(oauth2.ClientRegistrationMetadata{})
+	t := reflect.TypeFor[oauth2.ClientRegistrationMetadata]()
 
-	for i := range t.NumField() {
-		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+	for field := range t.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 
 		if name == "" || name == "-" {
 			continue
@@ -409,7 +409,7 @@ func policyReflectStandardMembers() (members []string) {
 }
 
 func policyReflectMemberFields() (fields map[string]int) {
-	t := reflect.TypeOf(oauth2.ClientRegistrationMetadata{})
+	t := reflect.TypeFor[oauth2.ClientRegistrationMetadata]()
 
 	fields = make(map[string]int, t.NumField())
 

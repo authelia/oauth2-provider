@@ -65,8 +65,8 @@ func buildKnownMembers() (members []string) {
 
 	t := reflect.TypeFor[oauth2.ClientRegistrationMetadata]()
 
-	for i := range t.NumField() {
-		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
+	for field := range t.Fields() {
+		if name, _, _ := strings.Cut(field.Tag.Get("json"), ","); name != "" && name != "-" {
 			members = append(members, name)
 		}
 	}

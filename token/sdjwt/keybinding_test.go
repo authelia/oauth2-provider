@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"strings"
 	"testing"
@@ -72,9 +73,7 @@ func TestVerifyKeyBinding(t *testing.T) {
 	claims := func(extra map[string]any) map[string]any {
 		values := map[string]any{"iat": now.Unix(), "aud": "https://verifier.example.org", "nonce": "n-1"}
 
-		for k, v := range extra {
-			values[k] = v
-		}
+		maps.Copy(values, extra)
 
 		return values
 	}
@@ -232,9 +231,7 @@ func TestHolderKeyFromConfirmation(t *testing.T) {
 	keys := newTestKeys(t)
 
 	private := map[string]any{}
-	for k, v := range keys.holderJWK {
-		private[k] = v
-	}
+	maps.Copy(private, keys.holderJWK)
 
 	private["d"] = "AQ"
 

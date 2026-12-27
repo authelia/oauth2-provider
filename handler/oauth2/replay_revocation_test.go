@@ -64,28 +64,24 @@ func TestReplayWhileTheWinnerWritesItsTokens(t *testing.T) {
 				require.NoError(t, err)
 
 				require.NoError(t, backing.CreateAuthorizeCodeSession(t.Context(), signature, &oauth2.AuthorizeRequest{
-					Request: oauth2.Request{
-						ID:           "req-id",
-						Client:       client,
-						Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-						GrantedScope: oauth2.Arguments{"foo"},
-						Session:      &oauth2.DefaultSession{},
-						RequestedAt:  time.Now().UTC(),
-					},
+					ID:           "req-id",
+					Client:       client,
+					Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+					GrantedScope: oauth2.Arguments{"foo"},
+					Session:      &oauth2.DefaultSession{},
+					RequestedAt:  time.Now().UTC(),
 				}))
 
 				newRequest := func() *oauth2.AccessRequest {
 					return &oauth2.AccessRequest{
 						GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-						Request: oauth2.Request{
-							Client: client,
-							Form: url.Values{
-								consts.FormParameterAuthorizationCode: {code},
-								consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
-							},
-							Session:     &oauth2.DefaultSession{},
-							RequestedAt: time.Now().UTC(),
+						Client:     client,
+						Form: url.Values{
+							consts.FormParameterAuthorizationCode: {code},
+							consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
 						},
+						Session:     &oauth2.DefaultSession{},
+						RequestedAt: time.Now().UTC(),
 					}
 				}
 

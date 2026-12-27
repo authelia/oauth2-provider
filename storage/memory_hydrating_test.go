@@ -74,7 +74,7 @@ func TestHydratingMemoryStoreHydratesRefreshTokenSessions(t *testing.T) {
 
 	stored := &oauth2.DefaultSession{Subject: issued}
 
-	require.NoError(t, store.CreateRefreshTokenSession(ctx, "rt-sig", "at-sig", &oauth2.AccessRequest{Request: oauth2.Request{ID: "req-id", Session: stored}}))
+	require.NoError(t, store.CreateRefreshTokenSession(ctx, "rt-sig", "at-sig", &oauth2.AccessRequest{ID: "req-id", Session: stored}))
 
 	stored.Subject = "mutated"
 
@@ -139,7 +139,7 @@ func TestHydratingMemoryStoreHydratesAuthorizeCodeAndPKCESessions(t *testing.T) 
 			t.Run("ShouldHydrateTheSuppliedSession", func(t *testing.T) {
 				store := NewHydratingMemoryStore()
 
-				require.NoError(t, tc.create(store, "sig", &oauth2.AuthorizeRequest{Request: oauth2.Request{ID: "req-id", Session: &oauth2.DefaultSession{Subject: "abc"}}}))
+				require.NoError(t, tc.create(store, "sig", &oauth2.AuthorizeRequest{ID: "req-id", Session: &oauth2.DefaultSession{Subject: "abc"}}))
 
 				target := &oauth2.DefaultSession{}
 

@@ -185,11 +185,9 @@ func TestSubjectTokenExpiryCapDisabled(t *testing.T) {
 
 						issued := &oauth2.AccessRequest{
 							GrantTypes: oauth2.Arguments{"password"},
-							Request: oauth2.Request{
-								ID:      uuid.New().String(),
-								Session: session,
-								Client:  store.GetClients()["my-client"],
-							},
+							ID:         uuid.New().String(),
+							Session:    session,
+							Client:     store.GetClients()["my-client"],
 						}
 
 						token, signature, err := coreStrategy.GenerateRefreshToken(t.Context(), issued)

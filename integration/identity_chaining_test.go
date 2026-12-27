@@ -391,14 +391,12 @@ func (env *chainingEnvironment) subjectToken(t *testing.T) string {
 	session.SetClaimActor(map[string]any{consts.ClaimSubject: chainingActor})
 
 	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-		Request: oauth2.Request{
-			ID:           uuid.New().String(),
-			RequestedAt:  time.Now().UTC(),
-			Client:       env.aClient,
-			GrantedScope: oauth2.Arguments{chainingScope, chainingScopeAdmin},
-			Session:      session,
-		},
+		GrantTypes:   oauth2.Arguments{consts.GrantTypeClientCredentials},
+		ID:           uuid.New().String(),
+		RequestedAt:  time.Now().UTC(),
+		Client:       env.aClient,
+		GrantedScope: oauth2.Arguments{chainingScope, chainingScopeAdmin},
+		Session:      session,
 	}
 
 	token, signature, err := env.aStrategy.GenerateAccessToken(ctx, request)

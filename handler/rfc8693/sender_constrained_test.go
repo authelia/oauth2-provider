@@ -143,7 +143,7 @@ func TestTokenExchangeInheritedBindingIsEnforced(t *testing.T) {
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request:    oauth2.Request{Session: session},
+				Session:    session,
 			}
 
 			ctx := context.WithValue(t.Context(), oauth2.RequestContextKey, httptest.NewRequest(http.MethodPost, "https://auth.example.com/token", nil))
@@ -197,10 +197,8 @@ func createBoundAccessToken(ctx context.Context, coreStrategy hoauth2.CoreStrate
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{"password"},
-		Request: oauth2.Request{
-			Session: session,
-			Client:  permittingOwner(client),
-		},
+		Session:    session,
+		Client:     permittingOwner(client),
 	}
 
 	grantFixtureAudience(request)

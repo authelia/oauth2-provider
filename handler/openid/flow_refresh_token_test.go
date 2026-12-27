@@ -34,35 +34,29 @@ func TestOpenIDConnectRefreshHandler_HandleTokenEndpointRequest(t *testing.T) {
 		{
 			name: "ShouldFailWithCorrectGrantTypeButMissingScope",
 			requester: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{"something"},
-				},
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{"something"},
 			},
 			error: oauth2.ErrUnknownRequest,
 		},
 		{
 			name: "ShouldFailInvalidGrantTypeForClient",
 			requester: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{consts.ScopeOpenID},
-					Client:       &oauth2.DefaultClient{},
-				},
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{consts.ScopeOpenID},
+				Client:       &oauth2.DefaultClient{},
 			},
 			error: oauth2.ErrUnauthorizedClient,
 		},
 		{
 			name: "ShouldPass",
 			requester: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{consts.ScopeOpenID},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: []string{consts.GrantTypeRefreshToken},
-					},
-					Session: &DefaultSession{},
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{consts.ScopeOpenID},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: []string{consts.GrantTypeRefreshToken},
 				},
+				Session: &DefaultSession{},
 			},
 		},
 	}
@@ -99,27 +93,23 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 		{
 			name: "ShouldFailGrantTypeIsRightButScopeIsMissing",
 			areq: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{"something"},
-				},
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{"something"},
 			},
 			err: "The handler is not responsible for this request.",
 		},
 		{
 			name: "ShouldPass",
 			areq: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{consts.ScopeOpenID},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: []string{consts.GrantTypeRefreshToken},
-					},
-					Session: &DefaultSession{
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{consts.ScopeOpenID},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: []string{consts.GrantTypeRefreshToken},
+				},
+				Session: &DefaultSession{
+					Subject: "foo",
+					Claims: &jwt.IDTokenClaims{
 						Subject: "foo",
-						Claims: &jwt.IDTokenClaims{
-							Subject: "foo",
-						},
 					},
 				},
 			},
@@ -141,20 +131,18 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 		{
 			name: "ShouldPassWithCustomLifespans",
 			areq: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{consts.ScopeOpenID},
-					Client: &oauth2.DefaultClientWithCustomTokenLifespans{
-						DefaultClient: &oauth2.DefaultClient{
-							GrantTypes: []string{consts.GrantTypeRefreshToken},
-						},
-						TokenLifespans: &internal.TestLifespans,
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{consts.ScopeOpenID},
+				Client: &oauth2.DefaultClientWithCustomTokenLifespans{
+					DefaultClient: &oauth2.DefaultClient{
+						GrantTypes: []string{consts.GrantTypeRefreshToken},
 					},
-					Session: &DefaultSession{
+					TokenLifespans: &internal.TestLifespans,
+				},
+				Session: &DefaultSession{
+					Subject: "foo",
+					Claims: &jwt.IDTokenClaims{
 						Subject: "foo",
-						Claims: &jwt.IDTokenClaims{
-							Subject: "foo",
-						},
 					},
 				},
 			},
@@ -176,18 +164,16 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 		{
 			name: "ShouldPassIgnoringTheTokenRequestNonce",
 			areq: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					Form:         url.Values{consts.FormParameterNonce: {"attacker-chosen-nonce"}},
-					GrantedScope: []string{consts.ScopeOpenID},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: []string{consts.GrantTypeRefreshToken},
-					},
-					Session: &DefaultSession{
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				Form:         url.Values{consts.FormParameterNonce: {"attacker-chosen-nonce"}},
+				GrantedScope: []string{consts.ScopeOpenID},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: []string{consts.GrantTypeRefreshToken},
+				},
+				Session: &DefaultSession{
+					Subject: "foo",
+					Claims: &jwt.IDTokenClaims{
 						Subject: "foo",
-						Claims: &jwt.IDTokenClaims{
-							Subject: "foo",
-						},
 					},
 				},
 			},
@@ -203,20 +189,18 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 		{
 			name: "ShouldPassOmittingTheClaimsOfTheAuthorizationResponse",
 			areq: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{consts.ScopeOpenID},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: []string{consts.GrantTypeRefreshToken},
-					},
-					Session: &DefaultSession{
-						Subject: "foo",
-						Claims: &jwt.IDTokenClaims{
-							Subject:   "foo",
-							Nonce:     "original-authentication-nonce",
-							CodeHash:  "original-code-hash",
-							StateHash: "original-state-hash",
-						},
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{consts.ScopeOpenID},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: []string{consts.GrantTypeRefreshToken},
+				},
+				Session: &DefaultSession{
+					Subject: "foo",
+					Claims: &jwt.IDTokenClaims{
+						Subject:   "foo",
+						Nonce:     "original-authentication-nonce",
+						CodeHash:  "original-code-hash",
+						StateHash: "original-state-hash",
 					},
 				},
 			},
@@ -236,16 +220,14 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 		{
 			name: "ShouldFailMissingSubjectClaim",
 			areq: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{consts.ScopeOpenID},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: []string{consts.GrantTypeRefreshToken},
-					},
-					Session: &DefaultSession{
-						Subject: "foo",
-						Claims:  &jwt.IDTokenClaims{},
-					},
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{consts.ScopeOpenID},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: []string{consts.GrantTypeRefreshToken},
+				},
+				Session: &DefaultSession{
+					Subject: "foo",
+					Claims:  &jwt.IDTokenClaims{},
 				},
 			},
 			err: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. Failed to generate ID Token because subject is an empty string.",
@@ -253,12 +235,10 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 		{
 			name: "ShouldFailMissingSession",
 			areq: &oauth2.AccessRequest{
-				GrantTypes: []string{consts.GrantTypeRefreshToken},
-				Request: oauth2.Request{
-					GrantedScope: []string{consts.ScopeOpenID},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: []string{consts.GrantTypeRefreshToken},
-					},
+				GrantTypes:   []string{consts.GrantTypeRefreshToken},
+				GrantedScope: []string{consts.ScopeOpenID},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: []string{consts.GrantTypeRefreshToken},
 				},
 			},
 			err: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. Failed to generate ID Token because the session is not of type 'openid.Session' which is required.",

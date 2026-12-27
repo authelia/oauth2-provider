@@ -765,7 +765,7 @@ func newGrantPropagation(t *testing.T, store, handled rfc8693ExchangeStore, sess
 
 	original := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session},
+		ID:         uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session,
 	}
 
 	f.subjectID = original.ID

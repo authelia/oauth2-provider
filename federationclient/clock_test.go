@@ -7,6 +7,7 @@ package federationclient_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -312,13 +313,7 @@ func (p *testClockProvider) saw(value any) (saw bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	for _, seen := range p.seen {
-		if seen == value {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(p.seen, value)
 }
 
 func (p *testClockProvider) forget() {

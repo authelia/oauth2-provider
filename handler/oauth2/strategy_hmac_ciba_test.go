@@ -88,7 +88,7 @@ func TestCIBAAuthRequestIDRejectsOtherTokens(t *testing.T) {
 	_, err = strategy.CIBAAuthRequestIDSignature(t.Context(), dc)
 	assert.Error(t, err)
 
-	assert.Error(t, strategy.ValidateCIBAAuthRequestID(t.Context(), &oauth2.BackChannelAuthenticationRequest{Request: oauth2.Request{Session: &oauth2.DefaultSession{}}}, dc))
+	assert.Error(t, strategy.ValidateCIBAAuthRequestID(t.Context(), &oauth2.BackChannelAuthenticationRequest{Session: &oauth2.DefaultSession{}}, dc))
 }
 
 func TestValidateCIBAAuthRequestIDExpired(t *testing.T) {

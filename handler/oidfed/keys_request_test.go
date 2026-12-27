@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"testing"
 	"time"
@@ -220,9 +221,7 @@ func (s *testRotatedKey) object(t *testing.T, header map[string]any) (compact st
 
 	members := map[string]any{"typ": "oauth-authz-req+jwt"}
 
-	for name, value := range header {
-		members[name] = value
-	}
+	maps.Copy(members, header)
 
 	return s.sign(t, members, map[string]any{
 		"iss":           testRP,

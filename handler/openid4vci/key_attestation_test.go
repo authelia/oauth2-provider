@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"strings"
 	"testing"
@@ -633,9 +634,7 @@ func (h *testKeyAttestationHarness) proof(key *ecdsa.PrivateKey, attestation str
 		all["key_attestation"] = attestation
 	}
 
-	for name, value := range headers {
-		all[name] = value
-	}
+	maps.Copy(all, headers)
 
 	return mintTestProof(h.t, jose.ES256, key, publicTestJWK(key), all, map[string]any{"aud": h.config.Issuer, "iat": h.clock.now.Unix(), "nonce": h.nonce})
 }

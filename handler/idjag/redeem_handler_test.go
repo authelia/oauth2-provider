@@ -1239,17 +1239,15 @@ func (f *redeemFixture) sign(t *testing.T, claims map[string]any, typ string, al
 
 func newRedeemRequest(client oauth2.Client, assertion string, scope oauth2.Arguments) *oauth2.AccessRequest {
 	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer},
-		Request: oauth2.Request{
-			ID:             uuid.New().String(),
-			Client:         client,
-			RequestedScope: scope,
-			Form: url.Values{
-				consts.FormParameterGrantType: {consts.GrantTypeOAuthJWTBearer},
-				consts.FormParameterAssertion: {assertion},
-			},
-			Session: &redeemSession{DefaultSession: &oauth2.DefaultSession{}},
+		GrantTypes:     oauth2.Arguments{consts.GrantTypeOAuthJWTBearer},
+		ID:             uuid.New().String(),
+		Client:         client,
+		RequestedScope: scope,
+		Form: url.Values{
+			consts.FormParameterGrantType: {consts.GrantTypeOAuthJWTBearer},
+			consts.FormParameterAssertion: {assertion},
 		},
+		Session: &redeemSession{DefaultSession: &oauth2.DefaultSession{}},
 	}
 }
 

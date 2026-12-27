@@ -243,10 +243,10 @@ func (m *ClientRegistrationMetadata) MarshalJSON() (data []byte, err error) {
 // tags so a newly added field cannot be silently duplicated into Extra.
 func clientRegistrationMetadataFieldNames() []string {
 	clientRegistrationMetadataNamesOnce.Do(func() {
-		t := reflect.TypeOf(ClientRegistrationMetadata{})
+		t := reflect.TypeFor[ClientRegistrationMetadata]()
 
-		for i := range t.NumField() {
-			name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		for field := range t.Fields() {
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 
 			if name == "" || name == "-" {
 				continue

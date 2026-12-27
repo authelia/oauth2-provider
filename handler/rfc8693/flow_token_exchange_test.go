@@ -489,11 +489,9 @@ func baseRequest(t *testing.T, client oauth2.Client, form url.Values) *oauth2.Ac
 
 	return &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			Client:  client,
-			Form:    opaqueExchangeForm(form),
-			Session: &DefaultSession{},
-		},
+		Client:     client,
+		Form:       opaqueExchangeForm(form),
+		Session:    &DefaultSession{},
 	}
 }
 

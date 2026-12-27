@@ -193,12 +193,10 @@ type testJWSPKI struct {
 
 func (p *testJWSPKI) policy(anchors TrustAnchorProvider, resolver func(ctx context.Context, header map[string]any, payload []byte) (any, error)) *JWSPolicy {
 	return &JWSPolicy{
-		Policy: Policy{
-			Anchors: anchors,
-			Purpose: PurposeWalletAttestation,
-			Subject: "https://wallet.example",
-			Clock:   testClock{now: p.now},
-		},
+		Anchors:             anchors,
+		Purpose:             PurposeWalletAttestation,
+		Subject:             "https://wallet.example",
+		Clock:               testClock{now: p.now},
 		Type:                testJWSType,
 		SignatureAlgorithms: []jose.SignatureAlgorithm{jose.ES256},
 		Resolver:            resolver,

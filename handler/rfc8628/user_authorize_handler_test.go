@@ -424,17 +424,15 @@ func TestUserAuthorizeHandler_PopulateRFC8628UserAuthorizeEndpointResponse_Handl
 
 	NewDeviceAuthorizeRequest := func(grantTypes []string) *oauth2.DeviceAuthorizeRequest {
 		req := &oauth2.DeviceAuthorizeRequest{
-			Request: oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					GrantTypes: grantTypes,
-				},
-				RequestedScope:    oauth2.Arguments{},
-				RequestedAudience: oauth2.Arguments{},
-				GrantedAudience:   oauth2.Arguments{},
-				GrantedScope:      oauth2.Arguments{},
-				Form:              url.Values{},
-				RequestedAt:       time.Now().UTC(),
+			Client: &oauth2.DefaultClient{
+				GrantTypes: grantTypes,
 			},
+			RequestedScope:    oauth2.Arguments{},
+			RequestedAudience: oauth2.Arguments{},
+			GrantedAudience:   oauth2.Arguments{},
+			GrantedScope:      oauth2.Arguments{},
+			Form:              url.Values{},
+			RequestedAt:       time.Now().UTC(),
 		}
 
 		return req

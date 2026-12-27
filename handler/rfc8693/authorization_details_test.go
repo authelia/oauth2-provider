@@ -93,11 +93,9 @@ func createDetailedAccessToken(ctx context.Context, t *testing.T, coreStrategy h
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  permittingOwner(client),
-			Session: session,
-		},
+		ID:         uuid.New().String(),
+		Client:     permittingOwner(client),
+		Session:    session,
 	}
 
 	grantFixtureAudience(request)

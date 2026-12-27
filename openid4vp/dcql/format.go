@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Format validates the meta object of a Credential Query and matches it against a credential. OpenID4VP 1.0 Section
@@ -56,10 +57,8 @@ func (f *sdJWTVC) MatchMeta(ctx context.Context, meta map[string]any, credential
 	}
 
 	for _, value := range values {
-		for _, t := range credential.Types {
-			if t == value {
-				return nil
-			}
+		if slices.Contains(credential.Types, value) {
+			return nil
 		}
 	}
 
@@ -106,10 +105,8 @@ func vctValues(meta map[string]any) (values []string, err error) {
 		return nil, errors.New("vct_values must be a non-empty array")
 	}
 
-	for _, value := range values {
-		if value == "" {
-			return nil, errors.New("vct_values must not contain an empty string")
-		}
+	if slices.Contains(values, "") {
+		return nil, errors.New("vct_values must not contain an empty string")
 	}
 
 	return values, nil

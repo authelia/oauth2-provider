@@ -7,6 +7,7 @@ package federation
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -855,13 +856,7 @@ func encodeJSON(t *testing.T, value any) (encoded string) {
 }
 
 func contains(values []string, value string) (contains bool) {
-	for _, v := range values {
-		if v == value {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(values, value)
 }
 
 func scribble(value any) {

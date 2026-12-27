@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -370,15 +371,13 @@ func TestTxnTokenIssuedScopeIsTheGrantedRequestedScopes(t *testing.T) {
 				session.SetSubjectToken(map[string]any{consts.ClaimSubject: "alice"})
 
 				request := &oauth2.AccessRequest{
-					GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-					Request: oauth2.Request{
-						Client:            f.client,
-						Session:           session,
-						RequestedScope:    oauth2.Arguments{"trade.stocks"},
-						GrantedScope:      oauth2.Arguments{"trade.bonds"},
-						RequestedAudience: oauth2.Arguments{f.audience},
-						Form:              url.Values{consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693TxnToken}},
-					},
+					GrantTypes:        oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+					Client:            f.client,
+					Session:           session,
+					RequestedScope:    oauth2.Arguments{"trade.stocks"},
+					GrantedScope:      oauth2.Arguments{"trade.bonds"},
+					RequestedAudience: oauth2.Arguments{f.audience},
+					Form:              url.Values{consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693TxnToken}},
 				}
 
 				assert.ErrorIs(t, f.txn.PopulateTokenEndpointResponse(t.Context(), request, oauth2.NewAccessResponse()), oauth2.ErrInvalidScope)
@@ -600,11 +599,11 @@ func TestTxnTokenPopulateIgnoresOtherRequests(t *testing.T) {
 
 	response := oauth2.NewAccessResponse()
 
-	unknown := &oauth2.AccessRequest{GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials}, Request: oauth2.Request{Form: url.Values{}, Session: newSpecSession("")}}
+	unknown := &oauth2.AccessRequest{GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials}, Form: url.Values{}, Session: newSpecSession("")}
 
 	assert.ErrorIs(t, f.txn.PopulateTokenEndpointResponse(t.Context(), unknown, response), oauth2.ErrUnknownRequest)
 
-	other := &oauth2.AccessRequest{GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange}, Request: oauth2.Request{Form: url.Values{consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693AccessToken}}, Session: newSpecSession("")}}
+	other := &oauth2.AccessRequest{GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange}, Form: url.Values{consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693AccessToken}}, Session: newSpecSession("")}
 
 	require.NoError(t, f.txn.PopulateTokenEndpointResponse(t.Context(), other, response))
 	assert.Empty(t, response.GetAccessToken())
@@ -1011,7 +1010,7 @@ func (f *txnIssueFixture) mint(t *testing.T, m txnMint) string {
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-		Request:    oauth2.Request{ID: uuid.New().String(), Client: f.client, Session: session, GrantedScope: m.scopes},
+		ID:         uuid.New().String(), Client: f.client, Session: session, GrantedScope: m.scopes,
 	}
 
 	grantFixtureAudience(request)
@@ -1036,9 +1035,7 @@ func (f *txnIssueFixture) idToken(t *testing.T, extra map[string]any) string {
 		consts.ClaimExpirationTime: now.Add(time.Hour).Unix(),
 	}
 
-	for name, value := range extra {
-		claims[name] = value
-	}
+	maps.Copy(claims, extra)
 
 	token, _, err := f.strategy.Encode(t.Context(), claims)
 	require.NoError(t, err)
@@ -1060,9 +1057,7 @@ func (f *txnIssueFixture) customJWT(t *testing.T, extra map[string]any) string {
 		consts.ClaimExpirationTime: now.Add(30 * time.Minute).Unix(),
 	}
 
-	for name, value := range extra {
-		claims[name] = value
-	}
+	maps.Copy(claims, extra)
 
 	return signToken(t, jose.RS256, key, "", claims, nil)
 }
@@ -1097,9 +1092,7 @@ func (f *txnIssueFixture) run(t *testing.T, e txnExchange) (*oauth2.AccessReques
 		form.Set(consts.FormParameterActorTokenType, actorTokenType)
 	}
 
-	for name, values := range e.form {
-		form[name] = values
-	}
+	maps.Copy(form, e.form)
 
 	session := e.session
 	if session == nil {
@@ -1107,16 +1100,14 @@ func (f *txnIssueFixture) run(t *testing.T, e txnExchange) (*oauth2.AccessReques
 	}
 
 	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:                uuid.New().String(),
-			Client:            f.client,
-			Form:              form,
-			RequestedScope:    e.scopes,
-			GrantedScope:      e.granted,
-			RequestedAudience: []string{f.audience},
-			Session:           session,
-		},
+		GrantTypes:        oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		ID:                uuid.New().String(),
+		Client:            f.client,
+		Form:              form,
+		RequestedScope:    e.scopes,
+		GrantedScope:      e.granted,
+		RequestedAudience: []string{f.audience},
+		Session:           session,
 	}
 
 	ctx := t.Context()

@@ -187,7 +187,7 @@ func TestEntityMetadataIssuer(t *testing.T) {
 			f, _, op := newTestProviderFederation(t)
 
 			metadata := func(context.Context) (*oauth2.OpenIDConnectProviderMetadata, error) {
-				return &oauth2.OpenIDConnectProviderMetadata{OAuth2AuthorizationServerMetadata: oauth2.OAuth2AuthorizationServerMetadata{Issuer: tc.issuer}}, nil
+				return &oauth2.OpenIDConnectProviderMetadata{Issuer: tc.issuer}, nil
 			}
 
 			e, err := entity.New(newTestProviderEntityConfig(f, op, oidfed.EntityMetadata(metadata, nil)))
@@ -224,7 +224,7 @@ func TestEntityMetadataFailure(t *testing.T) {
 		{"ShouldReportNil", func(context.Context) (*oauth2.OpenIDConnectProviderMetadata, error) { return nil, nil }, "nil"},
 		{"ShouldReportANilFunction", nil, "nil"},
 		{"ShouldReportMetadataWhichIsRefused", func(context.Context) (*oauth2.OpenIDConnectProviderMetadata, error) {
-			return &oauth2.OpenIDConnectProviderMetadata{OAuth2AuthorizationServerMetadata: oauth2.OAuth2AuthorizationServerMetadata{Issuer: testProviderID, JWKSURI: "http://op.example/jwks.json"}}, nil
+			return &oauth2.OpenIDConnectProviderMetadata{Issuer: testProviderID, JWKSURI: "http://op.example/jwks.json"}, nil
 		}, "'jwks_uri'"},
 	}
 
@@ -268,7 +268,7 @@ func TestEntityMetadataFailure(t *testing.T) {
 				return nil, cause
 			}
 
-			return &oauth2.OpenIDConnectProviderMetadata{OAuth2AuthorizationServerMetadata: oauth2.OAuth2AuthorizationServerMetadata{Issuer: testProviderID}}, nil
+			return &oauth2.OpenIDConnectProviderMetadata{Issuer: testProviderID}, nil
 		}
 
 		config := newTestProviderEntityConfig(f, op, oidfed.EntityMetadata(provider, nil))
@@ -310,7 +310,7 @@ func TestEntityMetadataFailure(t *testing.T) {
 
 func TestEntityMetadataInformational(t *testing.T) {
 	provider := func(context.Context) (*oauth2.OpenIDConnectProviderMetadata, error) {
-		return &oauth2.OpenIDConnectProviderMetadata{OAuth2AuthorizationServerMetadata: oauth2.OAuth2AuthorizationServerMetadata{Issuer: testProviderID}}, nil
+		return &oauth2.OpenIDConnectProviderMetadata{Issuer: testProviderID}, nil
 	}
 
 	t.Run("ShouldNotShareMemory", func(t *testing.T) {

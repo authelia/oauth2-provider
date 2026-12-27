@@ -88,8 +88,8 @@ func TestStrategyFetchesTheJWKSURIOfADocumentClientOnlyWithItsOwnFetcher(t *test
 	assertion, _, err := EncodeCompactSigned(t.Context(), MapClaims{"iss": "client"}, nil, &jose.JSONWebKey{Key: key, KeyID: "sig", Algorithm: "RS256", Use: JSONWebTokenUseSignature})
 	require.NoError(t, err)
 
-	idToken := &stubIDTokenClient{stubBase: stubBase{id: "client", jwksURI: location}, sigAlg: "RS256", encAlg: "RSA-OAEP-256", encEnc: "A128GCM"}
-	jar := &stubJARClient{stubBase: stubBase{id: "client", jwksURI: location}, sigAlg: "RS256"}
+	idToken := &stubIDTokenClient{id: "client", jwksURI: location, sigAlg: "RS256", encAlg: "RSA-OAEP-256", encEnc: "A128GCM"}
+	jar := &stubJARClient{id: "client", jwksURI: location, sigAlg: "RS256"}
 
 	encode := func(strategy *DefaultStrategy, client any) error {
 		token, _, err := strategy.Encode(t.Context(), MapClaims{"sub": "peter"}, WithIDTokenClient(client))

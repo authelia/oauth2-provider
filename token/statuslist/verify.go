@@ -77,16 +77,14 @@ func (v *Verifier) Verify(ctx context.Context, compact, uri string) (token *Toke
 	}
 
 	verified, err := x5c.VerifyCompactJWS(ctx, compact, &x5c.JWSPolicy{
-		Policy: x5c.Policy{
-			Anchors:             v.Anchors,
-			Purpose:             x5c.PurposeStatusList,
-			Subject:             uri,
-			KeyUsages:           v.Policy.KeyUsages,
-			Clock:               v.Clock,
-			AllowAnchorInChain:  v.Policy.AllowAnchorInChain,
-			AllowSelfSignedLeaf: v.Policy.AllowSelfSignedLeaf,
-			Revocation:          v.Revocation,
-		},
+		Anchors:             v.Anchors,
+		Purpose:             x5c.PurposeStatusList,
+		Subject:             uri,
+		KeyUsages:           v.Policy.KeyUsages,
+		Clock:               v.Clock,
+		AllowAnchorInChain:  v.Policy.AllowAnchorInChain,
+		AllowSelfSignedLeaf: v.Policy.AllowSelfSignedLeaf,
+		Revocation:          v.Revocation,
 		Type:                TokenType,
 		SignatureAlgorithms: algs,
 	})

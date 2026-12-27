@@ -205,16 +205,14 @@ func issueRoleJWT(t *testing.T, config *oauth2.Config, sessionIssuer string) (*o
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  store.Clients["my-client"],
-			Session: session,
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-			},
+		ID:         uuid.New().String(),
+		Client:     store.Clients["my-client"],
+		Session:    session,
+		Form: url.Values{
+			consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
+			consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+			consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+			consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
 		},
 	}
 

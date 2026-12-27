@@ -208,31 +208,9 @@ func TestClientCredentialsGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"ShouldSuccessfullyNotGrantAnyAudience",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					Session: &oauth2.DefaultSession{},
-					Client: &TestRequestedAudienceClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ID:         "test",
-							GrantTypes: []string{consts.GrantTypeClientCredentials},
-							Audience:   []string{"https://example.com"},
-							Scopes:     []string{"openid"},
-						},
-					},
-				},
-			},
-			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request:    oauth2.Request{},
-			},
-			"",
-		},
-		{
-			"ShouldSuccessfullyRequestNoAudienceUnsupportedClient",
-			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					Session: &oauth2.DefaultSession{},
-					Client: &oauth2.DefaultClient{
+				Session:    &oauth2.DefaultSession{},
+				Client: &TestRequestedAudienceClient{
+					DefaultClient: &oauth2.DefaultClient{
 						ID:         "test",
 						GrantTypes: []string{consts.GrantTypeClientCredentials},
 						Audience:   []string{"https://example.com"},
@@ -247,28 +225,42 @@ func TestClientCredentialsGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"",
 		},
 		{
-			"ShouldSuccessfullyGrantAllAudience",
+			"ShouldSuccessfullyRequestNoAudienceUnsupportedClient",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					Session: &oauth2.DefaultSession{},
-					Client: &TestRequestedAudienceClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ID:         "test",
-							GrantTypes: []string{consts.GrantTypeClientCredentials},
-							Audience:   []string{"https://example.com"},
-							Scopes:     []string{"openid"},
-						},
-						audience: true,
-					},
+				Session:    &oauth2.DefaultSession{},
+				Client: &oauth2.DefaultClient{
+					ID:         "test",
+					GrantTypes: []string{consts.GrantTypeClientCredentials},
+					Audience:   []string{"https://example.com"},
+					Scopes:     []string{"openid"},
 				},
 			},
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					RequestedAudience: []string{"https://example.com"},
-					GrantedAudience:   []string{"https://example.com"},
+				Request:    oauth2.Request{},
+			},
+			"",
+		},
+		{
+			"ShouldSuccessfullyGrantAllAudience",
+			&oauth2.AccessRequest{
+				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
+				Session:    &oauth2.DefaultSession{},
+				Client: &TestRequestedAudienceClient{
+					DefaultClient: &oauth2.DefaultClient{
+						ID:         "test",
+						GrantTypes: []string{consts.GrantTypeClientCredentials},
+						Audience:   []string{"https://example.com"},
+						Scopes:     []string{"openid"},
+					},
+					audience: true,
 				},
+			},
+			&oauth2.AccessRequest{
+				GrantTypes:        oauth2.Arguments{consts.GrantTypeClientCredentials},
+				RequestedAudience: []string{"https://example.com"},
+				GrantedAudience:   []string{"https://example.com"},
 			},
 			"",
 		},
@@ -276,26 +268,22 @@ func TestClientCredentialsGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"ShouldSuccessfullyGrantAllResources",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					Session: &oauth2.DefaultSession{},
-					Client: &TestRequestedAudienceClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ID:         "test",
-							GrantTypes: []string{consts.GrantTypeClientCredentials},
-							Audience:   []string{"https://example.com"},
-							Resource:   []string{"https://api.example.com"},
-							Scopes:     []string{"openid"},
-						},
-						resource: true,
+				Session:    &oauth2.DefaultSession{},
+				Client: &TestRequestedAudienceClient{
+					DefaultClient: &oauth2.DefaultClient{
+						ID:         "test",
+						GrantTypes: []string{consts.GrantTypeClientCredentials},
+						Audience:   []string{"https://example.com"},
+						Resource:   []string{"https://api.example.com"},
+						Scopes:     []string{"openid"},
 					},
+					resource: true,
 				},
 			},
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					RequestedResource: []string{"https://api.example.com"},
-					GrantedResource:   []string{"https://api.example.com"},
-				},
+				GrantTypes:        oauth2.Arguments{consts.GrantTypeClientCredentials},
+				RequestedResource: []string{"https://api.example.com"},
+				GrantedResource:   []string{"https://api.example.com"},
 			},
 			"",
 		},
@@ -303,58 +291,50 @@ func TestClientCredentialsGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"ShouldSuccessfullyGrantAllAudiencesAndResources",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					Session: &oauth2.DefaultSession{},
-					Client: &TestRequestedAudienceClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ID:         "test",
-							GrantTypes: []string{consts.GrantTypeClientCredentials},
-							Audience:   []string{"https://example.com"},
-							Resource:   []string{"https://api.example.com"},
-							Scopes:     []string{"openid"},
-						},
-						audience: true,
-						resource: true,
+				Session:    &oauth2.DefaultSession{},
+				Client: &TestRequestedAudienceClient{
+					DefaultClient: &oauth2.DefaultClient{
+						ID:         "test",
+						GrantTypes: []string{consts.GrantTypeClientCredentials},
+						Audience:   []string{"https://example.com"},
+						Resource:   []string{"https://api.example.com"},
+						Scopes:     []string{"openid"},
 					},
+					audience: true,
+					resource: true,
 				},
 			},
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					RequestedAudience: []string{"https://example.com"},
-					RequestedResource: []string{"https://api.example.com"},
-					GrantedAudience:   []string{"https://example.com"},
-					GrantedResource:   []string{"https://api.example.com"},
-				},
+				GrantTypes:        oauth2.Arguments{consts.GrantTypeClientCredentials},
+				RequestedAudience: []string{"https://example.com"},
+				RequestedResource: []string{"https://api.example.com"},
+				GrantedAudience:   []string{"https://example.com"},
+				GrantedResource:   []string{"https://api.example.com"},
 			},
 			"",
 		},
 		{
 			"ShouldNotImplicitlyRequestResourcesWhenAudienceRequested",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					Form:              url.Values{consts.FormParameterAudience: {"https://example.com"}},
-					RequestedAudience: []string{"https://example.com"},
-					Session:           &oauth2.DefaultSession{},
-					Client: &TestRequestedAudienceClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ID:         "test",
-							GrantTypes: []string{consts.GrantTypeClientCredentials},
-							Audience:   []string{"https://example.com"},
-							Resource:   []string{"https://api.example.com"},
-							Scopes:     []string{"openid"},
-						},
-						resource: true,
+				GrantTypes:        oauth2.Arguments{consts.GrantTypeClientCredentials},
+				Form:              url.Values{consts.FormParameterAudience: {"https://example.com"}},
+				RequestedAudience: []string{"https://example.com"},
+				Session:           &oauth2.DefaultSession{},
+				Client: &TestRequestedAudienceClient{
+					DefaultClient: &oauth2.DefaultClient{
+						ID:         "test",
+						GrantTypes: []string{consts.GrantTypeClientCredentials},
+						Audience:   []string{"https://example.com"},
+						Resource:   []string{"https://api.example.com"},
+						Scopes:     []string{"openid"},
 					},
+					resource: true,
 				},
 			},
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					RequestedAudience: []string{"https://example.com"},
-					GrantedAudience:   []string{"https://example.com"},
-				},
+				GrantTypes:        oauth2.Arguments{consts.GrantTypeClientCredentials},
+				RequestedAudience: []string{"https://example.com"},
+				GrantedAudience:   []string{"https://example.com"},
 			},
 			"",
 		},
@@ -362,25 +342,21 @@ func TestClientCredentialsGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"ShouldSuccessfullyGrantAllScopes",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					Session: &oauth2.DefaultSession{},
-					Client: &TestRequestedAudienceClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ID:         "test",
-							GrantTypes: []string{consts.GrantTypeClientCredentials},
-							Audience:   []string{"https://example.com"},
-							Scopes:     []string{"openid"},
-						},
-						scopes: true,
+				Session:    &oauth2.DefaultSession{},
+				Client: &TestRequestedAudienceClient{
+					DefaultClient: &oauth2.DefaultClient{
+						ID:         "test",
+						GrantTypes: []string{consts.GrantTypeClientCredentials},
+						Audience:   []string{"https://example.com"},
+						Scopes:     []string{"openid"},
 					},
+					scopes: true,
 				},
 			},
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					RequestedScope: []string{"openid"},
-					GrantedScope:   []string{"openid"},
-				},
+				GrantTypes:     oauth2.Arguments{consts.GrantTypeClientCredentials},
+				RequestedScope: []string{"openid"},
+				GrantedScope:   []string{"openid"},
 			},
 			"",
 		},
@@ -388,28 +364,24 @@ func TestClientCredentialsGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"ShouldSuccessfullyGrantAllScopesAndAudiences",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					Session: &oauth2.DefaultSession{},
-					Client: &TestRequestedAudienceClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ID:         "test",
-							GrantTypes: []string{consts.GrantTypeClientCredentials},
-							Audience:   []string{"https://example.com"},
-							Scopes:     []string{"openid"},
-						},
-						scopes:   true,
-						audience: true,
+				Session:    &oauth2.DefaultSession{},
+				Client: &TestRequestedAudienceClient{
+					DefaultClient: &oauth2.DefaultClient{
+						ID:         "test",
+						GrantTypes: []string{consts.GrantTypeClientCredentials},
+						Audience:   []string{"https://example.com"},
+						Scopes:     []string{"openid"},
 					},
+					scopes:   true,
+					audience: true,
 				},
 			},
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					RequestedScope:    []string{"openid"},
-					RequestedAudience: []string{"https://example.com"},
-					GrantedScope:      []string{"openid"},
-					GrantedAudience:   []string{"https://example.com"},
-				},
+				GrantTypes:        oauth2.Arguments{consts.GrantTypeClientCredentials},
+				RequestedScope:    []string{"openid"},
+				RequestedAudience: []string{"https://example.com"},
+				GrantedScope:      []string{"openid"},
+				GrantedAudience:   []string{"https://example.com"},
 			},
 			"",
 		},

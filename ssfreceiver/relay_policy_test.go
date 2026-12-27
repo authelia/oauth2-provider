@@ -28,7 +28,7 @@ func TestSanitizeRelayEvent(t *testing.T) {
 	}{
 		{
 			name:     "ShouldKeepEventTimestamp",
-			have:     &jwt.CAEPSessionRevoked{SecurityEventCommon: jwt.SecurityEventCommon{EventTimestamp: 1615304991}},
+			have:     &jwt.CAEPSessionRevoked{EventTimestamp: 1615304991},
 			expected: `{"event_timestamp":1615304991}`,
 		},
 		{
@@ -38,7 +38,7 @@ func TestSanitizeRelayEvent(t *testing.T) {
 		},
 		{
 			name:     "ShouldKeepInitiatingEntity",
-			have:     &jwt.CAEPSessionRevoked{SecurityEventCommon: jwt.SecurityEventCommon{InitiatingEntity: jwt.SecurityEventInitiatingEntityAdmin}},
+			have:     &jwt.CAEPSessionRevoked{InitiatingEntity: jwt.SecurityEventInitiatingEntityAdmin},
 			expected: `{"initiating_entity":"admin"}`,
 		},
 		{

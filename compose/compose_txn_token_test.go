@@ -112,13 +112,11 @@ func TestComposeIssuesATransactionToken(t *testing.T) {
 			}}
 
 			subject := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-				Request: oauth2.Request{
-					ID:           uuid.New().String(),
-					Client:       clients[txnComposeClientID],
-					GrantedScope: oauth2.Arguments{"photos"},
-					Session:      &openid.DefaultSession{Claims: &jwt.IDTokenClaims{Subject: "alice"}, Headers: &jwt.Headers{}, Subject: "alice", ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)}},
-				},
+				GrantTypes:   oauth2.Arguments{consts.GrantTypeClientCredentials},
+				ID:           uuid.New().String(),
+				Client:       clients[txnComposeClientID],
+				GrantedScope: oauth2.Arguments{"photos"},
+				Session:      &openid.DefaultSession{Claims: &jwt.IDTokenClaims{Subject: "alice"}, Headers: &jwt.Headers{}, Subject: "alice", ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)}},
 			}
 
 			token, signature, err := core.GenerateAccessToken(t.Context(), subject)

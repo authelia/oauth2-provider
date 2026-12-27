@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -196,10 +197,8 @@ func checkCredentialIssuerMetadataChain(chain []*x509.Certificate) error {
 		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata leaf certificate is self-signed."))
 	}
 
-	for _, certificate := range chain[1:] {
-		if x5c.IsSelfSigned(certificate) {
-			return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata certificate chain has a self-signed certificate."))
-		}
+	if slices.ContainsFunc(chain[1:], x5c.IsSelfSigned) {
+		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata certificate chain has a self-signed certificate."))
 	}
 
 	return nil

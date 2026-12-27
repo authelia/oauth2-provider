@@ -49,12 +49,10 @@ func TestHandlerAuthorizeEndpointChallengeStoreOutermostDecides(t *testing.T) {
 
 			request := &oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			}
 
@@ -92,13 +90,11 @@ func TestHandlerTokenEndpointSessionStoreOutermostDecides(t *testing.T) {
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abc123"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abc123"},
 				},
 			}
 

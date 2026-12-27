@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -58,9 +59,7 @@ func testAuthorizeForCode(t *testing.T, provider oauth2.Provider, clientID, redi
 		consts.FormParameterState:        []string{"abcdefghijklmnop"},
 	}
 
-	for key, values := range extra {
-		form[key] = values
-	}
+	maps.Copy(form, extra)
 
 	requester, err := provider.NewAuthorizeRequest(t.Context(), httptest.NewRequest(http.MethodGet, "https://as.example.com/authorize?"+form.Encode(), nil))
 	require.NoError(t, err)

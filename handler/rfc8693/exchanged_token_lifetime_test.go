@@ -461,12 +461,10 @@ func newLifetimeExchangeRequest(store rfc8693ExchangeStore, subjectTokenType, su
 
 	return &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  permittingOwner(store.GetClients()["my-client"]),
-			Form:    form,
-			Session: NewDefaultSession(),
-		},
+		ID:         uuid.New().String(),
+		Client:     permittingOwner(store.GetClients()["my-client"]),
+		Form:       form,
+		Session:    NewDefaultSession(),
 	}
 }
 
@@ -502,11 +500,9 @@ func createSessionRefreshToken(ctx context.Context, coreStrategy hoauth2.CoreStr
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{"password"},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Session: session,
-			Client:  client,
-		},
+		ID:         uuid.New().String(),
+		Session:    session,
+		Client:     client,
 	}
 
 	return mustStoreRefreshToken(ctx, coreStrategy, store, request)

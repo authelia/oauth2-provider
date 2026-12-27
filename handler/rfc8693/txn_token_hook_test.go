@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"strings"
 	"testing"
@@ -219,9 +220,7 @@ func TestTxnTokenHookProtectedClaims(t *testing.T) {
 				f.txnDomain.TranscribeClaims = func(_ context.Context, _ oauth2.AccessRequester, input *TxnTokenClaimsInput) error {
 					draft = map[string]any{}
 
-					for claim, value := range input.Claims {
-						draft[claim] = value
-					}
+					maps.Copy(draft, input.Claims)
 
 					for _, claim := range txnHookProtectedClaims() {
 						input.Claims[claim] = "forged"

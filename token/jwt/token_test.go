@@ -497,261 +497,185 @@ func TestParser_Parse(t *testing.T) {
 		given
 	}{
 		{
-			given: given{
-				name:        "ShouldPassBasic",
-				tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
-			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   true,
-				errors:  0,
-			},
+			name:        "ShouldPassBasic",
+			tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
+			keyFunc:     defaultKeyFunc,
+			claims:      MapClaims{"foo": "bar"},
+			valid:       true,
+			errors:      0,
 		},
 		{
-			given: given{
-				name: "ShouldFailExpired",
-				generate: &generate{
-					claims: MapClaims{"foo": "bar", "exp": time.Now().Unix() - 100},
-				},
+			name: "ShouldFailExpired",
+			generate: &generate{
+				claims: MapClaims{"foo": "bar", "exp": time.Now().Unix() - 100},
 			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims{"foo": "bar", "exp": time.Now().Unix() - 100},
-				valid:   false,
-				errors:  ValidationErrorExpired,
-			},
+			keyFunc: defaultKeyFunc,
+			claims:  MapClaims{"foo": "bar", "exp": time.Now().Unix() - 100},
+			valid:   false,
+			errors:  ValidationErrorExpired,
 		},
 		{
-			given: given{
-				name: "ShouldFailNotYetValid",
-				generate: &generate{
-					claims: MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100},
-				},
+			name: "ShouldFailNotYetValid",
+			generate: &generate{
+				claims: MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100},
 			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100},
-				valid:   false,
-				errors:  ValidationErrorNotValidYet,
-			},
+			keyFunc: defaultKeyFunc,
+			claims:  MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100},
+			valid:   false,
+			errors:  ValidationErrorNotValidYet,
 		},
 		{
-			given: given{
-				name: "ShouldFailExpiredAndNotYetValid",
-				generate: &generate{
-					claims: MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100, "exp": time.Now().Unix() - 100},
-				},
+			name: "ShouldFailExpiredAndNotYetValid",
+			generate: &generate{
+				claims: MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100, "exp": time.Now().Unix() - 100},
 			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100, "exp": time.Now().Unix() - 100},
-				valid:   false,
-				errors:  ValidationErrorNotValidYet | ValidationErrorExpired,
-			},
+			keyFunc: defaultKeyFunc,
+			claims:  MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100, "exp": time.Now().Unix() - 100},
+			valid:   false,
+			errors:  ValidationErrorNotValidYet | ValidationErrorExpired,
 		},
 		{
-			given: given{
-				name:        "ShouldFailInvalidSignature",
-				tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.EhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
-			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorSignatureInvalid,
-			},
+			name:        "ShouldFailInvalidSignature",
+			tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.EhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
+			keyFunc:     defaultKeyFunc,
+			claims:      MapClaims{"foo": "bar"},
+			valid:       false,
+			errors:      ValidationErrorSignatureInvalid,
 		},
 		{
-			given: given{
-				name:        "ShouldFailNilKeyFunc",
-				tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
-			},
-			expected: expected{
-				keyFunc: nilKeyFunc,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorUnverifiable,
-			},
+			name:        "ShouldFailNilKeyFunc",
+			tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
+			keyFunc:     nilKeyFunc,
+			claims:      MapClaims{"foo": "bar"},
+			valid:       false,
+			errors:      ValidationErrorUnverifiable,
 		},
 		{
-			given: given{
-				name:        "ShouldFailEmptyKey",
-				tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
-			},
-			expected: expected{
-				keyFunc: emptyKeyFunc,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorSignatureInvalid,
-			},
+			name:        "ShouldFailEmptyKey",
+			tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
+			keyFunc:     emptyKeyFunc,
+			claims:      MapClaims{"foo": "bar"},
+			valid:       false,
+			errors:      ValidationErrorSignatureInvalid,
 		},
 		{
-			given: given{
-				name:        "ShouldFailErroringKeyFunc",
-				tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
-				generate: &generate{
-					claims: MapClaims{"foo": "bar"},
-				},
+			name:        "ShouldFailErroringKeyFunc",
+			tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
+			generate: &generate{
+				claims: MapClaims{"foo": "bar"},
 			},
-			expected: expected{
-				keyFunc: errorKeyFunc,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorUnverifiable,
-			},
+			keyFunc: errorKeyFunc,
+			claims:  MapClaims{"foo": "bar"},
+			valid:   false,
+			errors:  ValidationErrorUnverifiable,
 		},
 		{
-			given: given{
-				name: "ShouldPassValidSigningMethod",
-				generate: &generate{
-					claims: MapClaims{"foo": "bar"},
-				},
+			name: "ShouldPassValidSigningMethod",
+			generate: &generate{
+				claims: MapClaims{"foo": "bar"},
 			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   true,
-				errors:  0,
-			},
+			keyFunc: defaultKeyFunc,
+			claims:  MapClaims{"foo": "bar"},
+			valid:   true,
+			errors:  0,
 		},
 		{
-			given: given{
-				name:        "ShouldFailMalformedToken",
-				tokenString: "foo_invalid_token",
-			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims(nil),
-				valid:   false,
-				errors:  ValidationErrorMalformed,
-			},
+			name:        "ShouldFailMalformedToken",
+			tokenString: "foo_invalid_token",
+			keyFunc:     defaultKeyFunc,
+			claims:      MapClaims(nil),
+			valid:       false,
+			errors:      ValidationErrorMalformed,
 		},
 		{
-			given: given{
-				name:        "ShouldFailValidFormatInvalidContent",
-				tokenString: "foo.bar.baz",
-			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims(nil),
-				valid:   false,
-				errors:  ValidationErrorMalformed,
-			},
+			name:        "ShouldFailValidFormatInvalidContent",
+			tokenString: "foo.bar.baz",
+			keyFunc:     defaultKeyFunc,
+			claims:      MapClaims(nil),
+			valid:       false,
+			errors:      ValidationErrorMalformed,
 		},
 		{
-			given: given{
-				name:        "ShouldFailWrongKeyExpectedECDSAGotRSA",
-				tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
-			},
-			expected: expected{
-				keyFunc: publicECDSAKey,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorSignatureInvalid,
-			},
+			name:        "ShouldFailWrongKeyExpectedECDSAGotRSA",
+			tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
+			keyFunc:     publicECDSAKey,
+			claims:      MapClaims{"foo": "bar"},
+			valid:       false,
+			errors:      ValidationErrorSignatureInvalid,
 		},
 		{
-			given: given{
-				name:        "ShouldFailRSAWithNoKey",
-				tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
-			},
-			expected: expected{
-				keyFunc: emptyKeyFunc,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorSignatureInvalid,
-			},
+			name:        "ShouldFailRSAWithNoKey",
+			tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
+			keyFunc:     emptyKeyFunc,
+			claims:      MapClaims{"foo": "bar"},
+			valid:       false,
+			errors:      ValidationErrorSignatureInvalid,
 		},
 		{
-			given: given{
-				name:        "ShouldFailKeyDoesNotMatch",
-				tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
-			},
-			expected: expected{
-				keyFunc: randomKey,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorSignatureInvalid,
-			},
+			name:        "ShouldFailKeyDoesNotMatch",
+			tokenString: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJmb28iOiJiYXIifQ.FhkiHkoESI_cG3NPigFrxEk9Z60_oXrOT2vGm9Pn6RDgYNovYORQmmA0zs1AoAOf09ly2Nx2YAg6ABqAYga1AcMFkJljwxTT5fYphTuqpWdy4BELeSYJx5Ty2gmr8e7RonuUztrdD5WfPqLKMm1Ozp_T6zALpRmwTIW0QPnaBXaQD90FplAg46Iy1UlDKr-Eupy0i5SLch5Q-p2ZpaL_5fnTIUDlxC3pWhJTyx_71qDI-mAA_5lE_VdroOeflG56sSmDxopPEG3bFlSu1eowyBfxtu0_CuVd-M42RU75Zc4Gsj6uV77MBtbMrf4_7M_NUTSgoIF3fRqxrj0NzihIBg",
+			keyFunc:     randomKey,
+			claims:      MapClaims{"foo": "bar"},
+			valid:       false,
+			errors:      ValidationErrorSignatureInvalid,
 		},
 		{
-			given: given{
-				name: "ShouldFailUsedBeforeIssued",
-				generate: &generate{
-					claims: MapClaims{"foo": "bar", ClaimIssuedAt: time.Now().Unix() + 500},
-				},
+			name: "ShouldFailUsedBeforeIssued",
+			generate: &generate{
+				claims: MapClaims{"foo": "bar", ClaimIssuedAt: time.Now().Unix() + 500},
 			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims{"foo": "bar", ClaimIssuedAt: time.Now().Unix() + 500},
-				valid:   false,
-				errors:  ValidationErrorIssuedAt,
-			},
+			keyFunc: defaultKeyFunc,
+			claims:  MapClaims{"foo": "bar", ClaimIssuedAt: time.Now().Unix() + 500},
+			valid:   false,
+			errors:  ValidationErrorIssuedAt,
 		},
 		{
-			given: given{
-				name: "ShouldPassValidECDSASigningMethod",
-				generate: &generate{
-					claims:     MapClaims{"foo": "bar"},
-					signingKey: defaultES256PrivateKey,
-					method:     jose.ES256,
-				},
+			name: "ShouldPassValidECDSASigningMethod",
+			generate: &generate{
+				claims:     MapClaims{"foo": "bar"},
+				signingKey: defaultES256PrivateKey,
+				method:     jose.ES256,
 			},
-			expected: expected{
-				keyFunc: publicECDSAKey,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   true,
-				errors:  0,
-			},
+			keyFunc: publicECDSAKey,
+			claims:  MapClaims{"foo": "bar"},
+			valid:   true,
+			errors:  0,
 		},
 		{
-			given: given{
-				name: "ShouldPassValidNONESigningMethod",
-				generate: &generate{
-					claims:     MapClaims{"foo": "bar"},
-					signingKey: UnsafeAllowNoneSignatureType,
-					method:     SigningMethodNone,
-				},
+			name: "ShouldPassValidNONESigningMethod",
+			generate: &generate{
+				claims:     MapClaims{"foo": "bar"},
+				signingKey: UnsafeAllowNoneSignatureType,
+				method:     SigningMethodNone,
 			},
-			expected: expected{
-				keyFunc: noneKey,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   true,
-				errors:  0,
-			},
+			keyFunc: noneKey,
+			claims:  MapClaims{"foo": "bar"},
+			valid:   true,
+			errors:  0,
 		},
 		{
-			given: given{
-				name: "ShouldFailExpectedRS256GotNONE",
-				generate: &generate{
-					claims:     MapClaims{"foo": "bar"},
-					signingKey: UnsafeAllowNoneSignatureType,
-					method:     SigningMethodNone,
-				},
+			name: "ShouldFailExpectedRS256GotNONE",
+			generate: &generate{
+				claims:     MapClaims{"foo": "bar"},
+				signingKey: UnsafeAllowNoneSignatureType,
+				method:     SigningMethodNone,
 			},
-			expected: expected{
-				keyFunc: defaultKeyFunc,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorSignatureInvalid,
-			},
+			keyFunc: defaultKeyFunc,
+			claims:  MapClaims{"foo": "bar"},
+			valid:   false,
+			errors:  ValidationErrorSignatureInvalid,
 		},
 		{
-			given: given{
-				name: "ShouldFailExpectedECDSAGotNONE",
-				generate: &generate{
-					claims:     MapClaims{"foo": "bar"},
-					signingKey: UnsafeAllowNoneSignatureType,
-					method:     SigningMethodNone,
-				},
+			name: "ShouldFailExpectedECDSAGotNONE",
+			generate: &generate{
+				claims:     MapClaims{"foo": "bar"},
+				signingKey: UnsafeAllowNoneSignatureType,
+				method:     SigningMethodNone,
 			},
-			expected: expected{
-				keyFunc: publicECDSAKey,
-				claims:  MapClaims{"foo": "bar"},
-				valid:   false,
-				errors:  ValidationErrorSignatureInvalid,
-			},
+			keyFunc: publicECDSAKey,
+			claims:  MapClaims{"foo": "bar"},
+			valid:   false,
+			errors:  ValidationErrorSignatureInvalid,
 		},
 	}
 

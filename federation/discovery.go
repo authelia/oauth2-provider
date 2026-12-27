@@ -455,17 +455,17 @@ func (d *discovery) assemble(b *branch, anchor *TrustAnchor) (raw []string, used
 
 	raw[0], raw[len(path)+1] = path[0].statement.Compact(), superior.statement.Compact()
 
-	for i := len(path) - 1; i >= 0; i-- {
+	for i, p := range slices.Backward(path) {
 		var subordinate *obtained
 
-		if subordinate, ok, err = d.subordinate(superior, path[i], keys); !ok || err != nil {
+		if subordinate, ok, err = d.subordinate(superior, p, keys); !ok || err != nil {
 			return nil, nil, ok, err
 		}
 
 		raw[i+1] = subordinate.statement.Compact()
-		used = append(used, subordinate, path[i])
+		used = append(used, subordinate, p)
 
-		superior, keys = path[i], subordinate.statement.JWKS
+		superior, keys = p, subordinate.statement.JWKS
 	}
 
 	return raw, used, true, nil

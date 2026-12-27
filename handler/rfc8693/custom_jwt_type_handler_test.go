@@ -51,16 +51,14 @@ func TestCustomJWTTypeHandler_OmitsIDTokenKeyBindingConfirmation(t *testing.T) {
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  store.Clients["my-client"],
-			Session: session,
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-			},
+		ID:         uuid.New().String(),
+		Client:     store.Clients["my-client"],
+		Session:    session,
+		Form: url.Values{
+			consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
+			consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+			consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+			consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
 		},
 	}
 
@@ -170,17 +168,15 @@ func TestCustomJWTIssuedWithScopesCanBeExchangedForThem(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:             uuid.New().String(),
-					Client:         client,
-					Session:        newSpecSession(""),
-					RequestedScope: oauth2.Arguments{tc.scope},
-					Form: url.Values{
-						consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterSubjectToken:     {response.GetAccessToken()},
-						consts.FormParameterSubjectTokenType: {"urn:spec:jwt"},
-					},
+				GrantTypes:     oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+				ID:             uuid.New().String(),
+				Client:         client,
+				Session:        newSpecSession(""),
+				RequestedScope: oauth2.Arguments{tc.scope},
+				Form: url.Values{
+					consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
+					consts.FormParameterSubjectToken:     {response.GetAccessToken()},
+					consts.FormParameterSubjectTokenType: {"urn:spec:jwt"},
 				},
 			}
 
@@ -291,16 +287,14 @@ func TestCustomJWTTypeHandlerExpiry(t *testing.T) {
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:      uuid.New().String(),
-					Client:  store.Clients["my-client"],
-					Session: newValidatedSpecSession("alice"),
-					Form: url.Values{
-						consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-						consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-						consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-					},
+				ID:         uuid.New().String(),
+				Client:     store.Clients["my-client"],
+				Session:    newValidatedSpecSession("alice"),
+				Form: url.Values{
+					consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
+					consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+					consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+					consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
 				},
 			}
 
@@ -352,19 +346,17 @@ func TestCustomJWTTypeHandler_OnlyIssuesJWTType(t *testing.T) {
 
 func newCustomJWTScopeRequest(client oauth2.Client, session oauth2.Session, granted oauth2.Arguments) *oauth2.AccessRequest {
 	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:              uuid.New().String(),
-			Client:          client,
-			Session:         session,
-			GrantedScope:    granted,
-			GrantedAudience: oauth2.Arguments{client.GetID()},
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-			},
+		GrantTypes:      oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		ID:              uuid.New().String(),
+		Client:          client,
+		Session:         session,
+		GrantedScope:    granted,
+		GrantedAudience: oauth2.Arguments{client.GetID()},
+		Form: url.Values{
+			consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
+			consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+			consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+			consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
 		},
 	}
 }

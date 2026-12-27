@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -330,13 +331,7 @@ func (p *testClockProvider) saw(value any) (saw bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	for _, seen := range p.seen {
-		if seen == value {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(p.seen, value)
 }
 
 func (p *testClockProvider) forget() {

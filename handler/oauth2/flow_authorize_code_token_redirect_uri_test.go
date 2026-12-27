@@ -201,16 +201,14 @@ func TestAuthorizeCode_TokenRequestRedirectURIOptional(t *testing.T) {
 			}
 
 			authorize := &oauth2.AuthorizeRequest{
-				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				RedirectURI:   parseUrl(redirectA),
-				Request: oauth2.Request{
-					Client:         client,
-					Form:           form,
-					RequestedScope: tc.scopes,
-					GrantedScope:   tc.scopes,
-					Session:        &oauth2.DefaultSession{},
-					RequestedAt:    time.Now().UTC(),
-				},
+				ResponseTypes:  oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
+				RedirectURI:    parseUrl(redirectA),
+				Client:         client,
+				Form:           form,
+				RequestedScope: tc.scopes,
+				GrantedScope:   tc.scopes,
+				Session:        &oauth2.DefaultSession{},
+				RequestedAt:    time.Now().UTC(),
 			}
 
 			aresp := oauth2.NewAuthorizeResponse()
@@ -221,15 +219,13 @@ func TestAuthorizeCode_TokenRequestRedirectURIOptional(t *testing.T) {
 
 			access := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{code},
-						consts.FormParameterCodeVerifier:      []string{verifier},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Client:     client,
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{code},
+					consts.FormParameterCodeVerifier:      []string{verifier},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			}
 
 			if tc.redirect != nil {

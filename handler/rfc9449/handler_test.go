@@ -585,9 +585,9 @@ func TestHandlerRefreshBinding(t *testing.T) {
 func newTestHandler(enforce bool) (*Handler, *testHandlerConfig) {
 	store := storage.NewMemoryStore()
 	cfg := &testHandlerConfig{
-		testStrategyConfig: testStrategyConfig{algs: []string{"ES256"}, skew: time.Minute, lifespan: time.Minute, nonceExp: time.Minute},
-		enabled:            true,
-		enforce:            enforce,
+		algs: []string{"ES256"}, skew: time.Minute, lifespan: time.Minute, nonceExp: time.Minute,
+		enabled: true,
+		enforce: enforce,
 	}
 	strategy := NewDefaultStrategy(cfg, store)
 	cfg.strategy = strategy

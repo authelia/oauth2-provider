@@ -496,12 +496,10 @@ func newExchangeRequest(t *testing.T, client oauth2.Client, session *DefaultSess
 
 	return &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  client,
-			Form:    form,
-			Session: session,
-		},
+		ID:         uuid.New().String(),
+		Client:     client,
+		Form:       form,
+		Session:    session,
 	}
 }
 
@@ -562,17 +560,15 @@ func registerFixtureAudience(t *testing.T, client oauth2.Client) {
 
 func newUnaddressedRequest(client oauth2.Client, subject string, scopes []string, key oauth2.TokenType) *oauth2.AccessRequest {
 	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			ID:           uuid.New().String(),
-			Client:       client,
-			GrantedScope: scopes,
-			Session: &oauth2.DefaultSession{
-				Username: subject,
-				Subject:  subject,
-				ExpiresAt: map[oauth2.TokenType]time.Time{
-					key: time.Now().UTC().Add(10 * time.Minute),
-				},
+		GrantTypes:   oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+		ID:           uuid.New().String(),
+		Client:       client,
+		GrantedScope: scopes,
+		Session: &oauth2.DefaultSession{
+			Username: subject,
+			Subject:  subject,
+			ExpiresAt: map[oauth2.TokenType]time.Time{
+				key: time.Now().UTC().Add(10 * time.Minute),
 			},
 		},
 	}

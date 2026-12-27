@@ -100,9 +100,7 @@ func TestAutomaticRegistrationClientAssertionAudience(t *testing.T) {
 
 			form := env.plain()
 
-			for name, value := range env.assertion(t, map[string]any{"aud": issuer}) {
-				form[name] = value
-			}
+			maps.Copy(form, env.assertion(t, map[string]any{"aud": issuer}))
 
 			_, err := env.provider.NewPushedAuthorizeRequest(ctx, federationTestRequest(http.MethodPost, form))
 
@@ -415,9 +413,7 @@ func TestAutomaticRegistrationPushedAuthorizeRequestUsesOneRegistration(t *testi
 			if object {
 				form.Set("request", env.sign(t, nil, nil, nil, ""))
 			} else {
-				for name, value := range env.plain() {
-					form[name] = value
-				}
+				maps.Copy(form, env.plain())
 			}
 
 			requester, err := env.push(t, form)
@@ -443,9 +439,7 @@ func TestAutomaticRegistrationPushedAuthorizeRequestUsesOneRegistration(t *testi
 
 		form := env.plain()
 
-		for name, value := range env.assertion(t, nil) {
-			form[name] = value
-		}
+		maps.Copy(form, env.assertion(t, nil))
 
 		requester, err := env.push(t, form)
 		require.NoError(t, ErrorToDebugRFC6749Error(err))
@@ -1255,15 +1249,11 @@ func (e *federationTestEnv) assertionWith(t *testing.T, overrides, header map[st
 		"sub": federationTestEntity, "jti": "an-assertion", "client_id": nil, "response_type": nil, "scope": nil, "redirect_uri": nil, "state": nil,
 	}
 
-	for name, value := range overrides {
-		claims[name] = value
-	}
+	maps.Copy(claims, overrides)
 
 	members := map[string]any{"typ": "JWT"}
 
-	for name, value := range header {
-		members[name] = value
-	}
+	maps.Copy(members, header)
 
 	return url.Values{
 		"client_id":             {federationTestEntity},

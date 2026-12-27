@@ -57,7 +57,7 @@ func FuzzProcess(f *testing.F) {
 
 		var decoded []*Disclosure
 
-		for _, encoded := range strings.Split(disclosures, "~") {
+		for encoded := range strings.SplitSeq(disclosures, "~") {
 			if disclosure, err := DecodeDisclosure(encoded); err == nil {
 				decoded = append(decoded, disclosure)
 			}

@@ -186,18 +186,16 @@ func TestSpec_2_1_CustomJWT_AudienceReplacesSessionAudience(t *testing.T) {
 	cjt := &CustomJWTTypeHandler{Config: cfg, Strategy: jwtStrategy, Storage: store}
 
 	req := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:              uuid.New().String(),
-			Client:          store.Clients["my-client"],
-			Session:         session,
-			GrantedAudience: oauth2.Arguments{"https://exchange-target.example/"},
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-				consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-			},
+		GrantTypes:      oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		ID:              uuid.New().String(),
+		Client:          store.Clients["my-client"],
+		Session:         session,
+		GrantedAudience: oauth2.Arguments{"https://exchange-target.example/"},
+		Form: url.Values{
+			consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
+			consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+			consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+			consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
 		},
 	}
 
@@ -517,12 +515,10 @@ func newSpecRequest(t *testing.T, client oauth2.Client, session *DefaultSession,
 
 	return &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  client,
-			Form:    opaqueExchangeForm(form),
-			Session: session,
-		},
+		ID:         uuid.New().String(),
+		Client:     client,
+		Form:       opaqueExchangeForm(form),
+		Session:    session,
 	}
 }
 

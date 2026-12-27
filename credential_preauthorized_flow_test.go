@@ -5,6 +5,7 @@
 package oauth2_test
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -891,9 +892,7 @@ func testPreAuthorizedForm(result *CredentialOfferResult, extra url.Values) url.
 		form.Set(consts.FormParameterTxCode, result.TxCode)
 	}
 
-	for k, v := range extra {
-		form[k] = v
-	}
+	maps.Copy(form, extra)
 
 	return form
 }

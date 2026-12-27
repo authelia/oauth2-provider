@@ -720,13 +720,11 @@ func newUserCodeRequest(code, subject string) (request *oauth2.DeviceAuthorizeRe
 
 func newDevicePoll(grant crossDeviceGrant, at time.Time) (request *oauth2.AccessRequest) {
 	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-		Request: oauth2.Request{
-			Client:      &oauth2.DefaultClient{ID: "device", GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode}},
-			Form:        url.Values{consts.FormParameterDeviceCode: {grant.deviceCode}},
-			Session:     &oauth2.DefaultSession{},
-			RequestedAt: at,
-		},
+		GrantTypes:  oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+		Client:      &oauth2.DefaultClient{ID: "device", GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode}},
+		Form:        url.Values{consts.FormParameterDeviceCode: {grant.deviceCode}},
+		Session:     &oauth2.DefaultSession{},
+		RequestedAt: at,
 	}
 }
 

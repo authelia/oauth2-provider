@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1712,9 +1713,7 @@ func newGrantManagementAuthorizeForm(extra url.Values) url.Values {
 		consts.FormParameterState:        []string{"abcdefghijklmnop"},
 	}
 
-	for k, v := range extra {
-		form[k] = v
-	}
+	maps.Copy(form, extra)
 
 	return form
 }

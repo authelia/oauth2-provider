@@ -45,14 +45,12 @@ func TestAuthorizeCode_PopulateTokenEndpointResponse_HMAC(t *testing.T) {
 			name: "ShouldFailBecauseCodeNotFound",
 			have: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			setup: func(t *testing.T, r *oauth2.AccessRequest, config *oauth2.Config, strategy CoreStrategy, store CoreStorage) {
 				code, _, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
@@ -66,14 +64,12 @@ func TestAuthorizeCode_PopulateTokenEndpointResponse_HMAC(t *testing.T) {
 			name: "ShouldFailBecauseValidationFailed",
 			have: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Form: url.Values{consts.FormParameterAuthorizationCode: []string{"authelia_ac_foo.bar"}},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Form:       url.Values{consts.FormParameterAuthorizationCode: []string{"authelia_ac_foo.bar"}},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			setup: func(t *testing.T, r *oauth2.AccessRequest, config *oauth2.Config, strategy CoreStrategy, store CoreStorage) {
 				require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), "bar", r))
@@ -85,15 +81,13 @@ func TestAuthorizeCode_PopulateTokenEndpointResponse_HMAC(t *testing.T) {
 			name: "ShouldPassWithOfflineScopeAndRefreshToken",
 			have: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
-					},
-					GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
 				},
+				GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, r *oauth2.AccessRequest, config *oauth2.Config, strategy CoreStrategy, store CoreStorage) {
 				code, sig, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
@@ -114,15 +108,13 @@ func TestAuthorizeCode_PopulateTokenEndpointResponse_HMAC(t *testing.T) {
 			name: "ShouldPassWithRefreshTokenAlwaysProvided",
 			have: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
-					},
-					GrantedScope: oauth2.Arguments{"foo"},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
 				},
+				GrantedScope: oauth2.Arguments{"foo"},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, r *oauth2.AccessRequest, config *oauth2.Config, strategy CoreStrategy, store CoreStorage) {
 				config.RefreshTokenScopes = []string{}
@@ -144,15 +136,13 @@ func TestAuthorizeCode_PopulateTokenEndpointResponse_HMAC(t *testing.T) {
 			name: "ShouldPassWithNoRefreshToken",
 			have: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					},
-					GrantedScope: oauth2.Arguments{},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
 				},
+				GrantedScope: oauth2.Arguments{},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, r *oauth2.AccessRequest, config *oauth2.Config, strategy CoreStrategy, store CoreStorage) {
 				config.RefreshTokenScopes = []string{}
@@ -174,15 +164,13 @@ func TestAuthorizeCode_PopulateTokenEndpointResponse_HMAC(t *testing.T) {
 			name: "ShouldNotHaveRefreshToken",
 			have: &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					},
-					GrantedScope: oauth2.Arguments{"foo"},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
 				},
+				GrantedScope: oauth2.Arguments{"foo"},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			setup: func(t *testing.T, r *oauth2.AccessRequest, config *oauth2.Config, strategy CoreStrategy, store CoreStorage) {
 				code, sig, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
@@ -256,22 +244,18 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldPassOAuth20",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form:        url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form:        url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			&oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{"authorization_code"}},
-					Form:           url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
-					Session:        &oauth2.DefaultSession{},
-					RequestedScope: oauth2.Arguments{"a", "b"},
-					RequestedAt:    time.Now().UTC(),
-				},
+				Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{"authorization_code"}},
+				Form:           url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
+				Session:        &oauth2.DefaultSession{},
+				RequestedScope: oauth2.Arguments{"a", "b"},
+				RequestedAt:    time.Now().UTC(),
 			},
 			nil,
 			nil,
@@ -280,22 +264,18 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldPassOpenIDConnect",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form:        url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form:        url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			&oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{"authorization_code"}},
-					Form:           url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
-					Session:        &oauth2.DefaultSession{},
-					RequestedScope: oauth2.Arguments{consts.ScopeOpenID, "a", "b"},
-					RequestedAt:    time.Now().UTC(),
-				},
+				Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{"authorization_code"}},
+				Form:           url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
+				Session:        &oauth2.DefaultSession{},
+				RequestedScope: oauth2.Arguments{consts.ScopeOpenID, "a", "b"},
+				RequestedAt:    time.Now().UTC(),
 			},
 			nil,
 			nil,
@@ -304,21 +284,17 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldPass",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form:        url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form:        url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			&oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{"authorization_code"}},
-					Session:        &oauth2.DefaultSession{},
-					RequestedScope: oauth2.Arguments{"openid"},
-					RequestedAt:    time.Now().UTC(),
-				},
+				Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{"authorization_code"}},
+				Session:        &oauth2.DefaultSession{},
+				RequestedScope: oauth2.Arguments{"openid"},
+				RequestedAt:    time.Now().UTC(),
 			},
 			func(t *testing.T, s CoreStorage, areq *oauth2.AccessRequest, authreq *oauth2.AuthorizeRequest) {
 				token, signature, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
@@ -344,12 +320,10 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldFailNotGranted",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{""}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{""}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			nil,
 			nil,
@@ -359,12 +333,10 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldFailAuthCodeRetrieval",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{GrantTypes: []string{"authorization_code"}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Client:      &oauth2.DefaultClient{GrantTypes: []string{"authorization_code"}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			nil,
 			func(t *testing.T, s CoreStorage, r *oauth2.AccessRequest, ar *oauth2.AuthorizeRequest) {
@@ -379,13 +351,11 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldFailInvalidCode",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Form:        url.Values{consts.FormParameterAuthorizationCode: {"foo.bar"}},
-					Client:      &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Form:        url.Values{consts.FormParameterAuthorizationCode: {"foo.bar"}},
+				Client:      &oauth2.DefaultClient{GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			nil,
 			nil,
@@ -395,18 +365,14 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldFailClientIDMismatch",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			&oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         &oauth2.DefaultClient{ID: "bar"},
-					RequestedScope: oauth2.Arguments{"a", "b"},
-				},
+				Client:         &oauth2.DefaultClient{ID: "bar"},
+				RequestedScope: oauth2.Arguments{"a", "b"},
 			},
 			func(t *testing.T, s CoreStorage, r *oauth2.AccessRequest, ar *oauth2.AuthorizeRequest) {
 				token, signature, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
@@ -422,19 +388,15 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldFailRedirectURIPresentInAuthorizeRequestButMissingFromAccessRequest",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			&oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client:  &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form:    url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
-					Session: &oauth2.DefaultSession{},
-				},
+				Client:  &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form:    url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
+				Session: &oauth2.DefaultSession{},
 			},
 			func(t *testing.T, s CoreStorage, r *oauth2.AccessRequest, ar *oauth2.AuthorizeRequest) {
 				token, signature, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
@@ -451,15 +413,13 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"ShouldFailCodeAlreadyUsed",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{"authorization_code"},
-				Request: oauth2.Request{
-					Form: url.Values{},
-					Client: &oauth2.DefaultClient{
-						GrantTypes: oauth2.Arguments{"authorization_code"},
-					},
-					GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-					Session:      &oauth2.DefaultSession{},
-					RequestedAt:  time.Now().UTC(),
+				Form:       url.Values{},
+				Client: &oauth2.DefaultClient{
+					GrantTypes: oauth2.Arguments{"authorization_code"},
 				},
+				GrantedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+				Session:      &oauth2.DefaultSession{},
+				RequestedAt:  time.Now().UTC(),
 			},
 			nil,
 			func(t *testing.T, s CoreStorage, r *oauth2.AccessRequest, ar *oauth2.AuthorizeRequest) {
@@ -480,30 +440,26 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"ShouldFailWhenAccessRequestResourcesExceedAuthorizationRequest",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form: url.Values{
-						consts.FormParameterRedirectURI: []string{"request-redir"},
-						consts.FormParameterResource:    []string{"https://api.example.com/users", "https://api.example.com/tenants"},
-					},
-					Session:           &oauth2.DefaultSession{},
-					RequestedAudience: oauth2.Arguments{"https://api.example.com/users", "https://api.example.com/tenants"},
-					RequestedAt:       time.Now().UTC(),
+				Client:     &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form: url.Values{
+					consts.FormParameterRedirectURI: []string{"request-redir"},
+					consts.FormParameterResource:    []string{"https://api.example.com/users", "https://api.example.com/tenants"},
 				},
+				Session:           &oauth2.DefaultSession{},
+				RequestedAudience: oauth2.Arguments{"https://api.example.com/users", "https://api.example.com/tenants"},
+				RequestedAt:       time.Now().UTC(),
 			},
 			&oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form: url.Values{
-						consts.FormParameterRedirectURI: []string{"request-redir"},
-						consts.FormParameterResource:    []string{"https://api.example.com/users"},
-					},
-					Session:           &oauth2.DefaultSession{},
-					RequestedScope:    oauth2.Arguments{"a"},
-					RequestedAudience: oauth2.Arguments{"https://api.example.com/users"},
-					GrantedAudience:   oauth2.Arguments{"https://api.example.com/users"},
-					RequestedAt:       time.Now().UTC(),
+				Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form: url.Values{
+					consts.FormParameterRedirectURI: []string{"request-redir"},
+					consts.FormParameterResource:    []string{"https://api.example.com/users"},
 				},
+				Session:           &oauth2.DefaultSession{},
+				RequestedScope:    oauth2.Arguments{"a"},
+				RequestedAudience: oauth2.Arguments{"https://api.example.com/users"},
+				GrantedAudience:   oauth2.Arguments{"https://api.example.com/users"},
+				RequestedAt:       time.Now().UTC(),
 			},
 			nil,
 			nil,
@@ -513,30 +469,26 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 			"ShouldKeepAccessRequestResourcesWhenSubsetOfAuthorizationRequestGranted",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form: url.Values{
-						consts.FormParameterRedirectURI: []string{"request-redir"},
-						consts.FormParameterResource:    []string{"https://api.example.com/users"},
-					},
-					Session:           &oauth2.DefaultSession{},
-					RequestedAudience: oauth2.Arguments{"https://api.example.com/users"},
-					RequestedAt:       time.Now().UTC(),
+				Client:     &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form: url.Values{
+					consts.FormParameterRedirectURI: []string{"request-redir"},
+					consts.FormParameterResource:    []string{"https://api.example.com/users"},
 				},
+				Session:           &oauth2.DefaultSession{},
+				RequestedAudience: oauth2.Arguments{"https://api.example.com/users"},
+				RequestedAt:       time.Now().UTC(),
 			},
 			&oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form: url.Values{
-						consts.FormParameterRedirectURI: []string{"request-redir"},
-						consts.FormParameterResource:    []string{"https://api.example.com/users", "https://api.example.com/tenants"},
-					},
-					Session:           &oauth2.DefaultSession{},
-					RequestedScope:    oauth2.Arguments{"a"},
-					RequestedAudience: oauth2.Arguments{"https://api.example.com/users", "https://api.example.com/tenants"},
-					GrantedAudience:   oauth2.Arguments{"https://api.example.com/users", "https://api.example.com/tenants"},
-					RequestedAt:       time.Now().UTC(),
+				Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form: url.Values{
+					consts.FormParameterRedirectURI: []string{"request-redir"},
+					consts.FormParameterResource:    []string{"https://api.example.com/users", "https://api.example.com/tenants"},
 				},
+				Session:           &oauth2.DefaultSession{},
+				RequestedScope:    oauth2.Arguments{"a"},
+				RequestedAudience: oauth2.Arguments{"https://api.example.com/users", "https://api.example.com/tenants"},
+				GrantedAudience:   oauth2.Arguments{"https://api.example.com/users", "https://api.example.com/tenants"},
+				RequestedAt:       time.Now().UTC(),
 			},
 			nil,
 			func(t *testing.T, s CoreStorage, r *oauth2.AccessRequest, ar *oauth2.AuthorizeRequest) {
@@ -548,27 +500,23 @@ func TestAuthorizeExplicitGrantHandler_HandleTokenEndpointRequest(t *testing.T) 
 		{
 			"ShouldFallBackToAuthorizationRequestAudienceWhenAccessRequestHasNone",
 			&oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form:        url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Client:      &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form:        url.Values{consts.FormParameterRedirectURI: []string{"request-redir"}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			},
 			&oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
-					Form: url.Values{
-						consts.FormParameterRedirectURI: []string{"request-redir"},
-						consts.FormParameterResource:    []string{"https://api.example.com/users"},
-					},
-					Session:           &oauth2.DefaultSession{},
-					RequestedScope:    oauth2.Arguments{"a"},
-					RequestedAudience: oauth2.Arguments{"https://api.example.com/users"},
-					GrantedAudience:   oauth2.Arguments{"https://api.example.com/users"},
-					RequestedAt:       time.Now().UTC(),
+				Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: []string{consts.GrantTypeAuthorizationCode}},
+				Form: url.Values{
+					consts.FormParameterRedirectURI: []string{"request-redir"},
+					consts.FormParameterResource:    []string{"https://api.example.com/users"},
 				},
+				Session:           &oauth2.DefaultSession{},
+				RequestedScope:    oauth2.Arguments{"a"},
+				RequestedAudience: oauth2.Arguments{"https://api.example.com/users"},
+				GrantedAudience:   oauth2.Arguments{"https://api.example.com/users"},
+				RequestedAt:       time.Now().UTC(),
 			},
 			nil,
 			func(t *testing.T, s CoreStorage, r *oauth2.AccessRequest, ar *oauth2.AuthorizeRequest) {
@@ -656,23 +604,21 @@ func TestAuthorizeCodeFlow_ResourceIndicatorSubset(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), sig, &oauth2.AuthorizeRequest{
-			Request: oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ID:         "foo",
-					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Audience:   []string{resourceUsers, resourceTenants},
-				},
-				Form: url.Values{
-					consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"},
-					consts.FormParameterResource:    grantedAudience,
-				},
-				RequestedScope:    oauth2.Arguments{"foo"},
-				GrantedScope:      oauth2.Arguments{"foo"},
-				RequestedAudience: grantedAudience,
-				GrantedAudience:   grantedAudience,
-				Session:           &oauth2.DefaultSession{},
-				RequestedAt:       time.Now().UTC(),
+			Client: &oauth2.DefaultClient{
+				ID:         "foo",
+				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Audience:   []string{resourceUsers, resourceTenants},
 			},
+			Form: url.Values{
+				consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"},
+				consts.FormParameterResource:    grantedAudience,
+			},
+			RequestedScope:    oauth2.Arguments{"foo"},
+			GrantedScope:      oauth2.Arguments{"foo"},
+			RequestedAudience: grantedAudience,
+			GrantedAudience:   grantedAudience,
+			Session:           &oauth2.DefaultSession{},
+			RequestedAt:       time.Now().UTC(),
 		}))
 
 		return handler, code
@@ -681,21 +627,19 @@ func TestAuthorizeCodeFlow_ResourceIndicatorSubset(t *testing.T) {
 	newAccessRequest := func(code string, resources []string) *oauth2.AccessRequest {
 		return &oauth2.AccessRequest{
 			GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-			Request: oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ID:         "foo",
-					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Audience:   []string{resourceUsers, resourceTenants},
-				},
-				Form: url.Values{
-					consts.FormParameterAuthorizationCode: []string{code},
-					consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-					consts.FormParameterResource:          resources,
-				},
-				RequestedAudience: oauth2.Arguments(resources),
-				Session:           &oauth2.DefaultSession{},
-				RequestedAt:       time.Now().UTC(),
+			Client: &oauth2.DefaultClient{
+				ID:         "foo",
+				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Audience:   []string{resourceUsers, resourceTenants},
 			},
+			Form: url.Values{
+				consts.FormParameterAuthorizationCode: []string{code},
+				consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
+				consts.FormParameterResource:          resources,
+			},
+			RequestedAudience: oauth2.Arguments(resources),
+			Session:           &oauth2.DefaultSession{},
+			RequestedAt:       time.Now().UTC(),
 		}
 	}
 
@@ -773,23 +717,21 @@ func TestAuthorizeCodeFlow_ResourceParameterSubset(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), sig, &oauth2.AuthorizeRequest{
-			Request: oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ID:         "foo",
-					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Audience:   []string{resourceUsers, resourceTenants},
-				},
-				Form: url.Values{
-					consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"},
-					consts.FormParameterResource:    grantedResource,
-				},
-				RequestedScope:    oauth2.Arguments{"foo"},
-				GrantedScope:      oauth2.Arguments{"foo"},
-				RequestedResource: grantedResource,
-				GrantedResource:   grantedResource,
-				Session:           &oauth2.DefaultSession{},
-				RequestedAt:       time.Now().UTC(),
+			Client: &oauth2.DefaultClient{
+				ID:         "foo",
+				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Audience:   []string{resourceUsers, resourceTenants},
 			},
+			Form: url.Values{
+				consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"},
+				consts.FormParameterResource:    grantedResource,
+			},
+			RequestedScope:    oauth2.Arguments{"foo"},
+			GrantedScope:      oauth2.Arguments{"foo"},
+			RequestedResource: grantedResource,
+			GrantedResource:   grantedResource,
+			Session:           &oauth2.DefaultSession{},
+			RequestedAt:       time.Now().UTC(),
 		}))
 
 		return handler, code
@@ -798,19 +740,17 @@ func TestAuthorizeCodeFlow_ResourceParameterSubset(t *testing.T) {
 	newAccessRequest := func(code string, resources []string) *oauth2.AccessRequest {
 		req := &oauth2.AccessRequest{
 			GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-			Request: oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ID:         "foo",
-					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Audience:   []string{resourceUsers, resourceTenants},
-				},
-				Form: url.Values{
-					consts.FormParameterAuthorizationCode: []string{code},
-					consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-				},
-				Session:     &oauth2.DefaultSession{},
-				RequestedAt: time.Now().UTC(),
+			Client: &oauth2.DefaultClient{
+				ID:         "foo",
+				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+				Audience:   []string{resourceUsers, resourceTenants},
 			},
+			Form: url.Values{
+				consts.FormParameterAuthorizationCode: []string{code},
+				consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
+			},
+			Session:     &oauth2.DefaultSession{},
+			RequestedAt: time.Now().UTC(),
 		}
 
 		if resources != nil {
@@ -879,14 +819,12 @@ func TestAuthorizeCodeTransactional_HandleTokenEndpointRequest(t *testing.T) {
 	strategy := hmacshaStrategy
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{"authorization_code"},
-		Request: oauth2.Request{
-			Client: &oauth2.DefaultClient{
-				GrantTypes: oauth2.Arguments{"authorization_code", "refresh_token"},
-			},
-			GrantedScope: oauth2.Arguments{consts.ScopeOffline},
-			Session:      &oauth2.DefaultSession{},
-			RequestedAt:  time.Now().UTC(),
+		Client: &oauth2.DefaultClient{
+			GrantTypes: oauth2.Arguments{"authorization_code", "refresh_token"},
 		},
+		GrantedScope: oauth2.Arguments{consts.ScopeOffline},
+		Session:      &oauth2.DefaultSession{},
+		RequestedAt:  time.Now().UTC(),
 	}
 	token, _, err := strategy.GenerateAuthorizeCode(t.Context(), nil)
 	require.NoError(t, err)
@@ -1138,15 +1076,13 @@ func TestAuthorizeCodeFlow_ConcurrentReplay(t *testing.T) {
 	require.NoError(t, err)
 
 	authorizeRequest := &oauth2.AuthorizeRequest{
-		Request: oauth2.Request{
-			ID:             "req-id",
-			Client:         client,
-			Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
-			RequestedScope: oauth2.Arguments{"foo"},
-			GrantedScope:   oauth2.Arguments{"foo"},
-			Session:        &oauth2.DefaultSession{},
-			RequestedAt:    time.Now().UTC(),
-		},
+		ID:             "req-id",
+		Client:         client,
+		Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
+		RequestedScope: oauth2.Arguments{"foo"},
+		GrantedScope:   oauth2.Arguments{"foo"},
+		Session:        &oauth2.DefaultSession{},
+		RequestedAt:    time.Now().UTC(),
 	}
 
 	require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, authorizeRequest))
@@ -1156,15 +1092,13 @@ func TestAuthorizeCodeFlow_ConcurrentReplay(t *testing.T) {
 
 	accessRequest := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			Client: client,
-			Form: url.Values{
-				consts.FormParameterAuthorizationCode: []string{code},
-				consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-			},
-			Session:     &oauth2.DefaultSession{},
-			RequestedAt: time.Now().UTC(),
+		Client:     client,
+		Form: url.Values{
+			consts.FormParameterAuthorizationCode: []string{code},
+			consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
 		},
+		Session:     &oauth2.DefaultSession{},
+		RequestedAt: time.Now().UTC(),
 	}
 
 	require.NoError(t, handler.HandleTokenEndpointRequest(t.Context(), accessRequest))
@@ -1209,15 +1143,13 @@ func TestAuthorizeCodeFlow_ConcurrentReplayCaughtAtInvalidation(t *testing.T) {
 	require.NoError(t, err)
 
 	authorizeRequest := &oauth2.AuthorizeRequest{
-		Request: oauth2.Request{
-			ID:             "req-id",
-			Client:         client,
-			Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
-			RequestedScope: oauth2.Arguments{"foo"},
-			GrantedScope:   oauth2.Arguments{"foo"},
-			Session:        &oauth2.DefaultSession{},
-			RequestedAt:    time.Now().UTC(),
-		},
+		ID:             "req-id",
+		Client:         client,
+		Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
+		RequestedScope: oauth2.Arguments{"foo"},
+		GrantedScope:   oauth2.Arguments{"foo"},
+		Session:        &oauth2.DefaultSession{},
+		RequestedAt:    time.Now().UTC(),
 	}
 
 	require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, authorizeRequest))
@@ -1226,15 +1158,13 @@ func TestAuthorizeCodeFlow_ConcurrentReplayCaughtAtInvalidation(t *testing.T) {
 
 	accessRequest := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			Client: client,
-			Form: url.Values{
-				consts.FormParameterAuthorizationCode: []string{code},
-				consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-			},
-			Session:     &oauth2.DefaultSession{},
-			RequestedAt: time.Now().UTC(),
+		Client:     client,
+		Form: url.Values{
+			consts.FormParameterAuthorizationCode: []string{code},
+			consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
 		},
+		Session:     &oauth2.DefaultSession{},
+		RequestedAt: time.Now().UTC(),
 	}
 
 	require.NoError(t, handler.HandleTokenEndpointRequest(t.Context(), accessRequest))
@@ -1291,28 +1221,24 @@ func TestAuthorizeCodeFlow_PopulateTokenEndpointResponseKeepsBinding(t *testing.
 			require.NoError(t, err)
 
 			require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, &oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					ID:             "req-id",
-					Client:         client,
-					Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
-					RequestedScope: oauth2.Arguments{"foo"},
-					GrantedScope:   oauth2.Arguments{"foo"},
-					Session:        tc.session(),
-					RequestedAt:    time.Now().UTC(),
-				},
+				ID:             "req-id",
+				Client:         client,
+				Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
+				RequestedScope: oauth2.Arguments{"foo"},
+				GrantedScope:   oauth2.Arguments{"foo"},
+				Session:        tc.session(),
+				RequestedAt:    time.Now().UTC(),
 			}))
 
 			accessRequest := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{code},
-						consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-					},
-					Session:     tc.session(),
-					RequestedAt: time.Now().UTC(),
+				Client:     client,
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{code},
+					consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
 				},
+				Session:     tc.session(),
+				RequestedAt: time.Now().UTC(),
 			}
 
 			require.NoError(t, handler.HandleTokenEndpointRequest(t.Context(), accessRequest))
@@ -1367,19 +1293,17 @@ func TestAuthorizeCode_AuthorizationDetails(t *testing.T) {
 		require.NoError(t, err)
 
 		authreq := &oauth2.AuthorizeRequest{
-			Request: oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ID:         "foo",
-					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
-				},
-				Form: url.Values{
-					consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"},
-				},
-				RequestedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-				GrantedScope:   oauth2.Arguments{"foo", consts.ScopeOffline},
-				Session:        &oauth2.DefaultSession{},
-				RequestedAt:    time.Now().UTC(),
+			Client: &oauth2.DefaultClient{
+				ID:         "foo",
+				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken},
 			},
+			Form: url.Values{
+				consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"},
+			},
+			RequestedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+			GrantedScope:   oauth2.Arguments{"foo", consts.ScopeOffline},
+			Session:        &oauth2.DefaultSession{},
+			RequestedAt:    time.Now().UTC(),
 		}
 		authreq.SetGrantedAuthorizationDetails(grantedDetails)
 
@@ -1391,18 +1315,16 @@ func TestAuthorizeCode_AuthorizationDetails(t *testing.T) {
 	newAccessRequest := func(code string, requestedDetails oauth2.AuthorizationDetails) *oauth2.AccessRequest {
 		ar := &oauth2.AccessRequest{
 			GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-			Request: oauth2.Request{
-				Client: &oauth2.DefaultClient{
-					ID:         "foo",
-					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				},
-				Form: url.Values{
-					consts.FormParameterAuthorizationCode: []string{code},
-					consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-				},
-				Session:     &oauth2.DefaultSession{},
-				RequestedAt: time.Now().UTC(),
+			Client: &oauth2.DefaultClient{
+				ID:         "foo",
+				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
 			},
+			Form: url.Values{
+				consts.FormParameterAuthorizationCode: []string{code},
+				consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
+			},
+			Session:     &oauth2.DefaultSession{},
+			RequestedAt: time.Now().UTC(),
 		}
 		ar.SetRequestedAuthorizationDetails(requestedDetails)
 
@@ -1546,27 +1468,23 @@ func TestAuthorizeCode_RefreshTokenMaximumLifespan(t *testing.T) {
 			require.NoError(t, err)
 
 			require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), sig, &oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         client,
-					Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
-					RequestedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-					GrantedScope:   oauth2.Arguments{"foo", consts.ScopeOffline},
-					Session:        &oauth2.DefaultSession{},
-					RequestedAt:    time.Now().UTC(),
-				},
+				Client:         client,
+				Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
+				RequestedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+				GrantedScope:   oauth2.Arguments{"foo", consts.ScopeOffline},
+				Session:        &oauth2.DefaultSession{},
+				RequestedAt:    time.Now().UTC(),
 			}))
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{code},
-						consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Client:     client,
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{code},
+					consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			}
 
 			before := time.Now().UTC().Truncate(jwt.TimePrecision)
@@ -1634,27 +1552,23 @@ func TestAuthorizeCode_AccessTokenDeadline(t *testing.T) {
 			}
 
 			require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), sig, &oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         client,
-					Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
-					RequestedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-					GrantedScope:   oauth2.Arguments{"foo", consts.ScopeOffline},
-					Session:        session,
-					RequestedAt:    time.Now().UTC(),
-				},
+				Client:         client,
+				Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
+				RequestedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+				GrantedScope:   oauth2.Arguments{"foo", consts.ScopeOffline},
+				Session:        session,
+				RequestedAt:    time.Now().UTC(),
 			}))
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{code},
-						consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Client:     client,
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{code},
+					consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			}
 
 			require.NoError(t, handler.HandleTokenEndpointRequest(t.Context(), request))
@@ -1708,27 +1622,23 @@ func TestAuthorizeCode_RefreshTokenMaximumLifespanSessionWithoutDeadline(t *test
 			require.NoError(t, err)
 
 			require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), sig, &oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client:         client,
-					Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
-					RequestedScope: tc.scopes,
-					GrantedScope:   tc.scopes,
-					Session:        &sessionWithoutDeadline{Session: &oauth2.DefaultSession{}},
-					RequestedAt:    time.Now().UTC(),
-				},
+				Client:         client,
+				Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
+				RequestedScope: tc.scopes,
+				GrantedScope:   tc.scopes,
+				Session:        &sessionWithoutDeadline{Session: &oauth2.DefaultSession{}},
+				RequestedAt:    time.Now().UTC(),
 			}))
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client: client,
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{code},
-						consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Client:     client,
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{code},
+					consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			}
 
 			err = handler.HandleTokenEndpointRequest(t.Context(), request)
@@ -1823,17 +1733,15 @@ func TestAuthorizeCode_SanitationWhiteListRetainsRedirectURI(t *testing.T) {
 				authorize := &oauth2.AuthorizeRequest{
 					ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
 					RedirectURI:   parseUrl(redirectA),
-					Request: oauth2.Request{
-						Client: client,
-						Form: url.Values{
-							consts.FormParameterRedirectURI: []string{redirectA},
-							custom:                          []string{"value"},
-						},
-						RequestedScope: tc.scopes,
-						GrantedScope:   tc.scopes,
-						Session:        &oauth2.DefaultSession{},
-						RequestedAt:    time.Now().UTC(),
+					Client:        client,
+					Form: url.Values{
+						consts.FormParameterRedirectURI: []string{redirectA},
+						custom:                          []string{"value"},
 					},
+					RequestedScope: tc.scopes,
+					GrantedScope:   tc.scopes,
+					Session:        &oauth2.DefaultSession{},
+					RequestedAt:    time.Now().UTC(),
 				}
 
 				aresp := oauth2.NewAuthorizeResponse()
@@ -1851,14 +1759,12 @@ func TestAuthorizeCode_SanitationWhiteListRetainsRedirectURI(t *testing.T) {
 
 				access := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request: oauth2.Request{
-						Client: client,
-						Form: url.Values{
-							consts.FormParameterAuthorizationCode: []string{code},
-						},
-						Session:     &oauth2.DefaultSession{},
-						RequestedAt: time.Now().UTC(),
+					Client:     client,
+					Form: url.Values{
+						consts.FormParameterAuthorizationCode: []string{code},
 					},
+					Session:     &oauth2.DefaultSession{},
+					RequestedAt: time.Now().UTC(),
 				}
 
 				if tc.redirect != nil {
@@ -1917,14 +1823,12 @@ func TestAuthorizeCode_CarriesClaimsRequest(t *testing.T) {
 				require.NoError(t, err)
 
 				authorize := &oauth2.AuthorizeRequest{
-					Request: oauth2.Request{
-						Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken}},
-						Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
-						RequestedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
-						GrantedScope:   oauth2.Arguments{"foo", consts.ScopeOffline},
-						Session:        &oauth2.DefaultSession{},
-						RequestedAt:    time.Now().UTC(),
-					},
+					Client:         &oauth2.DefaultClient{ID: "foo", GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken}},
+					Form:           url.Values{consts.FormParameterRedirectURI: []string{"https://client.example.com/cb"}},
+					RequestedScope: oauth2.Arguments{"foo", consts.ScopeOffline},
+					GrantedScope:   oauth2.Arguments{"foo", consts.ScopeOffline},
+					Session:        &oauth2.DefaultSession{},
+					RequestedAt:    time.Now().UTC(),
 				}
 				authorize.SetClaims(tc.claims)
 
@@ -1932,15 +1836,13 @@ func TestAuthorizeCode_CarriesClaimsRequest(t *testing.T) {
 
 				access := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request: oauth2.Request{
-						Client: &oauth2.DefaultClient{ID: "foo", GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode}},
-						Form: url.Values{
-							consts.FormParameterAuthorizationCode: []string{code},
-							consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
-						},
-						Session:     &oauth2.DefaultSession{},
-						RequestedAt: time.Now().UTC(),
+					Client:     &oauth2.DefaultClient{ID: "foo", GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode}},
+					Form: url.Values{
+						consts.FormParameterAuthorizationCode: []string{code},
+						consts.FormParameterRedirectURI:       []string{"https://client.example.com/cb"},
 					},
+					Session:     &oauth2.DefaultSession{},
+					RequestedAt: time.Now().UTC(),
 				}
 
 				require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), access)))

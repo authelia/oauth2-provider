@@ -235,10 +235,8 @@ func tlsClientAuthSubjects(metadata *oauth2.ClientRegistrationMetadata) (subject
 }
 
 func clearUnusedTLSClientAuthSubject(metadata *oauth2.ClientRegistrationMetadata) {
-	for _, method := range []string{metadata.TokenEndpointAuthMethod, metadata.IntrospectionEndpointAuthMethod, metadata.RevocationEndpointAuthMethod} {
-		if method == consts.ClientAuthMethodTLSClientAuth {
-			return
-		}
+	if slices.Contains([]string{metadata.TokenEndpointAuthMethod, metadata.IntrospectionEndpointAuthMethod, metadata.RevocationEndpointAuthMethod}, consts.ClientAuthMethodTLSClientAuth) {
+		return
 	}
 
 	metadata.TLSClientAuthSubjectDN = ""

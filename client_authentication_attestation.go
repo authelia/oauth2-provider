@@ -206,14 +206,12 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAttestation(ctx cont
 // and Section 9.
 func (s *DefaultClientAuthenticationStrategy) verifyClientAttestation(ctx context.Context, config *ClientAttestationConfig, client Client, request *clientAttestationRequest, now time.Time, skew time.Duration) (attestation *ClientAttestation, err error) {
 	policy := &x5c.JWSPolicy{
-		Policy: x5c.Policy{
-			Anchors:             config.Anchors,
-			Purpose:             x5c.PurposeWalletAttestation,
-			Subject:             client.GetID(),
-			Clock:               GetClock(ctx, s.Config),
-			AllowAnchorInChain:  config.AllowAnchorInChain,
-			AllowSelfSignedLeaf: config.AllowSelfSignedLeaf,
-		},
+		Anchors:             config.Anchors,
+		Purpose:             x5c.PurposeWalletAttestation,
+		Subject:             client.GetID(),
+		Clock:               GetClock(ctx, s.Config),
+		AllowAnchorInChain:  config.AllowAnchorInChain,
+		AllowSelfSignedLeaf: config.AllowSelfSignedLeaf,
 		Type:                consts.JSONWebTokenTypeClientAttestation,
 		SignatureAlgorithms: s.clientAttestationSigningAlgs(ctx, client, config.getSigningAlgs()),
 	}

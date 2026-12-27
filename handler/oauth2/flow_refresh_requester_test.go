@@ -43,22 +43,20 @@ func TestRefreshTokenRequesterKeepsTheFullGrant(t *testing.T) {
 
 	newRequest := func() *oauth2.AccessRequest {
 		return &oauth2.AccessRequest{
-			GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-			Request: oauth2.Request{
-				ID:                            "grant",
-				RequestedAt:                   requestedAt,
-				Client:                        &oauth2.DefaultClient{ID: "foo"},
-				RequestedScope:                oauth2.Arguments{"read.accounts"},
-				GrantedScope:                  oauth2.Arguments{"read.accounts"},
-				RequestedAudience:             oauth2.Arguments{"https://api.example.com/accounts"},
-				GrantedAudience:               oauth2.Arguments{"https://api.example.com/accounts"},
-				RequestedResource:             oauth2.Arguments{"https://rs.example.com/accounts"},
-				GrantedResource:               oauth2.Arguments{"https://rs.example.com/accounts"},
-				RequestedAuthorizationDetails: narrowed,
-				GrantedAuthorizationDetails:   narrowed,
-				Session:                       &oauth2.DefaultSession{Subject: "request"},
-				Form:                          url.Values{consts.FormParameterGrantType: {consts.GrantTypeAuthorizationCode}, consts.FormParameterAuthorizationCode: {"code"}},
-			},
+			GrantTypes:                    oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+			ID:                            "grant",
+			RequestedAt:                   requestedAt,
+			Client:                        &oauth2.DefaultClient{ID: "foo"},
+			RequestedScope:                oauth2.Arguments{"read.accounts"},
+			GrantedScope:                  oauth2.Arguments{"read.accounts"},
+			RequestedAudience:             oauth2.Arguments{"https://api.example.com/accounts"},
+			GrantedAudience:               oauth2.Arguments{"https://api.example.com/accounts"},
+			RequestedResource:             oauth2.Arguments{"https://rs.example.com/accounts"},
+			GrantedResource:               oauth2.Arguments{"https://rs.example.com/accounts"},
+			RequestedAuthorizationDetails: narrowed,
+			GrantedAuthorizationDetails:   narrowed,
+			Session:                       &oauth2.DefaultSession{Subject: "request"},
+			Form:                          url.Values{consts.FormParameterGrantType: {consts.GrantTypeAuthorizationCode}, consts.FormParameterAuthorizationCode: {"code"}},
 		}
 	}
 

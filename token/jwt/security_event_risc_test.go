@@ -111,7 +111,7 @@ func TestRISCIdentifierEventSubjects(t *testing.T) {
 	issuerSubject := &SubjectIdentifier{Format: SubjectIdentifierFormatIssuerSubject, Issuer: "https://idp.example.com/", Subject: "7375626A656374"}
 	opaque := &SubjectIdentifier{Format: SubjectIdentifierFormatOpaque, ID: "abc"}
 	aliases := &SubjectIdentifier{Format: SubjectIdentifierFormatAliases, Identifiers: []SubjectIdentifier{*email, *phone}}
-	complexUser := &SubjectIdentifier{Format: SubjectIdentifierFormatComplex, SubjectIdentifierComplexMembers: SubjectIdentifierComplexMembers{User: email}}
+	complexUser := &SubjectIdentifier{Format: SubjectIdentifierFormatComplex, User: email}
 
 	testCases := []struct {
 		name    string

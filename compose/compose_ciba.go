@@ -53,14 +53,12 @@ func CIBADecisionFactory(config oauth2.Configurator, storage any, strategy any) 
 // redeems the 'auth_req_id' of a poll or ping client. It must be composed before OpenIDConnectCIBAFactory.
 func CIBATokenFactory(config oauth2.Configurator, storage any, strategy any) any {
 	return &ciba.TokenEndpointHandler{
-		GenericCodeTokenEndpointHandler: hoauth2.GenericCodeTokenEndpointHandler{
-			CodeTokenEndpointHandler: newCIBATokenHandler(config, storage, strategy),
-			AccessTokenStrategy:      strategy.(hoauth2.AccessTokenStrategy),
-			RefreshTokenStrategy:     strategy.(hoauth2.RefreshTokenStrategy),
-			CoreStorage:              storage.(hoauth2.CoreStorage),
-			TokenRevocationStorage:   storage.(hoauth2.TokenRevocationStorage),
-			Config:                   config,
-		},
+		CodeTokenEndpointHandler: newCIBATokenHandler(config, storage, strategy),
+		AccessTokenStrategy:      strategy.(hoauth2.AccessTokenStrategy),
+		RefreshTokenStrategy:     strategy.(hoauth2.RefreshTokenStrategy),
+		CoreStorage:              storage.(hoauth2.CoreStorage),
+		TokenRevocationStorage:   storage.(hoauth2.TokenRevocationStorage),
+		Config:                   config,
 	}
 }
 

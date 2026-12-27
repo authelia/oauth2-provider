@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -354,9 +355,7 @@ func (f *cibaFlow) backchannel(t *testing.T, clientID string, opts *cibaRequestO
 	}
 
 	if opts != nil {
-		for key, values := range opts.form {
-			form[key] = values
-		}
+		maps.Copy(form, opts.form)
 	}
 
 	return f.post(t, "/bc-authorize", clientID, form, opts)

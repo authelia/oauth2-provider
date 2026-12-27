@@ -5,6 +5,7 @@
 package rfc8693_test
 
 import (
+	"maps"
 	"net/url"
 	"testing"
 	"time"
@@ -128,7 +129,7 @@ func TestTxnTokenRefusesRefreshTokenSubject(t *testing.T) {
 
 			issued := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request:    oauth2.Request{ID: uuid.New().String(), Client: f.client, Session: newSpecSession("peter"), GrantedScope: []string{"photos"}},
+				ID:         uuid.New().String(), Client: f.client, Session: newSpecSession("peter"), GrantedScope: []string{"photos"},
 			}
 
 			token, signature, err := core.GenerateRefreshToken(t.Context(), issued)
@@ -242,9 +243,7 @@ func (f *txnFixture) request(r txnRequest) *oauth2.AccessRequest {
 		form.Set(consts.FormParameterRequestedTokenType, consts.TokenTypeRFC8693TxnToken)
 	}
 
-	for name, values := range r.form {
-		form[name] = values
-	}
+	maps.Copy(form, r.form)
 
 	audience, scopes := r.audience, r.scopes
 
@@ -257,16 +256,14 @@ func (f *txnFixture) request(r txnRequest) *oauth2.AccessRequest {
 	}
 
 	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:                uuid.New().String(),
-			Client:            f.client,
-			Form:              form,
-			RequestedScope:    scopes,
-			RequestedAudience: audience,
-			RequestedResource: r.resource,
-			Session:           newSpecSession(""),
-		},
+		GrantTypes:        oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		ID:                uuid.New().String(),
+		Client:            f.client,
+		Form:              form,
+		RequestedScope:    scopes,
+		RequestedAudience: audience,
+		RequestedResource: r.resource,
+		Session:           newSpecSession(""),
 	}
 }
 

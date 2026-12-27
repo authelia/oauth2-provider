@@ -607,11 +607,9 @@ func TestValidatePrompt(t *testing.T) {
 			}
 
 			session, err := v.ValidatePrompt(t.Context(), &oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Form:    form,
-					Client:  client,
-					Session: tc.session,
-				},
+				Form:        form,
+				Client:      client,
+				Session:     tc.session,
 				RedirectURI: parse(tc.redirectURL),
 			})
 
@@ -744,14 +742,12 @@ func TestValidatePromptDefaultsWithoutConfiguredPrompts(t *testing.T) {
 			now := time.Now()
 
 			_, err := v.ValidatePrompt(t.Context(), &oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{ID: "foo"},
-					Form:   url.Values{consts.FormParameterPrompt: {tc.prompt}},
-					Session: &DefaultSession{
-						Subject:     "foo",
-						Claims:      &jwt.IDTokenClaims{Subject: "foo", AuthTime: jwt.NewNumericDate(now)},
-						RequestedAt: now,
-					},
+				Client: &oauth2.DefaultClient{ID: "foo"},
+				Form:   url.Values{consts.FormParameterPrompt: {tc.prompt}},
+				Session: &DefaultSession{
+					Subject:     "foo",
+					Claims:      &jwt.IDTokenClaims{Subject: "foo", AuthTime: jwt.NewNumericDate(now)},
+					RequestedAt: now,
 				},
 			})
 
@@ -798,17 +794,15 @@ func TestValidatePromptPublicClientIdentityChecker(t *testing.T) {
 			v := NewOpenIDConnectRequestValidator(&jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}, config)
 
 			session, err := v.ValidatePrompt(t.Context(), &oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					Form:   url.Values{"prompt": {"none"}},
-					Client: &oauth2.DefaultClient{Public: true},
-					Session: &DefaultSession{
-						Subject: "foo",
-						Claims: &jwt.IDTokenClaims{
-							Subject:  "foo",
-							AuthTime: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
-						},
-						RequestedAt: time.Now(),
+				Form:   url.Values{"prompt": {"none"}},
+				Client: &oauth2.DefaultClient{Public: true},
+				Session: &DefaultSession{
+					Subject: "foo",
+					Claims: &jwt.IDTokenClaims{
+						Subject:  "foo",
+						AuthTime: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
 					},
+					RequestedAt: time.Now(),
 				},
 				RedirectURI: parse(tc.redirectURL),
 			})
@@ -893,7 +887,7 @@ func TestValidateClaims(t *testing.T) {
 
 			request := &oauth2.AuthorizeRequest{
 				ResponseTypes: tc.responseTypes,
-				Request:       oauth2.Request{Form: url.Values{}, Client: &oauth2.DefaultClient{}, Session: tc.session},
+				Form:          url.Values{}, Client: &oauth2.DefaultClient{}, Session: tc.session,
 			}
 
 			if tc.raw != "" {
@@ -926,7 +920,7 @@ func TestValidateClaims(t *testing.T) {
 
 		request := &oauth2.AuthorizeRequest{
 			ResponseTypes: code,
-			Request:       oauth2.Request{Form: url.Values{}, Client: &oauth2.DefaultClient{}, Session: session("peter", "bronze")},
+			Form:          url.Values{}, Client: &oauth2.DefaultClient{}, Session: session("peter", "bronze"),
 		}
 		request.SetClaims(claims)
 

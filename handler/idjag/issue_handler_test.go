@@ -894,19 +894,15 @@ func newIssueRequest(t *testing.T, session oauth2.Session, extra url.Values) *oa
 		consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693IDJAG},
 	}
 
-	for k, v := range extra {
-		form[k] = v
-	}
+	maps.Copy(form, extra)
 
 	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:                uuid.New().String(),
-			Client:            storage.NewExampleStore().Clients[issueClient],
-			Form:              form,
-			Session:           session,
-			RequestedResource: oauth2.Arguments{redeemResource},
-		},
+		GrantTypes:        oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		ID:                uuid.New().String(),
+		Client:            storage.NewExampleStore().Clients[issueClient],
+		Form:              form,
+		Session:           session,
+		RequestedResource: oauth2.Arguments{redeemResource},
 	}
 }
 

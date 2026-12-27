@@ -2071,7 +2071,7 @@ func (e *explicitEnv) renew(t *testing.T) {
 	e.handler.config.Resolver = e.resolver
 }
 
-func (e *explicitEnv) active() (active int) {
+func (e *testEnv) active() (active int) {
 	for _, l := range []*limiter{e.resolver.limits, e.resolver.explicit} {
 		l.mu.Lock()
 

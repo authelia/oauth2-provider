@@ -245,6 +245,7 @@ func TestEntityMetadataFailure(t *testing.T) {
 			e, err := entity.New(config)
 			require.NoError(t, err)
 
+			require.Eventually(t, func() bool { return reported.Load() != nil }, 5*time.Second, time.Millisecond)
 			assert.Contains(t, reported.Load(), tc.err)
 
 			_, err = e.EntityConfiguration(t.Context())

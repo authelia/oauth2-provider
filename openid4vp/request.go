@@ -7,6 +7,7 @@ package openid4vp
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/base64"
@@ -260,8 +261,8 @@ func encodeChain(chain []*x509.Certificate) []string {
 // application chooses in its Entity Configuration, since the Wallet takes the metadata from the Trust Chain and ignores
 // client_metadata: vp_formats_supported, encrypted_response_enc_values_supported and the public form of keys as jwks.
 // The keys are the Request Object signing key and the response encryption keys, each with a unique kid, a use of sig or
-// enc and an alg, which is ECDH-ES for an encryption key. An encryption key is an elliptic curve key with a kid of at
-// most 128 bytes, the longest which a response is accepted with. OpenID4VP 1.0 Section 5.9.3, Section 8.3 and Section
+// enc and an alg, which is ECDH-ES for an encryption key. An encryption key is an elliptic curve or X25519 key with a kid
+// of at most 128 bytes, the longest which a response is accepted with. OpenID4VP 1.0 Section 5.9.3, Section 8.3 and Section
 // 11.1.
 func (c *Config) VerifierMetadata(keys *jose.JSONWebKeySet) (metadata map[string]any, err error) {
 	config := *c
@@ -316,7 +317,7 @@ func verifierMetadataKey(key jose.JSONWebKey, kids map[string]struct{}) (public 
 
 	kids[public.KeyID] = struct{}{}
 
-	_, ec := public.Key.(*ecdsa.PublicKey)
+	agreement := isKeyAgreementKey(public.Key)
 
 	// OpenID4VP 1.0 Section 8.3: the Wallet selects the key by kty, use and alg, and alg is required.
 	switch {
@@ -326,15 +327,26 @@ func verifierMetadataKey(key jose.JSONWebKey, kids map[string]struct{}) (public 
 		return public, nil
 	case public.Use != keyUseEncryption:
 		return public, fmt.Errorf("%w: a verifier metadata key has no use of sig or enc", ErrInvalidConfig)
-	case !ec:
-		// RFC 7518 Section 4.6: ECDH-ES requires an elliptic curve key.
-		return public, fmt.Errorf("%w: a verifier metadata encryption key is not an elliptic curve key", ErrInvalidConfig)
+	case !agreement:
+		// RFC 7518 Section 4.6 and RFC 8037 Section 3.2: ECDH-ES requires an elliptic curve or X25519 key.
+		return public, fmt.Errorf("%w: a verifier metadata encryption key is not an elliptic curve or X25519 key", ErrInvalidConfig)
 	case len(public.KeyID) > maxKeyIDBytes:
 		return public, fmt.Errorf("%w: a verifier metadata encryption key has a key id of more than %d bytes", ErrInvalidConfig, maxKeyIDBytes)
 	case public.Algorithm != keyAlgorithmECDH:
 		return public, fmt.Errorf("%w: a verifier metadata encryption key has an alg other than ECDH-ES", ErrInvalidConfig)
 	default:
 		return public, nil
+	}
+}
+
+func isKeyAgreementKey(key any) bool {
+	switch public := key.(type) {
+	case *ecdsa.PublicKey:
+		return true
+	case *ecdh.PublicKey:
+		return public.Curve() == ecdh.X25519()
+	default:
+		return false
 	}
 }
 

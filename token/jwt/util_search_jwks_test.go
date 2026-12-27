@@ -5,6 +5,7 @@
 package jwt
 
 import (
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -29,6 +30,12 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 
 	p256 := ecKey(elliptic.P256())
 
+	var x25519 jose.JSONWebKey
+
+	// RFC 8037 Appendix A.6.
+	require.NoError(t, x25519.UnmarshalJSON([]byte(`{"kty":"OKP","crv":"X25519","kid":"Bob","x":"3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"}`)))
+	require.IsType(t, &ecdh.PublicKey{}, x25519.Key)
+
 	testCases := []struct {
 		name     string
 		keys     []jose.JSONWebKey
@@ -44,6 +51,8 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 		{name: "ShouldMatchABareP384KeyForES384", keys: []jose.JSONWebKey{{KeyID: "a", Key: ecKey(elliptic.P384())}}, alg: "ES384", use: "sig", expected: "a"},
 		{name: "ShouldMatchABareP521KeyForES512", keys: []jose.JSONWebKey{{KeyID: "a", Key: ecKey(elliptic.P521())}}, alg: "ES512", use: "sig", expected: "a"},
 		{name: "ShouldMatchABareECKeyForEncryption", keys: []jose.JSONWebKey{{KeyID: "a", Key: p256}}, alg: "ECDH-ES", use: "enc", expected: "a"},
+		{name: "ShouldMatchABareX25519KeyForDirectKeyAgreement", keys: []jose.JSONWebKey{x25519}, alg: "ECDH-ES", use: "enc", expected: "Bob"},
+		{name: "ShouldMatchABareX25519KeyForKeyAgreementWithKeyWrapping", keys: []jose.JSONWebKey{x25519}, alg: "ECDH-ES+A128KW", use: "enc", expected: "Bob"},
 		{name: "ShouldMatchABareEd25519KeyForEdDSA", keys: []jose.JSONWebKey{{KeyID: "a", Key: edKey}}, alg: "EdDSA", use: "sig", expected: "a"},
 		{name: "ShouldMatchAKeyWithOnlyUse", keys: []jose.JSONWebKey{{KeyID: "a", Use: "sig", Key: p256}}, alg: "ES256", use: "sig", expected: "a"},
 		{name: "ShouldMatchAKeyWithOnlyAlg", keys: []jose.JSONWebKey{{KeyID: "a", Algorithm: "ES256", Key: p256}}, alg: "ES256", use: "sig", expected: "a"},
@@ -64,6 +73,9 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 		{name: "ShouldRejectAP256KeyForES384", keys: []jose.JSONWebKey{{KeyID: "a", Key: p256}}, alg: "ES384", use: "sig"},
 		{name: "ShouldRejectAnECKeyForRS256", keys: []jose.JSONWebKey{{KeyID: "a", Key: p256}}, alg: "RS256", use: "sig"},
 		{name: "ShouldRejectAnEd25519KeyForES256", keys: []jose.JSONWebKey{{KeyID: "a", Key: edKey}}, alg: "ES256", use: "sig"},
+		{name: "ShouldRejectAnX25519KeyForEdDSA", keys: []jose.JSONWebKey{x25519}, alg: "EdDSA", use: "sig"},
+		{name: "ShouldRejectAnX25519KeyForRSAOAEP", keys: []jose.JSONWebKey{x25519}, alg: "RSA-OAEP", use: "enc"},
+		{name: "ShouldRejectAnEd25519KeyForKeyAgreement", keys: []jose.JSONWebKey{{KeyID: "a", Key: edKey}}, alg: "ECDH-ES", use: "enc"},
 		{name: "ShouldRejectASignatureAlgForEncryption", keys: []jose.JSONWebKey{{KeyID: "a", Key: rsaKey}}, alg: "RS256", use: "enc"},
 		{name: "ShouldRejectAnEncryptionAlgForSignature", keys: []jose.JSONWebKey{{KeyID: "a", Key: rsaKey}}, alg: "RSA-OAEP", use: "sig"},
 		{name: "ShouldRejectADifferentUse", keys: []jose.JSONWebKey{{KeyID: "a", Use: "enc", Key: p256}}, alg: "ES256", use: "sig"},

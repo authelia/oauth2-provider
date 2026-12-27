@@ -401,6 +401,7 @@ func TestEncryptionAlgorithmsMatrix(t *testing.T) {
 			{jose.RSA1_5, f.keys.ed25519.Public()},
 			{jose.ECDH_ES, &f.keys.rsa.PublicKey},
 			{jose.ECDH_ES_A256KW, f.keys.ed25519.Public()},
+			{jose.RSA_OAEP_256, f.keys.x25519.PublicKey()},
 		}
 
 		for _, tc := range testCases {
@@ -453,6 +454,7 @@ func TestSignatureAndEncryptionAlgorithmsCombined(t *testing.T) {
 type algorithmKeys struct {
 	rsa              *rsa.PrivateKey
 	p256, p384, p521 *ecdsa.PrivateKey
+	x25519           *ecdh.PrivateKey
 	ed25519          ed25519.PrivateKey
 }
 
@@ -525,6 +527,10 @@ func newAlgorithmKeys() (keys *algorithmKeys, err error) {
 		return nil, err
 	}
 
+	if keys.x25519, err = ecdh.X25519().GenerateKey(rand.Reader); err != nil {
+		return nil, err
+	}
+
 	if _, keys.ed25519, err = ed25519.GenerateKey(rand.Reader); err != nil {
 		return nil, err
 	}
@@ -535,9 +541,11 @@ func newAlgorithmKeys() (keys *algorithmKeys, err error) {
 func (f *algorithmFixtures) keySets(keys *algorithmKeys) (issuer, client *jose.JSONWebKeySet) {
 	issuer, client = &jose.JSONWebKeySet{}, &jose.JSONWebKeySet{}
 
-	add := func(private crypto.Signer, kid, alg, use string) {
-		issuer.Keys = append(issuer.Keys, jose.JSONWebKey{Key: private, KeyID: kid, Algorithm: alg, Use: use})
-		client.Keys = append(client.Keys, jose.JSONWebKey{Key: private.Public(), KeyID: kid, Algorithm: alg, Use: use})
+	add := func(private any, kid, alg, use string) {
+		key := jose.JSONWebKey{Key: private, KeyID: kid, Algorithm: alg, Use: use}
+
+		issuer.Keys = append(issuer.Keys, key)
+		client.Keys = append(client.Keys, key.Public())
 	}
 
 	for _, alg := range SignatureAlgorithms {
@@ -561,8 +569,8 @@ func (f *algorithmFixtures) keySets(keys *algorithmKeys) (issuer, client *jose.J
 	return issuer, client
 }
 
-func (k *algorithmKeys) curves() map[string]*ecdsa.PrivateKey {
-	return map[string]*ecdsa.PrivateKey{"P-256": k.p256, "P-384": k.p384, "P-521": k.p521}
+func (k *algorithmKeys) curves() map[string]any {
+	return map[string]any{"P-256": k.p256, "P-384": k.p384, "P-521": k.p521, "X25519": k.x25519}
 }
 
 func (k *algorithmKeys) signer(alg jose.SignatureAlgorithm) crypto.Signer {
@@ -634,7 +642,7 @@ func (f *algorithmFixtures) encryptionCases() (cases []encryptionCase) {
 		case strings.HasPrefix(string(alg), "RSA"):
 			cases = append(cases, encryptionCase{name: string(alg), alg: alg, kid: encKID(alg, ""), private: f.keys.rsa})
 		default:
-			for _, curve := range []string{"P-256", "P-384", "P-521"} {
+			for _, curve := range []string{"P-256", "P-384", "P-521", "X25519"} {
 				cases = append(cases, encryptionCase{name: string(alg) + "/" + curve, alg: alg, kid: encKID(alg, curve), private: f.keys.curves()[curve]})
 			}
 		}
@@ -917,9 +925,9 @@ func unwrapCEKIndependently(t *testing.T, header map[string]any, alg jose.KeyAlg
 		cek = aesKeyUnwrap(t, kek, encryptedKey)
 	case jose.ECDH_ES:
 		size, _, _ := contentEncryptionSizes(t, enc)
-		cek = concatKDF(t, header, private.(*ecdsa.PrivateKey), string(enc), size)
+		cek = concatKDF(t, header, private, string(enc), size)
 	case jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW:
-		cek = aesKeyUnwrap(t, concatKDF(t, header, private.(*ecdsa.PrivateKey), string(alg), keyWrapSize(alg)), encryptedKey)
+		cek = aesKeyUnwrap(t, concatKDF(t, header, private, string(alg), keyWrapSize(alg)), encryptedKey)
 	default:
 		require.FailNow(t, "no independent key unwrap", "%s", alg)
 	}
@@ -1013,28 +1021,10 @@ func aesKeyUnwrap(t *testing.T, kek, wrapped []byte) []byte {
 	return r
 }
 
-func concatKDF(t *testing.T, header map[string]any, private *ecdsa.PrivateKey, algorithmID string, size int) []byte {
+func concatKDF(t *testing.T, header map[string]any, private any, algorithmID string, size int) []byte {
 	t.Helper()
 
-	epk := header["epk"].(map[string]any)
-
-	byteLen := (private.Curve.Params().BitSize + 7) / 8
-
-	uncompressed := make([]byte, 1, 1+byteLen*2)
-	uncompressed[0] = 4
-	uncompressed = append(uncompressed, leftPad(mustDecodeSegment(t, epk["x"].(string)), byteLen)...)
-	uncompressed = append(uncompressed, leftPad(mustDecodeSegment(t, epk["y"].(string)), byteLen)...)
-
-	curve := map[int]ecdh.Curve{256: ecdh.P256(), 384: ecdh.P384(), 521: ecdh.P521()}[private.Curve.Params().BitSize]
-
-	public, err := curve.NewPublicKey(uncompressed)
-	require.NoError(t, err)
-
-	own, err := private.ECDH()
-	require.NoError(t, err)
-
-	z, err := own.ECDH(public)
-	require.NoError(t, err)
+	z := sharedSecret(t, header["epk"].(map[string]any), private)
 
 	otherInfo := lengthPrefixed([]byte(algorithmID))
 
@@ -1061,6 +1051,46 @@ func concatKDF(t *testing.T, header map[string]any, private *ecdsa.PrivateKey, a
 	}
 
 	return output[:size]
+}
+
+func sharedSecret(t *testing.T, epk map[string]any, private any) []byte {
+	t.Helper()
+
+	if key, ok := private.(*ecdh.PrivateKey); ok {
+		assert.Equal(t, "OKP", epk["kty"])
+		assert.Equal(t, "X25519", epk["crv"])
+		assert.NotContains(t, epk, "y")
+
+		public, err := key.Curve().NewPublicKey(mustDecodeSegment(t, epk["x"].(string)))
+		require.NoError(t, err)
+
+		z, err := key.ECDH(public)
+		require.NoError(t, err)
+
+		return z
+	}
+
+	key := private.(*ecdsa.PrivateKey)
+
+	byteLen := (key.Curve.Params().BitSize + 7) / 8
+
+	uncompressed := make([]byte, 1, 1+byteLen*2)
+	uncompressed[0] = 4
+	uncompressed = append(uncompressed, leftPad(mustDecodeSegment(t, epk["x"].(string)), byteLen)...)
+	uncompressed = append(uncompressed, leftPad(mustDecodeSegment(t, epk["y"].(string)), byteLen)...)
+
+	curve := map[int]ecdh.Curve{256: ecdh.P256(), 384: ecdh.P384(), 521: ecdh.P521()}[key.Curve.Params().BitSize]
+
+	public, err := curve.NewPublicKey(uncompressed)
+	require.NoError(t, err)
+
+	own, err := key.ECDH()
+	require.NoError(t, err)
+
+	z, err := own.ECDH(public)
+	require.NoError(t, err)
+
+	return z
 }
 
 func lengthPrefixed(value []byte) []byte {

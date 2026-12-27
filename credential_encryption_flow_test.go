@@ -26,12 +26,23 @@ import (
 )
 
 func TestEncryptionRoundTrip(t *testing.T) {
-	for _, enc := range []jose.ContentEncryption{jose.A128GCM, jose.A256GCM} {
+	testCases := []struct {
+		name           string
+		enc            jose.ContentEncryption
+		server, wallet jose.JSONWebKey
+	}{
+		{"A128GCM", jose.A128GCM, testEncryptionKey(t, "enc-1", jose.ECDH_ES), testEncryptionWalletKey(t, "wallet-1")},
+		{"A256GCM", jose.A256GCM, testEncryptionKey(t, "enc-1", jose.ECDH_ES), testEncryptionWalletKey(t, "wallet-1")},
+		{"X25519", jose.A256GCM, testEncryptionX25519Key(t, "enc-1"), testEncryptionX25519Key(t, "wallet-1")},
+	}
+
+	for _, tc := range testCases {
 		for _, sc := range grantManagementAPIStores {
-			t.Run(string(enc)+"/"+sc.name, func(t *testing.T) {
+			t.Run(tc.name+"/"+sc.name, func(t *testing.T) {
 				h := newCredentialHarness(t, sc.new, false)
-				server := testEncryptionEnable(t, h)
-				wallet := testEncryptionWalletKey(t, "wallet-1")
+				h.config.CredentialIssuer.Encryption = &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{tc.server}}
+
+				server, wallet, enc := tc.server, tc.wallet, tc.enc
 
 				token := h.issue(url.Values{consts.FormParameterScope: []string{"pid"}}, "pid").GetAccessToken()
 
@@ -349,6 +360,7 @@ func TestEncryptionWalletKeyRules(t *testing.T) {
 		{name: "ShouldRefuseAlgorithmNotListed", member: map[string]any{"jwk": testEncryptionJWKMap(t, testEncryptionWithAlgorithm(wallet.Public(), string(jose.ECDH_ES_A128KW))), "enc": "A128GCM"}, debug: "the 'jwk' member 'alg' 'ECDH-ES+A128KW' is not supported"},
 		{name: "ShouldRefuseRSA15", member: map[string]any{"jwk": testEncryptionJWKMap(t, testEncryptionWithAlgorithm(rsaKey.Public(), string(jose.RSA1_5))), "enc": "A128GCM"}, debug: "the 'jwk' member 'alg' 'RSA1_5' is not supported"},
 		{name: "ShouldRefuseWrongCurve", member: map[string]any{"jwk": testEncryptionJWKMap(t, jose.JSONWebKey{Key: &p384.PublicKey, KeyID: "p384", Algorithm: string(jose.ECDH_ES)}), "enc": "A128GCM"}, debug: "the 'jwk' member is not suitable for the 'alg' 'ECDH-ES'"},
+		{name: "ShouldRefuseX25519KeyOfSmallOrder", member: map[string]any{"jwk": map[string]any{"kty": "OKP", "crv": "X25519", "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "alg": "ECDH-ES"}, "enc": "A128GCM"}, debug: "the 'jwk' member is not suitable for the 'alg' 'ECDH-ES'"},
 		{name: "ShouldRefuseRSAForECDH", member: map[string]any{"jwk": testEncryptionJWKMap(t, testEncryptionWithAlgorithm(rsaKey.Public(), string(jose.ECDH_ES))), "enc": "A128GCM"}, debug: "the 'jwk' member is not suitable for the 'alg' 'ECDH-ES'"},
 		{name: "ShouldRefuseSmallRSA", member: map[string]any{"jwk": testEncryptionJWKMap(t, rsaSmall.Public()), "enc": "A128GCM"}, algs: []jose.KeyAlgorithm{jose.ECDH_ES, jose.RSA_OAEP_256}, debug: "the 'jwk' member is not suitable for the 'alg' 'RSA-OAEP-256'"},
 		{name: "ShouldRefuseSymmetricKey", member: map[string]any{"jwk": map[string]any{"kty": "oct", "k": "AAAAAAAAAAAAAAAAAAAAAA", "kid": "sym", "alg": "ECDH-ES"}, "enc": "A128GCM"}, debug: "the 'jwk' member carries the private member 'k'"},

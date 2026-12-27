@@ -5,6 +5,7 @@
 package oauth2
 
 import (
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
@@ -29,7 +30,7 @@ import (
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
 type CredentialEncryptionConfig struct {
 	// Keys is the private keys requests are encrypted to, advertised without their private parts as
-	// 'credential_request_encryption.jwks'. Required. Each must be an EC P-256 or RSA private key with a unique 'kid',
+	// 'credential_request_encryption.jwks'. Required. Each must be an EC P-256, X25519 or RSA private key with a unique 'kid',
 	// an 'alg' listed in AlgValues and suited to the key, and a 'use' of 'enc' or none.
 	Keys []jose.JSONWebKey
 
@@ -214,6 +215,10 @@ func validateCredentialEncryptionKey(encryption *CredentialEncryptionConfig, ind
 		if private != nil {
 			public = &private.PublicKey
 		}
+	case *ecdh.PrivateKey:
+		if private != nil {
+			public = private.PublicKey()
+		}
 	case *rsa.PrivateKey:
 		if private != nil {
 			public = &private.PublicKey
@@ -221,7 +226,7 @@ func validateCredentialEncryptionKey(encryption *CredentialEncryptionConfig, ind
 	}
 
 	if public == nil {
-		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer encryption key '%s' is not an EC or RSA private key.", key.KeyID))
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer encryption key '%s' is not an EC, X25519 or RSA private key.", key.KeyID))
 	}
 
 	alg := jose.KeyAlgorithm(key.Algorithm)
@@ -236,15 +241,20 @@ func validateCredentialEncryptionKey(encryption *CredentialEncryptionConfig, ind
 	}
 }
 
-// isCredentialEncryptionKeySuitable reports whether the public key suits the JWE 'alg': an EC P-256 key for
-// 'ECDH-ES' and its key wrapping variants, or an RSA key of at least 2048 bits for 'RSA-OAEP-256',
+// isCredentialEncryptionKeySuitable reports whether the public key suits the JWE 'alg': an EC P-256 or
+// X25519 key for 'ECDH-ES' and its key wrapping variants, or an RSA key of at least 2048 bits for 'RSA-OAEP-256',
 // 'RSA-OAEP-384' and 'RSA-OAEP-512'.
 func isCredentialEncryptionKeySuitable(public any, alg jose.KeyAlgorithm) bool {
 	switch alg {
 	case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A256KW:
-		key, ok := public.(*ecdsa.PublicKey)
-
-		return ok && key != nil && key.Curve == elliptic.P256()
+		switch key := public.(type) {
+		case *ecdsa.PublicKey:
+			return key != nil && key.Curve == elliptic.P256()
+		case *ecdh.PublicKey:
+			return key != nil && isX25519KeyContributory(key)
+		default:
+			return false
+		}
 	case jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512:
 		key, ok := public.(*rsa.PublicKey)
 
@@ -252,6 +262,25 @@ func isCredentialEncryptionKeySuitable(public any, alg jose.KeyAlgorithm) bool {
 	default:
 		return false
 	}
+}
+
+// isX25519KeyContributory reports whether the key is an X25519 key which can agree on a secret. A public key of small
+// order makes the shared secret all zeros whatever the private key is, so no response can be encrypted to it.
+//
+// See: https://www.rfc-editor.org/rfc/rfc7748#section-6.1
+func isX25519KeyContributory(key *ecdh.PublicKey) bool {
+	if key.Curve() != ecdh.X25519() {
+		return false
+	}
+
+	private, err := ecdh.X25519().NewPrivateKey(make([]byte, 32))
+	if err != nil {
+		return false
+	}
+
+	_, err = private.ECDH(key)
+
+	return err == nil
 }
 
 // credentialRequestMembers returns the members of a request body, decrypting it first when it is a JWE, which it

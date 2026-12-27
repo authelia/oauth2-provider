@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/aes"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -343,39 +344,56 @@ func isJWKOperationPermitted(jwk jose.JSONWebKey, alg, use string) bool {
 func isJWKUsableWithAlg(jwk jose.JSONWebKey, alg, use string) bool {
 	switch use {
 	case JSONWebTokenUseSignature:
-		switch public := jwk.Public().Key.(type) {
-		case *rsa.PublicKey:
-			switch jose.SignatureAlgorithm(alg) {
-			case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
-				return true
-			}
-		case *ecdsa.PublicKey:
-			switch jose.SignatureAlgorithm(alg) {
-			case jose.ES256:
-				return public.Curve == elliptic.P256()
-			case jose.ES384:
-				return public.Curve == elliptic.P384()
-			case jose.ES512:
-				return public.Curve == elliptic.P521()
-			}
-		case ed25519.PublicKey:
-			switch jose.SignatureAlgorithm(alg) {
-			case jose.EdDSA, jose.Ed25519:
-				return true
-			}
-		}
+		return isKeyUsableWithSignatureAlgorithm(jwk.Public().Key, jose.SignatureAlgorithm(alg))
 	case JSONWebTokenUseEncryption:
-		switch jwk.Public().Key.(type) {
-		case *rsa.PublicKey:
-			switch jose.KeyAlgorithm(alg) {
-			case jose.RSA1_5, jose.RSA_OAEP, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512:
-				return true
-			}
-		case *ecdsa.PublicKey:
-			switch jose.KeyAlgorithm(alg) {
-			case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW:
-				return true
-			}
+		return isKeyUsableWithKeyAlgorithm(jwk.Public().Key, jose.KeyAlgorithm(alg))
+	default:
+		return false
+	}
+}
+
+func isKeyUsableWithSignatureAlgorithm(key any, alg jose.SignatureAlgorithm) bool {
+	switch public := key.(type) {
+	case *rsa.PublicKey:
+		switch alg {
+		case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
+			return true
+		}
+	case *ecdsa.PublicKey:
+		switch alg {
+		case jose.ES256:
+			return public.Curve == elliptic.P256()
+		case jose.ES384:
+			return public.Curve == elliptic.P384()
+		case jose.ES512:
+			return public.Curve == elliptic.P521()
+		}
+	case ed25519.PublicKey:
+		switch alg {
+		case jose.EdDSA, jose.Ed25519:
+			return true
+		}
+	}
+
+	return false
+}
+
+func isKeyUsableWithKeyAlgorithm(key any, alg jose.KeyAlgorithm) bool {
+	switch public := key.(type) {
+	case *rsa.PublicKey:
+		switch alg {
+		case jose.RSA1_5, jose.RSA_OAEP, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512:
+			return true
+		}
+	case *ecdsa.PublicKey:
+		switch alg {
+		case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW:
+			return true
+		}
+	case *ecdh.PublicKey:
+		switch alg {
+		case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW:
+			return public.Curve() == ecdh.X25519()
 		}
 	}
 

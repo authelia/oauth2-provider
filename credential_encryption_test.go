@@ -5,6 +5,7 @@
 package oauth2_test
 
 import (
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -45,6 +46,10 @@ func TestValidateCredentialIssuerConfigEncryption(t *testing.T) {
 				AlgValues: []jose.KeyAlgorithm{jose.ECDH_ES, jose.ECDH_ES_A256KW, jose.RSA_OAEP_256, jose.ECDH_ES_A128KW},
 				EncValues: []jose.ContentEncryption{jose.A256GCM},
 			},
+		},
+		{
+			name:       "ShouldPassX25519",
+			encryption: &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{testEncryptionX25519Key(t, "enc-x25519")}},
 		},
 		{
 			name: "ShouldPassRSAOAEP384",
@@ -92,22 +97,27 @@ func TestValidateCredentialIssuerConfigEncryption(t *testing.T) {
 		{
 			name:       "ShouldFailPublicKey",
 			encryption: &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{ec.Public()}},
-			expected:   "The Credential Issuer encryption key 'enc-1' is not an EC or RSA private key.",
+			expected:   "The Credential Issuer encryption key 'enc-1' is not an EC, X25519 or RSA private key.",
 		},
 		{
 			name:       "ShouldFailSymmetricKey",
 			encryption: &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{{Key: make([]byte, 32), KeyID: "sym", Algorithm: string(jose.ECDH_ES)}}},
-			expected:   "The Credential Issuer encryption key 'sym' is not an EC or RSA private key.",
+			expected:   "The Credential Issuer encryption key 'sym' is not an EC, X25519 or RSA private key.",
 		},
 		{
 			name:       "ShouldFailNilECKey",
 			encryption: &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{{Key: (*ecdsa.PrivateKey)(nil), KeyID: "nil-ec", Algorithm: string(jose.ECDH_ES)}}},
-			expected:   "The Credential Issuer encryption key 'nil-ec' is not an EC or RSA private key.",
+			expected:   "The Credential Issuer encryption key 'nil-ec' is not an EC, X25519 or RSA private key.",
+		},
+		{
+			name:       "ShouldFailNilX25519Key",
+			encryption: &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{{Key: (*ecdh.PrivateKey)(nil), KeyID: "nil-x25519", Algorithm: string(jose.ECDH_ES)}}},
+			expected:   "The Credential Issuer encryption key 'nil-x25519' is not an EC, X25519 or RSA private key.",
 		},
 		{
 			name:       "ShouldFailNilRSAKey",
 			encryption: &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{{Key: (*rsa.PrivateKey)(nil), KeyID: "nil-rsa", Algorithm: string(jose.RSA_OAEP_256)}}},
-			expected:   "The Credential Issuer encryption key 'nil-rsa' is not an EC or RSA private key.",
+			expected:   "The Credential Issuer encryption key 'nil-rsa' is not an EC, X25519 or RSA private key.",
 		},
 		{
 			name:       "ShouldFailCurve",
@@ -144,6 +154,14 @@ func TestValidateCredentialIssuerConfigEncryption(t *testing.T) {
 				Keys: []jose.JSONWebKey{testEncryptionWithAlgorithm(rsaKey, string(jose.ECDH_ES))},
 			},
 			expected: "The Credential Issuer encryption key 'enc-rsa' is not suitable for the 'alg' 'ECDH-ES'.",
+		},
+		{
+			name: "ShouldFailX25519ForRSA",
+			encryption: &CredentialEncryptionConfig{
+				Keys:      []jose.JSONWebKey{testEncryptionWithAlgorithm(testEncryptionX25519Key(t, "enc-x25519"), string(jose.RSA_OAEP_256))},
+				AlgValues: []jose.KeyAlgorithm{jose.RSA_OAEP_256},
+			},
+			expected: "The Credential Issuer encryption key 'enc-x25519' is not suitable for the 'alg' 'RSA-OAEP-256'.",
 		},
 		{
 			name:       "ShouldFailKeyAlgorithmNotListed",
@@ -316,7 +334,7 @@ func TestNewCredentialIssuerMetadataEncryptionPublicKey(t *testing.T) {
 
 	assert.Nil(t, metadata)
 	require.ErrorIs(t, err, ErrServerError)
-	assert.Equal(t, "The Credential Issuer encryption key 'enc-1' is not an EC or RSA private key.", ErrorToRFC6749Error(err).DebugField)
+	assert.Equal(t, "The Credential Issuer encryption key 'enc-1' is not an EC, X25519 or RSA private key.", ErrorToRFC6749Error(err).DebugField)
 }
 
 func testEncryptionKey(t *testing.T, kid string, alg jose.KeyAlgorithm) jose.JSONWebKey {
@@ -326,6 +344,15 @@ func testEncryptionKey(t *testing.T, kid string, alg jose.KeyAlgorithm) jose.JSO
 	require.NoError(t, err)
 
 	return jose.JSONWebKey{Key: key, KeyID: kid, Algorithm: string(alg), Use: "enc"}
+}
+
+func testEncryptionX25519Key(t *testing.T, kid string) jose.JSONWebKey {
+	t.Helper()
+
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	return jose.JSONWebKey{Key: key, KeyID: kid, Algorithm: string(jose.ECDH_ES), Use: "enc"}
 }
 
 func testEncryptionRSAKey(t *testing.T, kid string, bits int) jose.JSONWebKey {

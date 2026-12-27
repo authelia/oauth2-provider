@@ -6,8 +6,10 @@ package openid4vp_test
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -580,6 +582,25 @@ func TestHandleResponse_OpenIDFederationDecryptionKey(t *testing.T) {
 	}
 }
 
+func TestHandleResponse_OpenIDFederationX25519(t *testing.T) {
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			private, err := ecdh.X25519().GenerateKey(rand.Reader)
+			require.NoError(t, err)
+
+			fixture := newFederationVerifierFixture(t)
+			fixture.decryption.Key = private
+
+			response := fixture.Response(t, store, nil)
+			recorder := response.Post(t, response.Encrypted(t, response.Payload(t), response.PublicKey, jose.A256GCM))
+
+			assert.Equal(t, http.StatusOK, recorder.Code, response.LastErr)
+			assert.NoError(t, response.LastErr)
+			assert.NotEqual(t, openid4vp.StatusRequested, response.Record(t).Status)
+		})
+	}
+}
+
 func TestDCAPI_OpenIDFederation(t *testing.T) {
 	for name, store := range testStores() {
 		t.Run(name, func(t *testing.T) {
@@ -732,14 +753,19 @@ func TestConfig_VerifierMetadataKeys(t *testing.T) {
 		}, err: "a verifier metadata encryption key has an alg other than ECDH-ES"},
 		{name: "ShouldRefuseRSAEncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
 			encryption.Key = gen.MustRSAKey().Public()
-		}, err: "a verifier metadata encryption key is not an elliptic curve key"},
+		}, err: "a verifier metadata encryption key is not an elliptic curve or X25519 key"},
 		{name: "ShouldRefuseEd25519EncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
 			public, _, _ := ed25519.GenerateKey(nil)
 
 			encryption.Key = public
-		}, err: "a verifier metadata encryption key is not an elliptic curve key"},
+		}, err: "a verifier metadata encryption key is not an elliptic curve or X25519 key"},
 		{name: "ShouldAcceptP256EncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
 			encryption.Key = gen.MustES256Key().Public()
+		}},
+		{name: "ShouldAcceptX25519EncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
+			private, _ := ecdh.X25519().GenerateKey(rand.Reader)
+
+			encryption.Key = private.PublicKey()
 		}},
 		{name: "ShouldAcceptRSASigningKey", mutate: func(signing, _ *jose.JSONWebKey) {
 			signing.Key, signing.Algorithm = gen.MustRSAKey().Public(), "PS256"

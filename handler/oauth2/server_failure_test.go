@@ -21,6 +21,7 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/gen"
+	"authelia.com/provider/oauth2/storage"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -139,6 +140,51 @@ func TestRefreshTokenGrantHandlerClassifiesLookupFailures(t *testing.T) {
 				assert.Equal(t, tc.revoked, f.store.revocations > 0)
 			})
 		}
+	}
+}
+
+func TestRevokeRequestTokens(t *testing.T) {
+	testCases := []struct {
+		name     string
+		access   error
+		refresh  error
+		expected *oauth2.RFC6749Error
+		contains []string
+		revoked  int
+	}{
+		{name: "ShouldRevoke", revoked: 2},
+		{name: "ShouldAcceptARequestWithoutTokens", access: oauth2.ErrNotFound, refresh: oauth2.ErrNotFound},
+		{name: "ShouldReportTheAccessTokenFailure", revoked: 1, access: errors.New("connection reset"), expected: oauth2.ErrServerError, contains: []string{"access tokens: connection reset"}},
+		{name: "ShouldReportTheRefreshTokenFailure", revoked: 1, refresh: errors.New("connection reset"), expected: oauth2.ErrServerError, contains: []string{"refresh tokens: connection reset"}},
+		{name: "ShouldReportBothFailures", access: errors.New("first"), refresh: errors.New("second"), expected: oauth2.ErrServerError, contains: []string{"access tokens: first", "refresh tokens: second"}},
+		{name: "ShouldPassThroughATemporaryFailure", revoked: 1, access: oauth2.ErrTemporarilyUnavailable, expected: oauth2.ErrTemporarilyUnavailable},
+		{name: "ShouldReportAFailureWhichWrapsNotFound", revoked: 1, access: oauth2.ErrTemporarilyUnavailable.WithWrap(oauth2.ErrNotFound), expected: oauth2.ErrTemporarilyUnavailable},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &faultStore{serializationStorage: storage.NewMemoryStore(), revokeAccess: tc.access, revokeRefresh: tc.refresh}
+
+			err := RevokeRequestTokens(t.Context(), store, "request")
+			replay := revokeCodeGrant(t.Context(), store, "request")
+
+			assert.Equal(t, 2*tc.revoked, store.revocations)
+
+			if tc.expected == nil {
+				require.NoError(t, err)
+				assert.True(t, oauth2.IsOutermostError(replay, oauth2.ErrInvalidGrant), "%v", replay)
+				assert.Equal(t, "The authorization code has already been used.", oauth2.ErrorToRFC6749Error(replay).HintField)
+
+				return
+			}
+
+			assert.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
+			assert.True(t, oauth2.IsOutermostError(replay, tc.expected), "%v", replay)
+
+			for _, expected := range tc.contains {
+				assert.ErrorContains(t, oauth2.ErrorToDebugRFC6749Error(err), expected)
+			}
+		})
 	}
 }
 

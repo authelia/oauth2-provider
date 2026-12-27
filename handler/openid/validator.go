@@ -224,6 +224,10 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 
 func (v *OpenIDConnectRequestValidator) getIDTokenHintSubject(ctx context.Context, request oauth2.Requester) (subject string, err error) {
 	if subject, err = validateIDTokenHint(ctx, v.Strategy, v.Config, v.Config.GetIssuer(ctx), request.GetClient(), request.GetRequestForm().Get(consts.FormParameterIDTokenHint)); err != nil {
+		if failure, ok := oauth2.IssuerKeySourceFailure(err); ok {
+			return "", errorsx.WithStack(failure)
+		}
+
 		return "", errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Failed to validate OpenID Connect request as the ID Token from the id_token_hint parameter is not valid.").WithWrap(err).WithDebugError(err))
 	}
 

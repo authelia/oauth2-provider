@@ -6,6 +6,8 @@ package oauth2
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -16,24 +18,36 @@ import (
 
 // revokeCodeGrant revokes the access and refresh tokens issued for the request a replayed code belongs to, and returns
 // the error the token endpoint answers the replay with. Both the request validation phase and the response population
-// phase can observe a replay, so both must call it.
+// phase can observe a replay, so both must call it. Both revocations are attempted, and one which fails is answered as a
+// server failure, as the tokens may still be active.
 //
 // See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2
 func revokeCodeGrant(ctx context.Context, store TokenRevocationStorage, requestID string) error {
-	hint := "The authorization code has already been used."
-	debug := ""
-
-	if err := store.RevokeAccessToken(ctx, requestID); err != nil {
-		hint += " Additionally, an error occurred during processing the Access Token revocation."
-		debug += "Revocation of access_token lead to error " + err.Error() + "."
+	if err := RevokeRequestTokens(ctx, store, requestID); err != nil {
+		return err
 	}
 
-	if err := store.RevokeRefreshToken(ctx, requestID); err != nil {
-		hint += " Additionally, an error occurred during processing the Refresh Token revocation."
-		debug += "Revocation of refresh_token lead to error " + err.Error() + "."
+	return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The authorization code has already been used."))
+}
+
+// RevokeRequestTokens revokes the access and refresh tokens issued for the request identifier. Both revocations are
+// attempted, and the error of either is returned as a server failure. A request without tokens is not a failure.
+func RevokeRequestTokens(ctx context.Context, store TokenRevocationStorage, requestID string) (err error) {
+	var failures []error
+
+	if err = store.RevokeAccessToken(ctx, requestID); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
+		failures = append(failures, fmt.Errorf("error occurred revoking the access tokens: %w", err))
 	}
 
-	return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hint).WithDebug(debug))
+	if err = store.RevokeRefreshToken(ctx, requestID); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
+		failures = append(failures, fmt.Errorf("error occurred revoking the refresh tokens: %w", err))
+	}
+
+	if len(failures) == 0 {
+		return nil
+	}
+
+	return errorsx.WithStack(oauth2.ServerFailureError(errors.Join(failures...)))
 }
 
 func validateReplayedAuthorizeCode(authorizeRequest oauth2.Requester, request oauth2.AccessRequester, pkce, optional bool) (err error) {

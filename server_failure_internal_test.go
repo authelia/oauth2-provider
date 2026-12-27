@@ -163,6 +163,26 @@ func TestKeySourceFailure(t *testing.T) {
 	}
 }
 
+func TestResolveJWTErrorToRFCErrorReportsAnUnclassifiedFailure(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     error
+		expected *RFC6749Error
+	}{
+		{"ShouldReportAnErrorWhichIsNotAValidationError", errors.New("kms unavailable"), ErrServerError},
+		{"ShouldRejectAMalformedAssertion", &jwt.ValidationError{Errors: jwt.ValidationErrorMalformed}, ErrInvalidClient},
+		{"ShouldPassThroughATemporaryFailure", ErrTemporarilyUnavailable, ErrTemporarilyUnavailable},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := resolveJWTErrorToRFCError(tc.have)
+
+			assert.True(t, IsOutermostError(err, tc.expected), "%v", err)
+		})
+	}
+}
+
 func TestDefaultJWKSFetcherStrategyClassifiesFailures(t *testing.T) {
 	testCases := []struct {
 		name     string

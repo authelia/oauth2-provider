@@ -371,21 +371,15 @@ func (h *PreAuthorizedCodeHandler) isCodeConsumed(ctx context.Context, state *oa
 }
 
 // revoke revokes the access and refresh tokens of the request identifier and returns the error of a code which has
-// been redeemed.
+// been redeemed, or a server failure when the tokens may still be active.
 //
 // See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2
 func (h *PreAuthorizedCodeHandler) revoke(ctx context.Context, requestID string) (err error) {
-	debug := "The pre-authorized code has already been used."
-
-	if err = h.TokenRevocationStorage.RevokeAccessToken(ctx, requestID); err != nil {
-		debug += " Revocation of the access tokens led to the error " + err.Error() + "."
+	if err = hoauth2.RevokeRequestTokens(ctx, h.TokenRevocationStorage, requestID); err != nil {
+		return err
 	}
 
-	if err = h.TokenRevocationStorage.RevokeRefreshToken(ctx, requestID); err != nil {
-		debug += " Revocation of the refresh tokens led to the error " + err.Error() + "."
-	}
-
-	return errorsx.WithStack(errInvalidPreAuthorizedCode.WithDebug(debug))
+	return errorsx.WithStack(errInvalidPreAuthorizedCode.WithDebug("The pre-authorized code has already been used."))
 }
 
 // validateTxCode checks the 'tx_code' of the request. The attempt is reserved before the value is compared, so

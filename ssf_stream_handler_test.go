@@ -708,6 +708,7 @@ func TestSSFStreamHandlerCreateRejects(t *testing.T) {
 			c.Policy = ssfHandlerPolicy{policy: &SSFClientPolicy{Audience: []string{"a", ""}, DeliveryMethods: []string{SSFDeliveryMethodPoll}}}
 		}, contentType: "application/json", body: `{}`, code: http.StatusInternalServerError, errCode: "server_error"},
 		{name: "ShouldRejectUserinfoEndpoint", contentType: "application/json", body: `{"delivery":{"method":"` + SSFDeliveryMethodPush + `","endpoint_url":"https://u:p@rx.example.com/push"}}`, code: http.StatusBadRequest, errCode: "invalid_request"},
+		{name: "ShouldReportATemporaryValidatorFailure", mutate: func(c *SSFConfig) { c.EndpointValidator = ssfHandlerValidator{err: ErrTemporarilyUnavailable} }, contentType: "application/json", body: push, code: http.StatusServiceUnavailable, errCode: "temporarily_unavailable"},
 		{name: "ShouldRejectValidatorError", mutate: func(c *SSFConfig) { c.EndpointValidator = ssfHandlerValidator{err: errors.New("private address")} }, contentType: "application/json", body: push, code: http.StatusBadRequest, errCode: "invalid_request"},
 		{name: "ShouldRejectMethodOutsidePolicy", mutate: func(c *SSFConfig) {
 			c.Policy = ssfHandlerPolicy{policy: &SSFClientPolicy{DeliveryMethods: []string{SSFDeliveryMethodPoll}}}

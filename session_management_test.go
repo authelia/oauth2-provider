@@ -6,6 +6,7 @@ package oauth2_test
 
 import (
 	"context"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -15,10 +16,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/storage"
+	"authelia.com/provider/oauth2/testing/mock"
 )
 
 func TestNewSessionState(t *testing.T) {
@@ -204,6 +207,30 @@ func TestValidateCheckSessionOrigin(t *testing.T) {
 				require.ErrorIs(t, err, oauth2.ErrInvalidRequest)
 				assert.Equal(t, tc.err, oauth2.ErrorToRFC6749Error(err).HintField)
 			}
+		})
+	}
+}
+
+func TestValidateCheckSessionOriginClientLookup(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     error
+		expected *oauth2.RFC6749Error
+	}{
+		{"ShouldRejectAClientWhichIsNotFound", oauth2.ErrNotFound, oauth2.ErrInvalidClient},
+		{"ShouldRejectAClientTheStoreRejects", oauth2.ErrInvalidClient, oauth2.ErrInvalidClient},
+		{"ShouldPassThroughATemporaryFailure", oauth2.ErrTemporarilyUnavailable, oauth2.ErrTemporarilyUnavailable},
+		{"ShouldReportAnErrorWhichIsNotAnRFC6749Error", errors.New("connection reset"), oauth2.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := mock.NewMockStorage(gomock.NewController(t))
+			store.EXPECT().GetClient(gomock.Any(), "client-1").Return(nil, tc.have)
+
+			err := (&oauth2.Fosite{Store: store, Config: &oauth2.Config{}}).ValidateCheckSessionOrigin(t.Context(), "client-1", "https://rp.example.com")
+
+			assert.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
 		})
 	}
 }

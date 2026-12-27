@@ -66,7 +66,8 @@ func (f *Fosite) WriteCheckSessionIFrame(ctx context.Context, rw http.ResponseWr
 }
 
 // ValidateCheckSessionOrigin returns nil when the origin is the origin of one of the redirect URIs of the client. The
-// check_session_iframe must reject messages from any other origin.
+// check_session_iframe must reject messages from any other origin. A failure to look the client up has a 5xx or the 429
+// status, which must be answered as it is, as the page keeps any other 4xx response as a rejection.
 //
 // See: https://openid.net/specs/openid-connect-session-1_0.html#OPiframe
 // See: https://openid.net/specs/openid-connect-session-1_0.html#Security
@@ -83,7 +84,11 @@ func (f *Fosite) ValidateCheckSessionOrigin(ctx context.Context, clientID, origi
 
 	var client Client
 
-	if client, err = f.Store.GetClient(ctx, clientID); err != nil {
+	if client, err = GetClient(ctx, f.Config, f.Store, clientID); err != nil {
+		if failure, ok := IntrospectionServerFailure(err); ok {
+			return errorsx.WithStack(failure)
+		}
+
 		return errorsx.WithStack(ErrInvalidClient.WithWrap(err).WithDebugError(err))
 	}
 

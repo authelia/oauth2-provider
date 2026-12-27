@@ -97,7 +97,7 @@ func (f *Fosite) writeClientRegistrationError(ctx context.Context, rw http.Respo
 				return
 			}
 		}
-	case IsBearerCredentialError(err):
+	case rfc.CodeField < http.StatusInternalServerError && IsBearerCredentialError(err):
 		var bare bool
 
 		// Without the request the challenge is composed for an unestablished scheme, which RFC 9449 Section 7.2

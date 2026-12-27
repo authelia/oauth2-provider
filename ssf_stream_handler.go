@@ -770,6 +770,12 @@ func validateSSFPushEndpoint(ctx context.Context, config *SSFConfig, client Clie
 	}
 
 	if err = config.EndpointValidator.ValidateSSFEndpoint(ctx, client, endpoint); err != nil {
+		if rfc, ok := AsRFC6749Error(err); ok {
+			if failure, ok := IntrospectionServerFailure(rfc); ok {
+				return errorsx.WithStack(failure)
+			}
+		}
+
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The delivery 'endpoint_url' is not permitted.").WithWrap(err).WithDebugError(err))
 	}
 

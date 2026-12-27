@@ -48,25 +48,41 @@ func TestIssueAccessToken(t *testing.T) {
 
 	areq.Session = &oauth2.DefaultSession{}
 	testCases := []struct {
-		name    string
-		details oauth2.AuthorizationDetails
-		mock    func()
-		err     error
+		name     string
+		details  oauth2.AuthorizationDetails
+		mock     func()
+		expected *oauth2.RFC6749Error
 	}{
 		{
 			name: "ShouldFailWhenTheStrategyCannotGenerateTheToken",
 			mock: func() {
-				accessStrat.EXPECT().GenerateAccessToken(t.Context(), areq).Return("", "", errors.New(""))
+				accessStrat.EXPECT().GenerateAccessToken(t.Context(), areq).Return("", "", errors.New("signer unavailable"))
 			},
-			err: errors.New(""),
+			expected: oauth2.ErrServerError,
 		},
 		{
 			name: "ShouldFailWhenTheSessionCannotBePersisted",
 			mock: func() {
 				accessStrat.EXPECT().GenerateAccessToken(t.Context(), areq).Return("token", "signature", nil)
-				accessStore.EXPECT().CreateAccessTokenSession(t.Context(), "signature", gomock.Eq(areq.Sanitize([]string{}))).Return(errors.New(""))
+				accessStore.EXPECT().CreateAccessTokenSession(t.Context(), "signature", gomock.Eq(areq.Sanitize([]string{}))).Return(errors.New("connection reset"))
 			},
-			err: errors.New(""),
+			expected: oauth2.ErrServerError,
+		},
+		{
+			name: "ShouldFailAsAServerErrorWhenTheSessionIsNotFound",
+			mock: func() {
+				accessStrat.EXPECT().GenerateAccessToken(t.Context(), areq).Return("token", "signature", nil)
+				accessStore.EXPECT().CreateAccessTokenSession(t.Context(), "signature", gomock.Any()).Return(oauth2.ErrNotFound)
+			},
+			expected: oauth2.ErrServerError,
+		},
+		{
+			name: "ShouldPassThroughATemporaryFailure",
+			mock: func() {
+				accessStrat.EXPECT().GenerateAccessToken(t.Context(), areq).Return("token", "signature", nil)
+				accessStore.EXPECT().CreateAccessTokenSession(t.Context(), "signature", gomock.Any()).Return(oauth2.ErrTemporarilyUnavailable)
+			},
+			expected: oauth2.ErrTemporarilyUnavailable,
 		},
 		{
 			name: "ShouldIssueTheToken",
@@ -95,8 +111,8 @@ func TestIssueAccessToken(t *testing.T) {
 
 			signature, err := helper.IssueAccessToken(t.Context(), helper.Config.GetAccessTokenLifespan(t.Context()), areq, aresp)
 
-			if tc.err != nil {
-				assert.EqualError(t, err, tc.err.Error())
+			if tc.expected != nil {
+				assert.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
 				assert.Empty(t, signature)
 
 				return

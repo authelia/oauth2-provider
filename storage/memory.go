@@ -1691,10 +1691,10 @@ func (s *MemoryStore) GetDeviceCodeSession(ctx context.Context, signature string
 	}
 
 	if s.InvalidatedDeviceCodes[signature] {
-		return rel, oauth2.ErrInvalidatedDeviceCode
+		return copyDeviceCodeSession(rel), oauth2.ErrInvalidatedDeviceCode
 	}
 
-	return rel, nil
+	return copyDeviceCodeSession(rel), nil
 }
 
 // GetDeviceCodeSessionByUserCode returns the request stored against the user code signature, or oauth2.ErrNotFound when
@@ -1710,10 +1710,10 @@ func (s *MemoryStore) GetDeviceCodeSessionByUserCode(ctx context.Context, signat
 	}
 
 	if s.InvalidatedDeviceCodes[rel.GetDeviceCodeSignature()] {
-		return rel, oauth2.ErrInvalidatedDeviceCode
+		return copyDeviceCodeSession(rel), oauth2.ErrInvalidatedDeviceCode
 	}
 
-	return rel, nil
+	return copyDeviceCodeSession(rel), nil
 }
 
 // InvalidateDeviceCodeSession marks the device code signature as invalidated. It returns oauth2.ErrNotFound when no

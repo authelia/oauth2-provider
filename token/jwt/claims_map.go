@@ -146,8 +146,6 @@ func (m MapClaims) ToMap() map[string]any {
 // Valid validates the given claims. By default it only validates time based claims "exp, iat, nbf"; there is no
 // accounting for clock skew, and if any of the above claims are not in the token, the claims will still be considered
 // valid. However all of these options can be tuned by the opts.
-//
-//nolint:gocyclo
 func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
 	vopts, now := newClaimValidationOptions(opts)
 
@@ -167,14 +165,10 @@ func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
 		vErr.add("Token is not valid yet", ValidationErrorNotValidYet)
 	}
 
-	if vopts.maxLifetime > 0 {
-		nbf, _ := m.GetNotBefore()
-		exp, _ := m.GetExpirationTime()
+	nbf, _ := m.GetNotBefore()
+	exp, _ := m.GetExpirationTime()
 
-		if !validLifetime(nbf, exp, now, vopts.maxLifetime) {
-			vErr.add("Token exceeds the maximum lifetime", ValidationErrorLifetime)
-		}
-	}
+	vopts.validateLifetime(vErr, now, nbf, exp)
 
 	if len(vopts.iss) != 0 && !m.VerifyIssuer(vopts.iss, !vopts.issNotRequired) {
 		vErr.add("Token has invalid issuer", ValidationErrorIssuer)
@@ -200,8 +194,12 @@ func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
 }
 
 // UnmarshalJSON decodes the JSON data into the map, with each number decoded as either an integer or a float.
-func (m MapClaims) UnmarshalJSON(data []byte) error {
-	mp := map[string]any(m)
+func (m *MapClaims) UnmarshalJSON(data []byte) error {
+	if *m == nil {
+		*m = MapClaims{}
+	}
+
+	mp := map[string]any(*m)
 
 	if err := strictjson.UnmarshalIntOrFloat(data, &mp); err != nil {
 		return errorsx.WithStack(err)

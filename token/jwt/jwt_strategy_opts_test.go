@@ -126,6 +126,25 @@ func TestWithKeyFunc(t *testing.T) {
 	assert.True(t, called, "key func should be invoked")
 }
 
+func TestWithKeyFuncReceivesTheClaims(t *testing.T) {
+	f := getAlgorithmFixtures(t)
+
+	tokenString, _, err := f.strategy.Encode(t.Context(), MapClaims{ClaimIssuer: "example.com", ClaimSubject: "john"}, WithIssuerSigningAlg("RS256"))
+	require.NoError(t, err)
+
+	var actual MapClaims
+
+	token, err := f.strategy.Decode(t.Context(), tokenString, WithKeyFunc(func(_ context.Context, _ *jwt.JSONWebToken, claims MapClaims) (*jose.JSONWebKey, error) {
+		actual = claims
+
+		return &jose.JSONWebKey{Key: f.verificationKey(jose.RS256), KeyID: f.signKID(jose.RS256), Use: JSONWebTokenUseSignature}, nil
+	}))
+	require.NoError(t, err)
+
+	assert.Equal(t, MapClaims{ClaimIssuer: "example.com", ClaimSubject: "john"}, actual)
+	assert.Equal(t, actual, token.Claims.ToMapClaims())
+}
+
 func TestWithKeyFuncJWE(t *testing.T) {
 	called := false
 	f := func(ctx context.Context, jwe *jose.JSONWebEncryption, kid, alg string) (*jose.JSONWebKey, error) {

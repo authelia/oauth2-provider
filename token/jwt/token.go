@@ -65,6 +65,10 @@ func ParseCustomWithClaims(tokenString string, claims MapClaims, keyFunc Keyfunc
 func ParseCustomWithClaimsOptions(tokenString string, claims MapClaims, keyFunc Keyfunc, algs []jose.SignatureAlgorithm, opts ...ClaimValidationOption) (token *Token, err error) {
 	var parsed *jwt.JSONWebToken
 
+	if claims == nil {
+		claims = MapClaims{}
+	}
+
 	if parsed, err = jwt.ParseSigned(tokenString, algs); err != nil {
 		return &Token{Claims: MapClaims(nil)}, &ValidationError{Errors: ValidationErrorMalformed, Inner: err}
 	}

@@ -1116,3 +1116,82 @@ func userinfoATH(token string) string {
 
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
+
+func TestWriteUserinfoResponseNullClaims(t *testing.T) {
+	signingKey := gen.MustRSAKey()
+
+	payload := func(t *testing.T, body string, signed bool) (claims map[string]any) {
+		t.Helper()
+
+		raw := []byte(body)
+
+		if signed {
+			parts := strings.Split(body, ".")
+			require.Len(t, parts, 3)
+
+			var err error
+
+			raw, err = base64.RawURLEncoding.DecodeString(parts[1])
+			require.NoError(t, err)
+		}
+
+		require.NoError(t, json.Unmarshal(raw, &claims))
+
+		return claims
+	}
+
+	testCases := []struct {
+		name     string
+		signed   bool
+		preserve bool
+	}{
+		{"ShouldRemoveFromJSON", false, false},
+		{"ShouldRemoveFromJWT", true, false},
+		{"ShouldPreserveInJSONWhenConfigured", false, true},
+		{"ShouldPreserveInJWTWhenConfigured", true, true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider, registered := newUserinfoProvider(nil, signingKey)
+
+			provider.Config.(*Config).PreserveUserinfoNullClaims = tc.preserve
+
+			if tc.signed {
+				registered.UserinfoSignedResponseAlg = "RS256"
+			}
+
+			requester := &UserinfoRequest{
+				AccessRequester: &AccessRequest{Client: registered, Session: &DefaultSession{}},
+				Client:          registered,
+			}
+
+			var groups []string
+
+			claims := &UserinfoClaims{
+				Subject: "pairwise-sub",
+				Extra:   map[string]any{"department": nil, "groups": groups, "nickname_history": []any{nil}, "title": ""},
+			}
+
+			rw := httptest.NewRecorder()
+			provider.WriteUserinfoResponse(t.Context(), rw, requester, claims)
+
+			require.Equal(t, http.StatusOK, rw.Code)
+
+			actual := payload(t, rw.Body.String(), tc.signed)
+
+			assert.Equal(t, "pairwise-sub", actual["sub"])
+			assert.Equal(t, []any{nil}, actual["nickname_history"])
+			assert.Equal(t, "", actual["title"])
+
+			for _, name := range []string{"department", "groups"} {
+				value, ok := actual[name]
+
+				assert.Equal(t, tc.preserve, ok, name)
+				assert.Nil(t, value, name)
+			}
+
+			assert.Contains(t, claims.Extra, "department", "the claims of the caller must not be modified")
+		})
+	}
+}

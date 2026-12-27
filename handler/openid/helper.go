@@ -167,6 +167,12 @@ func isClaimsParameterEnforced(ctx context.Context, config any) bool {
 	return ok && provider.GetEnforceClaimsParameter(ctx)
 }
 
+func isNullClaimsPreserved(ctx context.Context, config any) bool {
+	provider, ok := config.(oauth2.IDTokenNullClaimsProvider)
+
+	return ok && provider.GetPreserveIDTokenNullClaims(ctx)
+}
+
 func isAuthTimeEssential(request oauth2.Requester) bool {
 	requester, ok := request.(oauth2.ClaimsRequester)
 	if !ok {

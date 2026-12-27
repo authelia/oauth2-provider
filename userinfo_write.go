@@ -58,7 +58,8 @@ func (f *Fosite) WriteUserinfoError(ctx context.Context, rw http.ResponseWriter,
 
 // WriteUserinfoResponse writes the UserInfo Response. It is a JWT when the client registered a
 // 'userinfo_signed_response_alg' or 'userinfo_encrypted_response_alg', carrying the 'iss' and 'aud' claims, and JSON
-// otherwise. The 'sub' claim is required. Use WriteUserinfoError to send error responses.
+// otherwise. The 'sub' claim is required. A claim whose value is null is removed unless the configuration preserves it,
+// see UserinfoNullClaimsProvider. Use WriteUserinfoError to send error responses.
 //
 // See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
 func (f *Fosite) WriteUserinfoResponse(ctx context.Context, rw http.ResponseWriter, requester UserinfoRequester, claims *UserinfoClaims) {
@@ -76,6 +77,13 @@ func (f *Fosite) WriteUserinfoResponse(ctx context.Context, rw http.ResponseWrit
 
 	client := requester.GetClient()
 	values := claims.ToMap()
+
+	// A claim that is not returned is omitted and is not present with a null value.
+	//
+	// See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
+	if !f.Config.GetPreserveUserinfoNullClaims(ctx) {
+		RemoveNullClaims(values)
+	}
 
 	var (
 		data        []byte

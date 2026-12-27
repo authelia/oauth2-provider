@@ -47,6 +47,20 @@ func TestValidateCredentialIssuerConfigEncryption(t *testing.T) {
 			},
 		},
 		{
+			name: "ShouldPassRSAOAEP384",
+			encryption: &CredentialEncryptionConfig{
+				Keys:      []jose.JSONWebKey{testEncryptionWithAlgorithm(rsaKey, string(jose.RSA_OAEP_384))},
+				AlgValues: []jose.KeyAlgorithm{jose.RSA_OAEP_384},
+			},
+		},
+		{
+			name: "ShouldPassRSAOAEP512",
+			encryption: &CredentialEncryptionConfig{
+				Keys:      []jose.JSONWebKey{testEncryptionWithAlgorithm(rsaKey, string(jose.RSA_OAEP_512))},
+				AlgValues: []jose.KeyAlgorithm{jose.RSA_OAEP_512},
+			},
+		},
+		{
 			name:       "ShouldPassEmptyUse",
 			encryption: &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{testEncryptionWithUse(ec, "")}},
 		},
@@ -107,6 +121,22 @@ func TestValidateCredentialIssuerConfigEncryption(t *testing.T) {
 				AlgValues: []jose.KeyAlgorithm{jose.RSA_OAEP_256},
 			},
 			expected: "The Credential Issuer encryption key 'enc-rsa-small' is not suitable for the 'alg' 'RSA-OAEP-256'.",
+		},
+		{
+			name: "ShouldFailRSASizeOAEP384",
+			encryption: &CredentialEncryptionConfig{
+				Keys:      []jose.JSONWebKey{testEncryptionWithAlgorithm(rsaSmall, string(jose.RSA_OAEP_384))},
+				AlgValues: []jose.KeyAlgorithm{jose.RSA_OAEP_384},
+			},
+			expected: "The Credential Issuer encryption key 'enc-rsa-small' is not suitable for the 'alg' 'RSA-OAEP-384'.",
+		},
+		{
+			name: "ShouldFailRSASizeOAEP512",
+			encryption: &CredentialEncryptionConfig{
+				Keys:      []jose.JSONWebKey{testEncryptionWithAlgorithm(rsaSmall, string(jose.RSA_OAEP_512))},
+				AlgValues: []jose.KeyAlgorithm{jose.RSA_OAEP_512},
+			},
+			expected: "The Credential Issuer encryption key 'enc-rsa-small' is not suitable for the 'alg' 'RSA-OAEP-512'.",
 		},
 		{
 			name: "ShouldFailRSAForECDH",

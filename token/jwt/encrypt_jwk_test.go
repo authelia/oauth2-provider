@@ -34,6 +34,8 @@ func TestEncryptCompactJWKRoundTrip(t *testing.T) {
 		{name: "ShouldRoundTripECDHESA128KW", alg: jose.ECDH_ES_A128KW, enc: jose.A128GCM},
 		{name: "ShouldRoundTripECDHESA256KW", alg: jose.ECDH_ES_A256KW, enc: jose.A256GCM},
 		{name: "ShouldRoundTripRSAOAEP256", alg: jose.RSA_OAEP_256, enc: jose.A128GCM, rsa: true},
+		{name: "ShouldRoundTripRSAOAEP384", alg: jose.RSA_OAEP_384, enc: jose.A128GCM, rsa: true},
+		{name: "ShouldRoundTripRSAOAEP512", alg: jose.RSA_OAEP_512, enc: jose.A128GCM, rsa: true},
 	}
 
 	for _, tc := range testCases {

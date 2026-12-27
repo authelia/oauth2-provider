@@ -368,7 +368,7 @@ func isJWKUsableWithAlg(jwk jose.JSONWebKey, alg, use string) bool {
 		switch jwk.Public().Key.(type) {
 		case *rsa.PublicKey:
 			switch jose.KeyAlgorithm(alg) {
-			case jose.RSA1_5, jose.RSA_OAEP, jose.RSA_OAEP_256:
+			case jose.RSA1_5, jose.RSA_OAEP, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512:
 				return true
 			}
 		case *ecdsa.PublicKey:

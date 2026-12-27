@@ -115,6 +115,8 @@
   "introspection_encryption_alg_values_supported": [
     "RSA-OAEP",
     "RSA-OAEP-256",
+    "RSA-OAEP-384",
+    "RSA-OAEP-512",
     "A128KW",
     "A192KW",
     "A256KW",
@@ -142,6 +144,8 @@
   "authorization_encryption_alg_values_supported": [
     "RSA-OAEP",
     "RSA-OAEP-256",
+    "RSA-OAEP-384",
+    "RSA-OAEP-512",
     "A128KW",
     "A192KW",
     "A256KW",

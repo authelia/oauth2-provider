@@ -578,7 +578,8 @@ const (
 	vciParameterEnc = "enc"
 	vciParameterZip = "zip"
 
-	// credentialEncryptionRSAMinimumBits is the smallest RSA modulus accepted for 'RSA-OAEP-256'.
+	// credentialEncryptionRSAMinimumBits is the smallest RSA modulus accepted for 'RSA-OAEP-256', 'RSA-OAEP-384' and
+	// 'RSA-OAEP-512'.
 	credentialEncryptionRSAMinimumBits = 2048
 )
 
@@ -587,7 +588,7 @@ var (
 	// never permitted.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
-	credentialEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A256KW, jose.RSA_OAEP_256}
+	credentialEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A256KW, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512}
 
 	// credentialEncryptionContentEncryptions is the allowlist of JWE 'enc' values of the Credential Issuer.
 	credentialEncryptionContentEncryptions = []jose.ContentEncryption{jose.A128GCM, jose.A256GCM}

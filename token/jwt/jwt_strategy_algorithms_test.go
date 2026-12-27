@@ -46,7 +46,7 @@ func TestSupportedAlgorithmsAreCovered(t *testing.T) {
 	})
 
 	t.Run("ShouldPinKeyAlgorithms", func(t *testing.T) {
-		assert.ElementsMatch(t, []jose.KeyAlgorithm{jose.RSA_OAEP, jose.RSA_OAEP_256, jose.A128KW, jose.A192KW, jose.A256KW, jose.DIRECT, jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW, jose.A128GCMKW, jose.A192GCMKW, jose.A256GCMKW, jose.PBES2_HS256_A128KW, jose.PBES2_HS384_A192KW, jose.PBES2_HS512_A256KW}, EncryptionKeyAlgorithms)
+		assert.ElementsMatch(t, []jose.KeyAlgorithm{jose.RSA_OAEP, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512, jose.A128KW, jose.A192KW, jose.A256KW, jose.DIRECT, jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW, jose.A128GCMKW, jose.A192GCMKW, jose.A256GCMKW, jose.PBES2_HS256_A128KW, jose.PBES2_HS384_A192KW, jose.PBES2_HS512_A256KW}, EncryptionKeyAlgorithms)
 	})
 
 	t.Run("ShouldPinContentEncryptionAlgorithms", func(t *testing.T) {
@@ -396,6 +396,8 @@ func TestEncryptionAlgorithmsMatrix(t *testing.T) {
 			key any
 		}{
 			{jose.RSA_OAEP_256, &f.keys.p256.PublicKey},
+			{jose.RSA_OAEP_384, &f.keys.p256.PublicKey},
+			{jose.RSA_OAEP_512, &f.keys.p256.PublicKey},
 			{jose.RSA1_5, f.keys.ed25519.Public()},
 			{jose.ECDH_ES, &f.keys.rsa.PublicKey},
 			{jose.ECDH_ES_A256KW, f.keys.ed25519.Public()},
@@ -891,6 +893,10 @@ func unwrapCEKIndependently(t *testing.T, header map[string]any, alg jose.KeyAlg
 		cek, err = rsa.DecryptOAEP(sha1.New(), rand.Reader, private.(*rsa.PrivateKey), encryptedKey, nil)
 	case jose.RSA_OAEP_256:
 		cek, err = rsa.DecryptOAEP(sha256.New(), rand.Reader, private.(*rsa.PrivateKey), encryptedKey, nil)
+	case jose.RSA_OAEP_384:
+		cek, err = rsa.DecryptOAEP(sha512.New384(), rand.Reader, private.(*rsa.PrivateKey), encryptedKey, nil)
+	case jose.RSA_OAEP_512:
+		cek, err = rsa.DecryptOAEP(sha512.New(), rand.Reader, private.(*rsa.PrivateKey), encryptedKey, nil)
 	case jose.DIRECT:
 		cek = deriveClientSecretKey(t, alg, enc, secret)
 	case jose.A128KW, jose.A192KW, jose.A256KW:

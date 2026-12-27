@@ -35,7 +35,7 @@ type CredentialEncryptionConfig struct {
 
 	// AlgValues is the JWE 'alg' values of the keys, and the values a request may choose for its response, advertised
 	// as 'credential_response_encryption.alg_values_supported'. Defaults to 'ECDH-ES'; 'ECDH-ES+A128KW',
-	// 'ECDH-ES+A256KW' and 'RSA-OAEP-256' are also permitted.
+	// 'ECDH-ES+A256KW', 'RSA-OAEP-256', 'RSA-OAEP-384' and 'RSA-OAEP-512' are also permitted.
 	AlgValues []jose.KeyAlgorithm
 
 	// EncValues is the JWE 'enc' values of requests and responses, advertised as 'enc_values_supported'. Defaults to
@@ -237,14 +237,15 @@ func validateCredentialEncryptionKey(encryption *CredentialEncryptionConfig, ind
 }
 
 // isCredentialEncryptionKeySuitable reports whether the public key suits the JWE 'alg': an EC P-256 key for
-// 'ECDH-ES' and its key wrapping variants, or an RSA key of at least 2048 bits for 'RSA-OAEP-256'.
+// 'ECDH-ES' and its key wrapping variants, or an RSA key of at least 2048 bits for 'RSA-OAEP-256',
+// 'RSA-OAEP-384' and 'RSA-OAEP-512'.
 func isCredentialEncryptionKeySuitable(public any, alg jose.KeyAlgorithm) bool {
 	switch alg {
 	case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A256KW:
 		key, ok := public.(*ecdsa.PublicKey)
 
 		return ok && key != nil && key.Curve == elliptic.P256()
-	case jose.RSA_OAEP_256:
+	case jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512:
 		key, ok := public.(*rsa.PublicKey)
 
 		return ok && key != nil && key.N != nil && key.N.BitLen() >= credentialEncryptionRSAMinimumBits && key.N.BitLen() <= jwt.RSAMaximumKeySize

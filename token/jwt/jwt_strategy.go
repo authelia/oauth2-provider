@@ -120,6 +120,36 @@ func FilterKeyAlgorithms[T ~string](ctx context.Context, config any, algs []T) (
 	return out
 }
 
+// IssuerVerificationAlgValuesProvider is optionally implemented by a Strategy to report the algorithms of the keys which
+// verify the tokens of the server, which OptInSignatureAlgorithms uses.
+type IssuerVerificationAlgValuesProvider interface {
+	// VerificationAlgValues returns the sorted unique signing algorithms of the keys the strategy verifies the tokens
+	// of the server with, which are those of SigningAlgValues and of the verification only keys.
+	VerificationAlgValues(ctx context.Context) (algs []string)
+}
+
+// OptInSignatureAlgorithms returns the MLDSASignatureAlgorithms which the keys of the strategy opt in to: those of its
+// SigningAlgValues, and of its VerificationAlgValues when it is an IssuerVerificationAlgValuesProvider.
+func OptInSignatureAlgorithms(ctx context.Context, strategy Strategy) (algs []jose.SignatureAlgorithm) {
+	if strategy == nil {
+		return nil
+	}
+
+	held := strategy.SigningAlgValues(ctx)
+
+	if provider, ok := strategy.(IssuerVerificationAlgValuesProvider); ok {
+		held = slices.Concat(held, provider.VerificationAlgValues(ctx))
+	}
+
+	for _, alg := range MLDSASignatureAlgorithms {
+		if slices.Contains(held, string(alg)) {
+			algs = append(algs, alg)
+		}
+	}
+
+	return algs
+}
+
 // OptInKeyAlgorithms returns the HPKEEncryptionKeyAlgorithms, HPKEIntegratedEncryptionAlgorithms and
 // HPKEPostQuantumEncryptionKeyAlgorithms which the keys of the strategy opt in to: those of its DecryptionAlgValues.
 func OptInKeyAlgorithms(ctx context.Context, strategy Strategy) (algs []jose.KeyAlgorithm) {
@@ -181,6 +211,32 @@ func (j *DefaultStrategy) SigningAlgValues(ctx context.Context) (algs []string) 
 	}
 
 	return j.Issuer.GetIssuerSigningAlgValues(ctx)
+}
+
+// VerificationAlgValues returns the signing algorithms of the Issuer, and those of the MLDSASignatureAlgorithms which
+// GetIssuerVerificationJWK returns a key for when the Issuer is an IssuerVerificationJWKProvider, or nil when there is no
+// Issuer. An algorithm is not returned when only verification only keys have it and there is more than one of them.
+func (j *DefaultStrategy) VerificationAlgValues(ctx context.Context) (algs []string) {
+	algs = slices.Clone(j.SigningAlgValues(ctx))
+
+	provider, ok := j.Issuer.(IssuerVerificationJWKProvider)
+	if !ok {
+		return algs
+	}
+
+	for _, alg := range MLDSASignatureAlgorithms {
+		if slices.Contains(algs, string(alg)) {
+			continue
+		}
+
+		if jwk, err := provider.GetIssuerVerificationJWK(ctx, "", string(alg), JSONWebTokenUseSignature); err == nil && isJWKUsableWithAlg(*jwk, string(alg), JSONWebTokenUseSignature) {
+			algs = append(algs, string(alg))
+		}
+	}
+
+	slices.Sort(algs)
+
+	return algs
 }
 
 // DecryptionAlgValues returns the decryption algorithms of the Issuer, or nil when there is no Issuer.
@@ -326,7 +382,7 @@ func (j *DefaultStrategy) Decrypt(ctx context.Context, tokenStringEnc string, op
 	}
 
 	o := &StrategyOpts{
-		sigAlgorithm:      SignatureAlgorithms,
+		sigAlgorithm:      slices.Concat(SignatureAlgorithms, MLDSASignatureAlgorithms),
 		keyAlgorithm:      slices.Concat(GetEncryptionKeyAlgorithms(ctx, j.Config), hpkeKeyAlgorithms()),
 		contentEncryption: ContentEncryptionAlgorithms,
 	}
@@ -395,7 +451,7 @@ func (j *DefaultStrategy) Decrypt(ctx context.Context, tokenStringEnc string, op
 // See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.2
 func (j *DefaultStrategy) Decode(ctx context.Context, tokenString string, opts ...StrategyOpt) (token *Token, err error) {
 	o := &StrategyOpts{
-		sigAlgorithm:      SignatureAlgorithms,
+		sigAlgorithm:      slices.Concat(SignatureAlgorithms, MLDSASignatureAlgorithms),
 		keyAlgorithm:      slices.Concat(GetEncryptionKeyAlgorithms(ctx, j.Config), hpkeKeyAlgorithms()),
 		contentEncryption: ContentEncryptionAlgorithms,
 		jwsKeyFunc:        nil,
@@ -500,7 +556,7 @@ func (j *DefaultStrategy) Validate(ctx context.Context, token *Token, opts ...St
 	}
 
 	o := &StrategyOpts{
-		sigAlgorithm:      SignatureAlgorithms,
+		sigAlgorithm:      slices.Concat(SignatureAlgorithms, MLDSASignatureAlgorithms),
 		keyAlgorithm:      slices.Concat(GetEncryptionKeyAlgorithms(ctx, j.Config), hpkeKeyAlgorithms()),
 		contentEncryption: ContentEncryptionAlgorithms,
 		jwsKeyFunc:        nil,

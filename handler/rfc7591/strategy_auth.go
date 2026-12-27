@@ -359,7 +359,7 @@ func policyClaimLimitsRegistrations(claim any) bool {
 func (s *DefaultEndpointAuthStrategy) clientRegistrationJWTIssuer(ctx context.Context, tokenString string) (issuer string, opts []jwt.StrategyOpt, err error) {
 	var parsed *josejwt.JSONWebToken
 
-	if parsed, err = josejwt.ParseSigned(tokenString, jwt.SignatureAlgorithms); err != nil {
+	if parsed, err = josejwt.ParseSigned(tokenString, slices.Concat(jwt.SignatureAlgorithms, jwt.MLDSASignatureAlgorithms)); err != nil {
 		return "", nil, err
 	}
 

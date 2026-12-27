@@ -181,7 +181,8 @@ func (i *DefaultIssuer) GetIssuerVerificationJWK(ctx context.Context, kid, alg, 
 }
 
 // GetIssuerSigningAlgValues returns the sorted unique algorithms of the issuing keys with a use of sig, excluding none.
-// The algorithms of the verification only keys are not included.
+// The algorithms of the verification only keys are not included, nor is one of MLDSASignatureAlgorithms whose key can not
+// sign with it.
 //
 // See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
 func (i *DefaultIssuer) GetIssuerSigningAlgValues(ctx context.Context) (algs []string) {
@@ -252,7 +253,7 @@ func keyAlgValues(jwks *jose.JSONWebKeySet, use string) (algs []string) {
 // and accepted in client registrations and the latter is what tokens are signed with. An implementation which
 // resolves aliases of an algorithm, such as 'EdDSA' and 'Ed25519', must therefore return each alias it resolves.
 //
-// A key with one of HPKEEncryptionKeyAlgorithms, HPKEIntegratedEncryptionAlgorithms or
+// A key with one of MLDSASignatureAlgorithms, HPKEEncryptionKeyAlgorithms, HPKEIntegratedEncryptionAlgorithms or
 // HPKEPostQuantumEncryptionKeyAlgorithms opts in to its algorithm. The default of each list of permitted algorithms then
 // has it as well, so it is advertised and accepted from clients. A verification only key does the same. As the algorithm
 // is then advertised, an implementation must only return one whose key can perform it: a private key, or an opaque one, of

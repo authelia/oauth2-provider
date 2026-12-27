@@ -118,6 +118,10 @@ func TestIntegratedEncryptionContentEncryption(t *testing.T) {
 	})
 }
 
+func allSignatureAlgorithms() []jose.SignatureAlgorithm {
+	return slices.Concat(SignatureAlgorithms, MLDSASignatureAlgorithms)
+}
+
 func allEncryptionKeyAlgorithms() []jose.KeyAlgorithm {
 	return slices.Concat([]jose.KeyAlgorithm{jose.RSA1_5}, EncryptionKeyAlgorithms, hpkeKeyAlgorithms())
 }

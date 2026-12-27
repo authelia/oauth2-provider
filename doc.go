@@ -74,19 +74,23 @@
 //
 // # Experimental Algorithms
 //
-// HPKE encryption (jwt.HPKEEncryptionKeyAlgorithms, jwt.HPKEIntegratedEncryptionAlgorithms and
-// jwt.HPKEPostQuantumEncryptionKeyAlgorithms) is only supported by opting in, one algorithm at a time, in either of two
-// ways.
+// ML-DSA signatures (jwt.MLDSASignatureAlgorithms) and HPKE encryption (jwt.HPKEEncryptionKeyAlgorithms,
+// jwt.HPKEIntegratedEncryptionAlgorithms and jwt.HPKEPostQuantumEncryptionKeyAlgorithms) are only supported by opting in,
+// one algorithm at a time, in either of two ways.
 //
 // Hold a key for it. A private key with the algorithm in the jwt.Issuer of Config.JWTStrategy adds the algorithm to the
 // default of every list of algorithms of the Config, which the discovery metadata advertises. A verification only key of
-// a jwt.IssuerVerificationJWKProvider does the same. A key which can not perform the algorithm it names, because of its
-// type or because it is a public key which would have to decrypt, adds nothing.
+// a jwt.IssuerVerificationJWKProvider does the same, except that the server does not sign with it, so the lists of what
+// the server signs with leave it out. A key which can not perform the algorithm it names, because of its type or because
+// it is a public key which would have to decrypt, adds nothing.
 //
-// Name it in a list of the Config, such as ResponseEncryptionAlgValues, which adds it to that list alone. A list which
+// Name it in a list of the Config, such as ClientAssertionSigningAlgValues, which adds it to that list alone. A list which
 // is set is used in place of its default, so it must also name an algorithm a key has opted in to. The server can not
 // decrypt without a key, so an HPKE algorithm in RequestObjectEncryptionAlgValues also needs one.
 //
+// The FAPI 1.0 Advanced and FAPI 2.0 security profiles do not permit ML-DSA, whatever keys the server holds.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9964
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-pq-pqt-02
 //

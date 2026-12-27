@@ -920,7 +920,7 @@ func isOpenIDFederationAutomaticAuthenticationSupported(ctx context.Context, con
 	algs := FilterSecurityProfileSigningAlgValues(ctx, config, nil, SupportedEndpointAuthSigningAlgValues(ctx, config, ClientAuthEndpointToken))
 
 	return slices.Contains(methods, consts.ClientAuthMethodPrivateKeyJWT) && slices.ContainsFunc(algs, func(alg string) bool {
-		return slices.Contains(jwt.SignatureAlgorithms, jose.SignatureAlgorithm(alg)) && !jwt.IsSignedJWTClientSecretAlgStr(alg)
+		return slices.Contains(slices.Concat(jwt.SignatureAlgorithms, jwt.MLDSASignatureAlgorithms), jose.SignatureAlgorithm(alg)) && !jwt.IsSignedJWTClientSecretAlgStr(alg)
 	})
 }
 

@@ -13,6 +13,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -360,11 +361,19 @@ func isJWKUsableWithAlg(jwk jose.JSONWebKey, alg, use string) bool {
 // isOptInJWKUsable returns false for a key with an algorithm which is only supported by opting in, when the key is not a
 // private key which can perform it. A key with any other algorithm, and an opaque key, is not checked.
 func isOptInJWKUsable(jwk jose.JSONWebKey) bool {
-	if jwk.Use != JSONWebTokenUseEncryption || !slices.Contains(hpkeKeyAlgorithms(), jose.KeyAlgorithm(jwk.Algorithm)) {
-		return true
+	switch jwk.Use {
+	case JSONWebTokenUseSignature:
+		if !slices.Contains(MLDSASignatureAlgorithms, jose.SignatureAlgorithm(jwk.Algorithm)) {
+			return true
+		}
+	case JSONWebTokenUseEncryption:
+		if !slices.Contains(hpkeKeyAlgorithms(), jose.KeyAlgorithm(jwk.Algorithm)) {
+			return true
+		}
 	}
 
-	if _, ok := jwk.Key.(jose.OpaqueKeyDecrypter); ok {
+	switch jwk.Key.(type) {
+	case jose.OpaqueSigner, jose.OpaqueKeyDecrypter:
 		return true
 	}
 
@@ -392,6 +401,9 @@ func isKeyUsableWithSignatureAlgorithm(key any, alg jose.SignatureAlgorithm) boo
 		case jose.EdDSA, jose.Ed25519:
 			return true
 		}
+	case *mldsa.PublicKey:
+		// RFC 9964 Section 5.
+		return public.Parameters().String() == string(alg)
 	}
 
 	return false
@@ -707,7 +719,7 @@ func getPublicJWK(jwk *jose.JSONWebKey) jose.JSONWebKey {
 // UnsafeParseSignedAny is a function that will attempt to parse any signed token without any verification process.
 // It's unsafe for production and should only be used for tests.
 func UnsafeParseSignedAny(tokenString string, dest any) (token *jwt.JSONWebToken, err error) {
-	if token, err = jwt.ParseSigned(tokenString, SignatureAlgorithmsNone); err != nil {
+	if token, err = jwt.ParseSigned(tokenString, slices.Concat(SignatureAlgorithmsNone, MLDSASignatureAlgorithms)); err != nil {
 		return nil, err
 	}
 

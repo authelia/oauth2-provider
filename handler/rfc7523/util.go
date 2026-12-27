@@ -5,6 +5,8 @@
 package rfc7523
 
 import (
+	"slices"
+
 	"authelia.com/provider/jose"
 	"authelia.com/provider/jose/jwt"
 
@@ -17,7 +19,7 @@ import (
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.4.1
 func IsIDJAGAssertion(assertion string) bool {
-	token, err := jwt.ParseSigned(assertion, oauth2jwt.SignatureAlgorithms)
+	token, err := jwt.ParseSigned(assertion, slices.Concat(oauth2jwt.SignatureAlgorithms, oauth2jwt.MLDSASignatureAlgorithms))
 	if err != nil {
 		return false
 	}

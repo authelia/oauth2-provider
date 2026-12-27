@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"net"
 	"net/url"
@@ -378,6 +379,8 @@ func isSignatureAlgorithmKey(key jose.JSONWebKey, alg jose.SignatureAlgorithm) (
 		case "", jose.EdDSA, jose.Ed25519:
 			return true
 		}
+	case *mldsa.PublicKey:
+		return public.Parameters().String() == string(alg)
 	}
 
 	return false

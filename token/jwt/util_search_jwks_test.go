@@ -44,6 +44,10 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 
 	require.NoError(t, post.UnmarshalJSON([]byte(draftHPKEPostQuantumAppendixA4JWK)))
 
+	var signature jose.JSONWebKey
+
+	require.NoError(t, signature.UnmarshalJSON([]byte(rfc9964AppendixA1JWK)))
+
 	testCases := []struct {
 		name     string
 		keys     []jose.JSONWebKey
@@ -62,6 +66,8 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 		{name: "ShouldMatchABareX25519KeyForDirectKeyAgreement", keys: []jose.JSONWebKey{x25519}, alg: "ECDH-ES", use: "enc", expected: "Bob"},
 		{name: "ShouldMatchABareX25519KeyForKeyAgreementWithKeyWrapping", keys: []jose.JSONWebKey{x25519}, alg: "ECDH-ES+A128KW", use: "enc", expected: "Bob"},
 		{name: "ShouldMatchTheKeyOfTheDraftForIntegratedEncryption", keys: []jose.JSONWebKey{integrated}, alg: "HPKE-0", use: "enc", strict: true, expected: "KfvD-eYaynUKba0ow-v9uoEV-twV6mYDyiAOWO6LoPM"},
+		{name: "ShouldMatchTheKeyOfRFC9964", keys: []jose.JSONWebKey{signature}, alg: "ML-DSA-44", use: "sig", strict: true, expected: "T4xl70S7MT6Zeq6r9V9fPJGVn76wfnXJ21-gyo0Gu6o"},
+		{name: "ShouldRejectTheKeyOfRFC9964ForAnotherAlgorithm", keys: []jose.JSONWebKey{signature}, alg: "ML-DSA-65", use: "sig"},
 		{name: "ShouldMatchTheKeyOfTheDraftForPostQuantumKeyEncryption", keys: []jose.JSONWebKey{post}, alg: "HPKE-9-KE", use: "enc", strict: true, expected: "I8THo1KoAq9OG96cJTyk2WF8abZqb3kKKHgdfajHUb8"},
 		{name: "ShouldRejectThePostQuantumKeyForAnotherAlgorithm", keys: []jose.JSONWebKey{post}, alg: "HPKE-8-KE", use: "enc"},
 		{name: "ShouldMatchABareP256KeyForIntegratedEncryption", keys: []jose.JSONWebKey{{KeyID: "a", Key: p256}}, alg: "HPKE-7", use: "enc", expected: "a"},

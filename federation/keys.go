@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
@@ -47,7 +48,7 @@ type StaticSigner struct {
 }
 
 // NewStaticSigner returns a StaticSigner which signs with the signing key and publishes its public key followed by the
-// public keys of the published keys. The signing key is a private RSA, ECDSA or Ed25519 key. A key without a 'kid' is
+// public keys of the published keys. The signing key is a private RSA, ECDSA, Ed25519 or ML-DSA key. A key without a 'kid' is
 // given the JWK Thumbprint of the key using the SHA-256 hash function. A signing key which Sign refuses is an error.
 // Two keys with the same 'kid' are an error unless they are the same key, which is published once.
 //
@@ -258,6 +259,8 @@ func compactLength(key *jose.JSONWebKey, alg jose.SignatureAlgorithm, extra map[
 		signature = 2 * ((k.Curve.Params().BitSize + 7) / 8)
 	case ed25519.PrivateKey:
 		signature = ed25519.SignatureSize
+	case *mldsa.PrivateKey:
+		signature = k.PublicKey().Parameters().SignatureSize()
 	default:
 		return math.MaxInt
 	}
@@ -286,10 +289,14 @@ func signingAlgorithm(key *jose.JSONWebKey) (alg jose.SignatureAlgorithm, err er
 		}
 	case ed25519.PrivateKey:
 		permitted = []jose.SignatureAlgorithm{jose.EdDSA}
+	case *mldsa.PrivateKey:
+		if key.Valid() {
+			permitted = []jose.SignatureAlgorithm{jose.SignatureAlgorithm(k.PublicKey().Parameters().String())}
+		}
 	}
 
 	if len(permitted) == 0 || !key.Valid() {
-		return "", errors.New("federation: the signing key is not a private RSA, ECDSA or Ed25519 key")
+		return "", errors.New("federation: the signing key is not a private RSA, ECDSA, Ed25519 or ML-DSA key")
 	}
 
 	if key.Algorithm == "" {

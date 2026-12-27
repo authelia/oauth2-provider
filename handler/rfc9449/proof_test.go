@@ -10,6 +10,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/hmac"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -293,6 +294,25 @@ func TestParseProofAcceptsEllipticAndEdDSAKeys(t *testing.T) {
 		_, err = ParseProof(raw, []jose.SignatureAlgorithm{jose.EdDSA})
 		require.NoError(t, err)
 	})
+}
+
+func TestParseProofMLDSA(t *testing.T) {
+	private, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+
+	raw := signProof(t, &jose.JSONWebKey{Key: private, Algorithm: string(jose.ML_DSA_44)}, ijwt.JSONWebTokenTypeDPoP, map[string]any{
+		ijwt.ClaimJWTID: "ml-1", ijwt.ClaimHTTPMethod: http.MethodPost, ijwt.ClaimHTTPURI: "https://as.example.com/token", ijwt.ClaimIssuedAt: 1000,
+	})
+
+	disabled, enabled := &oauth2.Config{}, &oauth2.Config{}
+
+	enabled.JWTStrategy = &ijwt.DefaultStrategy{Config: enabled, Issuer: ijwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: private, KeyID: "a", Algorithm: string(jose.ML_DSA_44), Use: ijwt.JSONWebTokenUseSignature}}})}
+
+	_, err = ParseProof(raw, ijwt.ToSignatureAlgorithms(disabled.GetDPoPAllowedJWSAlgorithms(t.Context())))
+	assert.Error(t, err)
+
+	_, err = ParseProof(raw, ijwt.ToSignatureAlgorithms(enabled.GetDPoPAllowedJWSAlgorithms(t.Context())))
+	assert.NoError(t, err)
 }
 
 func TestParseProofRejectsUnsignedAndSymmetricProofs(t *testing.T) {

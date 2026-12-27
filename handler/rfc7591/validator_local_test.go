@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"math/big"
@@ -1226,6 +1227,11 @@ func TestLocalValidatorAuthMethodCredentials(t *testing.T) {
 	ecKey := jose.JSONWebKey{Key: &ec256.PublicKey}
 	edKey := jose.JSONWebKey{Key: ed}
 
+	mldsaPrivateKey, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+
+	mldsaKey := jose.JSONWebKey{Key: mldsaPrivateKey.PublicKey(), Algorithm: "ML-DSA-44"}
+
 	testCases := []struct {
 		name     string
 		metadata oauth2.ClientRegistrationMetadata
@@ -1254,6 +1260,12 @@ func TestLocalValidatorAuthMethodCredentials(t *testing.T) {
 		{name: "ShouldAcceptPrivateKeyJWTWithOneUsableKeyAmongOthers", metadata: oauth2.ClientRegistrationMetadata{TokenEndpointAuthMethod: private, TokenEndpointAuthSigningAlg: "ES256", JSONWebKeys: keys(rsaKey, jose.JSONWebKey{Key: &ec256.PublicKey, Use: "enc"}, ecKey)}},
 		{name: "ShouldAcceptPrivateKeyJWTWithALabeledKey", metadata: oauth2.ClientRegistrationMetadata{TokenEndpointAuthMethod: private, TokenEndpointAuthSigningAlg: "PS256", JSONWebKeys: keys(jose.JSONWebKey{Key: rsaPublicKeyOfSize(2048), Use: "sig", Algorithm: "PS256", KeyOps: []string{"verify"}})}},
 		{name: "ShouldAcceptPrivateKeyJWTWithAnEd25519KeyForEdDSA", metadata: oauth2.ClientRegistrationMetadata{TokenEndpointAuthMethod: private, TokenEndpointAuthSigningAlg: "EdDSA", JSONWebKeys: keys(edKey)}},
+		{name: "ShouldAcceptPrivateKeyJWTWithAnMLDSAKey", metadata: oauth2.ClientRegistrationMetadata{TokenEndpointAuthMethod: private, TokenEndpointAuthSigningAlg: "ML-DSA-44", JSONWebKeys: keys(mldsaKey)}},
+		{
+			name:     "ShouldRejectPrivateKeyJWTWithAnMLDSAKeyOfOtherParameters",
+			metadata: oauth2.ClientRegistrationMetadata{TokenEndpointAuthMethod: private, TokenEndpointAuthSigningAlg: "ML-DSA-65", JSONWebKeys: keys(mldsaKey)},
+			expected: "The 'token_endpoint_auth_method' value 'private_key_jwt' requires the 'jwks' value to have a key which can verify a signature of the 'token_endpoint_auth_signing_alg' value 'ML-DSA-65'.",
+		},
 		{name: "ShouldAcceptAnEndpointWithItsOwnAlgorithmAndAKeyForEach", metadata: oauth2.ClientRegistrationMetadata{TokenEndpointAuthMethod: private, TokenEndpointAuthSigningAlg: "RS256", RevocationEndpointAuthSigningAlg: "ES256", JSONWebKeys: keys(rsaKey, ecKey)}},
 		{
 			name:     "ShouldRejectPrivateKeyJWTWithAKeyOfAnotherKeyType",

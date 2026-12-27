@@ -479,6 +479,13 @@ var (
 	// is only permitted when an EnableRSA15KeyManagementProvider enables it.
 	EncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.RSA_OAEP, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512, jose.A128KW, jose.A192KW, jose.A256KW, jose.DIRECT, jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW, jose.A128GCMKW, jose.A192GCMKW, jose.A256GCMKW, jose.PBES2_HS256_A128KW, jose.PBES2_HS384_A192KW, jose.PBES2_HS512_A256KW}
 
+	// MLDSASignatureAlgorithms contains the ML-DSA algorithms, which are absent from SignatureAlgorithms as they are opt-in:
+	// one is permitted when a key of the Issuer has it, including a verification only key of an
+	// IssuerVerificationJWKProvider, or when a list of permitted algorithms names it.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc9964#section-5
+	MLDSASignatureAlgorithms = []jose.SignatureAlgorithm{jose.ML_DSA_44, jose.ML_DSA_65, jose.ML_DSA_87}
+
 	// HPKEEncryptionKeyAlgorithms contains the HPKE key encryption algorithms, which are absent from
 	// EncryptionKeyAlgorithms as they are opt-in and experimental, since they implement a draft which may change in a
 	// way which is not compatible: one is permitted when a key of the Issuer which decrypts has it, or when a list of

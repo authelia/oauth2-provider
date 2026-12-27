@@ -2607,12 +2607,12 @@ func (c *Config) GetOIDCKeyBindingEnabled(ctx context.Context) (enabled bool) {
 // that RFC 9864 Table 2 registers for the same parameter set and recommends in its place, so a client using either
 // identifier is accepted. RFC 9864's 'Ed448' is absent because authelia.com/provider/jose does not implement it.
 func (c *Config) GetDPoPAllowedJWSAlgorithms(ctx context.Context) (algs []string) {
-	return algorithmsOrDefault(c.DPoPAllowedJWSAlgorithms, defaultDPoPAllowedJWSAlgorithms)
+	return signatureAlgorithmsOrDefault(ctx, c, c.DPoPAllowedJWSAlgorithms, defaultDPoPAllowedJWSAlgorithms)
 }
 
 // GetClientAssertionSigningAlgValues returns the JWS algorithms accepted for a client assertion.
 func (c *Config) GetClientAssertionSigningAlgValues(ctx context.Context) (algs []string) {
-	return algorithmsOrDefault(c.ClientAssertionSigningAlgValues, jwt.SignatureAlgorithms)
+	return signatureAlgorithmsOrDefault(ctx, c, c.ClientAssertionSigningAlgValues, jwt.SignatureAlgorithms)
 }
 
 // GetClientAssertionEncryptionAlgValues returns the JWE 'alg' values accepted for an encrypted client assertion.
@@ -2627,7 +2627,7 @@ func (c *Config) GetClientAssertionEncryptionEncValues(ctx context.Context) (enc
 
 // GetRequestObjectSigningAlgValues returns the JWS algorithms accepted for a request object, which include 'none'.
 func (c *Config) GetRequestObjectSigningAlgValues(ctx context.Context) (algs []string) {
-	return algorithmsOrDefault(c.RequestObjectSigningAlgValues, jwt.SignatureAlgorithmsNone)
+	return signatureAlgorithmsOrDefault(ctx, c, c.RequestObjectSigningAlgValues, jwt.SignatureAlgorithmsNone)
 }
 
 // GetRequestObjectEncryptionAlgValues returns the JWE 'alg' values accepted for an encrypted request object. The
@@ -2666,18 +2666,18 @@ func (c *Config) GetRequestObjectEncryptionEncValues(ctx context.Context) (encs 
 
 // GetRFC7523AssertionSigningAlgValues returns the JWS algorithms accepted for a JWT bearer grant assertion.
 func (c *Config) GetRFC7523AssertionSigningAlgValues(ctx context.Context) (algs []string) {
-	return algorithmsOrDefault(c.RFC7523AssertionSigningAlgValues, defaultRFC7523AssertionSigningAlgValues)
+	return signatureAlgorithmsOrDefault(ctx, c, c.RFC7523AssertionSigningAlgValues, defaultRFC7523AssertionSigningAlgValues)
 }
 
 // GetIDJAGRedeemSigningAlgValues returns the JWS algorithms accepted for an ID-JAG presented for redemption.
 func (c *Config) GetIDJAGRedeemSigningAlgValues(ctx context.Context) (algs []string) {
-	return algorithmsOrDefault(c.IDJAGRedeemSigningAlgValues, defaultIDJAGRedeemSigningAlgValues)
+	return signatureAlgorithmsOrDefault(ctx, c, c.IDJAGRedeemSigningAlgValues, defaultIDJAGRedeemSigningAlgValues)
 }
 
 // GetRFC7591TrustedIssuerSigningAlgValues returns the JWS algorithms accepted for a trusted issuer's software
 // statement or initial access token.
 func (c *Config) GetRFC7591TrustedIssuerSigningAlgValues(ctx context.Context) (algs []string) {
-	return algorithmsOrDefault(c.RFC7591TrustedIssuerSigningAlgValues, defaultRFC7591TrustedIssuerSigningAlgValues)
+	return signatureAlgorithmsOrDefault(ctx, c, c.RFC7591TrustedIssuerSigningAlgValues, defaultRFC7591TrustedIssuerSigningAlgValues)
 }
 
 // GetResponseEncryptionAlgValues returns the JWE 'alg' values supported for the given response.
@@ -2700,6 +2700,14 @@ func keyAlgorithmsOrDefault(ctx context.Context, c *Config, configured []string)
 
 func isHPKEKeyAlgorithm(alg string) bool {
 	return jwt.IsIntegratedEncryptionAlgStr(alg) || jwt.IsHPKEKeyEncryptionAlg(jose.KeyAlgorithm(alg))
+}
+
+func signatureAlgorithmsOrDefault[T ~string](ctx context.Context, c *Config, configured []string, defaults []T) []string {
+	if len(configured) != 0 {
+		return configured
+	}
+
+	return slices.Concat(algorithmStrings(defaults), algorithmStrings(jwt.OptInSignatureAlgorithms(ctx, c.GetJWTStrategy(ctx))))
 }
 
 func algorithmsOrDefault[T ~string](configured []string, defaults []T) []string {

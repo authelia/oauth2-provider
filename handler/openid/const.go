@@ -13,6 +13,11 @@ import (
 const (
 	defaultExpiryTime                  = time.Hour
 	defaultBackChannelLogoutExpiryTime = 2 * time.Minute
+
+	// mldsaTokenHashSize is the number of bytes of the SHAKE256 output for an ID Token signed with ML-DSA.
+	//
+	// See: https://openid.net/specs/openid-connect-token-hash-algorithms-1_0.html
+	mldsaTokenHashSize = 64
 )
 
 var cibaIDTokenParameters = []string{

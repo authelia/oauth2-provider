@@ -6,6 +6,7 @@ package rfc7523
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"math/big"
 	"sync"
@@ -35,5 +36,11 @@ var decoyRSAKey = sync.OnceValue(func() *rsa.PublicKey {
 var decoyEd25519Key = sync.OnceValue(func() ed25519.PublicKey {
 	return ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
 })
+
+var (
+	decoyMLDSA44Key = newDecoyMLDSAKey(mldsa.MLDSA44())
+	decoyMLDSA65Key = newDecoyMLDSAKey(mldsa.MLDSA65())
+	decoyMLDSA87Key = newDecoyMLDSAKey(mldsa.MLDSA87())
+)
 
 var decoyHMACKey = make([]byte, 64)

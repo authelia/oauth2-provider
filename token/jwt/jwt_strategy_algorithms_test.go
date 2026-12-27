@@ -16,6 +16,7 @@ import (
 	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
@@ -79,7 +80,7 @@ func TestSignatureAlgorithmsMatrix(t *testing.T) {
 
 	claims := MapClaims{ClaimIssuer: "example.com", ClaimSubject: "john"}
 
-	for _, alg := range SignatureAlgorithms {
+	for _, alg := range allSignatureAlgorithms() {
 		t.Run(string(alg), func(t *testing.T) {
 			kid := f.signKID(alg)
 			issuer := f.client(alg, "", "", "")
@@ -165,7 +166,7 @@ func TestSignatureAlgorithmsMatrix(t *testing.T) {
 			})
 
 			t.Run("ShouldRejectWhenTheAlgorithmIsNotPermitted", func(t *testing.T) {
-				permitted := slices.DeleteFunc(slices.Clone(SignatureAlgorithms), func(other jose.SignatureAlgorithm) bool { return other == alg })
+				permitted := slices.DeleteFunc(allSignatureAlgorithms(), func(other jose.SignatureAlgorithm) bool { return other == alg })
 
 				_, err := f.strategy.Decode(t.Context(), tokenString, WithClient(issuer), WithSigAlgorithm(permitted...))
 				assertValidationError(t, err, ValidationErrorMalformed)
@@ -177,7 +178,7 @@ func TestSignatureAlgorithmsMatrix(t *testing.T) {
 			})
 
 			t.Run("ShouldRejectAlgorithmSubstitution", func(t *testing.T) {
-				for _, other := range SignatureAlgorithms {
+				for _, other := range allSignatureAlgorithms() {
 					if other == alg {
 						continue
 					}
@@ -254,6 +255,8 @@ func TestSignatureAlgorithmsMatrix(t *testing.T) {
 			{jose.ES256, f.keys.rsa},
 			{jose.EdDSA, f.keys.rsa},
 			{jose.Ed25519, f.keys.p256},
+			{jose.ML_DSA_44, f.keys.mldsa[jose.ML_DSA_65]},
+			{jose.ML_DSA_65, f.keys.ed25519},
 		}
 
 		for _, tc := range testCases {
@@ -441,7 +444,7 @@ func TestSignatureAndEncryptionAlgorithmsCombined(t *testing.T) {
 
 	claims := MapClaims{ClaimIssuer: "example.com", ClaimSubject: "john"}
 
-	for _, alg := range SignatureAlgorithms {
+	for _, alg := range allSignatureAlgorithms() {
 		for _, tc := range f.encryptionCases() {
 			encs := contentEncryptions(tc.alg)
 
@@ -477,6 +480,7 @@ type algorithmKeys struct {
 	x25519           *ecdh.PrivateKey
 	ed25519          ed25519.PrivateKey
 	kem              map[jose.KeyAlgorithm]hpke.PrivateKey
+	mldsa            map[jose.SignatureAlgorithm]*mldsa.PrivateKey
 }
 
 type encryptionCase struct {
@@ -556,6 +560,15 @@ func newAlgorithmKeys() (keys *algorithmKeys, err error) {
 		return nil, err
 	}
 
+	keys.mldsa = map[jose.SignatureAlgorithm]*mldsa.PrivateKey{}
+
+	// RFC 9964 Section 5.
+	for alg, params := range map[jose.SignatureAlgorithm]mldsa.Parameters{jose.ML_DSA_44: mldsa.MLDSA44(), jose.ML_DSA_65: mldsa.MLDSA65(), jose.ML_DSA_87: mldsa.MLDSA87()} {
+		if keys.mldsa[alg], err = mldsa.GenerateKey(params); err != nil {
+			return nil, err
+		}
+	}
+
 	keys.kem = map[jose.KeyAlgorithm]hpke.PrivateKey{}
 
 	// draft-ietf-jose-hpke-pq-pqt-02 Section 4.
@@ -578,7 +591,7 @@ func (f *algorithmFixtures) keySets(keys *algorithmKeys) (issuer, client *jose.J
 		client.Keys = append(client.Keys, key.Public())
 	}
 
-	for _, alg := range SignatureAlgorithms {
+	for _, alg := range allSignatureAlgorithms() {
 		if !IsSignedJWTClientSecretAlg(alg) {
 			add(keys.signer(alg), f.signKID(alg), string(alg), JSONWebTokenUseSignature)
 		}
@@ -615,6 +628,8 @@ func (k *algorithmKeys) signer(alg jose.SignatureAlgorithm) crypto.Signer {
 		return k.p521
 	case jose.EdDSA, jose.Ed25519:
 		return k.ed25519
+	case jose.ML_DSA_44, jose.ML_DSA_65, jose.ML_DSA_87:
+		return k.mldsa[alg]
 	default:
 		return k.rsa
 	}
@@ -760,6 +775,9 @@ func verifySignatureIndependently(t *testing.T, f *algorithmFixtures, alg jose.S
 	case jose.EdDSA, jose.Ed25519:
 		assert.Len(t, signature, ed25519.SignatureSize)
 		assert.True(t, ed25519.Verify(f.keys.ed25519.Public().(ed25519.PublicKey), []byte(input), signature))
+	case jose.ML_DSA_44, jose.ML_DSA_65, jose.ML_DSA_87:
+		// RFC 9964 Section 5.
+		assert.NoError(t, mldsa.Verify(f.keys.mldsa[alg].PublicKey(), []byte(input), signature, nil))
 	default:
 		require.FailNow(t, "no independent verification", "%s", alg)
 	}
@@ -802,6 +820,8 @@ func signIndependently(t *testing.T, f *algorithmFixtures, alg jose.SignatureAlg
 		signature = append(r.FillBytes(make([]byte, size)), s.FillBytes(make([]byte, size))...)
 	case jose.EdDSA, jose.Ed25519:
 		signature = ed25519.Sign(f.keys.ed25519, []byte(input))
+	case jose.ML_DSA_44, jose.ML_DSA_65, jose.ML_DSA_87:
+		signature, err = f.keys.mldsa[alg].Sign(nil, []byte(input), &mldsa.Options{})
 	default:
 		require.FailNow(t, "no independent signer", "%s", alg)
 	}

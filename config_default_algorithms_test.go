@@ -5,9 +5,11 @@
 package oauth2
 
 import (
+	"crypto/mldsa"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"authelia.com/provider/jose"
 
@@ -98,6 +100,66 @@ func TestConfigAlgorithmOverrides(t *testing.T) {
 
 	assert.Equal(t, algorithmStrings(jwt.EncryptionKeyAlgorithms), c.GetResponseEncryptionAlgValues(ctx, ResponseEncryptionTargetIDToken))
 	assert.Equal(t, algorithmStrings(jwt.ContentEncryptionAlgorithms), c.GetResponseEncryptionEncValues(ctx, ResponseEncryptionTargetIDToken))
+}
+
+func TestConfigMLDSASignatures(t *testing.T) {
+	ctx := t.Context()
+
+	algs := algorithmStrings(jwt.MLDSASignatureAlgorithms)
+
+	keys := make([]jose.JSONWebKey, 0, len(algs))
+
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
+		key, err := mldsa.GenerateKey(params)
+		require.NoError(t, err)
+
+		keys = append(keys, jose.JSONWebKey{Key: key, KeyID: params.String(), Algorithm: params.String(), Use: jwt.JSONWebTokenUseSignature})
+	}
+
+	testCases := []struct {
+		name  string
+		get   func(c *Config) []string
+		set   func(c *Config, algs []string)
+		empty bool
+	}{
+		{"DPoP", func(c *Config) []string { return c.GetDPoPAllowedJWSAlgorithms(ctx) }, func(c *Config, algs []string) { c.DPoPAllowedJWSAlgorithms = algs }, false},
+		{"ClientAssertion", func(c *Config) []string { return c.GetClientAssertionSigningAlgValues(ctx) }, func(c *Config, algs []string) { c.ClientAssertionSigningAlgValues = algs }, false},
+		{"RevocationEndpoint", func(c *Config) []string { return c.GetRevocationEndpointAuthSigningAlgValues(ctx) }, func(c *Config, algs []string) { c.RevocationEndpointAuthSigningAlgValues = algs }, true},
+		{"IntrospectionEndpoint", func(c *Config) []string { return c.GetIntrospectionEndpointAuthSigningAlgValues(ctx) }, func(c *Config, algs []string) { c.IntrospectionEndpointAuthSigningAlgValues = algs }, true},
+		{"RequestObject", func(c *Config) []string { return c.GetRequestObjectSigningAlgValues(ctx) }, func(c *Config, algs []string) { c.RequestObjectSigningAlgValues = algs }, false},
+		{"CIBARequest", func(c *Config) []string { return c.GetCIBARequestSigningAlgValues(ctx) }, func(c *Config, algs []string) { c.CIBARequestSigningAlgValues = algs }, false},
+		{"RFC7523Assertion", func(c *Config) []string { return c.GetRFC7523AssertionSigningAlgValues(ctx) }, func(c *Config, algs []string) { c.RFC7523AssertionSigningAlgValues = algs }, false},
+		{"IDJAG", func(c *Config) []string { return c.GetIDJAGRedeemSigningAlgValues(ctx) }, func(c *Config, algs []string) { c.IDJAGRedeemSigningAlgValues = algs }, false},
+		{"RFC7591TrustedIssuer", func(c *Config) []string { return c.GetRFC7591TrustedIssuerSigningAlgValues(ctx) }, func(c *Config, algs []string) { c.RFC7591TrustedIssuerSigningAlgValues = algs }, false},
+		{"AuthorizationResponse", func(c *Config) []string { return c.GetAuthorizationSignedResponseAlgValues(ctx) }, func(c *Config, algs []string) { c.AuthorizationSignedResponseAlgValues = algs }, true},
+		{"IntrospectionResponse", func(c *Config) []string { return c.GetIntrospectionSignedResponseAlgValues(ctx) }, func(c *Config, algs []string) { c.IntrospectionSignedResponseAlgValues = algs }, true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			disabled, enabled := &Config{}, &Config{}
+
+			enabled.JWTStrategy = &jwt.DefaultStrategy{Config: enabled, Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: keys})}
+			verification := &Config{}
+
+			verification.JWTStrategy = &jwt.DefaultStrategy{Config: verification, Issuer: jwt.MustGenDefaultIssuer().WithVerificationOnlyKeys(keys...)}
+
+			for _, alg := range algs {
+				assert.NotContains(t, tc.get(disabled), alg)
+
+				if !tc.empty {
+					assert.Contains(t, tc.get(enabled), alg)
+					assert.Contains(t, tc.get(verification), alg)
+				}
+			}
+
+			tc.set(disabled, []string{"ES256", "ML-DSA-44"})
+			tc.set(enabled, []string{"ES256"})
+
+			assert.Equal(t, []string{"ES256", "ML-DSA-44"}, tc.get(disabled))
+			assert.Equal(t, []string{"ES256"}, tc.get(enabled))
+		})
+	}
 }
 
 func TestConfigHPKEKeyManagement(t *testing.T) {

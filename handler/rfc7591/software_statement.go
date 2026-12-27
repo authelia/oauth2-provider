@@ -91,7 +91,7 @@ func applyStoredSoftwareStatement(metadata *oauth2.ClientRegistrationMetadata) (
 
 	var parsed *josejwt.JSONWebToken
 
-	if parsed, err = josejwt.ParseSigned(metadata.SoftwareStatement, jwt.SignatureAlgorithms); err != nil {
+	if parsed, err = josejwt.ParseSigned(metadata.SoftwareStatement, slices.Concat(jwt.SignatureAlgorithms, jwt.MLDSASignatureAlgorithms)); err != nil {
 		return errInvalidSoftwareStatement(err)
 	}
 
@@ -161,7 +161,7 @@ func retainPresentSoftwareStatementMembers(metadata *oauth2.ClientRegistrationMe
 func approvedSoftwareStatementIssuer(ctx context.Context, config softwareStatementConfig, statement string) (approved *oauth2.RFC7591TrustedIssuer, err error) {
 	var parsed *josejwt.JSONWebToken
 
-	if parsed, err = josejwt.ParseSigned(statement, jwt.SignatureAlgorithms); err != nil {
+	if parsed, err = josejwt.ParseSigned(statement, slices.Concat(jwt.SignatureAlgorithms, jwt.MLDSASignatureAlgorithms)); err != nil {
 		return nil, errInvalidSoftwareStatement(err)
 	}
 

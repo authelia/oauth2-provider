@@ -175,9 +175,17 @@ func (c *CustomJWTTypeHandler) parse(ctx context.Context, client oauth2.Client, 
 	return token, nil
 }
 
+func optInSignatureAlgorithms(ctx context.Context, config any) (algs []jose.SignatureAlgorithm) {
+	if provider, ok := config.(oauth2.JWTStrategyProvider); ok {
+		return jwt.OptInSignatureAlgorithms(ctx, provider.GetJWTStrategy(ctx))
+	}
+
+	return nil
+}
+
 func customJWTAlgorithms(ctx context.Context, config any, client oauth2.Client, validation *JWTValidationConfig) (algs []jose.SignatureAlgorithm) {
 	if len(validation.SigningAlgValues) == 0 {
-		algs = []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA, jose.Ed25519}
+		algs = slices.Concat([]jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA, jose.Ed25519}, optInSignatureAlgorithms(ctx, config))
 	} else {
 		for _, alg := range validation.SigningAlgValues {
 			if alg != jwt.JSONWebTokenAlgNone {

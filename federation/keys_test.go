@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -88,6 +89,9 @@ func TestCompactLength(t *testing.T) {
 		{"ShouldPredictES384", testECKey(t, elliptic.P384()), jose.ES384},
 		{"ShouldPredictES512", testECKey(t, elliptic.P521()), jose.ES512},
 		{"ShouldPredictEdDSA", testEdKey(t), jose.EdDSA},
+		{"ShouldPredictMLDSA44", testMLDSAKey(t, mldsa.MLDSA44()), jose.ML_DSA_44},
+		{"ShouldPredictMLDSA65", testMLDSAKey(t, mldsa.MLDSA65()), jose.ML_DSA_65},
+		{"ShouldPredictMLDSA87", testMLDSAKey(t, mldsa.MLDSA87()), jose.ML_DSA_87},
 	}
 
 	for _, tc := range testCases {
@@ -386,6 +390,15 @@ func testECKey(t *testing.T, curve elliptic.Curve) (key *ecdsa.PrivateKey) {
 	t.Helper()
 
 	key, err := ecdsa.GenerateKey(curve, rand.Reader)
+	require.NoError(t, err)
+
+	return key
+}
+
+func testMLDSAKey(t *testing.T, params mldsa.Parameters) (key *mldsa.PrivateKey) {
+	t.Helper()
+
+	key, err := mldsa.GenerateKey(params)
 	require.NoError(t, err)
 
 	return key

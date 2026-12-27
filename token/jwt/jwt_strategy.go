@@ -360,8 +360,12 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT using the client configuration: %w", err))
 	}
 
-	if !IsKeyAlgorithmPermitted(ctx, j.Config, alg) || !IsKeyAlgorithmPermitted(ctx, j.Config, keyEnc.Algorithm) {
+	if !IsKeyAlgorithmPermitted(ctx, j.Config, alg) || !IsKeyAlgorithmPermitted(ctx, j.Config, keyEnc.Algorithm) || (o.keyAlgorithm != nil && !slices.Contains(o.keyAlgorithm, jose.KeyAlgorithm(alg))) {
 		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT: the JWE key management algorithm '%s' is not permitted", alg))
+	}
+
+	if o.contentEncryption != nil && !IsIntegratedEncryptionAlgStr(alg) && !slices.Contains(o.contentEncryption, jose.ContentEncryption(enc)) {
+		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT: the JWE content encryption algorithm '%s' is not permitted", enc))
 	}
 
 	if keySig == nil {

@@ -488,7 +488,7 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		mapClaims[consts.ClaimAuthenticationContextClassReference] = acr
 	}
 
-	token, _, err = h.Encode(ctx, mapClaims, append(oauth2.SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient()), jwt.WithHeaders(session.IDTokenHeaders()), jwt.WithClient(jwtClient))...)
+	token, _, err = h.Encode(ctx, mapClaims, slices.Concat(oauth2.SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient()), oauth2.ResponseEncryptionEncodeOptions(ctx, h.Config, oauth2.ResponseEncryptionTargetIDToken), []jwt.StrategyOpt{jwt.WithHeaders(session.IDTokenHeaders()), jwt.WithClient(jwtClient)})...)
 
 	return token, oauth2.ClientKeySetEncodeError(err)
 }

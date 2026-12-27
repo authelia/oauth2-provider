@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"authelia.com/provider/jose"
+
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 )
@@ -83,6 +85,23 @@ func SecurityProfileEncodeOptions(ctx context.Context, config any, client Client
 	}
 
 	return []jwt.StrategyOpt{jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(allowed)...)}
+}
+
+// ResponseEncryptionEncodeOptions returns the jwt.Strategy options which make Encode refuse to encrypt the response with an
+// algorithm GetResponseEncryptionAlgValues, or a content encryption algorithm GetResponseEncryptionEncValues, does not
+// return for the target, as it is neither advertised nor accepted in a client registration, and nil when config is not a ResponseEncryptionAlgorithmsProvider.
+//
+// See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+func ResponseEncryptionEncodeOptions(ctx context.Context, config any, target ResponseEncryptionTarget) (opts []jwt.StrategyOpt) {
+	provider, ok := config.(ResponseEncryptionAlgorithmsProvider)
+	if !ok {
+		return nil
+	}
+
+	return []jwt.StrategyOpt{
+		jwt.WithKeyAlgorithm(append([]jose.KeyAlgorithm{}, jwt.ToKeyAlgorithms(provider.GetResponseEncryptionAlgValues(ctx, target))...)...),
+		jwt.WithContentEncryption(append([]jose.ContentEncryption{}, jwt.ToContentEncryptions(provider.GetResponseEncryptionEncValues(ctx, target))...)...),
+	}
 }
 
 // IDTokenValidationClientOpts returns the IDTokenValidationOpt which validate an ID Token received in a request of the

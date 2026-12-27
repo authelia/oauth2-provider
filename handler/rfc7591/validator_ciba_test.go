@@ -279,6 +279,8 @@ type cibaGrantHandler struct {
 	oauth2.TokenEndpointHandler
 }
 
+func (cibaGrantHandler) IDTokenSigningAlgValuesSupported(_ context.Context) []string { return nil }
+
 func (cibaGrantHandler) GrantTypesSupported(_ context.Context) []string {
 	return []string{consts.GrantTypeOpenIDCIBA}
 }

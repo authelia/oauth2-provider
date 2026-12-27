@@ -72,6 +72,36 @@
 // user, a client the user approved before included, check that the function returned by
 // Configurator.GetPublicClientIdentityChecker reports the identity as assured. See IsPublicClientIdentityAssured.
 //
+// # Discovery and Algorithms
+//
+// The discovery metadata, client registration and the endpoints agree on the algorithms. An algorithm is listed in the
+// metadata when, and only when, the server performs it, a client may register for each one listed, and one which is not
+// listed is refused both in a registration and when it is used. The same list decides all three:
+//
+//   - 'id_token_signing_alg_values_supported', and the 'userinfo', 'authorization' and 'introspection' ones, list the
+//     algorithms of the issuing keys of the jwt.Strategy which signs the response, from jwt.Issuer.GetIssuerSigningAlgValues,
+//     and those of the client secret. See SupportedIDTokenSignedResponseAlgValues and its siblings.
+//   - The matching 'encryption_alg_values_supported' list GetResponseEncryptionAlgValues, and the 'enc' ones
+//     GetResponseEncryptionEncValues. ResponseEncryptionEncodeOptions holds each response to them.
+//   - 'request_object_signing_alg_values_supported' lists GetRequestObjectSigningAlgValues, and
+//     'request_object_encryption_alg_values_supported' lists GetRequestObjectEncryptionAlgValues, which are the algorithms
+//     of the decryption keys of the JWTStrategy, from jwt.Issuer.GetIssuerDecryptionAlgValues, and of the client secret.
+//   - 'token_endpoint_auth_signing_alg_values_supported', and the 'revocation' and 'introspection' ones, list
+//     SupportedEndpointAuthSigningAlgValues.
+//   - 'dpop_signing_alg_values_supported' lists GetDPoPAllowedJWSAlgorithms.
+//   - 'backchannel_authentication_request_signing_alg_values_supported' lists GetCIBARequestSigningAlgValues.
+//
+// A registration which omits an algorithm is held to the one which then applies, so a client is not registered for an ID
+// Token signed with 'RS256' by a server which does not sign with it.
+//
+// When a security profile holds the whole server, FilterSecurityProfileSigningAlgValues removes the signing algorithms it
+// does not permit from the metadata, from what a client may register and from what is accepted.
+//
+// A custom Configurator, jwt.Strategy or jwt.Issuer must keep to this: a list it returns is advertised as it is. A new
+// algorithm or metadata member needs a case in TestDiscoveryAlgorithmsEndToEnd, which registers a client for
+// every algorithm and performs it, on several servers, and requires both to succeed when the metadata lists it and both
+// to be refused when it does not.
+//
 // # Experimental Algorithms
 //
 // ML-DSA signatures (jwt.MLDSASignatureAlgorithms) and HPKE encryption (jwt.HPKEEncryptionKeyAlgorithms,
@@ -79,10 +109,9 @@
 // one algorithm at a time, in either of two ways.
 //
 // Hold a key for it. A private key with the algorithm in the jwt.Issuer of Config.JWTStrategy adds the algorithm to the
-// default of every list of algorithms of the Config, which the discovery metadata advertises. A verification only key of
-// a jwt.IssuerVerificationJWKProvider does the same, except that the server does not sign with it, so the lists of what
-// the server signs with leave it out. A key which can not perform the algorithm it names, because of its type or because
-// it is a public key which would have to decrypt, adds nothing.
+// default of every list above. A verification only key of a jwt.IssuerVerificationJWKProvider does the same, except that
+// the server does not sign with it, so the lists of what the server signs with leave it out. A key which can not perform
+// the algorithm it names, because of its type or because it is a public key which would have to decrypt, adds nothing.
 //
 // Name it in a list of the Config, such as ClientAssertionSigningAlgValues, which adds it to that list alone. A list which
 // is set is used in place of its default, so it must also name an algorithm a key has opted in to. The server can not

@@ -1161,41 +1161,41 @@ func validateAlgorithmsSupported(ctx context.Context, config LocalValidatorConfi
 		supported func() []string
 	}{
 		{consts.ClientMetadataTokenEndpointAuthAlg, metadata.TokenEndpointAuthSigningAlg, func() []string {
-			return oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointToken)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointToken))
 		}},
 		{consts.ClientMetadataRevocationEndpointAuthAlg, metadata.RevocationEndpointAuthSigningAlg, func() []string {
-			return oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointRevocation)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointRevocation))
 		}},
 		{consts.ClientMetadataIntrospectionEndpointAuthAlg, metadata.IntrospectionEndpointAuthSigningAlg, func() []string {
-			return oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointIntrospection)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedEndpointAuthSigningAlgValues(ctx, config, oauth2.ClientAuthEndpointIntrospection))
 		}},
 		{consts.ClientMetadataRequestObjectSigningAlg, metadata.RequestObjectSigningAlg, func() []string {
-			return oauth2.SupportedRequestObjectSigningAlgValues(ctx, config)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedRequestObjectSigningAlgValues(ctx, config))
 		}},
 		{consts.ClientMetadataRequestObjectEncryptionAlg, metadata.RequestObjectEncryptionAlg, func() []string { return config.GetRequestObjectEncryptionAlgValues(ctx) }},
 		{consts.ClientMetadataRequestObjectEncryptionEnc, metadata.RequestObjectEncryptionEnc, func() []string { return config.GetRequestObjectEncryptionEncValues(ctx) }},
 		{consts.ClientMetadataIDTokenSignedResponseAlg, metadata.IDTokenSignedResponseAlg, func() []string {
-			return oauth2.SupportedIDTokenSignedResponseAlgValues(ctx, config)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedIDTokenSignedResponseAlgValues(ctx, config))
 		}},
 		{consts.ClientMetadataIDTokenEncryptedResponseAlg, metadata.IDTokenEncryptedResponseAlg, responseEncryptionAlgValues(ctx, config, oauth2.ResponseEncryptionTargetIDToken)},
 		{consts.ClientMetadataIDTokenEncryptedResponseEnc, metadata.IDTokenEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetIDToken)},
 		{consts.ClientMetadataUserinfoSignedResponseAlg, metadata.UserinfoSignedResponseAlg, func() []string {
-			return oauth2.SupportedUserinfoSignedResponseAlgValues(ctx, config)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedUserinfoSignedResponseAlgValues(ctx, config))
 		}},
 		{consts.ClientMetadataUserinfoEncryptedResponseAlg, metadata.UserinfoEncryptedResponseAlg, responseEncryptionAlgValues(ctx, config, oauth2.ResponseEncryptionTargetUserInfo)},
 		{consts.ClientMetadataUserinfoEncryptedResponseEnc, metadata.UserinfoEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetUserInfo)},
 		{consts.ClientMetadataAuthorizationSignedResponseAlg, metadata.AuthorizationSignedResponseAlg, func() []string {
-			return oauth2.SupportedAuthorizationSignedResponseAlgValues(ctx, config)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedAuthorizationSignedResponseAlgValues(ctx, config))
 		}},
 		{consts.ClientMetadataAuthorizationEncryptedResponseAlg, metadata.AuthorizationEncryptedResponseAlg, responseEncryptionAlgValues(ctx, config, oauth2.ResponseEncryptionTargetAuthorization)},
 		{consts.ClientMetadataAuthorizationEncryptedResponseEnc, metadata.AuthorizationEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetAuthorization)},
 		{consts.ClientMetadataIntrospectionSignedResponseAlg, metadata.IntrospectionSignedResponseAlg, func() []string {
-			return oauth2.SupportedIntrospectionSignedResponseAlgValues(ctx, config)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedIntrospectionSignedResponseAlgValues(ctx, config))
 		}},
 		{consts.ClientMetadataIntrospectionEncryptedResponseAlg, metadata.IntrospectionEncryptedResponseAlg, responseEncryptionAlgValues(ctx, config, oauth2.ResponseEncryptionTargetIntrospection)},
 		{consts.ClientMetadataIntrospectionEncryptedResponseEnc, metadata.IntrospectionEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetIntrospection)},
 		{consts.ClientMetadataAccessTokenSignedResponseAlg, metadata.AccessTokenSignedResponseAlg, func() []string {
-			return oauth2.SupportedAccessTokenSignedResponseAlgValues(ctx, config)
+			return permittedSigningAlgValues(ctx, config, oauth2.SupportedAccessTokenSignedResponseAlgValues(ctx, config))
 		}},
 		{consts.ClientMetadataAccessTokenEncryptedResponseAlg, metadata.AccessTokenEncryptedResponseAlg, responseEncryptionAlgValues(ctx, config, oauth2.ResponseEncryptionTargetAccessToken)},
 		{consts.ClientMetadataAccessTokenEncryptedResponseEnc, metadata.AccessTokenEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetAccessToken)},
@@ -1206,6 +1206,43 @@ func validateAlgorithmsSupported(ctx context.Context, config LocalValidatorConfi
 
 		if err = validateValueSupported(algorithm.name, algorithm.value, algorithm.supported()); err != nil {
 			return err
+		}
+	}
+
+	return validateOmittedAlgorithmsSupported(ctx, config, metadata)
+}
+
+// validateOmittedAlgorithmsSupported requires the algorithm which applies when one is omitted to be supported, as the
+// client would otherwise be registered for a response which can not be issued: 'RS256' for an ID Token, for a client which
+// can request the 'openid' scope from a server which signs ID Tokens, and 'A128CBC-HS256' beside a key management algorithm which is not integrated encryption.
+//
+// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
+func validateOmittedAlgorithmsSupported(ctx context.Context, config LocalValidatorConfig, metadata *oauth2.ClientRegistrationMetadata) (err error) {
+	if metadata.IDTokenSignedResponseAlg == "" && (metadata.Scope == "" || slices.Contains(strings.Fields(metadata.Scope), consts.ScopeOpenID)) && oauth2.IsOpenIDConnectRegistered(ctx, config) {
+		if algs := oauth2.SupportedIDTokenSignedResponseAlgValues(ctx, config); len(algs) != 0 && !slices.Contains(permittedSigningAlgValues(ctx, config, algs), policyDefaultSigningAlg) {
+			return errUnsupportedEffectiveValue(consts.ClientMetadataIDTokenSignedResponseAlg, policyDefaultSigningAlg, true)
+		}
+	}
+
+	for _, encryption := range []struct {
+		name      string
+		alg       string
+		enc       string
+		supported func() []string
+	}{
+		{consts.ClientMetadataRequestObjectEncryptionEnc, metadata.RequestObjectEncryptionAlg, metadata.RequestObjectEncryptionEnc, func() []string { return config.GetRequestObjectEncryptionEncValues(ctx) }},
+		{consts.ClientMetadataIDTokenEncryptedResponseEnc, metadata.IDTokenEncryptedResponseAlg, metadata.IDTokenEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetIDToken)},
+		{consts.ClientMetadataUserinfoEncryptedResponseEnc, metadata.UserinfoEncryptedResponseAlg, metadata.UserinfoEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetUserInfo)},
+		{consts.ClientMetadataAuthorizationEncryptedResponseEnc, metadata.AuthorizationEncryptedResponseAlg, metadata.AuthorizationEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetAuthorization)},
+		{consts.ClientMetadataIntrospectionEncryptedResponseEnc, metadata.IntrospectionEncryptedResponseAlg, metadata.IntrospectionEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetIntrospection)},
+		{consts.ClientMetadataAccessTokenEncryptedResponseEnc, metadata.AccessTokenEncryptedResponseAlg, metadata.AccessTokenEncryptedResponseEnc, responseEncryptionEncValues(ctx, config, oauth2.ResponseEncryptionTargetAccessToken)},
+	} {
+		if encryption.enc != "" || jwt.IsNoneAlg(encryption.alg) || jwt.IsIntegratedEncryptionAlgStr(encryption.alg) {
+			continue
+		}
+
+		if enc := string(jwt.DefaultContentEncryption(encryption.alg)); !slices.Contains(encryption.supported(), enc) {
+			return errUnsupportedEffectiveValue(encryption.name, enc, true)
 		}
 	}
 
@@ -1304,6 +1341,12 @@ func validateSigningKeyIDsSupported(ctx context.Context, config LocalValidatorCo
 	}
 
 	return nil
+}
+
+// permittedSigningAlgValues returns the algs the security profile of the whole authorization server permits, which are
+// those the discovery metadata lists.
+func permittedSigningAlgValues(ctx context.Context, config LocalValidatorConfig, algs []string) []string {
+	return oauth2.FilterSecurityProfileSigningAlgValues(ctx, config, nil, algs)
 }
 
 func responseEncryptionAlgValues(ctx context.Context, config LocalValidatorConfig, target oauth2.ResponseEncryptionTarget) func() []string {

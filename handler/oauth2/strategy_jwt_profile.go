@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	stderrors "errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -370,7 +371,7 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 	// binding methods that are currently enabled.
 	oauth2.ApplyConfirmation(ctx, s.Config, mapClaims, request.GetSession())
 
-	if tokenString, signature, err = s.Encode(ctx, mapClaims, append(oauth2.SecurityProfileEncodeOptions(ctx, s.Config, request.GetClient()), jwt.WithHeaders(header), jwt.WithJWTProfileAccessTokenClient(client))...); err != nil {
+	if tokenString, signature, err = s.Encode(ctx, mapClaims, slices.Concat(oauth2.SecurityProfileEncodeOptions(ctx, s.Config, request.GetClient()), oauth2.ResponseEncryptionEncodeOptions(ctx, s.Config, oauth2.ResponseEncryptionTargetAccessToken), []jwt.StrategyOpt{jwt.WithHeaders(header), jwt.WithJWTProfileAccessTokenClient(client)})...); err != nil {
 		return "", "", oauth2.ClientKeySetEncodeError(err)
 	}
 

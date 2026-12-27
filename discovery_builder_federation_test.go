@@ -85,7 +85,7 @@ func TestDiscoveryOpenIDFederation(t *testing.T) {
 			c.FAPI2SecurityProfile = true
 			c.TokenEndpointAuthMethods = []string{"private_key_jwt"}
 			c.ClientAssertionSigningAlgValues = []string{"RS256"}
-		}, nil, "", testFederationNoMethod},
+		}, nil, "", "lists a JWT client authentication method in 'token_endpoint_auth_methods_supported' but no 'token_endpoint_auth_signing_alg_values_supported'"},
 		{"ShouldRejectAKeyOfBothPurposesWithoutAUse", func(c *oauth2.Config) {
 			c.OpenIDFederationMetadata.JWKS = &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: gen.MustES256Key().Public(), KeyOps: []string{"verify", "deriveKey"}}}}
 		}, nil, "", "has a key without a 'use' which is a signing key and an encryption key"},

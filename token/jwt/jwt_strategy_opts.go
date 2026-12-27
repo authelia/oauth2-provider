@@ -213,7 +213,8 @@ func WithSigAlgorithm(algs ...jose.SignatureAlgorithm) StrategyOpt {
 	}
 }
 
-// WithKeyAlgorithm sets the key management algorithms accepted when decoding an encrypted token.
+// WithKeyAlgorithm sets the key management algorithms accepted when decoding an encrypted token, and those a token may be
+// encrypted with when encoding one, where any algorithm is permitted without this option.
 func WithKeyAlgorithm(algs ...jose.KeyAlgorithm) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
 		opts.keyAlgorithm = algs
@@ -222,7 +223,9 @@ func WithKeyAlgorithm(algs ...jose.KeyAlgorithm) StrategyOpt {
 	}
 }
 
-// WithContentEncryption sets the content encryption algorithms accepted when decoding an encrypted token.
+// WithContentEncryption sets the content encryption algorithms accepted when decoding an encrypted token, and those a
+// token may be encrypted with when encoding one, where any algorithm is permitted without this option. It has no effect on
+// an integrated encryption algorithm, which has no content encryption algorithm.
 func WithContentEncryption(enc ...jose.ContentEncryption) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
 		opts.contentEncryption = enc

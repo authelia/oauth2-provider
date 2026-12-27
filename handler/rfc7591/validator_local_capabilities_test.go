@@ -105,6 +105,7 @@ func TestLocalValidatorCapabilities(t *testing.T) {
 			metadata: func(metadata *oauth2.ClientRegistrationMetadata) {
 				metadata.GrantTypes = []string{consts.GrantTypeAuthorizationCode, consts.GrantTypeImplicit}
 				metadata.ResponseTypes = []string{"id_token code"}
+				metadata.IDTokenSignedResponseAlg = "ES256"
 			},
 		},
 		{

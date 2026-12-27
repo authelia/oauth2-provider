@@ -411,6 +411,15 @@ func TestValidateBearerAuthorizationSenderConstrained(t *testing.T) {
 			expected: expected,
 		},
 		{
+			name: "ShouldRejectAnUnboundCredentialWhenEnforcedByAConfigOfOnlyTheInterface",
+			config: struct{ BearerAuthorizationConfig }{
+				&Config{DPoPEnabled: true, MTLSEnabled: true, EnforceSenderConstrainedAccessTokens: true},
+			},
+			client:   &DefaultClient{},
+			session:  &DefaultSession{},
+			expected: expected,
+		},
+		{
 			name:     "ShouldRejectANilSessionWhenEnforced",
 			config:   &Config{DPoPEnabled: true, EnforceSenderConstrainedAccessTokens: true},
 			client:   &DefaultClient{},

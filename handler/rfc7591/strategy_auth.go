@@ -25,10 +25,10 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// EndpointAuthStrategyConfig is the configuration DefaultEndpointAuthStrategy depends on. It names the DPoP and mTLS
-// providers required by oauth2.BearerAuthorizationConfig, as the client registration endpoint checks the
-// proof-of-possession binding of the creation token it is presented with. It names no scope or audience strategy
-// provider, as the required audience and scope are matched by exact containment.
+// EndpointAuthStrategyConfig is the configuration DefaultEndpointAuthStrategy depends on. It names the DPoP, mTLS
+// and sender-constraint providers required by oauth2.BearerAuthorizationConfig, as the client registration endpoint
+// checks the proof-of-possession binding of the creation token it is presented with. It names no scope or audience
+// strategy provider, as the required audience and scope are matched by exact containment.
 type EndpointAuthStrategyConfig interface {
 	oauth2.RFC7591ClientRegistrationConfigProvider
 	oauth2.RFC7591ClientRegistrationPolicyProvider
@@ -37,6 +37,7 @@ type EndpointAuthStrategyConfig interface {
 	oauth2.HTTPClientProvider
 	oauth2.DPoPConfigProvider
 	oauth2.MTLSConfigProvider
+	oauth2.EnforceSenderConstrainedAccessTokensProvider
 	oauth2.GrantAssertionAlgorithmsProvider
 }
 

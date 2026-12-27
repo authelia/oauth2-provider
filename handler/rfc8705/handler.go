@@ -27,6 +27,8 @@ type Handler struct {
 	Config interface {
 		oauth2.MTLSConfigProvider
 		oauth2.MTLSStrictRefreshTokenBindingProvider
+		oauth2.EnforceSenderConstrainedAccessTokensProvider
+		oauth2.CrossDeviceSenderConstrainedAccessTokensProvider
 	}
 }
 
@@ -154,10 +156,7 @@ func (h *Handler) requiredInsteadOfDPoP(ctx context.Context, client oauth2.Clien
 		return false
 	}
 
-	provider, _ := h.Config.(oauth2.EnforceSenderConstrainedAccessTokensProvider)
-	crossDevice, _ := h.Config.(oauth2.CrossDeviceSenderConstrainedAccessTokensProvider)
-
-	if !oauth2.IsSenderConstrainedAccessTokenEnforced(ctx, provider, client) && !oauth2.IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx, crossDevice, client, grantType) {
+	if !oauth2.IsSenderConstrainedAccessTokenEnforced(ctx, h.Config, client) && !oauth2.IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx, h.Config, client, grantType) {
 		return false
 	}
 

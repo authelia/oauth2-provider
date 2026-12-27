@@ -37,6 +37,11 @@ func (f *Fosite) NewRevocationRequest(ctx context.Context, r *http.Request) erro
 	}
 
 	token := r.PostForm.Get(consts.FormParameterToken)
+	if token == "" {
+		// See: https://datatracker.ietf.org/doc/html/rfc7009#section-2.1
+		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The '%s' parameter is required.", consts.FormParameterToken))
+	}
+
 	tokenTypeHint := TokenType(r.PostForm.Get(consts.FormParameterTokenTypeHint))
 
 	var found = false

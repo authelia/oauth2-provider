@@ -108,6 +108,55 @@ func TestSpec_2_1_SubjectToken_RefreshTokenOfTheRequestingClientRequiresOptIn(t 
 	}
 }
 
+func TestSpec_2_1_SubjectToken_ClaimsCarryTheAudienceOfTheToken(t *testing.T) {
+	testCases := []struct {
+		name      string
+		tokenType string
+	}{
+		{"ShouldUseTheAccessTokenAudience", consts.TokenTypeRFC8693AccessToken},
+		{"ShouldUseTheRefreshTokenAudience", consts.TokenTypeRFC8693RefreshToken},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, store, strategy := newExchangeFixture(t)
+			owner := &oauth2.DefaultClient{ID: "owner", GrantTypes: []string{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken}, Scopes: []string{"openid"}}
+			form := url.Values{consts.FormParameterSubjectTokenType: {tc.tokenType}}
+
+			var (
+				handler   oauth2.TokenEndpointHandler
+				requester oauth2.Client = newConfidentialClient()
+			)
+
+			if tc.tokenType == consts.TokenTypeRFC8693AccessToken {
+				handler = newAccessTokenTypeHandler(cfg, store, strategy)
+				form.Set(consts.FormParameterSubjectToken, createExchangeAccessToken(t, strategy, store, owner, "alice", "openid"))
+			} else {
+				client := store.Clients["my-client"]
+				registerFixtureAudience(t, client)
+
+				requester = ownRefreshTokenClient(client)
+				handler = newRefreshTokenTypeHandler(cfg, store, strategy)
+				form.Set(consts.FormParameterSubjectToken, createExchangeRefreshToken(t, strategy, store, client, "alice", "openid"))
+			}
+
+			request := newExchangeRequest(t, requester, newSpecSession("alice"), form)
+
+			if tc.tokenType == consts.TokenTypeRFC8693RefreshToken {
+				request.SetRequestedAudience(oauth2.Arguments{"requester"})
+			}
+
+			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(handler.HandleTokenEndpointRequest(t.Context(), request)))
+
+			session, ok := request.GetSession().(Session)
+			require.True(t, ok)
+
+			assert.NotEqualValues(t, fixtureAudience, request.GetGrantedAudience())
+			assert.EqualValues(t, fixtureAudience, session.GetSubjectToken()[consts.ClaimAudience])
+		})
+	}
+}
+
 func TestSpec_2_1_ActorToken_SelfIssuedSkipsExchangePolicy(t *testing.T) {
 	cfg, store, strategy := newExchangeFixture(t)
 

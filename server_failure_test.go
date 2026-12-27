@@ -435,6 +435,23 @@ func TestNewRevocationRequestOutermostDecides(t *testing.T) {
 	}
 }
 
+func TestNewRevocationRequestRequiresTheToken(t *testing.T) {
+	store := storage.NewMemoryStore()
+
+	store.Clients["foo"] = &DefaultClient{ID: "foo", ClientSecret: NewPlainTextClientSecret("foobarfoobarfoobarfoobar")}
+
+	provider := &Fosite{Store: store, Config: &Config{RevocationHandlers: RevocationHandlers{&serverFailureRevocationHandler{}}}}
+
+	r := httptest.NewRequest(http.MethodPost, "https://as.example.com/revoke", strings.NewReader(url.Values{consts.FormParameterTokenTypeHint: {"refresh_token"}}.Encode()))
+	r.Header.Set(consts.HeaderContentType, consts.ContentTypeApplicationURLEncodedForm)
+	r.SetBasicAuth("foo", "foobarfoobarfoobarfoobar")
+
+	err := provider.NewRevocationRequest(t.Context(), r)
+
+	require.True(t, IsOutermostError(err, ErrInvalidRequest), "%v", err)
+	assert.Equal(t, "The 'token' parameter is required.", ErrorToRFC6749Error(err).HintField)
+}
+
 func TestNewRPInitiatedLogoutRequestReportsServerFailures(t *testing.T) {
 	t.Run("ShouldClassifyTheClientLookup", func(t *testing.T) {
 		testCases := []struct {

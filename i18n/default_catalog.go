@@ -6,6 +6,7 @@ package i18n
 
 import (
 	"net/http"
+	"slices"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -87,15 +88,8 @@ func (c *defaultMessageCatalog) GetLangFromRequest(r *http.Request) language.Tag
 }
 
 func (c *defaultMessageCatalog) makeMatcher() {
-	result := []language.Tag{language.English}
-	defLangs := message.DefaultCatalog.Languages()
-	// remove "en" if was already in the list of languages.
-	for i, t := range defLangs {
-		if t == language.English {
-			result = append(result, defLangs[:i]...)
-			result = append(result, defLangs[i+1:]...)
-		}
-	}
+	languages := slices.DeleteFunc(message.DefaultCatalog.Languages(), func(tag language.Tag) bool { return tag == language.English })
 
-	c.matcher = language.NewMatcher(defLangs)
+	// The first language is what the matcher falls back to.
+	c.matcher = language.NewMatcher(append([]language.Tag{language.English}, languages...))
 }

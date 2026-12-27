@@ -65,8 +65,8 @@ func (f *Fosite) writeClientRegistrationResponse(ctx context.Context, rw http.Re
 // writeClientRegistrationError writes an error response shared by the RFC 7591 client registration endpoint and the
 // RFC 7592 client configuration endpoint. r and requester may be nil.
 //
-// When configuration is true an ErrInvalidRequest is written as 405 (RFC 7592 Section 2, unsupported method) and a
-// 401 carries the Bearer challenge alone, as a registration access token can never be DPoP bound. Otherwise the
+// When configuration is true a 405 (RFC 7592 Section 2, unsupported method) carries the 'Allow' header and a 401
+// carries the Bearer challenge alone, as a registration access token can never be DPoP bound. Otherwise the
 // challenge is the one WriteBearerAuthorizationChallenge composes. Either carries the RFC 9728 Section 5.1
 // 'resource_metadata' parameter only when r is not nil. When r included no token the 401 carries the challenge alone,
 // without a body (RFC 6750 Section 3.1).
@@ -77,9 +77,7 @@ func (f *Fosite) writeClientRegistrationError(ctx context.Context, rw http.Respo
 	rfc := ErrorToRFC6749Error(err).WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).
 		WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx)).WithLocalizer(f.Config.GetMessageCatalog(ctx), getLangFromRequester(requester))
 
-	if configuration && rfc.ErrorField == ErrInvalidRequest.ErrorField {
-		rfc = rfc.WithCode(http.StatusMethodNotAllowed)
-
+	if configuration && rfc.CodeField == http.StatusMethodNotAllowed {
 		// RFC 9110 Section 15.5.6 requires a 405 to name the methods the target resource does support.
 		rw.Header().Set(consts.HeaderAllow, clientConfigurationAllowedMethods)
 	}

@@ -74,10 +74,16 @@ func TestFositeWriteRFC7592ClientConfigurationError(t *testing.T) {
 			bodyErrKey: "not_found",
 		},
 		{
-			name:       "ShouldWrite405ForInvalidRequestCarryingMethodHint",
-			err:        errorsx.WithStack(ErrInvalidRequest.WithHintf("The client configuration endpoint does not support the '%s' method.", http.MethodPatch)),
+			name:       "ShouldWrite405WithTheSupportedMethods",
+			err:        errorsx.WithStack(ErrInvalidRequest.WithHintf("The client configuration endpoint does not support the '%s' method.", http.MethodPatch).WithCode(http.StatusMethodNotAllowed)),
 			code:       http.StatusMethodNotAllowed,
 			allow:      "GET, PUT, DELETE",
+			bodyErrKey: "invalid_request",
+		},
+		{
+			name:       "ShouldWrite400ForAnInvalidRequest",
+			err:        errorsx.WithStack(ErrInvalidRequest.WithHint("Multiple methods used to include access token.")),
+			code:       http.StatusBadRequest,
 			bodyErrKey: "invalid_request",
 		},
 	}

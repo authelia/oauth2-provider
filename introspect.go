@@ -71,7 +71,7 @@ func AccessTokenFromRequest(r *http.Request, opts ...AccessTokenFromRequestOptio
 	split := strings.SplitN(auth, " ", 2)
 
 	if len(split) == 2 && strings.EqualFold(split[0], BearerAccessToken) {
-		return split[1]
+		return strings.TrimLeft(split[1], " ")
 	}
 
 	options := &accessTokenFromRequestOptions{}

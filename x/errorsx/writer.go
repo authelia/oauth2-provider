@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	stderr "errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -95,15 +97,48 @@ func findJSONError(err error) error {
 type Fields map[string]string
 
 // EncodeRFC6750 returns the fields as an RFC 6750 WWW-Authenticate header value for the Bearer scheme, with each field
-// encoded as a quoted attribute.
+// encoded as a quoted attribute, in the order of their names. A character which RFC 6750 does not permit in the scope,
+// error, error_description or error_uri is replaced: a double quote with a single quote, and any other with a question
+// mark. The value of any other field, such as the realm, is escaped, and only loses its control characters.
+//
+// See: https://www.rfc-editor.org/rfc/rfc6750#section-3
+// See: https://www.rfc-editor.org/rfc/rfc9110#section-5.6.4
 func (f Fields) EncodeRFC6750() string {
 	items := make([]string, 0, len(f))
 
-	for key, value := range f {
-		items = append(items, fmt.Sprintf(`%s="%s"`, key, value))
+	for _, key := range slices.Sorted(maps.Keys(f)) {
+		items = append(items, fmt.Sprintf(`%s="%s"`, key, challengeValue(key, f[key])))
 	}
 
 	return fmt.Sprintf("Bearer %s", strings.Join(items, ", "))
+}
+
+func challengeValue(key, value string) string {
+	switch key {
+	case fieldScope, fieldError, fieldErrorDescription, fieldErrorURI:
+		return strings.Map(challengeCharacter, value)
+	default:
+		return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(strings.Map(quotedCharacter, value))
+	}
+}
+
+func quotedCharacter(r rune) rune {
+	if (r < 0x20 && r != '\t') || r == 0x7F {
+		return -1
+	}
+
+	return r
+}
+
+func challengeCharacter(r rune) rune {
+	switch {
+	case r == '"':
+		return '\''
+	case r < 0x20, r == '\\', r > 0x7E:
+		return '?'
+	default:
+		return r
+	}
 }
 
 // WriteRFC6750Error handles a RFC 6750 error response.

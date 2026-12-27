@@ -195,6 +195,44 @@ func TestDefaultResponseModeHandlerJWTRedirectURIQueryResponseParameter(t *testi
 	}
 }
 
+func TestDefaultResponseModeHandlerJWTUsesTheDefaultOfTheResponseType(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     Arguments
+		fragment bool
+	}{
+		{"ShouldUseTheQueryForCode", Arguments{consts.ResponseTypeAuthorizationCodeFlow}, false},
+		{"ShouldUseTheQueryForNone", Arguments{consts.ResponseTypeNone}, false},
+		{"ShouldUseTheFragmentForToken", Arguments{consts.ResponseTypeImplicitFlowToken}, true},
+		{"ShouldUseTheFragmentForHybrid", Arguments{consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowIDToken}, true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			redirectURI, err := url.Parse("https://client.example.com/callback")
+			require.NoError(t, err)
+
+			request := NewAuthorizeRequest()
+			request.RedirectURI = redirectURI
+			request.ResponseMode = ResponseModeJWT
+			request.ResponseTypes = tc.have
+			request.Client = &DefaultRegisteredClient{DefaultClient: &DefaultClient{ID: "client"}, AuthorizationSignedResponseAlg: "RS256"}
+
+			rw := httptest.NewRecorder()
+
+			testNewJARMResponseModeHandler().WriteAuthorizeResponse(t.Context(), rw, request, NewAuthorizeResponse())
+
+			require.Equal(t, http.StatusSeeOther, rw.Code)
+
+			location, err := url.Parse(rw.Header().Get(consts.HeaderLocation))
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.fragment, location.Fragment != "")
+			assert.Equal(t, tc.fragment, location.Query().Get(consts.FormParameterResponse) == "")
+		})
+	}
+}
+
 func TestDefaultResponseModeHandlerJWTErrorWithoutSession(t *testing.T) {
 	config := &Config{Issuer: "https://jarm.example.com"}
 	config.JWTSecuredAuthorizeResponseModeStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())}

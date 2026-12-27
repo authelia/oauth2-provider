@@ -295,6 +295,7 @@ func TestClientConfigurationHandlerRejectsUnsupportedMethod(t *testing.T) {
 	err := handler.HandleRFC7592ClientConfigurationEndpointRequest(ctx, requester, oauth2.NewClientRegistrationResponse())
 	require.Error(t, err)
 	assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. The client configuration endpoint does not support the 'PATCH' method.")
+	assert.Equal(t, http.StatusMethodNotAllowed, oauth2.ErrorToRFC6749Error(err).CodeField)
 }
 
 func TestClientConfigurationHandlerEnforcesScopeCeiling(t *testing.T) {

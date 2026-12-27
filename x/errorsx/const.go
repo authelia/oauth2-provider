@@ -7,6 +7,8 @@ package errorsx
 const (
 	fieldError            = "error"
 	fieldErrorDescription = "error_description"
+	fieldErrorURI         = "error_uri"
+	fieldScope            = "scope"
 	fieldErrorHint        = "error_hint"
 	fieldStatusCode       = "status_code"
 )

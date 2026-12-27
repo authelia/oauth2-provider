@@ -65,7 +65,7 @@ func (h *ClientConfigurationHandler) HandleRFC7592ClientConfigurationEndpointReq
 	case http.MethodDelete:
 		return h.delete(ctx, id, requester, responder)
 	default:
-		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The client configuration endpoint does not support the '%s' method.", requester.GetMethod()))
+		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The client configuration endpoint does not support the '%s' method.", requester.GetMethod()).WithCode(http.StatusMethodNotAllowed))
 	}
 }
 

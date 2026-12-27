@@ -51,12 +51,14 @@ func (c *OpenIDConnectRefreshHandler) HandleTokenEndpointRequest(ctx context.Con
 	session.IDTokenClaims().JTI = ""
 	session.IDTokenClaims().AccessTokenHash = ""
 	session.IDTokenClaims().CodeHash = ""
+	session.IDTokenClaims().StateHash = ""
 
 	return nil
 }
 
 // PopulateTokenEndpointResponse issues a refreshed ID Token for a refresh token grant which was granted the 'openid'
-// scope. The token has a new 'jti', 'iat' and 'at_hash', and no 'c_hash' or 'nonce' claim.
+// scope. The token has a new 'jti', 'iat' and 'at_hash', and no 'c_hash', 's_hash' or 'nonce'
+// claim.
 func (c *OpenIDConnectRefreshHandler) PopulateTokenEndpointResponse(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder) (err error) {
 	if !c.CanHandleTokenEndpointRequest(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -83,6 +85,7 @@ func (c *OpenIDConnectRefreshHandler) PopulateTokenEndpointResponse(ctx context.
 	claims.AccessTokenHash = c.GetAccessTokenHash(ctx, request, response)
 	claims.JTI = uuid.New().String()
 	claims.CodeHash = ""
+	claims.StateHash = ""
 
 	clock := oauth2.GetClock(ctx, c.Config)
 

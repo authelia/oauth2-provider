@@ -167,6 +167,31 @@ func TestEncodeRFC6750(t *testing.T) {
 			have:     errorsx.Fields{"error": "invalid_token"},
 			expected: `Bearer error="invalid_token"`,
 		},
+		{
+			name:     "ShouldSortFields",
+			have:     errorsx.Fields{"error_hint": "b", "error": "a", "realm": "c"},
+			expected: `Bearer error="a", error_hint="b", realm="c"`,
+		},
+		{
+			name:     "ShouldReplaceCharactersWhichEndAValue",
+			have:     errorsx.Fields{"error_description": "bad \"x\", scope=\"admin\\\r\n\u00e9"},
+			expected: `Bearer error_description="bad 'x', scope='admin????"`,
+		},
+		{
+			name:     "ShouldReplaceCharactersInEveryRestrictedField",
+			have:     errorsx.Fields{"error": "a\"\\\u00e9", "error_uri": "b\"\\\u00e9", "scope": "c\"\\\u00e9"},
+			expected: `Bearer error="a'??", error_uri="b'??", scope="c'??"`,
+		},
+		{
+			name:     "ShouldPreserveTheRealm",
+			have:     errorsx.Fields{"realm": "realm \u00e9"},
+			expected: "Bearer realm=\"realm \u00e9\"",
+		},
+		{
+			name:     "ShouldEscapeTheRealm",
+			have:     errorsx.Fields{"realm": "a\", scope=\"admin\\\r\n\x7f\tb"},
+			expected: "Bearer realm=\"a\\\", scope=\\\"admin\\\\\tb\"",
+		},
 	}
 
 	for _, tc := range testCases {

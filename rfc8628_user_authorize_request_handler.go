@@ -13,7 +13,6 @@ import (
 
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/reflection"
-	"authelia.com/provider/oauth2/x/errorsx"
 )
 
 // NewRFC8628UserAuthorizeRequest parses the user-facing device authorization request and dispatches it to each
@@ -32,8 +31,8 @@ func (f *Fosite) NewRFC8628UserAuthorizeRequest(ctx context.Context, r *http.Req
 	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
-	if err = r.ParseForm(); err != nil {
-		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("Unable to parse HTTP body, make sure to send a properly formatted form request body.").WithWrap(err).WithDebugError(err))
+	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, DeviceUserAuthorizeRequestMaxLengthProvider.GetDeviceUserAuthorizeRequestMaxLength, defaultDeviceUserAuthorizeRequestMaxLength), http.StatusBadRequest); err != nil {
+		return nil, err
 	}
 
 	if err = validateRequestQueryAndBodyParametersNotRepeated(r); err != nil {

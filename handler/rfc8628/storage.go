@@ -16,6 +16,10 @@ import (
 // which has expired, been decided or been invalidated should be retained for at least one code lifespan, the
 // oauth2.DeviceCode expiry of its session, so that its user code is not issued again within that window.
 //
+// The store should delete a session after that. The request is stored with its whole form, and a public client does not
+// authenticate to have one stored, so the sessions could otherwise fill the storage. See the Security Considerations of
+// the oauth2 package.
+//
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.4
 type Storage interface {
 	// CreateDeviceCodeSession stores the device request for a given device code. It must atomically reject a user code

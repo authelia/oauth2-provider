@@ -80,6 +80,9 @@ const (
 type Provider interface {
 	// NewAuthorizeRequest returns an AuthorizeRequest.
 	//
+	// The sender is not authenticated, so the application MUST limit the rate of requests before calling this method,
+	// in particular when it stores the request. See the Security Considerations of the package.
+	//
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.1
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.1.2
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.1.2.2
@@ -184,6 +187,9 @@ type Provider interface {
 	ValidateSSFConfiguration(ctx context.Context, configuration *SSFConfiguration) (err error)
 
 	// NewPushedAuthorizeRequest validates the request and produces an AuthorizeRequester object that can be stored.
+	//
+	// A public client does not authenticate and each request is stored, so the application MUST limit the rate of
+	// requests before calling this method. See the Security Considerations of the package.
 	NewPushedAuthorizeRequest(ctx context.Context, r *http.Request) (requester AuthorizeRequester, err error)
 
 	// NewPushedAuthorizeResponse executes the handlers and builds the response.
@@ -196,6 +202,9 @@ type Provider interface {
 	WritePushedAuthorizeError(ctx context.Context, rw http.ResponseWriter, request AuthorizeRequester, err error)
 
 	// NewRFC862DeviceAuthorizeRequest validate the OAuth 2.0 Device Authorization Flow Request
+	//
+	// A public client does not authenticate and each request is stored, so the application MUST limit the rate of
+	// requests before calling this method. See the Security Considerations of the package.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.1
 	NewRFC862DeviceAuthorizeRequest(ctx context.Context, r *http.Request) (requester DeviceAuthorizeRequester, err error)
@@ -236,6 +245,9 @@ type Provider interface {
 
 	// NewBackChannelAuthenticationRequest parses and validates an OpenID Connect CIBA authentication request at the
 	// backchannel authentication endpoint. The session is set on the returned requester.
+	//
+	// Each request is stored and can prompt a user, so the application should limit the rate of requests per client and
+	// per user. See the Security Considerations of the package.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
 	NewBackChannelAuthenticationRequest(ctx context.Context, r *http.Request, session Session) (requester BackChannelAuthenticationRequester, err error)
@@ -287,6 +299,10 @@ type Provider interface {
 	ExpireBackChannelAuthentication(ctx context.Context, request BackChannelAuthenticationRequester) (result *BackChannelAuthenticationDecisionResult, err error)
 
 	// NewRFC7591ClientRegistrationRequest validates the request and produces a ClientRegistrationRequester.
+	//
+	// Each request stores a client, so the application should limit the rate of requests, and MUST limit it before
+	// calling this method when the ClientRegistrationEndpointAuthStrategy accepts a request which is not authenticated.
+	// See the Security Considerations of the package.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc7591#section-3.1
 	NewRFC7591ClientRegistrationRequest(ctx context.Context, r *http.Request) (requester ClientRegistrationRequester, err error)

@@ -414,7 +414,7 @@ func TestResourceOwnerFlowTransactional_PopulateTokenEndpointResponse(t *testing
 					tx.EXPECT().Rollback(ctx).Return(nil),
 				)
 			},
-			err: "Whoops, a nasty database error occurred!",
+			err: "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. Whoops, a nasty database error occurred!",
 		},
 		{
 			name: "ShouldRollbackTransactionWhenCreateRefreshTokenSessionReturnsError",

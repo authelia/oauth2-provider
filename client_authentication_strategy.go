@@ -776,31 +776,34 @@ func resolveJWTErrorToRFCError(err error) (rfc error) {
 		return errorsx.WithStack(failure)
 	}
 
+	errJWTValidation, ok := errors.AsType[*jwt.ValidationError](err)
+	if !ok {
+		return errorsx.WithStack(ServerFailureError(err))
+	}
+
 	var e *RFC6749Error
 
-	if errJWTValidation, ok := errors.AsType[*jwt.ValidationError](err); ok {
-		switch {
-		case errJWTValidation.Has(jwt.ValidationErrorMalformed):
-			e = ErrInvalidClient.
-				WithHint(hintClientCredentialsInvalid).
-				WithWrap(err).
-				WithDebugf("OAuth 2.0 client provided a client assertion that was malformed. %s.", strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
-		case errJWTValidation.Has(jwt.ValidationErrorMalformedNotCompactSerialized):
-			e = ErrInvalidClient.
-				WithHint(hintClientCredentialsInvalid).
-				WithWrap(err).
-				WithDebugf("OAuth 2.0 client provided a client assertion that was malformed. The client assertion does not appear to be a JWE or JWS compact serialized JWT.")
-		case errJWTValidation.Has(jwt.ValidationErrorUnverifiable):
-			e = ErrInvalidClient.
-				WithHint(hintClientCredentialsInvalid).
-				WithWrap(err).
-				WithDebugf("OAuth 2.0 client provided a client assertion that was not able to be verified. %s.", strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
-		default:
-			e = ErrInvalidClient.
-				WithHint(hintClientCredentialsInvalid).
-				WithWrap(err).
-				WithDebugf("Unknown error occurred handling the client assertion.")
-		}
+	switch {
+	case errJWTValidation.Has(jwt.ValidationErrorMalformed):
+		e = ErrInvalidClient.
+			WithHint(hintClientCredentialsInvalid).
+			WithWrap(err).
+			WithDebugf("OAuth 2.0 client provided a client assertion that was malformed. %s.", strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
+	case errJWTValidation.Has(jwt.ValidationErrorMalformedNotCompactSerialized):
+		e = ErrInvalidClient.
+			WithHint(hintClientCredentialsInvalid).
+			WithWrap(err).
+			WithDebugf("OAuth 2.0 client provided a client assertion that was malformed. The client assertion does not appear to be a JWE or JWS compact serialized JWT.")
+	case errJWTValidation.Has(jwt.ValidationErrorUnverifiable):
+		e = ErrInvalidClient.
+			WithHint(hintClientCredentialsInvalid).
+			WithWrap(err).
+			WithDebugf("OAuth 2.0 client provided a client assertion that was not able to be verified. %s.", strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
+	default:
+		e = ErrInvalidClient.
+			WithHint(hintClientCredentialsInvalid).
+			WithWrap(err).
+			WithDebugf("Unknown error occurred handling the client assertion.")
 	}
 
 	return errorsx.WithStack(e)

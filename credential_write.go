@@ -127,7 +127,7 @@ func (f *Fosite) WriteCredentialError(ctx context.Context, rw http.ResponseWrite
 	var rfc *RFC6749Error
 
 	// OpenID4VCI 1.0 Section 8.3.1.1.
-	if IsBearerCredentialError(err) {
+	if ErrorToRFC6749Error(err).StatusCode() < http.StatusInternalServerError && IsBearerCredentialError(err) {
 		rfc = f.WriteBearerAuthorizationChallenge(ctx, rw, r, err)
 	} else {
 		rfc = ErrorToRFC6749Error(err)

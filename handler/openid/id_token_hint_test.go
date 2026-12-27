@@ -5,7 +5,10 @@
 package openid
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"net/url"
 	"testing"
 	"time"
 
@@ -101,6 +104,34 @@ func TestIDTokenHintSignedWithTheIssuerKeyStillVerifies(t *testing.T) {
 	assert.Equal(t, "peter", claims[jwt.ClaimSubject])
 }
 
+func TestIDTokenHintKeySourceFailure(t *testing.T) {
+	hint, _, err := newHintStrategy().Encode(t.Context(), newHintClaims())
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name     string
+		have     error
+		expected *oauth2.RFC6749Error
+	}{
+		{"ShouldPassThroughATemporaryFailure", oauth2.ErrTemporarilyUnavailable, oauth2.ErrTemporarilyUnavailable},
+		{"ShouldReportAnErrorWhichIsNotAnRFC6749Error", errors.New("key store unreachable"), oauth2.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &oauth2.Config{Issuer: "https://issuer.example/"}
+			validator := NewOpenIDConnectRequestValidator(&jwt.DefaultStrategy{Config: config, Issuer: &failingIssuer{err: tc.have}}, config)
+
+			_, err := validator.getIDTokenHintSubject(t.Context(), &oauth2.Request{
+				Client: newHintClient(hintClientSecret, "RS256", ""),
+				Form:   url.Values{"id_token_hint": {hint}},
+			})
+
+			assert.True(t, oauth2.IsOutermostError(err, tc.expected), "%v", err)
+		})
+	}
+}
+
 func TestIDTokenHintSignedWithClientSecretRejectsAKeyIdentifier(t *testing.T) {
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.HS256, Key: []byte(hintClientSecret)}, (&jose.SignerOptions{}).WithHeader(jose.HeaderKey(jwt.JSONWebTokenHeaderKeyIdentifier), "secret"))
 	require.NoError(t, err)
@@ -132,6 +163,16 @@ func TestGenerateIDTokenAcceptsAHintSignedWithClientSecret(t *testing.T) {
 	token, err := (&DefaultStrategy{Strategy: strategy, Config: cfg}).GenerateIDToken(t.Context(), cfg.IDTokenLifespan, request)
 	require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
 	assert.NotEmpty(t, token)
+}
+
+type failingIssuer struct {
+	jwt.Issuer
+
+	err error
+}
+
+func (i *failingIssuer) GetIssuerStrictJWK(context.Context, string, string, string) (*jose.JSONWebKey, error) {
+	return nil, i.err
 }
 
 func newHintStrategy() *jwt.DefaultStrategy {

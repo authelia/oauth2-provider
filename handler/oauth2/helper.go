@@ -13,6 +13,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/x/errorsx"
 )
 
 // HandleHelperConfigProvider is the configuration HandleHelper requires.
@@ -34,11 +35,11 @@ func (h *HandleHelper) IssueAccessToken(ctx context.Context, defaultLifespan tim
 	var token string
 
 	if token, signature, err = h.AccessTokenStrategy.GenerateAccessToken(ctx, request); err != nil {
-		return "", err
+		return "", errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	if err = h.AccessTokenStorage.CreateAccessTokenSession(ctx, signature, request.Sanitize([]string{})); err != nil {
-		return "", err
+		return "", errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
 
 	clock := oauth2.GetClock(ctx, h.Config)

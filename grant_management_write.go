@@ -44,7 +44,7 @@ func (f *Fosite) WriteGrantManagementError(ctx context.Context, rw http.Response
 
 	var rfc *RFC6749Error
 
-	if IsBearerCredentialError(err) {
+	if ErrorToRFC6749Error(err).StatusCode() < http.StatusInternalServerError && IsBearerCredentialError(err) {
 		rfc = f.WriteBearerAuthorizationChallenge(ctx, rw, r, err)
 	} else {
 		rfc = ErrorToRFC6749Error(err)

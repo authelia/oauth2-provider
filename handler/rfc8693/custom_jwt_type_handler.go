@@ -345,6 +345,10 @@ func (c *CustomJWTTypeHandler) validateCustomJWTOwner(ctx context.Context, reque
 	}
 
 	if _, err = c.Decode(ctx, token); err != nil {
+		if failure, ok := oauth2.IssuerKeySourceFailure(err); ok {
+			return errorsx.WithStack(failure)
+		}
+
 		return nil
 	}
 

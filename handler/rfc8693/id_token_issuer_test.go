@@ -5,6 +5,8 @@
 package rfc8693_test
 
 import (
+	"context"
+	"errors"
 	"net/url"
 	"testing"
 	"time"
@@ -12,6 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/openid"
@@ -178,6 +182,52 @@ func TestCustomJWTIsNotAcceptedAsIDTokenSubjectToken(t *testing.T) {
 			assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed. Claim 'iss' from token must match the 'https://as.example.com'.")
 		})
 	}
+}
+
+func TestSpec_2_2_2_KeySourceFailureIsNotInvalidRequest(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     error
+		expected *oauth2.RFC6749Error
+	}{
+		{"ShouldPassThroughATemporaryFailure", oauth2.ErrTemporarilyUnavailable, oauth2.ErrTemporarilyUnavailable},
+		{"ShouldReportAnErrorWhichIsNotAnRFC6749Error", errors.New("key store unreachable"), oauth2.ErrServerError},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newSpecConfig(t)
+			store := storage.NewExampleStore()
+			client := store.Clients["my-client"]
+			strategy := &jwt.DefaultStrategy{Config: config, Issuer: &failingIssuer{Issuer: jwt.NewDefaultIssuerRS256Unverified(key), err: tc.have}}
+			lifetime := jwt.MapClaims{"iss": "https://as.example.com", "sub": "peter", "subject": "peter", "aud": []string{"my-client"}, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix()}
+
+			err := newIDTokenSubjectHandler(config, strategy, store).HandleTokenEndpointRequest(t.Context(), newIDTokenSubjectRequest(t, client, signCustomJWTWithKey(t, key, lifetime)))
+
+			assert.True(t, oauth2.IsOutermostError(err, tc.expected), "id token: %v", err)
+
+			store.Clients["owner"] = &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "owner"}, TokenExchangePermittedClientIDs: []string{"other"}}
+			lifetime["client_id"] = "owner"
+
+			err = (&CustomJWTTypeHandler{Config: config, Strategy: strategy, Storage: store}).HandleTokenEndpointRequest(t.Context(), newExchangeRequest(t, client, newSpecSession("peter"), url.Values{
+				consts.FormParameterSubjectToken:       {signCustomJWTWithKey(t, key, lifetime)},
+				consts.FormParameterSubjectTokenType:   {"urn:spec:jwt"},
+				consts.FormParameterRequestedTokenType: {consts.TokenTypeRFC8693AccessToken},
+			}))
+
+			assert.True(t, oauth2.IsOutermostError(err, tc.expected), "custom jwt: %v", err)
+		})
+	}
+}
+
+type failingIssuer struct {
+	jwt.Issuer
+
+	err error
+}
+
+func (i *failingIssuer) GetIssuerStrictJWK(context.Context, string, string, string) (*jose.JSONWebKey, error) {
+	return nil, i.err
 }
 
 func newIDTokenSubjectHandler(config *oauth2.Config, strategy jwt.Strategy, store Storage) *IDTokenTypeHandler {

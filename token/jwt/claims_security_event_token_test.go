@@ -21,7 +21,7 @@ func TestSecurityEventTokenClaims(t *testing.T) {
 	subject, err := NewSubjectIdentifierEmail("john@example.com")
 	require.NoError(t, err)
 
-	event := CAEPSessionRevoked{SecurityEventCommon: SecurityEventCommon{EventTimestamp: 1700000000}}
+	event := CAEPSessionRevoked{EventTimestamp: 1700000000}
 
 	t.Run("ShouldBuildClaims", func(t *testing.T) {
 		claims, err := NewSecurityEventTokenClaims("https://issuer.example.com", []string{"https://receiver.example.com"}, subject, event, "txn-1")

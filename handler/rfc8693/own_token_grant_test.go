@@ -290,14 +290,12 @@ func TestExchangedRefreshTokenKeepsTheClaimsRequest(t *testing.T) {
 				}
 
 				refreshing := &oauth2.AccessRequest{
-					GrantTypes: oauth2.Arguments{consts.GrantTypeRefreshToken},
-					Request: oauth2.Request{
-						ID:          "refreshing",
-						RequestedAt: time.Now().UTC(),
-						Client:      client,
-						Form:        url.Values{consts.FormParameterRefreshToken: {exchanged}},
-						Session:     NewDefaultSession(),
-					},
+					GrantTypes:  oauth2.Arguments{consts.GrantTypeRefreshToken},
+					ID:          "refreshing",
+					RequestedAt: time.Now().UTC(),
+					Client:      client,
+					Form:        url.Values{consts.FormParameterRefreshToken: {exchanged}},
+					Session:     NewDefaultSession(),
 				}
 
 				refreshed := oauth2.NewAccessResponse()

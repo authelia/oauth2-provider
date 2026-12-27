@@ -367,12 +367,10 @@ func (env *exchangeRAREnvironment) subjectToken(t *testing.T, tokenType string, 
 	session.SetExpiresAt(oauth2.RefreshToken, time.Now().UTC().Add(10*time.Minute))
 
 	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			ID:          uuid.New().String(),
-			RequestedAt: time.Now().UTC(),
-			Session:     session,
-		},
+		GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+		ID:          uuid.New().String(),
+		RequestedAt: time.Now().UTC(),
+		Session:     session,
 	}
 
 	request.SetGrantedAuthorizationDetails(details)

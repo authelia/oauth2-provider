@@ -829,11 +829,10 @@ func testRelayStream(streamID, clientID, audience string) *oauth2.SSFStream {
 
 func testRelayEvent() *ssfreceiver.RelayEvent {
 	return &ssfreceiver.RelayEvent{
-		Event: &jwt.CAEPSessionRevoked{SecurityEventCommon: jwt.SecurityEventCommon{
+		Event: &jwt.CAEPSessionRevoked{
 			EventTimestamp: 1700000000,
 			ReasonAdmin:    map[string]string{"en": "Upstream policy 7 of the upstream staff"},
-			ReasonUser:     map[string]string{"en": "Upstream text"},
-		}},
+			ReasonUser:     map[string]string{"en": "Upstream text"}},
 		Transaction:  testRelayTxn,
 		Principal:    testRelayPrincipal,
 		OriginIssuer: testRelayOriginIssuer,
@@ -921,7 +920,7 @@ func testRelaySkips(t *testing.T, skipped []ssfreceiver.RelaySkip) (byStream map
 }
 
 func testRelayReceivedEvent() *ssfreceiver.ReceivedEvent {
-	event := &jwt.CAEPSessionRevoked{SecurityEventCommon: jwt.SecurityEventCommon{EventTimestamp: 1700000000}}
+	event := &jwt.CAEPSessionRevoked{EventTimestamp: 1700000000}
 
 	return &ssfreceiver.ReceivedEvent{
 		Stream: &ssfreceiver.StreamRecord{Issuer: testRelayOriginIssuer, StreamID: "upstream-1", State: ssfreceiver.StreamRecordActive},

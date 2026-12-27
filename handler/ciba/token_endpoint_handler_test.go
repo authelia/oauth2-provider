@@ -984,18 +984,16 @@ func newTokenFixture(store tokenTestStore, configure func(config *oauth2.Config)
 		config:   config,
 		strategy: strategy,
 		handler: &ciba.TokenEndpointHandler{
-			GenericCodeTokenEndpointHandler: hoauth2.GenericCodeTokenEndpointHandler{
-				CodeTokenEndpointHandler: &ciba.TokenHandler{
-					Storage:  store,
-					Strategy: strategy,
-					Config:   config,
-				},
-				AccessTokenStrategy:    strategy,
-				RefreshTokenStrategy:   strategy,
-				CoreStorage:            store,
-				TokenRevocationStorage: store,
-				Config:                 config,
+			CodeTokenEndpointHandler: &ciba.TokenHandler{
+				Storage:  store,
+				Strategy: strategy,
+				Config:   config,
 			},
+			AccessTokenStrategy:    strategy,
+			RefreshTokenStrategy:   strategy,
+			CoreStorage:            store,
+			TokenRevocationStorage: store,
+			Config:                 config,
 		},
 	}
 }

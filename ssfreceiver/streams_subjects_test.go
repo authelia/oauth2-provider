@@ -37,9 +37,8 @@ func TestReceiverStreamSubjects(t *testing.T) {
 						},
 						{
 							"ShouldSendComplexSubject",
-							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex, SubjectIdentifierComplexMembers: jwt.SubjectIdentifierComplexMembers{
-								Tenant: &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatOpaque, ID: "example-a38h4792-uw2"},
-							}},
+							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex,
+								Tenant: &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatOpaque, ID: "example-a38h4792-uw2"}},
 							`{"format":"complex","tenant":{"format":"opaque","id":"example-a38h4792-uw2"}}`,
 						},
 						{
@@ -170,18 +169,16 @@ func TestReceiverStreamSubjects(t *testing.T) {
 						{"ShouldRejectComplexWithoutMembers", testStreamID, &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex}, true},
 						{
 							"ShouldRejectInvalidComplexMember", testStreamID,
-							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex, SubjectIdentifierComplexMembers: jwt.SubjectIdentifierComplexMembers{
-								User: &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatEmail},
-							}},
+							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex,
+								User: &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatEmail}},
 							true,
 						},
 						{"ShouldRejectFormatNotDefined", testStreamID, &jwt.SubjectIdentifier{Format: "catalog_item", Additional: map[string]any{"item_id": "1"}}, true},
 						{"ShouldRejectAdditionalMember", testStreamID, &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatEmail, Email: "example.user@example.com", Additional: map[string]any{"workspace": "a"}}, false},
 						{
 							"ShouldRejectComplexWithAdditionalMember", testStreamID,
-							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex, SubjectIdentifierComplexMembers: jwt.SubjectIdentifierComplexMembers{
-								User: testEmailSubject(),
-							}, Additional: map[string]any{"workspace": map[string]any{"format": "opaque", "id": "a"}}},
+							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex,
+								User: testEmailSubject(), Additional: map[string]any{"workspace": map[string]any{"format": "opaque", "id": "a"}}},
 							false,
 						},
 						{
@@ -193,18 +190,16 @@ func TestReceiverStreamSubjects(t *testing.T) {
 						},
 						{
 							"ShouldRejectAliasOfComplexMemberWithAdditionalMember", testStreamID,
-							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex, SubjectIdentifierComplexMembers: jwt.SubjectIdentifierComplexMembers{
+							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex,
 								User: &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatAliases, Identifiers: []jwt.SubjectIdentifier{
 									*testEmailSubject(), {Format: jwt.SubjectIdentifierFormatOpaque, ID: "x", Additional: map[string]any{"region": "eu"}},
-								}},
-							}},
+								}}},
 							false,
 						},
 						{
 							"ShouldRejectNestedAdditionalMember", testStreamID,
-							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex, SubjectIdentifierComplexMembers: jwt.SubjectIdentifierComplexMembers{
-								Tenant: &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatOpaque, ID: "t", Additional: map[string]any{"region": "eu"}},
-							}},
+							&jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatComplex,
+								Tenant: &jwt.SubjectIdentifier{Format: jwt.SubjectIdentifierFormatOpaque, ID: "t", Additional: map[string]any{"region": "eu"}}},
 							false,
 						},
 					}

@@ -109,14 +109,14 @@ func ResolveMetadataPolicy(chain []*EntityStatement, opts *Options) (policy Meta
 
 	policy = MetadataPolicy{}
 
-	for i := len(chain) - 1; i >= 0; i-- {
-		if chain[i].IsEntityConfiguration() || chain[i].MetadataPolicy == nil {
+	for _, c := range slices.Backward(chain) {
+		if c.IsEntityConfiguration() || c.MetadataPolicy == nil {
 			continue
 		}
 
 		var next MetadataPolicy
 
-		if next, err = operators.validate(chain[i].MetadataPolicy); err != nil {
+		if next, err = operators.validate(c.MetadataPolicy); err != nil {
 			return nil, err
 		}
 

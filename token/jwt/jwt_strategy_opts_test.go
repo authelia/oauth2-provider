@@ -48,20 +48,20 @@ func TestWithDecoratedClient(t *testing.T) {
 		opt      StrategyOpt
 		expected string
 	}{
-		{"ShouldDecorateValidClientWithIDTokenClient", WithIDTokenClient(&stubIDTokenClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldDecorateValidClientWithIDTokenClient", WithIDTokenClient(&stubIDTokenClient{id: "abc", sigKID: "sig"}), "sig"},
 		{"ShouldNotSetClientForUnsupportedTypeWithIDTokenClient", WithIDTokenClient(struct{}{}), ""},
-		{"ShouldDecorateValidClientWithUserInfoClient", WithUserInfoClient(&stubUserInfoClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldDecorateValidClientWithUserInfoClient", WithUserInfoClient(&stubUserInfoClient{id: "abc", sigKID: "sig"}), "sig"},
 		{"ShouldNotSetClientForUnsupportedTypeWithUserInfoClient", WithUserInfoClient(struct{}{}), ""},
-		{"ShouldDecorateValidClientWithIntrospectionClient", WithIntrospectionClient(&stubIntrospectionClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldDecorateValidClientWithIntrospectionClient", WithIntrospectionClient(&stubIntrospectionClient{id: "abc", sigKID: "sig"}), "sig"},
 		{"ShouldNotSetClientForUnsupportedTypeWithIntrospectionClient", WithIntrospectionClient(struct{}{}), ""},
-		{"ShouldDecorateValidClientWithJARMClient", WithJARMClient(&stubJARMClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldDecorateValidClientWithJARMClient", WithJARMClient(&stubJARMClient{id: "abc", sigKID: "sig"}), "sig"},
 		{"ShouldNotSetClientForUnsupportedTypeWithJARMClient", WithJARMClient(struct{}{}), ""},
-		{"ShouldDecorateValidClientWithJARClient", WithJARClient(&stubJARClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldDecorateValidClientWithJARClient", WithJARClient(&stubJARClient{id: "abc", sigKID: "sig"}), "sig"},
 		{"ShouldNotSetClientForUnsupportedTypeWithJARClient", WithJARClient(struct{}{}), ""},
-		{"ShouldDecorateValidClientWithJWTProfileAccessTokenClient", WithJWTProfileAccessTokenClient(&stubJWTProfileAccessTokenClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"}), "sig"},
+		{"ShouldDecorateValidClientWithJWTProfileAccessTokenClient", WithJWTProfileAccessTokenClient(&stubJWTProfileAccessTokenClient{id: "abc", sigKID: "sig"}), "sig"},
 		{"ShouldNotSetClientForUnsupportedTypeWithJWTProfileAccessTokenClient", WithJWTProfileAccessTokenClient(struct{}{}), ""},
-		{"ShouldPreferIntrospectionClientWithStatelessJWTProfileIntrospectionClient", WithStatelessJWTProfileIntrospectionClient(&stubIntrospectionClient{stubBase: stubBase{id: "ix"}, sigKID: "ix-sig"}), "ix-sig"},
-		{"ShouldFallbackToJWTProfileAccessTokenClientWithStatelessJWTProfileIntrospectionClient", WithStatelessJWTProfileIntrospectionClient(&stubJWTProfileAccessTokenClient{stubBase: stubBase{id: "at"}, sigKID: "at-sig"}), "at-sig"},
+		{"ShouldPreferIntrospectionClientWithStatelessJWTProfileIntrospectionClient", WithStatelessJWTProfileIntrospectionClient(&stubIntrospectionClient{id: "ix", sigKID: "ix-sig"}), "ix-sig"},
+		{"ShouldFallbackToJWTProfileAccessTokenClientWithStatelessJWTProfileIntrospectionClient", WithStatelessJWTProfileIntrospectionClient(&stubJWTProfileAccessTokenClient{id: "at", sigKID: "at-sig"}), "at-sig"},
 		{"ShouldNotSetClientForUnsupportedTypeWithStatelessJWTProfileIntrospectionClient", WithStatelessJWTProfileIntrospectionClient(struct{}{}), ""},
 	}
 
@@ -84,7 +84,7 @@ func TestWithDecoratedClient(t *testing.T) {
 
 func TestWithJARClientIsClientSigned(t *testing.T) {
 	opts := &StrategyOpts{}
-	require.NoError(t, WithJARClient(&stubJARClient{stubBase: stubBase{id: "abc"}, sigKID: "sig"})(opts))
+	require.NoError(t, WithJARClient(&stubJARClient{id: "abc", sigKID: "sig"})(opts))
 	require.NotNil(t, opts.client)
 	assert.True(t, opts.client.IsClientSigned())
 }

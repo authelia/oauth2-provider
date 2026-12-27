@@ -111,18 +111,16 @@ func TestAccessTokenExchangeImpersonation(t *testing.T) {
 			name:     "ShouldPassExchangeAccessTokenForAnotherAccessToken",
 			handlers: []oauth2.TokenEndpointHandler{genericTEHandler, accessTokenHandler},
 			areq: &oauth2.AccessRequest{
-				Request: oauth2.Request{
-					ID:     uuid.New().String(),
-					Client: store.Clients["my-client"],
-					Form: url.Values{
-						"subject_token_type": []string{consts.TokenTypeRFC8693AccessToken},
-						"subject_token": []string{createAccessToken(t.Context(), coreStrategy, store,
-							store.Clients["custom-lifespan-client"])},
-					},
-					Session: &DefaultSession{
-						DefaultSession: &openid.DefaultSession{},
-						Extra:          map[string]any{},
-					},
+				ID:     uuid.New().String(),
+				Client: store.Clients["my-client"],
+				Form: url.Values{
+					"subject_token_type": []string{consts.TokenTypeRFC8693AccessToken},
+					"subject_token": []string{createAccessToken(t.Context(), coreStrategy, store,
+						store.Clients["custom-lifespan-client"])},
+				},
+				Session: &DefaultSession{
+					DefaultSession: &openid.DefaultSession{},
+					Extra:          map[string]any{},
 				},
 			},
 			expect: func(t *testing.T, areq *oauth2.AccessRequest, aresp *oauth2.AccessResponse) {
@@ -139,22 +137,20 @@ func TestAccessTokenExchangeImpersonation(t *testing.T) {
 			name:     "ShouldPassExchangeCustomJWTForAccessToken",
 			handlers: []oauth2.TokenEndpointHandler{genericTEHandler, accessTokenHandler, customJWTHandler},
 			areq: &oauth2.AccessRequest{
-				Request: oauth2.Request{
-					ID:     uuid.New().String(),
-					Client: store.Clients["my-client"],
-					Form: url.Values{
-						"subject_token_type": []string{jwtName},
-						"subject_token": []string{createJWT(t.Context(), store.Clients["my-client"], strategy, jwt.MapClaims{
-							"jti":               uuid.New(),
-							"iss":               "https://customory.com",
-							consts.ClaimSubject: "peter_for_jwt",
-							"exp":               time.Now().Add(15 * time.Minute).Unix(),
-						})},
-					},
-					Session: &DefaultSession{
-						DefaultSession: &openid.DefaultSession{},
-						Extra:          map[string]any{},
-					},
+				ID:     uuid.New().String(),
+				Client: store.Clients["my-client"],
+				Form: url.Values{
+					"subject_token_type": []string{jwtName},
+					"subject_token": []string{createJWT(t.Context(), store.Clients["my-client"], strategy, jwt.MapClaims{
+						"jti":               uuid.New(),
+						"iss":               "https://customory.com",
+						consts.ClaimSubject: "peter_for_jwt",
+						"exp":               time.Now().Add(15 * time.Minute).Unix(),
+					})},
+				},
+				Session: &DefaultSession{
+					DefaultSession: &openid.DefaultSession{},
+					Extra:          map[string]any{},
 				},
 			},
 			expect: func(t *testing.T, areq *oauth2.AccessRequest, aresp *oauth2.AccessResponse) {

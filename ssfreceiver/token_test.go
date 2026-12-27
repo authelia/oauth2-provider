@@ -94,7 +94,7 @@ func TestReceiverValidate(t *testing.T) {
 		require.NotNil(t, event)
 
 		assert.Equal(t, jwt.SecurityEventTypeCAEPSessionRevoked, event.Type)
-		assert.Equal(t, &jwt.CAEPSessionRevoked{SecurityEventCommon: jwt.SecurityEventCommon{EventTimestamp: x.now.Unix()}}, event.Event)
+		assert.Equal(t, &jwt.CAEPSessionRevoked{EventTimestamp: x.now.Unix()}, event.Event)
 		assert.Equal(t, "kept", event.Payload["vendor_member"])
 		assert.Equal(t, testJTI, event.Claims.JTI)
 		assert.Equal(t, x.server.URL, event.Claims.Issuer)

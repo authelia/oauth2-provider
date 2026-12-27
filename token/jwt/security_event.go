@@ -334,10 +334,8 @@ func securityEventOneOf(claim, value string, optional bool, allowed ...string) (
 		return securityEventRequire(claim, value)
 	}
 
-	for _, a := range allowed {
-		if value == a {
-			return nil
-		}
+	if slices.Contains(allowed, value) {
+		return nil
 	}
 
 	return securityEventInvalid(claim, value)

@@ -474,9 +474,7 @@ func TestCustomJWTIsMarkedInTheTransactionThatIssues(t *testing.T) {
 					values.Set(consts.FormParameterRequestedTokenType, tc.requested)
 				}
 
-				for name, value := range extra {
-					values[name] = value
-				}
+				maps.Copy(values, extra)
 
 				return values
 			}
@@ -1070,14 +1068,12 @@ func (f *customJWTConsumeFixture) request(form url.Values) *oauth2.AccessRequest
 	form.Set(consts.FormParameterGrantType, consts.GrantTypeOAuthTokenExchange)
 
 	return &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:                uuid.New().String(),
-			Client:            f.client,
-			Form:              form,
-			RequestedAudience: oauth2.Arguments(form[consts.FormParameterAudience]),
-			Session:           newSpecSession("peter"),
-		},
+		GrantTypes:        oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		ID:                uuid.New().String(),
+		Client:            f.client,
+		Form:              form,
+		RequestedAudience: oauth2.Arguments(form[consts.FormParameterAudience]),
+		Session:           newSpecSession("peter"),
 	}
 }
 

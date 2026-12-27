@@ -119,7 +119,7 @@ func TestHAIPProfileClient_DPoP(t *testing.T) {
 				r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
 			}
 
-			err := f.enforceSenderConstraint(ctx, r, &AccessRequest{Request: Request{Client: tc.client, Session: tc.session}})
+			err := f.enforceSenderConstraint(ctx, r, &AccessRequest{Client: tc.client, Session: tc.session})
 
 			if tc.err == "" {
 				assert.NoError(t, err)

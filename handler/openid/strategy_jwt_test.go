@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"math"
 	"net/url"
 	"strings"
@@ -858,9 +859,7 @@ func TestJWTStrategy_GenerateIDTokenClientAuthenticationTime(t *testing.T) {
 				r.Client = client
 			}
 
-			for parameter, values := range tc.form {
-				requester.GetRequestForm()[parameter] = values
-			}
+			maps.Copy(requester.GetRequestForm(), tc.form)
 
 			token, err := strategy.GenerateIDToken(t.Context(), time.Hour, requester)
 
@@ -1036,9 +1035,7 @@ func TestJWTStrategy_GenerateIDTokenMinimumACR(t *testing.T) {
 			requester.Client = &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "foo"}, DefaultACRValues: tc.defaults}
 			requester.SetClaims(tc.claims)
 
-			for parameter, values := range tc.form {
-				requester.Form[parameter] = values
-			}
+			maps.Copy(requester.Form, tc.form)
 
 			token, err := strategy.GenerateIDToken(t.Context(), time.Duration(0), requester)
 			require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))

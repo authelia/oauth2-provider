@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1711,9 +1712,7 @@ func (a *testAuth) credentials(t *testing.T, parameters url.Values, assertion st
 
 	form = url.Values{}
 
-	for name, values := range parameters {
-		form[name] = values
-	}
+	maps.Copy(form, parameters)
 
 	form.Set("client_assertion_type", testAssertionType)
 	form.Set("client_assertion", assertion)
@@ -2009,9 +2008,7 @@ func (r *testReplay) Seen() (seen map[string]time.Time) {
 
 	seen = make(map[string]time.Time, len(r.seen))
 
-	for key, expires := range r.seen {
-		seen[key] = expires
-	}
+	maps.Copy(seen, r.seen)
 
 	return seen
 }

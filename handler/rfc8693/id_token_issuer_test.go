@@ -150,18 +150,16 @@ func TestCustomJWTIsNotAcceptedAsIDTokenSubjectToken(t *testing.T) {
 			handler := &CustomJWTTypeHandler{Config: config, Strategy: strategy, Storage: store}
 
 			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-				Request: oauth2.Request{
-					ID:              uuid.New().String(),
-					Client:          client,
-					Session:         newValidatedSpecSession("alice"),
-					GrantedAudience: oauth2.Arguments{client.GetID()},
-					Form: url.Values{
-						consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-						consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
-						consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-						consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
-					},
+				GrantTypes:      oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+				ID:              uuid.New().String(),
+				Client:          client,
+				Session:         newValidatedSpecSession("alice"),
+				GrantedAudience: oauth2.Arguments{client.GetID()},
+				Form: url.Values{
+					consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
+					consts.FormParameterRequestedTokenType: {"urn:spec:jwt"},
+					consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+					consts.FormParameterSubjectTokenType:   {consts.TokenTypeRFC8693AccessToken},
 				},
 			}
 

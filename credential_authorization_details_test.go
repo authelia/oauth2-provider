@@ -6,6 +6,7 @@ package oauth2
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -243,9 +244,7 @@ func newTestOpenIDCredentialHandler() *OpenIDCredentialAuthorizationDetailsTypeH
 func newTestOpenIDCredentialDetail(id string, extra map[string]any) AuthorizationDetail {
 	detail := AuthorizationDetail{Type: AuthorizationDetailsTypeOpenIDCredential, Extra: map[string]any{CredentialMemberConfigurationID: id}}
 
-	for key, value := range extra {
-		detail.Extra[key] = value
-	}
+	maps.Copy(detail.Extra, extra)
 
 	return detail
 }

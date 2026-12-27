@@ -6,6 +6,7 @@ package compose
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -84,9 +85,7 @@ func TestOpenIDConnectDeviceAuthorizeSessionValidation(t *testing.T) {
 
 					form := url.Values{}
 
-					for key, values := range tc.form {
-						form[key] = values
-					}
+					maps.Copy(form, tc.form)
 
 					if tc.hint != "" {
 						form.Set(consts.FormParameterIDTokenHint, newSessionValidationTestDeviceIDToken(t, provider, tc.hint))
@@ -201,9 +200,7 @@ func TestOpenIDConnectDeviceAuthorizeRequestValidation(t *testing.T) {
 
 					form := url.Values{consts.FormParameterClientID: {deviceOrderTestClientID}}
 
-					for key, values := range tc.form {
-						form[key] = values
-					}
+					maps.Copy(form, tc.form)
 
 					_, err := provider.NewRFC862DeviceAuthorizeRequest(t.Context(), newDeviceOrderTestRequest(form))
 
@@ -263,9 +260,7 @@ func TestOpenIDConnectDeviceAuthorizeUserAgentParameters(t *testing.T) {
 
 				form := url.Values{consts.FormParameterUserCode: {grant.userCode}}
 
-				for key, values := range injected {
-					form[key] = values
-				}
+				maps.Copy(form, injected)
 
 				r := newDeviceOrderTestRequest(form)
 
@@ -575,9 +570,7 @@ func newSessionValidationTestDeviceGrant(t *testing.T, provider oauth2.Provider,
 
 	form := url.Values{consts.FormParameterClientID: {deviceOrderTestClientID}, consts.FormParameterScope: {consts.ScopeOpenID}}
 
-	for key, values := range parameters {
-		form[key] = values
-	}
+	maps.Copy(form, parameters)
 
 	ctx := t.Context()
 
@@ -625,9 +618,7 @@ func (g sessionValidationTestDeviceGrant) approveWith(t *testing.T, provider oau
 
 	form := url.Values{consts.FormParameterUserCode: {g.userCode}}
 
-	for key, values := range parameters {
-		form[key] = values
-	}
+	maps.Copy(form, parameters)
 
 	request, err := provider.NewRFC8628UserAuthorizeRequest(ctx, newDeviceOrderTestRequest(form), newSessionValidationTestSession(session.GetSubject(), nil))
 

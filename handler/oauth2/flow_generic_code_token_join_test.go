@@ -203,12 +203,10 @@ func newJoinFixture(ctrl *gomock.Controller, invalidate error) *joinFixture {
 	}
 
 	f.request = &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			Client:      client,
-			Session:     &oauth2.DefaultSession{},
-			RequestedAt: time.Now().UTC(),
-		},
+		GrantTypes:  oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+		Client:      client,
+		Session:     &oauth2.DefaultSession{},
+		RequestedAt: time.Now().UTC(),
 	}
 
 	return f

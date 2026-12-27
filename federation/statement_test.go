@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -935,9 +936,7 @@ func testSet(name string, value any) (mutate func(claims map[string]any)) {
 
 func testSetAll(values map[string]any) (mutate func(claims map[string]any)) {
 	return func(claims map[string]any) {
-		for name, value := range values {
-			claims[name] = value
-		}
+		maps.Copy(claims, values)
 	}
 }
 

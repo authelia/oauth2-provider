@@ -13,7 +13,7 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	jwt := strings.Split(testRFCSDJWT, "~")[0]
+	jwt, _, _ := strings.Cut(testRFCSDJWT, "~")
 	kb := "eyJhbGciOiJFUzI1NiJ9.e30.c2ln"
 
 	testCases := []struct {

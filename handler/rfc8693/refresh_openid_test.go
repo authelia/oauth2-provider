@@ -86,7 +86,7 @@ func TestRefreshTokenFromAnExchangeRefreshesTheIDToken(t *testing.T) {
 
 				request := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Client: memory.Clients[refreshOpenIDExchanger], GrantedScope: granted, Session: session},
+					ID:         uuid.New().String(), RequestedAt: time.Now().UTC(), Client: memory.Clients[refreshOpenIDExchanger], GrantedScope: granted, Session: session,
 				}
 
 				ctx := t.Context()

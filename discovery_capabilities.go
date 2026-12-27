@@ -284,14 +284,10 @@ func supportedScopes(ctx context.Context, config Configurator, capabilities *dis
 		scopes = append(scopes, consts.ScopeOpenID)
 	}
 
-	for _, gt := range capabilities.grantTypes {
-		if gt == consts.GrantTypeRefreshToken {
-			scopes = append(scopes, config.GetRefreshTokenScopes(ctx)...)
+	if slices.Contains(capabilities.grantTypes, consts.GrantTypeRefreshToken) {
+		scopes = append(scopes, config.GetRefreshTokenScopes(ctx)...)
 
-			scopes = append(scopes, config.GetRefreshTokenOnlineScopes(ctx)...)
-
-			break
-		}
+		scopes = append(scopes, config.GetRefreshTokenOnlineScopes(ctx)...)
 	}
 
 	if config.GetOIDCKeyBindingEnabled(ctx) && config.GetDPoPEnabled(ctx) && anyHandler(ctx, config, func(h any) bool {

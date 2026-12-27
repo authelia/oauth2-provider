@@ -23,7 +23,7 @@ func TestMemoryStoreIDJAG(t *testing.T) {
 	ctx := t.Context()
 	store := storage.NewMemoryStore()
 	client := &oauth2.DefaultClient{ID: idjagTestClient}
-	request := &oauth2.AccessRequest{Request: oauth2.Request{Client: client}}
+	request := &oauth2.AccessRequest{Client: client}
 
 	store.IDJAGRelationships[storage.IDJAGRelationshipKey{ClientID: idjagTestClient, Audience: "urn:example:chat"}] = oauth2.IDJAGRelationship{Issuer: "https://chat.example/", ClientID: "f53f", Scopes: []string{"chat.read"}}
 
@@ -114,7 +114,7 @@ func TestMemoryStoreIDJAG(t *testing.T) {
 
 func TestMemoryStoreIDJAGSubject(t *testing.T) {
 	store := storage.NewMemoryStore()
-	request := &oauth2.AccessRequest{Request: oauth2.Request{Session: &oauth2.DefaultSession{Subject: "peter"}}}
+	request := &oauth2.AccessRequest{Session: &oauth2.DefaultSession{Subject: "peter"}}
 	relationship := &oauth2.IDJAGRelationship{Issuer: "https://chat.example/"}
 
 	_, err := store.GetIDJAGSubject(t.Context(), request, relationship)
@@ -132,7 +132,7 @@ func TestMemoryStoreIDJAGSubject(t *testing.T) {
 
 func TestMemoryStoreIDJAGClaims(t *testing.T) {
 	store := storage.NewMemoryStore()
-	request := &oauth2.AccessRequest{Request: oauth2.Request{Session: &oauth2.DefaultSession{Subject: "peter"}}}
+	request := &oauth2.AccessRequest{Session: &oauth2.DefaultSession{Subject: "peter"}}
 	relationship := &oauth2.IDJAGRelationship{Issuer: "https://chat.example/"}
 
 	claims, err := store.GetIDJAGClaims(t.Context(), request, relationship)

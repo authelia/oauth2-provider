@@ -54,8 +54,8 @@ func TestGenerateSigningAlgorithm(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			config := &realStrategyConfigurator{
-				stubConfigurator: stubConfigurator{issuer: "https://issuer.example.com", lifespan: time.Hour},
-				signer:           &jwt.DefaultStrategy{Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: tc.keys})},
+				issuer: "https://issuer.example.com", lifespan: time.Hour,
+				signer: &jwt.DefaultStrategy{Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: tc.keys})},
 			}
 
 			token, _, err := Generate(t.Context(), config, newRegisteredJARMClient(tc.alg, tc.kid), nil, url.Values{"code": {"abc"}}, tc.opts...)
@@ -110,10 +110,8 @@ func TestGenerateSignedResponseAlgValues(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			config := &permittedAlgConfigurator{
-				realStrategyConfigurator: realStrategyConfigurator{
-					stubConfigurator: stubConfigurator{issuer: "https://issuer.example.com", lifespan: time.Hour},
-					signer:           &jwt.DefaultStrategy{Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: keys})},
-				},
+				issuer: "https://issuer.example.com", lifespan: time.Hour,
+				signer:    &jwt.DefaultStrategy{Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: keys})},
 				permitted: tc.permitted,
 			}
 
@@ -178,17 +176,15 @@ func TestGenerateSigningAlgorithmNone(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			config := &permittedAlgConfigurator{
-				realStrategyConfigurator: realStrategyConfigurator{
-					stubConfigurator: stubConfigurator{issuer: "https://issuer.example.com", lifespan: time.Hour},
-					signer:           &jwt.DefaultStrategy{Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: keys})},
-				},
+				issuer: "https://issuer.example.com", lifespan: time.Hour,
+				signer:    &jwt.DefaultStrategy{Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: keys})},
 				permitted: tc.permitted,
 			}
 
 			var client Client = newRegisteredJARMClient(tc.alg, "")
 
 			if tc.encrypted {
-				client = &encryptedJARMClient{stubClient: stubClient{id: "client-id", alg: tc.alg, encAlg: string(jose.ECDH_ES_A128KW), encEnc: string(jose.A128GCM), public: true}, jwks: jwks}
+				client = &encryptedJARMClient{id: "client-id", alg: tc.alg, encAlg: string(jose.ECDH_ES_A128KW), encEnc: string(jose.A128GCM), public: true, jwks: jwks}
 			}
 
 			if tc.plain {

@@ -73,16 +73,14 @@ func TestRegisteredClientTokenTypeRestrictionIsEnforced(t *testing.T) {
 	newRequest := func(client oauth2.Client) *oauth2.AccessRequest {
 		return &oauth2.AccessRequest{
 			GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-			Request: oauth2.Request{
-				Client: client,
-				Form: url.Values{
-					consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
-					consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693AccessToken},
-					consts.FormParameterSubjectToken:     {"a-token"},
-				},
-				Session:     &DefaultSession{DefaultSession: &openid.DefaultSession{}, Extra: map[string]any{}},
-				RequestedAt: time.Now().UTC(),
+			Client:     client,
+			Form: url.Values{
+				consts.FormParameterGrantType:        {consts.GrantTypeOAuthTokenExchange},
+				consts.FormParameterSubjectTokenType: {consts.TokenTypeRFC8693AccessToken},
+				consts.FormParameterSubjectToken:     {"a-token"},
 			},
+			Session:     &DefaultSession{DefaultSession: &openid.DefaultSession{}, Extra: map[string]any{}},
+			RequestedAt: time.Now().UTC(),
 		}
 	}
 

@@ -52,11 +52,9 @@ func TestHandlerStepsAsideForIDJAG(t *testing.T) {
 		t.Run(typ, func(t *testing.T) {
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer},
-				Request: oauth2.Request{
-					Client:  &oauth2.DefaultClient{ID: "c", GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer}},
-					Form:    url.Values{consts.FormParameterAssertion: {signIDJAGDispatchAssertion(t, typ)}},
-					Session: &oauth2.DefaultSession{},
-				},
+				Client:     &oauth2.DefaultClient{ID: "c", GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer}},
+				Form:       url.Values{consts.FormParameterAssertion: {signIDJAGDispatchAssertion(t, typ)}},
+				Session:    &oauth2.DefaultSession{},
 			}
 
 			require.ErrorIs(t, handler.HandleTokenEndpointRequest(t.Context(), request), oauth2.ErrUnknownRequest)

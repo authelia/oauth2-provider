@@ -144,16 +144,14 @@ func assertIssuedLifespan(t *testing.T, response *oauth2.AccessResponse, expecte
 func newClientLifespanRequest(client oauth2.Client, session oauth2.Session, requested, subject string) *oauth2.AccessRequest {
 	return &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:      uuid.New().String(),
-			Client:  client,
-			Session: session,
-			Form: url.Values{
-				consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
-				consts.FormParameterRequestedTokenType: {requested},
-				consts.FormParameterSubjectToken:       {"opaque-subject-token"},
-				consts.FormParameterSubjectTokenType:   {subject},
-			},
+		ID:         uuid.New().String(),
+		Client:     client,
+		Session:    session,
+		Form: url.Values{
+			consts.FormParameterGrantType:          {consts.GrantTypeOAuthTokenExchange},
+			consts.FormParameterRequestedTokenType: {requested},
+			consts.FormParameterSubjectToken:       {"opaque-subject-token"},
+			consts.FormParameterSubjectTokenType:   {subject},
 		},
 	}
 }

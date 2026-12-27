@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -651,9 +652,7 @@ func (h *credentialHarness) authorize(extra url.Values, scopes ...string) string
 		consts.FormParameterState:        []string{"abcdefghijklmnop"},
 	}
 
-	for k, v := range extra {
-		form[k] = v
-	}
+	maps.Copy(form, extra)
 
 	requester, err := h.provider.NewAuthorizeRequest(h.ctx, httptest.NewRequest(http.MethodGet, testCredentialIssuer+"/authorize?"+form.Encode(), nil))
 	require.NoError(h.t, ErrorToDebugRFC6749Error(err))
@@ -759,9 +758,7 @@ func (h *credentialHarness) dpopProof(htu string, claims map[string]any) string 
 		consts.ClaimIssuedAt:   h.now().Unix(),
 	}
 
-	for k, v := range claims {
-		all[k] = v
-	}
+	maps.Copy(all, claims)
 
 	proof, err := josejwt.Signed(signer).Claims(all).Serialize()
 	require.NoError(h.t, err)

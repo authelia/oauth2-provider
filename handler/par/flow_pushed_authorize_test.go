@@ -46,11 +46,9 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequest(t *testing.T) {
 			name: "ShouldFailRedirectURINotHTTPS",
 			areq: &oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{"code"},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{
-						ResponseTypes: oauth2.Arguments{"code"},
-						RedirectURIs:  []string{"http://asdf.com/cb"},
-					},
+				Client: &oauth2.DefaultClient{
+					ResponseTypes: oauth2.Arguments{"code"},
+					RedirectURIs:  []string{"http://asdf.com/cb"},
 				},
 				RedirectURI: parseURL("http://asdf.com/cb"),
 			},
@@ -60,15 +58,13 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequest(t *testing.T) {
 			name: "ShouldFailAudienceMismatch",
 			areq: &oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{"code"},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{
-						ResponseTypes: oauth2.Arguments{"code"},
-						RedirectURIs:  []string{"https://asdf.com/cb"},
-						Audience:      []string{"https://www.authelia.com/api"},
-					},
-					RequestedAudience: []string{"https://www.authelia.com/not-api"},
+				Client: &oauth2.DefaultClient{
+					ResponseTypes: oauth2.Arguments{"code"},
+					RedirectURIs:  []string{"https://asdf.com/cb"},
+					Audience:      []string{"https://www.authelia.com/api"},
 				},
-				RedirectURI: parseURL("https://asdf.com/cb"),
+				RequestedAudience: []string{"https://www.authelia.com/not-api"},
+				RedirectURI:       parseURL("https://asdf.com/cb"),
 			},
 			err: "The requested resource is invalid, missing, unknown, or malformed. Ensure the requested resource is an absolute URI without a fragment component that identifies a resource server known to the authorization server and that it is permitted for this client. Requested audience 'https://www.authelia.com/not-api' has not been whitelisted by the OAuth 2.0 Client.",
 		},
@@ -76,19 +72,17 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequest(t *testing.T) {
 			name: "ShouldPass",
 			areq: &oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{"code"},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{
-						ResponseTypes: oauth2.Arguments{"code"},
-						RedirectURIs:  []string{"https://asdf.de/cb"},
-						Audience:      []string{"https://www.authelia.com/api"},
-					},
-					RequestedAudience: []string{"https://www.authelia.com/api"},
-					GrantedScope:      oauth2.Arguments{"a", "b"},
-					Session: &oauth2.DefaultSession{
-						ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
-					},
-					RequestedAt: time.Now().UTC(),
+				Client: &oauth2.DefaultClient{
+					ResponseTypes: oauth2.Arguments{"code"},
+					RedirectURIs:  []string{"https://asdf.de/cb"},
+					Audience:      []string{"https://www.authelia.com/api"},
 				},
+				RequestedAudience: []string{"https://www.authelia.com/api"},
+				GrantedScope:      oauth2.Arguments{"a", "b"},
+				Session: &oauth2.DefaultSession{
+					ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
+				},
+				RequestedAt: time.Now().UTC(),
 				State:       "superstate",
 				RedirectURI: parseURL("https://asdf.de/cb"),
 			},
@@ -102,14 +96,12 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequest(t *testing.T) {
 			name: "ShouldPassForResponseTypeNone",
 			areq: &oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeNone},
-				Request: oauth2.Request{
-					Client: &oauth2.DefaultClient{
-						ResponseTypes: oauth2.Arguments{consts.ResponseTypeNone},
-						RedirectURIs:  []string{"https://asdf.de/cb"},
-					},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
+				Client: &oauth2.DefaultClient{
+					ResponseTypes: oauth2.Arguments{consts.ResponseTypeNone},
+					RedirectURIs:  []string{"https://asdf.de/cb"},
 				},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 				State:       "superstate",
 				RedirectURI: parseURL("https://asdf.de/cb"),
 			},
@@ -121,22 +113,20 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequest(t *testing.T) {
 			name: "ShouldPassPARCWithLifespan",
 			areq: &oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{"code"},
-				Request: oauth2.Request{
-					Client: &PARCTestClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ResponseTypes: oauth2.Arguments{"code"},
-							RedirectURIs:  []string{"https://asdf.de/cb"},
-							Audience:      []string{"https://www.authelia.com/api"},
-						},
-						lifespan: time.Hour,
+				Client: &PARCTestClient{
+					DefaultClient: &oauth2.DefaultClient{
+						ResponseTypes: oauth2.Arguments{"code"},
+						RedirectURIs:  []string{"https://asdf.de/cb"},
+						Audience:      []string{"https://www.authelia.com/api"},
 					},
-					RequestedAudience: []string{"https://www.authelia.com/api"},
-					GrantedScope:      oauth2.Arguments{"a", "b"},
-					Session: &oauth2.DefaultSession{
-						ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
-					},
-					RequestedAt: time.Now().UTC(),
+					lifespan: time.Hour,
 				},
+				RequestedAudience: []string{"https://www.authelia.com/api"},
+				GrantedScope:      oauth2.Arguments{"a", "b"},
+				Session: &oauth2.DefaultSession{
+					ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
+				},
+				RequestedAt: time.Now().UTC(),
 				State:       "superstate",
 				RedirectURI: parseURL("https://asdf.de/cb"),
 			},
@@ -150,21 +140,19 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequest(t *testing.T) {
 			name: "ShouldPassPARCWithoutLifespan",
 			areq: &oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{"code"},
-				Request: oauth2.Request{
-					Client: &PARCTestClient{
-						DefaultClient: &oauth2.DefaultClient{
-							ResponseTypes: oauth2.Arguments{"code"},
-							RedirectURIs:  []string{"https://asdf.de/cb"},
-							Audience:      []string{"https://www.authelia.com/api"},
-						},
+				Client: &PARCTestClient{
+					DefaultClient: &oauth2.DefaultClient{
+						ResponseTypes: oauth2.Arguments{"code"},
+						RedirectURIs:  []string{"https://asdf.de/cb"},
+						Audience:      []string{"https://www.authelia.com/api"},
 					},
-					RequestedAudience: []string{"https://www.authelia.com/api"},
-					GrantedScope:      oauth2.Arguments{"a", "b"},
-					Session: &oauth2.DefaultSession{
-						ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
-					},
-					RequestedAt: time.Now().UTC(),
 				},
+				RequestedAudience: []string{"https://www.authelia.com/api"},
+				GrantedScope:      oauth2.Arguments{"a", "b"},
+				Session: &oauth2.DefaultSession{
+					ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AccessToken: time.Now().UTC().Add(time.Hour)},
+				},
+				RequestedAt: time.Now().UTC(),
 				State:       "superstate",
 				RedirectURI: parseURL("https://asdf.de/cb"),
 			},

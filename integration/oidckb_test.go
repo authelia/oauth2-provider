@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -329,9 +330,7 @@ func signDPoPProof(t *testing.T, key *jose.JSONWebKey, url string, extra map[str
 		jwt.ClaimIssuedAt:   time.Now().Unix(),
 	}
 
-	for k, v := range extra {
-		claims[k] = v
-	}
+	maps.Copy(claims, extra)
 
 	raw, err := josejwt.Signed(signer).Claims(claims).Serialize()
 	require.NoError(t, err)

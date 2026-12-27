@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -218,9 +219,7 @@ func TestMetadata(t *testing.T) {
 
 		key := map[string]any{"kty": "EC", "kid": "rp", "crv": "P-256", "exp": e.f.Now().Add(time.Minute).Unix()}
 
-		for name, value := range testMembers(t, e.key) {
-			key[name] = value
-		}
+		maps.Copy(key, testMembers(t, e.key))
 
 		e.setMetadata(map[string]any{"jwks": map[string]any{"keys": []any{key}}})
 

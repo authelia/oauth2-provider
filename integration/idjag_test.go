@@ -914,16 +914,14 @@ func (env *idjagEnvironment) refreshTokenWithSession(t *testing.T, session oauth
 	ctx := t.Context()
 
 	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			ID:              uuid.New().String(),
-			RequestedAt:     time.Now().UTC(),
-			Client:          env.idpClient,
-			GrantedScope:    append(oauth2.Arguments{consts.ScopeOfflineAccess}, scopes...),
-			GrantedAudience: audience,
-			GrantedResource: resources,
-			Session:         session,
-		},
+		GrantTypes:      oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+		ID:              uuid.New().String(),
+		RequestedAt:     time.Now().UTC(),
+		Client:          env.idpClient,
+		GrantedScope:    append(oauth2.Arguments{consts.ScopeOfflineAccess}, scopes...),
+		GrantedAudience: audience,
+		GrantedResource: resources,
+		Session:         session,
 	}
 
 	if len(details) != 0 {

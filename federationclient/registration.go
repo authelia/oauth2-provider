@@ -553,7 +553,7 @@ func scopeValues(value any) (values any) {
 
 	split := []any{}
 
-	for _, v := range strings.Fields(scope) {
+	for v := range strings.FieldsSeq(scope) {
 		split = append(split, v)
 	}
 

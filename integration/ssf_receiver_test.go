@@ -689,11 +689,10 @@ func ssfTestEmailSubject(t *testing.T, email string) *jwt.SubjectIdentifier {
 }
 
 func ssfTestSessionRevoked() *jwt.CAEPSessionRevoked {
-	return &jwt.CAEPSessionRevoked{SecurityEventCommon: jwt.SecurityEventCommon{
+	return &jwt.CAEPSessionRevoked{
 		EventTimestamp:   time.Now().Unix(),
 		InitiatingEntity: jwt.SecurityEventInitiatingEntityPolicy,
-		ReasonAdmin:      map[string]string{"en": "A reason of the upstream Transmitter."},
-	}}
+		ReasonAdmin:      map[string]string{"en": "A reason of the upstream Transmitter."}}
 }
 
 type ssfTestRelayStreams func(ctx context.Context, eventType string) (streams []*oauth2.SSFStream, err error)

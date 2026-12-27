@@ -653,27 +653,23 @@ func TestAuthorizeExplicitGrantHandlerDoesNotRevokeOnAFailureWrappingASentinel(t
 				require.NoError(t, err)
 
 				require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, &oauth2.AuthorizeRequest{
-					Request: oauth2.Request{
-						ID:           "req-id",
-						Client:       client,
-						Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-						GrantedScope: oauth2.Arguments{"foo"},
-						Session:      &oauth2.DefaultSession{},
-						RequestedAt:  time.Now().UTC(),
-					},
+					ID:           "req-id",
+					Client:       client,
+					Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+					GrantedScope: oauth2.Arguments{"foo"},
+					Session:      &oauth2.DefaultSession{},
+					RequestedAt:  time.Now().UTC(),
 				}))
 
 				request := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request: oauth2.Request{
-						Client: client,
-						Form: url.Values{
-							consts.FormParameterAuthorizationCode: {code},
-							consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
-						},
-						Session:     &oauth2.DefaultSession{},
-						RequestedAt: time.Now().UTC(),
+					Client:     client,
+					Form: url.Values{
+						consts.FormParameterAuthorizationCode: {code},
+						consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
 					},
+					Session:     &oauth2.DefaultSession{},
+					RequestedAt: time.Now().UTC(),
 				}
 
 				tc.setup(store)
@@ -748,14 +744,12 @@ func TestAuthorizeExplicitGrantHandlerClassifiesCodeValidationFailures(t *testin
 				require.NoError(t, err)
 
 				require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, &oauth2.AuthorizeRequest{
-					Request: oauth2.Request{
-						ID:           "req-id",
-						Client:       client,
-						Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-						GrantedScope: oauth2.Arguments{"foo"},
-						Session:      &oauth2.DefaultSession{},
-						RequestedAt:  time.Now().UTC(),
-					},
+					ID:           "req-id",
+					Client:       client,
+					Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+					GrantedScope: oauth2.Arguments{"foo"},
+					Session:      &oauth2.DefaultSession{},
+					RequestedAt:  time.Now().UTC(),
 				}))
 
 				if tc.replayed {
@@ -764,15 +758,13 @@ func TestAuthorizeExplicitGrantHandlerClassifiesCodeValidationFailures(t *testin
 
 				request := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request: oauth2.Request{
-						Client: client,
-						Form: url.Values{
-							consts.FormParameterAuthorizationCode: {code},
-							consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
-						},
-						Session:     &oauth2.DefaultSession{},
-						RequestedAt: time.Now().UTC(),
+					Client:     client,
+					Form: url.Values{
+						consts.FormParameterAuthorizationCode: {code},
+						consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
 					},
+					Session:     &oauth2.DefaultSession{},
+					RequestedAt: time.Now().UTC(),
 				}
 
 				err = handler.HandleTokenEndpointRequest(t.Context(), request)
@@ -817,27 +809,23 @@ func TestAuthorizeExplicitGrantHandlerReportsAnUnavailableSecretAsAServerError(t
 			require.NoError(t, err)
 
 			require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, &oauth2.AuthorizeRequest{
-				Request: oauth2.Request{
-					ID:          "req-id",
-					Client:      client,
-					Form:        url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-					Session:     &oauth2.DefaultSession{},
-					RequestedAt: time.Now().UTC(),
-				},
+				ID:          "req-id",
+				Client:      client,
+				Form:        url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+				Session:     &oauth2.DefaultSession{},
+				RequestedAt: time.Now().UTC(),
 			}))
 
 			request := func() *oauth2.AccessRequest {
 				return &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request: oauth2.Request{
-						Client: client,
-						Form: url.Values{
-							consts.FormParameterAuthorizationCode: {code},
-							consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
-						},
-						Session:     &oauth2.DefaultSession{},
-						RequestedAt: time.Now().UTC(),
+					Client:     client,
+					Form: url.Values{
+						consts.FormParameterAuthorizationCode: {code},
+						consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
 					},
+					Session:     &oauth2.DefaultSession{},
+					RequestedAt: time.Now().UTC(),
 				}
 			}
 
@@ -908,7 +896,7 @@ func TestGenericCodeTokenEndpointHandlerClassifiesCodeValidationFailures(t *test
 
 				request := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request:    oauth2.Request{Client: client, Session: &oauth2.DefaultSession{}, RequestedAt: time.Now().UTC()},
+					Client:     client, Session: &oauth2.DefaultSession{}, RequestedAt: time.Now().UTC(),
 				}
 
 				err := handler.HandleTokenEndpointRequest(t.Context(), request)
@@ -961,7 +949,7 @@ func TestGenericCodeTokenEndpointHandlerContentionOutermostDecides(t *testing.T)
 
 				request := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request:    oauth2.Request{Client: client, Session: &oauth2.DefaultSession{}, RequestedAt: time.Now().UTC()},
+					Client:     client, Session: &oauth2.DefaultSession{}, RequestedAt: time.Now().UTC(),
 				}
 
 				require.NoError(t, handler.HandleTokenEndpointRequest(t.Context(), request))
@@ -1138,7 +1126,7 @@ func TestGenericCodeTokenEndpointHandlerDoesNotRevokeOnAFailureWrappingASentinel
 
 				request := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request:    oauth2.Request{Client: client, Session: &oauth2.DefaultSession{}, RequestedAt: time.Now().UTC()},
+					Client:     client, Session: &oauth2.DefaultSession{}, RequestedAt: time.Now().UTC(),
 				}
 
 				err := handler.HandleTokenEndpointRequest(t.Context(), request)

@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"authelia.com/provider/oauth2"
@@ -263,10 +264,8 @@ func (p PollRequest) validate() (err error) {
 		return streamRequestError("the 'maxEvents' is negative")
 	}
 
-	for _, jti := range p.Ack {
-		if jti == "" {
-			return streamRequestError("the 'ack' has an empty value")
-		}
+	if slices.Contains(p.Ack, "") {
+		return streamRequestError("the 'ack' has an empty value")
 	}
 
 	for jti, serr := range p.SetErrs {

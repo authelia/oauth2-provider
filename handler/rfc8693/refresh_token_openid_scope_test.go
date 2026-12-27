@@ -73,7 +73,7 @@ func mintScopedRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, 
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request:    oauth2.Request{ID: uuid.New().String(), GrantedScope: scopes, Session: session, Client: client},
+		ID:         uuid.New().String(), GrantedScope: scopes, Session: session, Client: client,
 	}
 
 	return mustStoreRefreshToken(ctx, strategy, store, request)

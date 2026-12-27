@@ -29,8 +29,8 @@ func TestSecurityEventTypes(t *testing.T) {
 		err      string
 	}{
 		{"SessionRevoked", &CAEPSessionRevoked{}, caep + "session-revoked", `{}`, ""},
-		{"SessionRevokedCommon", &CAEPSessionRevoked{SecurityEventCommon: SecurityEventCommon{EventTimestamp: 1615304991, InitiatingEntity: SecurityEventInitiatingEntityPolicy, ReasonAdmin: map[string]string{"en": "Policy"}, ReasonUser: map[string]string{"en": "Denied"}}}, caep + "session-revoked", `{"event_timestamp":1615304991,"initiating_entity":"policy","reason_admin":{"en":"Policy"},"reason_user":{"en":"Denied"}}`, ""},
-		{"SessionRevokedBadEntity", &CAEPSessionRevoked{SecurityEventCommon: SecurityEventCommon{InitiatingEntity: "robot"}}, caep + "session-revoked", `{"initiating_entity":"robot"}`, "initiating_entity"},
+		{"SessionRevokedCommon", &CAEPSessionRevoked{EventTimestamp: 1615304991, InitiatingEntity: SecurityEventInitiatingEntityPolicy, ReasonAdmin: map[string]string{"en": "Policy"}, ReasonUser: map[string]string{"en": "Denied"}}, caep + "session-revoked", `{"event_timestamp":1615304991,"initiating_entity":"policy","reason_admin":{"en":"Policy"},"reason_user":{"en":"Denied"}}`, ""},
+		{"SessionRevokedBadEntity", &CAEPSessionRevoked{InitiatingEntity: "robot"}, caep + "session-revoked", `{"initiating_entity":"robot"}`, "initiating_entity"},
 		{"TokenClaimsChange", &CAEPTokenClaimsChange{Claims: map[string]any{"trust_level": "0"}}, caep + "token-claims-change", `{"claims":{"trust_level":"0"}}`, ""},
 		{"TokenClaimsChangeMissing", &CAEPTokenClaimsChange{}, caep + "token-claims-change", `{"claims":null}`, "claims"},
 		{"CredentialChange", &CAEPCredentialChange{CredentialType: "fido2-roaming", ChangeType: "create", FriendlyName: "Key", X509Issuer: "CN=a", X509Serial: "1", FIDO2AAGUID: "g"}, caep + "credential-change", `{"credential_type":"fido2-roaming","change_type":"create","friendly_name":"Key","x509_issuer":"CN=a","x509_serial":"1","fido2_aaguid":"g"}`, ""},

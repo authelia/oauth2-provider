@@ -92,14 +92,12 @@ func TestAuthorizationCodeGrantRequiresAnOpenIDConnectSessionForTheOpenIDScope(t
 				session.Subject, session.Claims.Subject = "peter", "peter"
 
 				authorize := &oauth2.AuthorizeRequest{
-					Request: oauth2.Request{
-						ID:           "req-id",
-						Client:       client,
-						Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
-						GrantedScope: tc.scopes,
-						Session:      session,
-						RequestedAt:  time.Now().UTC(),
-					},
+					ID:           "req-id",
+					Client:       client,
+					Form:         url.Values{consts.FormParameterRedirectURI: {"https://client.example.com/cb"}},
+					GrantedScope: tc.scopes,
+					Session:      session,
+					RequestedAt:  time.Now().UTC(),
 				}
 
 				require.NoError(t, s.CreateAuthorizeCodeSession(t.Context(), signature, authorize))
@@ -110,15 +108,13 @@ func TestAuthorizationCodeGrantRequiresAnOpenIDConnectSessionForTheOpenIDScope(t
 
 				request := &oauth2.AccessRequest{
 					GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-					Request: oauth2.Request{
-						Client: client,
-						Form: url.Values{
-							consts.FormParameterAuthorizationCode: {token},
-							consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
-						},
-						Session:     openid.NewDefaultSession(),
-						RequestedAt: time.Now().UTC(),
+					Client:     client,
+					Form: url.Values{
+						consts.FormParameterAuthorizationCode: {token},
+						consts.FormParameterRedirectURI:       {"https://client.example.com/cb"},
 					},
+					Session:     openid.NewDefaultSession(),
+					RequestedAt: time.Now().UTC(),
 				}
 
 				provider := &oauth2.Fosite{Store: nil, Config: config}

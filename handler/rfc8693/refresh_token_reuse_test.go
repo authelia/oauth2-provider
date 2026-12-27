@@ -359,18 +359,16 @@ func newReuseFamily(ctx context.Context, t *testing.T, coreStrategy hoauth2.Core
 	}
 
 	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			ID:           uuid.New().String(),
-			Client:       client,
-			GrantedScope: granted,
-			Session: &oauth2.DefaultSession{
-				Username: subject,
-				Subject:  subject,
-				ExpiresAt: map[oauth2.TokenType]time.Time{
-					oauth2.AccessToken:  time.Now().UTC().Add(10 * time.Minute),
-					oauth2.RefreshToken: expires,
-				},
+		GrantTypes:   oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+		ID:           uuid.New().String(),
+		Client:       client,
+		GrantedScope: granted,
+		Session: &oauth2.DefaultSession{
+			Username: subject,
+			Subject:  subject,
+			ExpiresAt: map[oauth2.TokenType]time.Time{
+				oauth2.AccessToken:  time.Now().UTC().Add(10 * time.Minute),
+				oauth2.RefreshToken: expires,
 			},
 		},
 	}

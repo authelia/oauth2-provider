@@ -87,10 +87,10 @@ func parseDocument(id string, body []byte) (metadata *oauth2.ClientRegistrationM
 func buildKnownMembers() (members []string) {
 	members = []string{memberClientID, memberClientSecret, memberClientSecretExpiresAt, memberAuthMethodsSupported}
 
-	t := reflect.TypeOf(oauth2.ClientRegistrationMetadata{})
+	t := reflect.TypeFor[oauth2.ClientRegistrationMetadata]()
 
-	for i := range t.NumField() {
-		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+	for field := range t.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 
 		if name == "" || name == "-" {
 			continue

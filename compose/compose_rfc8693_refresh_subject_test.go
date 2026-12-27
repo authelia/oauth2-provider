@@ -529,19 +529,17 @@ func newRefreshSubjectFixture(t *testing.T, newStore func() (refreshSubjectStore
 	claims.AuthenticationMethodsReferences = []string{"mfa"}
 
 	grant := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-		Request: oauth2.Request{
-			ID:                "grant-id",
-			RequestedAt:       time.Now().UTC(),
-			Client:            client,
-			RequestedScope:    scopes,
-			GrantedScope:      scopes,
-			RequestedAudience: oauth2.Arguments{refreshSubjectAudience},
-			GrantedAudience:   oauth2.Arguments{refreshSubjectAudience},
-			RequestedResource: oauth2.Arguments{refreshSubjectResource},
-			GrantedResource:   oauth2.Arguments{refreshSubjectResource},
-			Session:           session,
-		},
+		GrantTypes:        oauth2.Arguments{consts.GrantTypeAuthorizationCode},
+		ID:                "grant-id",
+		RequestedAt:       time.Now().UTC(),
+		Client:            client,
+		RequestedScope:    scopes,
+		GrantedScope:      scopes,
+		RequestedAudience: oauth2.Arguments{refreshSubjectAudience},
+		GrantedAudience:   oauth2.Arguments{refreshSubjectAudience},
+		RequestedResource: oauth2.Arguments{refreshSubjectResource},
+		GrantedResource:   oauth2.Arguments{refreshSubjectResource},
+		Session:           session,
 	}
 
 	ctx := t.Context()

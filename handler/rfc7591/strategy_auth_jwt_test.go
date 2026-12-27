@@ -7,6 +7,7 @@ package rfc7591
 import (
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -189,9 +190,7 @@ func TestAuthenticateClientRegistrationJWT(t *testing.T) {
 	trustedClaims := func(overrides jwt.MapClaims) jwt.MapClaims {
 		claims := jwt.MapClaims{jwt.ClaimIssuer: testJWTTrustedIssuer}
 
-		for name, value := range overrides {
-			claims[name] = value
-		}
+		maps.Copy(claims, overrides)
 
 		return claims
 	}

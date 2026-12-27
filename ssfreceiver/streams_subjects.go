@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/token/jwt"
@@ -118,10 +119,8 @@ func subjectHasAdditional(subject *jwt.SubjectIdentifier) bool {
 			}
 		}
 	case jwt.SubjectIdentifierFormatComplex:
-		for _, member := range []*jwt.SubjectIdentifier{subject.User, subject.Device, subject.Session, subject.Application, subject.Tenant, subject.OrgUnit, subject.Group} {
-			if subjectHasAdditional(member) {
-				return true
-			}
+		if slices.ContainsFunc([]*jwt.SubjectIdentifier{subject.User, subject.Device, subject.Session, subject.Application, subject.Tenant, subject.OrgUnit, subject.Group}, subjectHasAdditional) {
+			return true
 		}
 	}
 

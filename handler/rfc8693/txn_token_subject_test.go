@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -80,9 +81,7 @@ func TestTxnTokenSelfSignedTiming(t *testing.T) {
 
 			claims := selfSignedClaims()
 
-			for name, value := range tc.claims {
-				claims[name] = value
-			}
+			maps.Copy(claims, tc.claims)
 
 			session, err := f.exchange(t, f.jwksClient(), consts.TokenTypeRFC8693SelfSigned, f.selfSigned(t, claims, nil))
 
@@ -949,7 +948,7 @@ func TestTxnTokenTypeHandlerIgnoresRequestsWithoutTxnType(t *testing.T) {
 func TestTxnTokenTypeHandlerContract(t *testing.T) {
 	f := newTxnSubjectFixture(t)
 
-	unknown := &oauth2.AccessRequest{GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials}, Request: oauth2.Request{Form: url.Values{}, Session: newSpecSession("")}}
+	unknown := &oauth2.AccessRequest{GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials}, Form: url.Values{}, Session: newSpecSession("")}
 
 	assert.False(t, f.subject.CanSkipClientAuth(t.Context(), unknown))
 	assert.False(t, f.subject.CanHandleTokenEndpointRequest(t.Context(), unknown))

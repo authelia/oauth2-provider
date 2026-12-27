@@ -52,10 +52,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassNotAuthorizationCodeFlow",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeNone},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Form:   nil,
-				},
+				Client:        &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Form:          nil,
 			},
 			nil,
 			nil,
@@ -66,10 +64,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassNoPKCE",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Form:   nil,
-				},
+				Client:        &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Form:          nil,
 			},
 			nil,
 			nil,
@@ -80,10 +76,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailNoPKCEWithoutClient",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: nil,
-					Form:   nil,
-				},
+				Client:        nil,
+				Form:          nil,
 			},
 			nil,
 			func(t *testing.T, config *oauth2.Config, store *mock.MockPKCERequestStorage, responder oauth2.AuthorizeResponder) {
@@ -95,10 +89,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailNoPKCEButRequiredForClient",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: true, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Form:   nil,
-				},
+				Client:        &TestPKCEClient{EnforcePKCE: true, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Form:          nil,
 			},
 			nil,
 			nil,
@@ -109,10 +101,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailWithoutChallengeWithMethodButRequired",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Form:   url.Values{consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256}},
-				},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Form:          url.Values{consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256}},
 			},
 			nil,
 			func(t *testing.T, config *oauth2.Config, store *mock.MockPKCERequestStorage, responder oauth2.AuthorizeResponder) {
@@ -125,10 +115,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailMethodWithoutChallenge",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Form:   url.Values{consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256}},
-				},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Form:          url.Values{consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256}},
 			},
 			nil,
 			nil,
@@ -139,10 +127,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailNoPKCEButRequiredForPublicClient",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Form:   nil,
-				},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Form:          nil,
 			},
 			nil,
 			func(t *testing.T, config *oauth2.Config, store *mock.MockPKCERequestStorage, responder oauth2.AuthorizeResponder) {
@@ -154,10 +140,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassNoPKCEPublicClientWhenAllowed",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Form:   nil,
-				},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Form:          nil,
 			},
 			nil,
 			func(t *testing.T, config *oauth2.Config, store *mock.MockPKCERequestStorage, responder oauth2.AuthorizeResponder) {
@@ -170,10 +154,8 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassNoPKCEConfidentialClient",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form:   nil,
-				},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form:          nil,
 			},
 			nil,
 			func(t *testing.T, config *oauth2.Config, store *mock.MockPKCERequestStorage, responder oauth2.AuthorizeResponder) {
@@ -185,12 +167,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailPKCEPlainWhenNotPermitted",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -202,12 +182,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailLoadedAfterAuthorizeCodeHandler",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -221,12 +199,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassMethodPlain",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -253,12 +229,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassMethodS256",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: true, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: "S256", DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: true, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: "S256", DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -286,12 +260,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassMethodPlainWithClientEnforce",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: true, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: true, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -319,12 +291,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailUnknownMethod",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{"S252"},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{"S252"},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -341,12 +311,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailMethodS255WhenPlainEnforce",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: true, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: true, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -363,11 +331,9 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassMethodEmptyWhenPlainEnforce",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: true, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallenge: []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: true, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallenge: []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -395,12 +361,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailStoreError",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 				},
 			},
 			nil,
@@ -427,12 +391,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailChallengeTooShort",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{"abc123456"},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{"abc123456"},
 				},
 			},
 			nil,
@@ -448,12 +410,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailChallengeTooLong",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 129)},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 129)},
 				},
 			},
 			nil,
@@ -469,12 +429,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailChallengeInvalidCharacters",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 42) + "+"},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 42) + "+"},
 				},
 			},
 			nil,
@@ -490,12 +448,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailChallengeS256WrongLength",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
-						consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 44)},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
+					consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 44)},
 				},
 			},
 			nil,
@@ -511,12 +467,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailChallengeS256NotBase64URL",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
-						consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 42) + "."},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
+					consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 42) + "."},
 				},
 			},
 			nil,
@@ -532,12 +486,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldFailChallengeS256NonCanonical",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
-						consts.FormParameterCodeChallenge:       []string{"X_rhBVULlQ_7LU7Cv25I6ouGvJQLtum1M-Fjw0f24hJ"},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
+					consts.FormParameterCodeChallenge:       []string{"X_rhBVULlQ_7LU7Cv25I6ouGvJQLtum1M-Fjw0f24hJ"},
 				},
 			},
 			nil,
@@ -553,12 +505,10 @@ func TestHandler_HandleAuthorizeEndpointRequest(t *testing.T) {
 			"ShouldPassChallengeMaximumLength",
 			&oauth2.AuthorizeRequest{
 				ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Form: url.Values{
-						consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
-						consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 128)},
-					},
+				Client:        &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Form: url.Values{
+					consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodPlain},
+					consts.FormParameterCodeChallenge:       []string{strings.Repeat("a", 128)},
 				},
 			},
 			nil,
@@ -640,10 +590,8 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 		{
 			"ShouldFailNotResponsible",
 			&oauth2.AccessRequest{
-				Request: oauth2.Request{
-					Client: &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Form:   nil,
-				},
+				Client: &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Form:   nil,
 			},
 			nil,
 			nil,
@@ -654,12 +602,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldPassNoPKCE",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -678,12 +624,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailNoPKCESessionWithPKCEEnforced",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -704,13 +648,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailNoPKCESessionWithPKCEVerifier",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abc123"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abc123"},
 				},
 			},
 			nil,
@@ -731,13 +673,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailStorageGetError",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abc123"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abc123"},
 				},
 			},
 			nil,
@@ -758,13 +698,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailMissingOriginalCodeChallenge",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abc123"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abc123"},
 				},
 			},
 			nil,
@@ -785,12 +723,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldPassSessionExistsButNoValues",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -812,12 +748,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailClientRequiresPKCE",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: true, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: true, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -839,12 +773,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailClientRequiresPKCEInPKCESession",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -866,12 +798,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailServerRequiresPKCEForPublicClient",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -892,12 +822,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailServerRequiresPKCEForPublicClientInPKCESession",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{DefaultClient: &oauth2.DefaultClient{ID: "test", Public: false}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -918,12 +846,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailServerRequiresPKCE",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test"}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -945,12 +871,10 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailServerRequiresPKCEPublicClient",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
 				},
 			},
 			nil,
@@ -971,13 +895,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailVerifierTooShort",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"short"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"short"},
 				},
 			},
 			nil,
@@ -1000,13 +922,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailVerifierTooLong",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9"},
 				},
 			},
 			nil,
@@ -1029,13 +949,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailVerifierBuNoCode",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9"},
 				},
 			},
 			nil,
@@ -1058,13 +976,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailVerifierInvalidValues",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
 				},
 			},
 			nil,
@@ -1089,13 +1005,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailMethodPlainImplicit",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
 				},
 			},
 			nil,
@@ -1119,13 +1033,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailMethodPlainExplicit",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
 				},
 			},
 			nil,
@@ -1150,13 +1062,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailMethodNoneExplicit",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
 				},
 			},
 			nil,
@@ -1181,13 +1091,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailMethodS256ClientRequiresPlain",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
 				},
 			},
 			nil,
@@ -1212,13 +1120,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailMethodS256ClientRequiresNone",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: false, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: false, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9@@"},
 				},
 			},
 			nil,
@@ -1243,13 +1149,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldPassMethodPlainImplicit",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9"},
 				},
 			},
 			nil,
@@ -1275,13 +1179,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldPassMethodPlainExplicit",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc9"},
 				},
 			},
 			nil,
@@ -1308,13 +1210,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailMethodPlainNoMatch",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc1"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, EnforcePKCEChallengeMethod: true, PKCEChallengeMethod: consts.PKCEChallengeMethodPlain, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc1"},
 				},
 			},
 			nil,
@@ -1340,13 +1240,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldFailMethodS256NoMatch",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc1"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc1"},
 				},
 			},
 			nil,
@@ -1373,13 +1271,11 @@ func TestHandler_HandleTokenEndpointRequest(t *testing.T) {
 			"ShouldPassS256Match",
 			&oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
-					Session: &oauth2.DefaultSession{},
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
-						consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc1"},
-					},
+				Client:     &TestPKCEClient{EnforcePKCE: false, DefaultClient: &oauth2.DefaultClient{ID: "test", Public: true}},
+				Session:    &oauth2.DefaultSession{},
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"},
+					consts.FormParameterCodeVerifier:      []string{"abcabcabc9abcabcabc9abcabcabc9abcabcabc9abcabcabc1"},
 				},
 			},
 			nil,
@@ -1517,9 +1413,7 @@ func TestHandler_PopulateTokenEndpointResponse(t *testing.T) {
 
 			requester := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Form: url.Values{consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"}},
-				},
+				Form:       url.Values{consts.FormParameterAuthorizationCode: []string{"authelia_ac_abc123.sig"}},
 			}
 
 			err := handler.PopulateTokenEndpointResponse(t.Context(), requester, oauth2.NewAccessResponse())
@@ -1570,16 +1464,14 @@ func TestPKCERequestSessionSurvivesAFailedTokenRequest(t *testing.T) {
 	require.NoError(t, err)
 
 	authorizeRequest := &oauth2.AuthorizeRequest{
-		Request: oauth2.Request{
-			ID:     "req-id",
-			Client: client,
-			Form: url.Values{
-				consts.FormParameterCodeChallenge:       {base64.RawURLEncoding.EncodeToString(sum[:])},
-				consts.FormParameterCodeChallengeMethod: {consts.PKCEChallengeMethodSHA256},
-			},
-			Session:     &oauth2.DefaultSession{},
-			RequestedAt: time.Now().UTC(),
+		ID:     "req-id",
+		Client: client,
+		Form: url.Values{
+			consts.FormParameterCodeChallenge:       {base64.RawURLEncoding.EncodeToString(sum[:])},
+			consts.FormParameterCodeChallengeMethod: {consts.PKCEChallengeMethodSHA256},
 		},
+		Session:     &oauth2.DefaultSession{},
+		RequestedAt: time.Now().UTC(),
 	}
 
 	require.NoError(t, store.CreateAuthorizeCodeSession(t.Context(), signature, authorizeRequest))
@@ -1657,13 +1549,11 @@ func TestHandlerTokenEndpointKeepsTheTokenRequestSession(t *testing.T) {
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  client,
-					Session: session,
-					Form: url.Values{
-						consts.FormParameterAuthorizationCode: {code},
-						consts.FormParameterCodeVerifier:      {verifier},
-					},
+				Client:     client,
+				Session:    session,
+				Form: url.Values{
+					consts.FormParameterAuthorizationCode: {code},
+					consts.FormParameterCodeVerifier:      {verifier},
 				},
 			}
 
@@ -1708,11 +1598,9 @@ func TestHandlerTokenEndpointReportsAMissingVerifier(t *testing.T) {
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{consts.GrantTypeAuthorizationCode},
-				Request: oauth2.Request{
-					Client:  client,
-					Session: &oauth2.DefaultSession{},
-					Form:    url.Values{consts.FormParameterAuthorizationCode: {code}},
-				},
+				Client:     client,
+				Session:    &oauth2.DefaultSession{},
+				Form:       url.Values{consts.FormParameterAuthorizationCode: {code}},
 			}
 
 			err = (&Handler{AuthorizeCodeStrategy: strategy, Storage: store, Config: config}).HandleTokenEndpointRequest(t.Context(), request)
@@ -1965,13 +1853,11 @@ func (h *failOnceBindingHandler) PopulateBoundTokenEndpointResponse(_ context.Co
 func newReusedChallengeRequest(clientID string, expiresAt time.Time) *oauth2.AuthorizeRequest {
 	return &oauth2.AuthorizeRequest{
 		ResponseTypes: oauth2.Arguments{consts.ResponseTypeAuthorizationCodeFlow},
-		Request: oauth2.Request{
-			Client: &oauth2.DefaultClient{ID: clientID},
-			Form: url.Values{
-				consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
-				consts.FormParameterCodeChallenge:       []string{testChallengeS256},
-			},
-			Session: &oauth2.DefaultSession{ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AuthorizeCode: expiresAt}},
+		Client:        &oauth2.DefaultClient{ID: clientID},
+		Form: url.Values{
+			consts.FormParameterCodeChallengeMethod: []string{consts.PKCEChallengeMethodSHA256},
+			consts.FormParameterCodeChallenge:       []string{testChallengeS256},
 		},
+		Session: &oauth2.DefaultSession{ExpiresAt: map[oauth2.TokenType]time.Time{oauth2.AuthorizeCode: expiresAt}},
 	}
 }

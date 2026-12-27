@@ -763,14 +763,12 @@ func TestAuthorizationGrantRedeemedWithRFC7523(t *testing.T) {
 
 	session := newSpecSession("")
 	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthJWTBearer},
-		Request: oauth2.Request{
-			ID:             uuid.New().String(),
-			Client:         &oauth2.DefaultClient{ID: "domain-b-client", GrantTypes: []string{consts.GrantTypeOAuthJWTBearer}, Scopes: []string{"photos"}},
-			RequestedScope: oauth2.Arguments{"photos"},
-			Form:           url.Values{consts.FormParameterAssertion: {response.GetAccessToken()}},
-			Session:        session,
-		},
+		GrantTypes:     oauth2.Arguments{consts.GrantTypeOAuthJWTBearer},
+		ID:             uuid.New().String(),
+		Client:         &oauth2.DefaultClient{ID: "domain-b-client", GrantTypes: []string{consts.GrantTypeOAuthJWTBearer}, Scopes: []string{"photos"}},
+		RequestedScope: oauth2.Arguments{"photos"},
+		Form:           url.Values{consts.FormParameterAssertion: {response.GetAccessToken()}},
+		Session:        session,
 	}
 
 	handler.HandleHelper.Config = &oauth2.Config{AccessTokenLifespan: time.Minute}
@@ -897,7 +895,7 @@ func (f *grantFixture) mint(t *testing.T, client oauth2.Client, subject string, 
 
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeClientCredentials},
-		Request:    oauth2.Request{ID: uuid.New().String(), Client: client, Session: session, GrantedScope: scopes},
+		ID:         uuid.New().String(), Client: client, Session: session, GrantedScope: scopes,
 	}
 
 	grantFixtureAudience(request)
@@ -969,16 +967,14 @@ func (f *grantFixture) exchange(t *testing.T, e grantExchange) (*oauth2.AccessRe
 	}
 
 	request := &oauth2.AccessRequest{
-		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			ID:                uuid.New().String(),
-			Client:            f.requester,
-			Form:              form,
-			RequestedScope:    e.scopes,
-			RequestedAudience: e.audience,
-			RequestedResource: e.resource,
-			Session:           session,
-		},
+		GrantTypes:        oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
+		ID:                uuid.New().String(),
+		Client:            f.requester,
+		Form:              form,
+		RequestedScope:    e.scopes,
+		RequestedAudience: e.audience,
+		RequestedResource: e.resource,
+		Session:           session,
 	}
 
 	ctx := t.Context()

@@ -227,9 +227,7 @@ func newActorValidationRequest(t *testing.T, client oauth2.Client, subject, acto
 
 	return &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthTokenExchange},
-		Request: oauth2.Request{
-			Client:  client,
-			Session: session,
-		},
+		Client:     client,
+		Session:    session,
 	}
 }

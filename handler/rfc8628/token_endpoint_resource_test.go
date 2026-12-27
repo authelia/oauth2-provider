@@ -124,15 +124,13 @@ func TestDeviceCodeTokenRequestResourceAndAudience(t *testing.T) {
 			require.NoError(t, store.CreateDeviceCodeSession(t.Context(), signature, grant))
 
 			request := &oauth2.AccessRequest{
-				GrantTypes: oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
-				Request: oauth2.Request{
-					Client:            client,
-					Form:              url.Values{consts.FormParameterDeviceCode: {code}},
-					RequestedAudience: tc.audience,
-					RequestedResource: tc.resource,
-					Session:           &oauth2.DefaultSession{},
-					RequestedAt:       time.Now().UTC(),
-				},
+				GrantTypes:        oauth2.Arguments{consts.GrantTypeOAuthDeviceCode},
+				Client:            client,
+				Form:              url.Values{consts.FormParameterDeviceCode: {code}},
+				RequestedAudience: tc.audience,
+				RequestedResource: tc.resource,
+				Session:           &oauth2.DefaultSession{},
+				RequestedAt:       time.Now().UTC(),
 			}
 
 			err = handler.HandleTokenEndpointRequest(t.Context(), request)

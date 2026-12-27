@@ -127,7 +127,7 @@ func TestTokenExchangeValidatesAnEncryptedSubjectTokenOfAJWTSession(t *testing.T
 
 			request := &oauth2.AccessRequest{
 				GrantTypes: oauth2.Arguments{"password"},
-				Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: &hoauth2.JWTSession{Subject: "peter", ExpiresAt: jwtSessionExpiry(time.Now().UTC().Add(time.Hour))}, Client: subjectClient},
+				ID:         uuid.New().String(), RequestedAt: time.Now().UTC(), Session: &hoauth2.JWTSession{Subject: "peter", ExpiresAt: jwtSessionExpiry(time.Now().UTC().Add(time.Hour))}, Client: subjectClient,
 			}
 
 			grantFixtureAudience(request)
@@ -154,7 +154,7 @@ func jwtSessionExpiry(expires time.Time) map[oauth2.TokenType]time.Time {
 func mintJWTSessionAccessToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{"password"},
-		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: permittingOwner(client)},
+		ID:         uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: permittingOwner(client),
 	}
 
 	grantFixtureAudience(request)
@@ -165,7 +165,7 @@ func mintJWTSessionAccessToken(ctx context.Context, strategy hoauth2.CoreStrateg
 func mintJWTSessionRefreshToken(ctx context.Context, strategy hoauth2.CoreStrategy, store rfc8693ExchangeStore, client oauth2.Client, session *hoauth2.JWTSession) string {
 	request := &oauth2.AccessRequest{
 		GrantTypes: oauth2.Arguments{"password"},
-		Request:    oauth2.Request{ID: uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client},
+		ID:         uuid.New().String(), RequestedAt: time.Now().UTC(), Session: session, Client: client,
 	}
 
 	return mustStoreRefreshToken(ctx, strategy, store, request)

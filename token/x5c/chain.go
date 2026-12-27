@@ -8,11 +8,12 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"authelia.com/provider/jose"
+
+	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
 // ChainFromCompactJWS returns the certificate chain in the x5c parameter of the protected header of a compact JWS.
@@ -30,7 +31,7 @@ func ChainFromCompactJWS(token string) (chain []*x509.Certificate, err error) {
 
 	var header map[string]any
 
-	if err = json.Unmarshal(decoded, &header); err != nil {
+	if err = strictjson.Unmarshal(decoded, &header); err != nil {
 		return nil, fmt.Errorf("%w: protected header: %w", ErrMalformedChain, err)
 	}
 

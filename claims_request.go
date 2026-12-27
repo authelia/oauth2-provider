@@ -86,7 +86,7 @@ func parseClaimsRequestMember(members map[string]json.RawMessage, name string) (
 		return nil, nil
 	}
 
-	if err = json.Unmarshal(raw, &requests); err != nil {
+	if err = strictjson.Unmarshal(raw, &requests); err != nil {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'claims' parameter member '%s' is malformed.", name).WithWrap(err).WithDebugError(err))
 	}
 
@@ -135,26 +135,26 @@ type ClaimRequest struct {
 func (r *ClaimRequest) UnmarshalJSON(data []byte) (err error) {
 	var members map[string]json.RawMessage
 
-	if err = json.Unmarshal(data, &members); err != nil {
+	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return err
 	}
 
 	*r = ClaimRequest{}
 
 	if raw, ok := members[claimRequestMemberEssential]; ok && !isJSONNull(raw) {
-		if err = json.Unmarshal(raw, &r.Essential); err != nil {
+		if err = strictjson.Unmarshal(raw, &r.Essential); err != nil {
 			return err
 		}
 	}
 
 	if raw, ok := members[claimRequestMemberValue]; ok && !isJSONNull(raw) {
-		if err = json.Unmarshal(raw, &r.Value); err != nil {
+		if err = strictjson.Unmarshal(raw, &r.Value); err != nil {
 			return err
 		}
 	}
 
 	if raw, ok := members[claimRequestMemberValues]; ok && !isJSONNull(raw) {
-		if err = json.Unmarshal(raw, &r.Values); err != nil {
+		if err = strictjson.Unmarshal(raw, &r.Values); err != nil {
 			return err
 		}
 	}

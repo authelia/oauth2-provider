@@ -17,6 +17,7 @@ import (
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
@@ -206,7 +207,7 @@ func cibaSignedRequestParameters(client Client, claims jwt.MapClaims, raw map[st
 
 			var object map[string]json.RawMessage
 
-			if err = json.Unmarshal(raw[k], &object); err != nil || object == nil {
+			if err = strictjson.Unmarshal(raw[k], &object); err != nil || object == nil {
 				return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'request_context' claim must be a JSON object."))
 			}
 
@@ -255,13 +256,13 @@ func cibaRequestedExpiryFormValue(raw json.RawMessage) (value string, err error)
 		return "", nil
 	}
 
-	if err = json.Unmarshal(raw, &value); err == nil {
+	if err = strictjson.Unmarshal(raw, &value); err == nil {
 		return value, nil
 	}
 
 	var number json.Number
 
-	if err = json.Unmarshal(raw, &number); err != nil {
+	if err = strictjson.Unmarshal(raw, &number); err != nil {
 		return "", errorsx.WithStack(ErrInvalidRequest.WithHint("The 'requested_expiry' claim of the signed authentication request must be a JSON string or number.").WithWrap(err).WithDebugError(err))
 	}
 

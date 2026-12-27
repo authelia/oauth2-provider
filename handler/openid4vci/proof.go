@@ -336,7 +336,7 @@ func validateCredentialProofHeaders(proof string, keyAttestation bool) (attestat
 
 	header := map[string]json.RawMessage{}
 
-	if err = json.Unmarshal(raw, &header); err != nil {
+	if err = strictjson.Unmarshal(raw, &header); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof header could not be parsed.").WithWrap(err))
 	}
 
@@ -355,7 +355,7 @@ func validateCredentialProofHeaders(proof string, keyAttestation bool) (attestat
 		return "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHintf("The key proof must not contain the '%s' header; key attestations are not supported.", credentialProofHeaderKeyAttestation))
 	}
 
-	if json.Unmarshal(raw, &attestation) != nil || attestation == "" {
+	if strictjson.Unmarshal(raw, &attestation) != nil || attestation == "" {
 		return "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHintf("The key proof '%s' header must be a key attestation JWT.", credentialProofHeaderKeyAttestation))
 	}
 

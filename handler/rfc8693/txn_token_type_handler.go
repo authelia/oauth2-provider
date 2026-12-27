@@ -262,10 +262,7 @@ func decodeVerifiedTokenClaims(value string) (claims map[string]any, err error) 
 		return nil, err
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&claims); err != nil {
+	if err = strictjson.UnmarshalUseNumber(payload, &claims); err != nil {
 		return nil, err
 	}
 

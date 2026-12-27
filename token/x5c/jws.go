@@ -5,10 +5,8 @@
 package x5c
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,6 +14,7 @@ import (
 
 	"authelia.com/provider/jose"
 
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -139,10 +138,7 @@ func decodeProtectedHeader(encoded string) (header map[string]any, err error) {
 		return nil, fmt.Errorf("%w: protected header: %w", ErrMalformedChain, err)
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(decoded))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&header); err != nil {
+	if err = strictjson.UnmarshalUseNumber(decoded, &header); err != nil {
 		return nil, fmt.Errorf("%w: protected header: %w", ErrMalformedChain, err)
 	}
 

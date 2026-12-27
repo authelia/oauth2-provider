@@ -39,8 +39,6 @@ type RefreshTokenGrantHandler struct {
 
 // HandleTokenEndpointRequest implements RFC 6749 Section 6.
 //
-// TODO: Refactor time permitting.
-//
 // See: https://datatracker.ietf.org/doc/html/rfc6749#section-6
 //
 //nolint:gocyclo

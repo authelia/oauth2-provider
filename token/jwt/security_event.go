@@ -355,7 +355,7 @@ func (CAEPSessionRevoked) SecurityEventType() (uri string) {
 type CAEPTokenClaimsChange struct {
 	SecurityEventCommon
 
-	// Claims is the set of registered claim accessors implemented by the claim types of this package.
+	// Claims are the claims which changed, with their new values.
 	Claims map[string]any `json:"claims"`
 }
 
@@ -561,7 +561,7 @@ func (e SSFStreamUpdated) Validate() (err error) {
 // refused (RISC 1.0 Section 2.11).
 type RawSecurityEvent struct {
 	URI string
-	// Claims is the set of registered claim accessors implemented by the claim types of this package.
+	// Claims are the members of the event payload.
 	Claims map[string]any
 }
 

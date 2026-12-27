@@ -76,8 +76,6 @@ func (c *DefaultClientWithCustomTokenLifespans) SetTokenLifespans(lifespans *Cli
 
 // GetEffectiveLifespan either maps GrantType x TokenType to the client's configured lifespan, or returns the fallback value.
 //
-// TODO: Refactor time permitting.
-//
 //nolint:gocyclo
 func (c *DefaultClientWithCustomTokenLifespans) GetEffectiveLifespan(gt GrantType, tt TokenType, fallback time.Duration) time.Duration {
 	if c.TokenLifespans == nil {

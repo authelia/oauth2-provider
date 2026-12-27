@@ -215,12 +215,12 @@ type snapshotStore struct {
 	persisted bool
 }
 
-func (s *snapshotStore) CreateAuthorizeCodeSession(ctx context.Context, code string, req oauth2.Requester) error {
+func (s *snapshotStore) CreateAuthorizeCodeSession(ctx context.Context, signature string, req oauth2.Requester) error {
 	s.persisted = true
 
 	if session, ok := req.GetSession().(oauth2.DPoPBoundSession); ok {
 		s.jkt = session.GetDPoPJWKThumbprint()
 	}
 
-	return s.MemoryStore.CreateAuthorizeCodeSession(ctx, code, req)
+	return s.MemoryStore.CreateAuthorizeCodeSession(ctx, signature, req)
 }

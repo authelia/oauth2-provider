@@ -75,7 +75,7 @@ In an effort to assist users who wish to use this library we aim to maintain the
   - [x] Introspection JWT Responses
   - [x] Introspection Client Authentication
   - [x] Custom Form Post Response Writer
-  - [ ] UserInfo support
+  - [x] UserInfo support
   - [x] [RFC8628: OAuth 2.0 Device Authorization Grant](https://datatracker.ietf.org/doc/html/rfc8628) support
         <sup>[commit](https://github.com/authelia/oauth2-provider/commit/be088375c5c0077f33976991cfbc056450fd6d58)</sup>
   - [x] [RFC8693: OAuth 2.0 Token Exchange](https://datatracker.ietf.org/doc/html/rfc8693) support
@@ -118,7 +118,7 @@ In an effort to assist users who wish to use this library we aim to maintain the
     - [x] JWE support for Client Authentication and Issuance
   - [x] Testing Package (mocks, etc)
   - Time / Clock etc:
-    - [ ] Clock Configurator
+    - [x] Clock Configurator
     - [x] Clock Skew
   - [x] Key Management
   - [x] Support `s_hash`

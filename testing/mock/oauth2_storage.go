@@ -56,17 +56,17 @@ func (mr *MockCoreStorageMockRecorder) CreateAccessTokenSession(ctx, signature, 
 }
 
 // CreateAuthorizeCodeSession mocks base method.
-func (m *MockCoreStorage) CreateAuthorizeCodeSession(ctx context.Context, code string, request oauth2.Requester) error {
+func (m *MockCoreStorage) CreateAuthorizeCodeSession(ctx context.Context, signature string, request oauth2.Requester) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateAuthorizeCodeSession", ctx, code, request)
+	ret := m.ctrl.Call(m, "CreateAuthorizeCodeSession", ctx, signature, request)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // CreateAuthorizeCodeSession indicates an expected call of CreateAuthorizeCodeSession.
-func (mr *MockCoreStorageMockRecorder) CreateAuthorizeCodeSession(ctx, code, request any) *gomock.Call {
+func (mr *MockCoreStorageMockRecorder) CreateAuthorizeCodeSession(ctx, signature, request any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateAuthorizeCodeSession", reflect.TypeOf((*MockCoreStorage)(nil).CreateAuthorizeCodeSession), ctx, code, request)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateAuthorizeCodeSession", reflect.TypeOf((*MockCoreStorage)(nil).CreateAuthorizeCodeSession), ctx, signature, request)
 }
 
 // CreateRefreshTokenSession mocks base method.
@@ -127,18 +127,18 @@ func (mr *MockCoreStorageMockRecorder) GetAccessTokenSession(ctx, signature, ses
 }
 
 // GetAuthorizeCodeSession mocks base method.
-func (m *MockCoreStorage) GetAuthorizeCodeSession(ctx context.Context, code string, session oauth2.Session) (oauth2.Requester, error) {
+func (m *MockCoreStorage) GetAuthorizeCodeSession(ctx context.Context, signature string, session oauth2.Session) (oauth2.Requester, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAuthorizeCodeSession", ctx, code, session)
+	ret := m.ctrl.Call(m, "GetAuthorizeCodeSession", ctx, signature, session)
 	ret0, _ := ret[0].(oauth2.Requester)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetAuthorizeCodeSession indicates an expected call of GetAuthorizeCodeSession.
-func (mr *MockCoreStorageMockRecorder) GetAuthorizeCodeSession(ctx, code, session any) *gomock.Call {
+func (mr *MockCoreStorageMockRecorder) GetAuthorizeCodeSession(ctx, signature, session any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizeCodeSession", reflect.TypeOf((*MockCoreStorage)(nil).GetAuthorizeCodeSession), ctx, code, session)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizeCodeSession", reflect.TypeOf((*MockCoreStorage)(nil).GetAuthorizeCodeSession), ctx, signature, session)
 }
 
 // GetRefreshTokenSession mocks base method.
@@ -157,17 +157,17 @@ func (mr *MockCoreStorageMockRecorder) GetRefreshTokenSession(ctx, signature, se
 }
 
 // InvalidateAuthorizeCodeSession mocks base method.
-func (m *MockCoreStorage) InvalidateAuthorizeCodeSession(ctx context.Context, code string) error {
+func (m *MockCoreStorage) InvalidateAuthorizeCodeSession(ctx context.Context, signature string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InvalidateAuthorizeCodeSession", ctx, code)
+	ret := m.ctrl.Call(m, "InvalidateAuthorizeCodeSession", ctx, signature)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // InvalidateAuthorizeCodeSession indicates an expected call of InvalidateAuthorizeCodeSession.
-func (mr *MockCoreStorageMockRecorder) InvalidateAuthorizeCodeSession(ctx, code any) *gomock.Call {
+func (mr *MockCoreStorageMockRecorder) InvalidateAuthorizeCodeSession(ctx, signature any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateAuthorizeCodeSession", reflect.TypeOf((*MockCoreStorage)(nil).InvalidateAuthorizeCodeSession), ctx, code)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateAuthorizeCodeSession", reflect.TypeOf((*MockCoreStorage)(nil).InvalidateAuthorizeCodeSession), ctx, signature)
 }
 
 // RotateRefreshToken mocks base method.

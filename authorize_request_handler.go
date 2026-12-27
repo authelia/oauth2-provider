@@ -49,8 +49,6 @@ func (f *Fosite) NewAuthorizeRequest(ctx context.Context, r *http.Request) (Auth
 	}
 }
 
-// TODO: Refactor time permitting.
-//
 //nolint:gocyclo
 func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, authenticated Client) (requester *AuthorizeRequest, err error) {
 	isPARRequest := authenticated != nil
@@ -358,8 +356,6 @@ func checkPushedAuthorizationRequestRequired(client Client) (err error) {
 	return nil
 }
 
-// TODO: Refactor time permitting.
-//
 //nolint:gocyclo
 func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request *AuthorizeRequest, isPARRequest bool) (err error) {
 	scope := splitSpaceDelimited(request.Form.Get(consts.FormParameterScope))

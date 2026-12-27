@@ -20,15 +20,16 @@ type CoreStorage interface {
 
 // AuthorizeCodeStorage handles storage requests related to authorization codes.
 type AuthorizeCodeStorage interface {
-	// CreateAuthorizeCodeSession stores the authorization request for a given authorization code.
-	CreateAuthorizeCodeSession(ctx context.Context, code string, request oauth2.Requester) (err error)
+	// CreateAuthorizeCodeSession stores the authorization request against the signature of its authorization code. The
+	// authorization code itself is never given to the storage.
+	CreateAuthorizeCodeSession(ctx context.Context, signature string, request oauth2.Requester) (err error)
 
-	// GetAuthorizeCodeSession hydrates the session based on the given code and returns the authorization request.
-	// If the authorization code has been invalidated with `InvalidateAuthorizeCodeSession`, this
+	// GetAuthorizeCodeSession hydrates the session of the authorization code with the given signature and returns the
+	// authorization request. If the authorization code has been invalidated with `InvalidateAuthorizeCodeSession`, this
 	// method should return the ErrInvalidatedAuthorizeCode error.
 	//
 	// Make sure to also return the oauth2.Requester value when returning the oauth2.ErrInvalidatedAuthorizeCode error!
-	GetAuthorizeCodeSession(ctx context.Context, code string, session oauth2.Session) (request oauth2.Requester, err error)
+	GetAuthorizeCodeSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error)
 
 	// InvalidateAuthorizeCodeSession is called when an authorize code is being used. The state of the authorization
 	// code should be set to invalid and consecutive requests to GetAuthorizeCodeSession should return the
@@ -38,7 +39,7 @@ type AuthorizeCodeStorage interface {
 	// It may return oauth2.ErrSerializationFailure when a concurrent transaction prevents it. GetAuthorizeCodeSession MUST
 	// then return ErrInvalidatedAuthorizeCode, with the oauth2.Requester, if that transaction committed the invalidation,
 	// when called with a context outside the transaction this request rolled back, so that the grant can be revoked.
-	InvalidateAuthorizeCodeSession(ctx context.Context, code string) (err error)
+	InvalidateAuthorizeCodeSession(ctx context.Context, signature string) (err error)
 }
 
 // AccessTokenStorage handles storage requests related to access tokens.

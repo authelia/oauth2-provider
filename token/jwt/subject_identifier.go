@@ -49,7 +49,7 @@ type SubjectIdentifier struct {
 	Format string `json:"format"`
 
 	Email string `json:"email,omitempty"`
-	// Issuer provides the JSON Web Keys and algorithms used to issue tokens.
+	// Issuer is the 'iss' member, the issuer of the subject.
 	Issuer      string              `json:"iss,omitempty"`
 	Subject     string              `json:"sub,omitempty"`
 	ID          string              `json:"id,omitempty"`

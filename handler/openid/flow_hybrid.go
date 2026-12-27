@@ -34,8 +34,6 @@ type OpenIDConnectHybridHandler struct {
 
 // HandleAuthorizeEndpointRequest implements oauth2.AuthorizeEndpointHandler.
 //
-// TODO: Refactor time permitting.
-//
 //nolint:gocyclo
 func (c *OpenIDConnectHybridHandler) HandleAuthorizeEndpointRequest(ctx context.Context, request oauth2.AuthorizeRequester, response oauth2.AuthorizeResponder) (err error) {
 	clock := oauth2.GetClock(ctx, c.Config)

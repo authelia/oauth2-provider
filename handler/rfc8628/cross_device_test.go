@@ -362,6 +362,34 @@ func TestDeviceCodeTokenHandlerPollKeepsAConcurrentDecision(t *testing.T) {
 	}
 }
 
+func TestDeviceCodeSessionsAreCopies(t *testing.T) {
+	for name, newStore := range crossDeviceStores() {
+		t.Run(name, func(t *testing.T) {
+			store := newStore()
+			config := &oauth2.Config{RFC8628UserVerificationURL: "https://example.com/device", RFC8628TokenPollingInterval: 10 * time.Second}
+			at := time.Now().UTC()
+			grant := newCrossDeviceGrant(t, store, config, at)
+
+			have := getCrossDeviceGrant(t, store, grant)
+			have.SetSlowDownCount(5)
+
+			assert.Zero(t, getCrossDeviceGrant(t, store, grant).GetSlowDownCount())
+
+			handler := &DeviceCodeTokenHandler{Storage: store, Strategy: &o2hmacshaStrategy, Config: config}
+
+			var wg sync.WaitGroup
+
+			for range 8 {
+				wg.Go(func() {
+					_, _, _, _ = handler.GetCodeAndSession(t.Context(), newDevicePoll(grant, at))
+				})
+			}
+
+			wg.Wait()
+		})
+	}
+}
+
 func TestDeviceCodeTokenHandlerSlowDown(t *testing.T) {
 	type poll struct {
 		after    time.Duration

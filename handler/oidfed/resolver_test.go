@@ -53,6 +53,30 @@ func TestResolveAutomatic(t *testing.T) {
 	}
 }
 
+func TestResolveRequiredTrustMarkUnavailable(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected *oauth2.RFC6749Error
+	}{
+		{"ShouldRefuseTemporarilyWhenARequiredTrustMarkIsNotAnswered", testMarkType, oauth2.ErrTemporarilyUnavailable},
+		{"ShouldRefuseWhenOnlyAnotherTrustMarkIsNotAnswered", testMarkType + "/2", oauth2.ErrInvalidTrustChain},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEnv(t, func(e *testEnv) { e.config.RequiredTrustMarks = []string{testMarkType} })
+
+			e.config.TrustMarks.Status = testStatus{err: errors.New("no answer")}
+
+			e.setMarks(e.mark(t, tc.have, 0))
+
+			_, err := e.resolve(t)
+			requireRefused(t, err, tc.expected)
+		})
+	}
+}
+
 func TestResolveOutcomes(t *testing.T) {
 	testCases := []struct {
 		name    string

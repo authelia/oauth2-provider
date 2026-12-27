@@ -253,7 +253,9 @@ func (r *Resolver) validateTrustMarks(ctx context.Context, a *admission) (marks 
 
 			continue
 		case errors.Is(merr, federation.ErrTemporarilyUnavailable) && ctx.Err() == nil:
-			transient = merr
+			if isRequired(entry) {
+				transient = merr
+			}
 
 			r.lose(ctx, a, errMark(chain.Subject, entry.Type, merr))
 

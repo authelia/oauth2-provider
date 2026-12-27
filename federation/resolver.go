@@ -477,13 +477,11 @@ func (r *ChainResolver) EntityConfiguration(ctx context.Context, id string) (com
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-10.2
 func (r *ChainResolver) Options() (opts *Options) {
-	opts = &Options{}
-
-	if r != nil && r.opts != nil {
-		*opts = *r.opts
+	if r == nil || r.opts == nil {
+		return &Options{}
 	}
 
-	return opts
+	return r.opts.clone()
 }
 
 func (r *ChainResolver) options(opts []ResolveOption) (o *resolveOptions, anchors []TrustAnchor, err error) {

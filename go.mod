@@ -9,7 +9,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	authelia.com/provider/jose v0.2.1
+	authelia.com/provider/jose v0.3.0
 	github.com/dgraph-io/ristretto/v2 v2.4.2
 	github.com/go-resilient/resilient v0.2.0
 	github.com/google/uuid v1.6.0

@@ -388,8 +388,8 @@ func TestParseProofRSAKeySizeMaximum(t *testing.T) {
 		bits     int
 		expected string
 	}{
-		{"ShouldRejectAboveTheParserLimit", jose.MaxRSAModulusBits + 8, "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: invalid RSA key, modulus too large."},
-		{"ShouldRejectFarAboveTheParserLimit", 262144, "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: invalid RSA key, modulus too large."},
+		{"ShouldRejectAboveTheParserLimit", jose.MaxRSAModulusBits + 8, "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: unsupported key type/format: RSA modulus too large."},
+		{"ShouldRejectFarAboveTheParserLimit", 262144, "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: unsupported key type/format: RSA modulus too large."},
 		{"ShouldCheckTheSignatureAtTheParserLimit", jose.MaxRSAModulusBits, "The DPoP proof is missing or invalid. The DPoP proof signature is invalid."},
 	}
 

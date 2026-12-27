@@ -349,6 +349,32 @@ func TestHandleRequestObject_WalletMetadata(t *testing.T) {
 	}
 }
 
+func TestHandleRequestObject_WalletMetadataConfigurationChanged(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected int
+	}{
+		{name: "ShouldAcceptTheAlgorithmOfTheTransaction", have: `{"authorization_encryption_alg_values_supported":["ECDH-ES"]}`, expected: http.StatusOK},
+		{name: "ShouldRejectTheAlgorithmOfTheNewConfiguration", have: `{"authorization_encryption_alg_values_supported":["HPKE-0-KE"]}`, expected: http.StatusBadRequest},
+	}
+
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					fixture := newRequestFixture(t, store, nil, nil)
+					fixture.Verifier.Config.ResponseEncryptionAlg = jose.HPKE_0_KE
+
+					response := fixture.Fetch(t, http.MethodPost, "application/x-www-form-urlencoded", url.Values{"wallet_metadata": {tc.have}}.Encode())
+
+					assert.Equal(t, tc.expected, response.Code, fixture.LastErr)
+				})
+			}
+		})
+	}
+}
+
 func TestHandleRequestObject_IdentityChanged(t *testing.T) {
 	testCases := []struct {
 		name   string

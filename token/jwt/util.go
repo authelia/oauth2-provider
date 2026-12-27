@@ -8,9 +8,12 @@ import (
 	"context"
 	"crypto"
 	"crypto/aes"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -34,7 +37,9 @@ func IsSignedJWT(tokenString string) (signed bool) {
 }
 
 // IsEncryptedJWT returns true if a given token string meets the basic criteria of a compact serialized encrypted JWT.
-// The JWE Encrypted Key may be empty, as it is for direct encryption and direct key agreement. See RFC 7516 Section 7.1.
+// The JWE Encrypted Key may be empty, as it is for direct encryption and direct key agreement, or both the JWE
+// Initialization Vector and the JWE Authentication Tag may be, as they are for integrated encryption. See RFC 7516
+// Section 7.1 and draft-ietf-jose-hpke-encrypt-22 Section 5.
 func IsEncryptedJWT(tokenString string) (encrypted bool) {
 	return reEncryptedJWT.MatchString(tokenString)
 }
@@ -331,6 +336,8 @@ func isJWKOperationPermitted(jwk jose.JSONWebKey, alg, use string) bool {
 		operations = []string{"sign", "verify"}
 	case slices.Contains([]jose.KeyAlgorithm{jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW}, jose.KeyAlgorithm(alg)):
 		operations = []string{"deriveKey"}
+	case IsIntegratedEncryptionAlgStr(alg):
+		operations = []string{"encrypt", "decrypt"}
 	default:
 		operations = []string{"wrapKey", "unwrapKey"}
 	}
@@ -343,40 +350,94 @@ func isJWKOperationPermitted(jwk jose.JSONWebKey, alg, use string) bool {
 func isJWKUsableWithAlg(jwk jose.JSONWebKey, alg, use string) bool {
 	switch use {
 	case JSONWebTokenUseSignature:
-		switch public := jwk.Public().Key.(type) {
-		case *rsa.PublicKey:
-			switch jose.SignatureAlgorithm(alg) {
-			case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
-				return true
-			}
-		case *ecdsa.PublicKey:
-			switch jose.SignatureAlgorithm(alg) {
-			case jose.ES256:
-				return public.Curve == elliptic.P256()
-			case jose.ES384:
-				return public.Curve == elliptic.P384()
-			case jose.ES512:
-				return public.Curve == elliptic.P521()
-			}
-		case ed25519.PublicKey:
-			switch jose.SignatureAlgorithm(alg) {
-			case jose.EdDSA, jose.Ed25519:
-				return true
-			}
+		return isKeyUsableWithSignatureAlgorithm(jwk.Public().Key, jose.SignatureAlgorithm(alg))
+	case JSONWebTokenUseEncryption:
+		return IsKeyUsableWithKeyAlgorithm(jwk.Public().Key, jose.KeyAlgorithm(alg))
+	default:
+		return false
+	}
+}
+
+// isOptInJWKUsable returns false for a key with an algorithm which is only supported by opting in, when the key is not a
+// private key which can perform it. A key with any other algorithm, and an opaque key, is not checked.
+func isOptInJWKUsable(jwk jose.JSONWebKey) bool {
+	switch jwk.Use {
+	case JSONWebTokenUseSignature:
+		if !slices.Contains(MLDSASignatureAlgorithms, jose.SignatureAlgorithm(jwk.Algorithm)) {
+			return true
 		}
 	case JSONWebTokenUseEncryption:
-		switch jwk.Public().Key.(type) {
-		case *rsa.PublicKey:
-			switch jose.KeyAlgorithm(alg) {
-			case jose.RSA1_5, jose.RSA_OAEP, jose.RSA_OAEP_256:
-				return true
-			}
-		case *ecdsa.PublicKey:
-			switch jose.KeyAlgorithm(alg) {
-			case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW:
-				return true
-			}
+		if !slices.Contains(hpkeKeyAlgorithms(), jose.KeyAlgorithm(jwk.Algorithm)) {
+			return true
 		}
+	}
+
+	switch jwk.Key.(type) {
+	case jose.OpaqueSigner, jose.OpaqueKeyDecrypter:
+		return true
+	}
+
+	return !jwk.IsPublic() && isJWKUsableWithAlg(jwk, jwk.Algorithm, jwk.Use)
+}
+
+func isKeyUsableWithSignatureAlgorithm(key any, alg jose.SignatureAlgorithm) bool {
+	switch public := key.(type) {
+	case *rsa.PublicKey:
+		switch alg {
+		case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
+			return true
+		}
+	case *ecdsa.PublicKey:
+		switch alg {
+		case jose.ES256:
+			return public.Curve == elliptic.P256()
+		case jose.ES384:
+			return public.Curve == elliptic.P384()
+		case jose.ES512:
+			return public.Curve == elliptic.P521()
+		}
+	case ed25519.PublicKey:
+		switch alg {
+		case jose.EdDSA, jose.Ed25519:
+			return true
+		}
+	case *mldsa.PublicKey:
+		// RFC 9964 Section 5.
+		return public.Parameters().String() == string(alg)
+	}
+
+	return false
+}
+
+// IsKeyUsableWithKeyAlgorithm returns true if the type and the curve or parameter set of the public key are those which
+// the asymmetric JWE key management algorithm uses.
+func IsKeyUsableWithKeyAlgorithm(key any, alg jose.KeyAlgorithm) (usable bool) {
+	switch public := key.(type) {
+	case *rsa.PublicKey:
+		switch alg {
+		case jose.RSA1_5, jose.RSA_OAEP, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512:
+			return true
+		}
+	case *ecdsa.PublicKey:
+		switch alg {
+		case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW:
+			return true
+		case jose.HPKE_0, jose.HPKE_7, jose.HPKE_0_KE, jose.HPKE_7_KE:
+			return public.Curve == elliptic.P256()
+		case jose.HPKE_1, jose.HPKE_1_KE:
+			return public.Curve == elliptic.P384()
+		case jose.HPKE_2, jose.HPKE_2_KE:
+			return public.Curve == elliptic.P521()
+		}
+	case *ecdh.PublicKey:
+		switch alg {
+		case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW, jose.HPKE_3, jose.HPKE_4, jose.HPKE_3_KE:
+			return public.Curve() == ecdh.X25519()
+		}
+	case hpke.PublicKey:
+		kem, ok := hpkePostQuantumKEMs[alg]
+
+		return ok && public.KEM().ID() == kem.ID()
 	}
 
 	return false
@@ -658,7 +719,7 @@ func getPublicJWK(jwk *jose.JSONWebKey) jose.JSONWebKey {
 // UnsafeParseSignedAny is a function that will attempt to parse any signed token without any verification process.
 // It's unsafe for production and should only be used for tests.
 func UnsafeParseSignedAny(tokenString string, dest any) (token *jwt.JSONWebToken, err error) {
-	if token, err = jwt.ParseSigned(tokenString, SignatureAlgorithmsNone); err != nil {
+	if token, err = jwt.ParseSigned(tokenString, slices.Concat(SignatureAlgorithmsNone, MLDSASignatureAlgorithms)); err != nil {
 		return nil, err
 	}
 

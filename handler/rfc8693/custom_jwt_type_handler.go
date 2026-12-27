@@ -175,9 +175,17 @@ func (c *CustomJWTTypeHandler) parse(ctx context.Context, client oauth2.Client, 
 	return token, nil
 }
 
+func optInSignatureAlgorithms(ctx context.Context, config any) (algs []jose.SignatureAlgorithm) {
+	if provider, ok := config.(oauth2.JWTStrategyProvider); ok {
+		return jwt.OptInSignatureAlgorithms(ctx, provider.GetJWTStrategy(ctx))
+	}
+
+	return nil
+}
+
 func customJWTAlgorithms(ctx context.Context, config any, client oauth2.Client, validation *JWTValidationConfig) (algs []jose.SignatureAlgorithm) {
 	if len(validation.SigningAlgValues) == 0 {
-		algs = []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA, jose.Ed25519}
+		algs = slices.Concat([]jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA, jose.Ed25519}, optInSignatureAlgorithms(ctx, config))
 	} else {
 		for _, alg := range validation.SigningAlgValues {
 			if alg != jwt.JSONWebTokenAlgNone {
@@ -504,7 +512,7 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 
 	var token string
 
-	if token, _, err = c.Encode(ctx, mapped, append(oauth2.SecurityProfileEncodeOptions(ctx, c.Config, request.GetClient()), jwt.WithHeaders(headers), jwt.WithIDTokenClient(request.GetClient()))...); err != nil {
+	if token, _, err = c.Encode(ctx, mapped, slices.Concat(oauth2.SecurityProfileEncodeOptions(ctx, c.Config, request.GetClient()), oauth2.ResponseEncryptionEncodeOptions(ctx, c.Config, oauth2.ResponseEncryptionTargetIDToken), []jwt.StrategyOpt{jwt.WithHeaders(headers), jwt.WithIDTokenClient(request.GetClient())})...); err != nil {
 		return oauth2.ClientKeySetEncodeError(err)
 	}
 

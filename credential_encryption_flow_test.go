@@ -7,7 +7,9 @@ package oauth2_test
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hpke"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -26,12 +28,25 @@ import (
 )
 
 func TestEncryptionRoundTrip(t *testing.T) {
-	for _, enc := range []jose.ContentEncryption{jose.A128GCM, jose.A256GCM} {
+	testCases := []struct {
+		name           string
+		enc            jose.ContentEncryption
+		server, wallet jose.JSONWebKey
+	}{
+		{"A128GCM", jose.A128GCM, testEncryptionKey(t, "enc-1", jose.ECDH_ES), testEncryptionWalletKey(t, "wallet-1")},
+		{"A256GCM", jose.A256GCM, testEncryptionKey(t, "enc-1", jose.ECDH_ES), testEncryptionWalletKey(t, "wallet-1")},
+		{"X25519", jose.A256GCM, testEncryptionX25519Key(t, "enc-1"), testEncryptionX25519Key(t, "wallet-1")},
+		{"HPKE", jose.A256GCM, testEncryptionKey(t, "enc-1", jose.HPKE_0_KE), testEncryptionKey(t, "wallet-1", jose.HPKE_0_KE)},
+		{"PostQuantumHPKE", jose.A256GCM, testEncryptionPostQuantumKey(t, "enc-1"), testEncryptionPostQuantumKey(t, "wallet-1")},
+	}
+
+	for _, tc := range testCases {
 		for _, sc := range grantManagementAPIStores {
-			t.Run(string(enc)+"/"+sc.name, func(t *testing.T) {
+			t.Run(tc.name+"/"+sc.name, func(t *testing.T) {
 				h := newCredentialHarness(t, sc.new, false)
-				server := testEncryptionEnable(t, h)
-				wallet := testEncryptionWalletKey(t, "wallet-1")
+				h.config.CredentialIssuer.Encryption = &CredentialEncryptionConfig{Keys: []jose.JSONWebKey{tc.server}, AlgValues: []jose.KeyAlgorithm{jose.KeyAlgorithm(tc.server.Algorithm)}}
+
+				server, wallet, enc := tc.server, tc.wallet, tc.enc
 
 				token := h.issue(url.Values{consts.FormParameterScope: []string{"pid"}}, "pid").GetAccessToken()
 
@@ -58,7 +73,7 @@ func TestEncryptionRoundTrip(t *testing.T) {
 				assert.Equal(t, consts.ContentTypeApplicationJWT, rw.Header().Get(consts.HeaderContentType))
 				assert.Equal(t, consts.CacheControlNoStore, rw.Header().Get(consts.HeaderCacheControl))
 				assert.Equal(t, "wallet-1", header.KeyID)
-				assert.Equal(t, string(jose.ECDH_ES), header.Algorithm)
+				assert.Equal(t, wallet.Algorithm, header.Algorithm)
 				assert.Equal(t, string(enc), header.ExtraHeaders["enc"])
 				assert.Equal(t, "Arthur", verified.Payload["given_name"])
 				assert.Len(t, h.datasets.calls, 1)
@@ -338,6 +353,10 @@ func TestEncryptionWalletKeyRules(t *testing.T) {
 	rsaSmall := testEncryptionRSAKey(t, "wallet-rsa", 1024)
 	rsaKey := testEncryptionRSAKey(t, "wallet-rsa", 2048)
 
+	hybrid := testEncryptionPostQuantumKey(t, "wallet-pq").Key.(hpke.PrivateKey).PublicKey().Bytes()
+
+	copy(hybrid[len(hybrid)-32:], make([]byte, 32))
+
 	testCases := []struct {
 		name   string
 		member any
@@ -349,6 +368,9 @@ func TestEncryptionWalletKeyRules(t *testing.T) {
 		{name: "ShouldRefuseAlgorithmNotListed", member: map[string]any{"jwk": testEncryptionJWKMap(t, testEncryptionWithAlgorithm(wallet.Public(), string(jose.ECDH_ES_A128KW))), "enc": "A128GCM"}, debug: "the 'jwk' member 'alg' 'ECDH-ES+A128KW' is not supported"},
 		{name: "ShouldRefuseRSA15", member: map[string]any{"jwk": testEncryptionJWKMap(t, testEncryptionWithAlgorithm(rsaKey.Public(), string(jose.RSA1_5))), "enc": "A128GCM"}, debug: "the 'jwk' member 'alg' 'RSA1_5' is not supported"},
 		{name: "ShouldRefuseWrongCurve", member: map[string]any{"jwk": testEncryptionJWKMap(t, jose.JSONWebKey{Key: &p384.PublicKey, KeyID: "p384", Algorithm: string(jose.ECDH_ES)}), "enc": "A128GCM"}, debug: "the 'jwk' member is not suitable for the 'alg' 'ECDH-ES'"},
+		{name: "ShouldRefuseX25519KeyOfSmallOrder", member: map[string]any{"jwk": map[string]any{"kty": "OKP", "crv": "X25519", "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "alg": "ECDH-ES"}, "enc": "A128GCM"}, debug: "the 'jwk' member is not suitable for the 'alg' 'ECDH-ES'"},
+		{name: "ShouldRefuseHPKEX25519KeyOfSmallOrder", member: map[string]any{"jwk": map[string]any{"kty": "OKP", "crv": "X25519", "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "alg": "HPKE-3-KE"}, "enc": "A128GCM"}, algs: []jose.KeyAlgorithm{jose.ECDH_ES, jose.HPKE_3_KE}, debug: "the 'jwk' member is not suitable for the 'alg' 'HPKE-3-KE'"},
+		{name: "ShouldRefusePostQuantumKeyWithX25519PartOfSmallOrder", member: map[string]any{"jwk": map[string]any{"kty": "AKP", "pub": base64.RawURLEncoding.EncodeToString(hybrid), "alg": "HPKE-9-KE"}, "enc": "A128GCM"}, algs: []jose.KeyAlgorithm{jose.ECDH_ES, jose.HPKE_9_KE}, debug: "the 'jwk' member is not suitable for the 'alg' 'HPKE-9-KE'"},
 		{name: "ShouldRefuseRSAForECDH", member: map[string]any{"jwk": testEncryptionJWKMap(t, testEncryptionWithAlgorithm(rsaKey.Public(), string(jose.ECDH_ES))), "enc": "A128GCM"}, debug: "the 'jwk' member is not suitable for the 'alg' 'ECDH-ES'"},
 		{name: "ShouldRefuseSmallRSA", member: map[string]any{"jwk": testEncryptionJWKMap(t, rsaSmall.Public()), "enc": "A128GCM"}, algs: []jose.KeyAlgorithm{jose.ECDH_ES, jose.RSA_OAEP_256}, debug: "the 'jwk' member is not suitable for the 'alg' 'RSA-OAEP-256'"},
 		{name: "ShouldRefuseSymmetricKey", member: map[string]any{"jwk": map[string]any{"kty": "oct", "k": "AAAAAAAAAAAAAAAAAAAAAA", "kid": "sym", "alg": "ECDH-ES"}, "enc": "A128GCM"}, debug: "the 'jwk' member carries the private member 'k'"},
@@ -644,7 +666,7 @@ func testEncryptionRawRequest(h *credentialHarness, endpoint, token, body string
 func testEncryptionDecrypt(t *testing.T, rw *httptest.ResponseRecorder, wallet jose.JSONWebKey) (jose.Header, map[string]any) {
 	t.Helper()
 
-	header, plaintext, err := jwt.DecryptCompactJSON(rw.Body.String(), []jose.JSONWebKey{wallet}, []jose.KeyAlgorithm{jose.ECDH_ES}, []jose.ContentEncryption{jose.A128GCM, jose.A256GCM})
+	header, plaintext, err := jwt.DecryptCompactJSON(rw.Body.String(), []jose.JSONWebKey{wallet}, []jose.KeyAlgorithm{jose.KeyAlgorithm(wallet.Algorithm)}, []jose.ContentEncryption{jose.A128GCM, jose.A256GCM})
 	require.NoError(t, err, rw.Body.String())
 
 	body := map[string]any{}

@@ -17,6 +17,7 @@ var signatureAlgorithms = []jose.SignatureAlgorithm{
 	jose.PS256, jose.PS384, jose.PS512,
 	jose.ES256, jose.ES384, jose.ES512,
 	jose.EdDSA,
+	jose.ML_DSA_44, jose.ML_DSA_65, jose.ML_DSA_87,
 }
 
 const (
@@ -85,6 +86,7 @@ var thumbprintMembers = map[string][]string{
 	"RSA": {"e", memberKeyType, "n"},
 	"EC":  {memberCurve, memberKeyType, "x", "y"},
 	"OKP": {memberCurve, memberKeyType, "x"},
+	"AKP": {"alg", memberKeyType, "pub"},
 }
 
 var privateMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}

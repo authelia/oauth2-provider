@@ -105,7 +105,6 @@ const (
 	clientIDSeparator     = ":"
 	parameterResponseCode = "response_code"
 	randomBytes           = 32
-	keyAlgorithmECDH      = "ECDH-ES"
 	keyUseEncryption      = "enc"
 	keyUseSignature       = "sig"
 	responseTypeVPToken   = "vp_token"

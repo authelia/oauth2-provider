@@ -5,6 +5,7 @@
 package oauth2_test
 
 import (
+	"crypto/mldsa"
 	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
@@ -555,6 +556,69 @@ func newAudienceTestProvider(key *rsa.PrivateKey) (config *Config, provider *Fos
 	}
 
 	return config, &Fosite{Store: store, Config: config}
+}
+
+func TestClientAssertionMLDSA(t *testing.T) {
+	testCases := []struct {
+		name  string
+		key   bool
+		algs  []string
+		fapi2 bool
+		err   bool
+	}{
+		{name: "ShouldRejectByDefault", err: true},
+		{name: "ShouldAcceptWhenTheIssuerHasAKey", key: true},
+		{name: "ShouldAcceptWhenListed", algs: []string{"ML-DSA-44"}},
+		{name: "ShouldRejectWhenTheIssuerHasAKeyButNotListed", key: true, algs: []string{"ES256"}, err: true},
+		{name: "ShouldRejectForAFAPI2Client", key: true, algs: []string{"ML-DSA-44"}, fapi2: true, err: true},
+	}
+
+	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+
+	issuer, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config, provider := newAudienceTestProvider(gen.MustRSAKey())
+			config.ClientAssertionSigningAlgValues = tc.algs
+
+			if tc.key {
+				config.JWTStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.MustGenDefaultIssuer().WithVerificationOnlyKeys(jose.JSONWebKey{Key: issuer, KeyID: "issuer", Algorithm: "ML-DSA-44", Use: "sig"})}
+			}
+
+			provider.Store.(*storage.MemoryStore).Clients["ml-dsa"] = &DefaultRegisteredClient{
+				DefaultClient:           &DefaultClient{ID: "ml-dsa"},
+				JSONWebKeys:             &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{KeyID: "kid-ml-dsa", Use: "sig", Algorithm: "ML-DSA-44", Key: key.PublicKey()}}},
+				TokenEndpointAuthMethod: consts.ClientAuthMethodPrivateKeyJWT,
+				FAPI2SecurityProfile:    tc.fapi2,
+			}
+
+			claims := jwt.MapClaims{
+				consts.ClaimSubject:        "ml-dsa",
+				consts.ClaimIssuer:         "ml-dsa",
+				consts.ClaimJWTID:          time.Now().String(),
+				consts.ClaimExpirationTime: time.Now().Add(time.Hour).Unix(),
+				consts.ClaimAudience:       audienceTestIssuer,
+			}
+
+			form := url.Values{
+				consts.FormParameterClientAssertion:     {mustGenerateClientAssertion(t, claims, jose.ML_DSA_44, jwt.JSONWebTokenTypeClientAuthentication, "kid-ml-dsa", key)},
+				consts.FormParameterClientAssertionType: {consts.ClientAssertionTypeJWTBearer},
+			}
+
+			err := authenticateAudienceTestClient(t, config, provider, "", form)
+
+			if tc.err {
+				require.ErrorIs(t, err, ErrInvalidClient)
+
+				return
+			}
+
+			require.NoError(t, ErrorToDebugRFC6749Error(err))
+		})
+	}
 }
 
 func newAudienceTestAssertion(t *testing.T, key *rsa.PrivateKey, method, typ string, aud any) string {

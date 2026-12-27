@@ -53,6 +53,7 @@ func TestDecodeJWKS(t *testing.T) {
 		symmetric = `{"kty":"oct","kid":"s","k":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`
 		unknown   = `{"kty":"FUTURE","kid":"u","d":"AAAA"}`
 		secp256k1 = with(ec("k"), map[string]any{"crv": "secp256k1"})
+		x448      = `{"kty":"OKP","kid":"x4","crv":"X448","x":"PreoKbDNIPW8_AtZm2_sz22kYnEHvbDU80W0MCfYuXL8PjT7QjKhPKcG3LV67D2uB73BxnvzNgk"}`
 		x25519    = `{"kty":"OKP","kid":"x","crv":"X25519","x":"hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}`
 	)
 
@@ -63,11 +64,11 @@ func TestDecodeJWKS(t *testing.T) {
 		err  string
 	}{
 		{"ShouldDecodeOneKey", `{"keys":[` + a + `]}`, []string{"a"}, ""},
-		{"ShouldDecodeEveryKnownKeyType", `{"keys":[` + a + `,` + rsaKey + `,` + edKey + `]}`, []string{"a", "r", "e"}, ""},
+		{"ShouldDecodeEveryKnownKeyType", `{"keys":[` + a + `,` + rsaKey + `,` + edKey + `,` + x25519 + `]}`, []string{"a", "r", "e", "x"}, ""},
 		{"ShouldIgnoreOtherMembersOfTheSet", `{"keys":[` + a + `],"other":1}`, []string{"a"}, ""},
 		{"ShouldIgnoreOtherMembersOfAKey", `{"keys":[` + with(ec("a"), map[string]any{"other": []any{1}}) + `]}`, []string{"a"}, ""},
 		{"ShouldSkipAnUnknownKeyType", `{"keys":[` + unknown + `,` + a + `]}`, []string{"a"}, ""},
-		{"ShouldSkipAnUnsupportedCurve", `{"keys":[` + secp256k1 + `,` + x25519 + `,` + a + `]}`, []string{"a"}, ""},
+		{"ShouldSkipAnUnsupportedCurve", `{"keys":[` + secp256k1 + `,` + x448 + `,` + a + `]}`, []string{"a"}, ""},
 		{"ShouldSkipAKeyWithoutAKeyType", `{"keys":[` + with(ec("b"), map[string]any{"kty": nil}) + `,` + a + `]}`, []string{"a"}, ""},
 		{"ShouldSkipAKeyWithAKeyTypeWhichIsNotAString", `{"keys":[` + with(ec("b"), map[string]any{"kty": 1}) + `,` + a + `]}`, []string{"a"}, ""},
 		{"ShouldSkipAKeyWhichIsNotOnItsCurve", `{"keys":[` + a + `,` + with(ec("b"), map[string]any{"x": "AAAA"}) + `]}`, []string{"a"}, ""},
@@ -299,7 +300,7 @@ func TestSignedJWKS(t *testing.T) {
 		{"ShouldIgnoreOtherClaims", TypeJWKSet, base(testSet("other", []any{1}), testSet(claimAudience, "https://rp.example.org")), []string{"a"}, ""},
 		{"ShouldAcceptAKeyWithoutAKid", TypeJWKSet, base(keys(jwk("a", map[string]any{jwkKeyID: nil}))), []string{""}, ""},
 		{"ShouldAcceptKeysWhichShareAKid", TypeJWKSet, base(keys(jwk("a", nil), jwk("a", nil))), []string{"a", "a"}, ""},
-		{"ShouldSkipAKeyWhichIsNotUnderstood", TypeJWKSet, base(keys(map[string]any{jwkKeyType: "FUTURE", jwkKeyID: "f"}, jwk("a", nil), map[string]any{jwkKeyType: keyTypeOKP, "crv": "X25519", "x": "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"})), []string{"a"}, ""},
+		{"ShouldSkipAKeyWhichIsNotUnderstood", TypeJWKSet, base(keys(map[string]any{jwkKeyType: "FUTURE", jwkKeyID: "f"}, jwk("a", nil), map[string]any{jwkKeyType: keyTypeOKP, "crv": "X448", "x": "PreoKbDNIPW8_AtZm2_sz22kYnEHvbDU80W0MCfYuXL8PjT7QjKhPKcG3LV67D2uB73BxnvzNgk"})), []string{"a"}, ""},
 		{"ShouldAcceptSigningAndEncryptionKeysWhichAllHaveAUse", TypeJWKSet, base(keys(jwk("a", map[string]any{jwkUse: "sig"}), jwk("b", map[string]any{jwkUse: "enc"}))), []string{"a", "b"}, ""},
 		{"ShouldAcceptSigningKeysOfWhichOneHasNoUse", TypeJWKSet, base(keys(jwk("a", map[string]any{jwkUse: "sig"}), jwk("b", nil))), []string{"a", "b"}, ""},
 		{"ShouldAcceptAnEncryptionKeyBesideAKeyWithAUseWhichIsNotKnown", TypeJWKSet, base(keys(jwk("a", map[string]any{jwkUse: "other"}), jwk("b", map[string]any{jwkUse: "enc"}))), []string{"a", "b"}, ""},

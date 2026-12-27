@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -54,6 +55,57 @@ func TestHandleResponse_Encrypted(t *testing.T) {
 					assert.Empty(t, record.Outcome.Rejected)
 				})
 			}
+		})
+	}
+}
+
+func TestHandleResponse_HPKE(t *testing.T) {
+	for name, store := range testStores() {
+		for _, alg := range slices.Concat(jwt.HPKEEncryptionKeyAlgorithms, jwt.HPKEPostQuantumEncryptionKeyAlgorithms) {
+			t.Run(name+"/"+string(alg), func(t *testing.T) {
+				fixture := newResponseFixture(t, store, func(config *openid4vp.Config) { config.ResponseEncryptionAlg = alg }, nil, true)
+
+				assert.Equal(t, string(alg), fixture.PublicKey.Algorithm)
+
+				recorder := fixture.Post(t, fixture.Encrypted(t, fixture.Payload(t), fixture.PublicKey, jose.A256GCM))
+
+				assert.NoError(t, fixture.LastErr)
+				assert.Equal(t, http.StatusOK, recorder.Code)
+				assert.Equal(t, openid4vp.StatusResponded, fixture.Record(t).Status)
+			})
+		}
+	}
+}
+
+func TestConfigValidate_ResponseEncryptionAlg(t *testing.T) {
+	testCases := []struct {
+		name string
+		alg  jose.KeyAlgorithm
+		err  string
+	}{
+		{"ShouldAcceptDefault", "", ""},
+		{"ShouldAcceptKeyAgreement", jose.ECDH_ES, ""},
+		{"ShouldAcceptHPKEKeyEncryption", jose.HPKE_0_KE, ""},
+		{"ShouldAcceptPostQuantumKeyEncryption", jose.HPKE_13_KE, ""},
+		{"ShouldRefuseIntegratedEncryption", jose.HPKE_0, "the response encryption algorithm is not ecdh-es or an hpke key encryption algorithm"},
+		{"ShouldRefuseRSA", jose.RSA_OAEP_256, "the response encryption algorithm is not ecdh-es or an hpke key encryption algorithm"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := newFederationVerifierFixture(t).Config(nil)
+			config.ResponseEncryptionAlg = tc.alg
+
+			err := config.Validate()
+
+			if tc.err == "" {
+				assert.NoError(t, err)
+
+				return
+			}
+
+			assert.ErrorIs(t, err, openid4vp.ErrInvalidConfig)
+			assert.ErrorContains(t, err, tc.err)
 		})
 	}
 }

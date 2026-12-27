@@ -42,6 +42,10 @@ type signingAlgValuesStrategy struct {
 	algs []string
 }
 
+func (s signingAlgValuesStrategy) DecryptionAlgValues(_ context.Context) []string {
+	return nil
+}
+
 func (s signingAlgValuesStrategy) SigningAlgValues(_ context.Context) []string {
 	return s.algs
 }

@@ -49,7 +49,6 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 
 	jwkSigHS := &jose.JSONWebKey{
 		Key:       []byte(rawClientSecret),
-		KeyID:     "hs256-sig",
 		Algorithm: string(jose.HS256),
 		Use:       consts.JSONWebTokenUseSignature,
 	}

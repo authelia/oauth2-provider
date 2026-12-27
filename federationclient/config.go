@@ -40,8 +40,8 @@ type Config struct {
 	// 'openid_relying_party' metadata of the Relying Party, with its 'kid', and not a Federation Entity Key. It is safe
 	// for concurrent use, and is called once for each JWT which is signed, with what is signed.
 	//
-	// The key is an RSA key of at least 2048 bits, an ECDSA key or an Ed25519 key. Its 'alg' is the algorithm which
-	// signs, and a key without one signs with RS256, the ES algorithm of its curve or EdDSA. A Relying Party with keys
+	// The key is an RSA key of at least 2048 bits, an ECDSA key, an Ed25519 key or an ML-DSA key. Its 'alg' is the algorithm which
+	// signs, and a key without one signs with RS256, the ES algorithm of its curve, EdDSA or the ML-DSA algorithm of its parameters. A Relying Party with keys
 	// for several algorithms returns one whose algorithm is among the Algorithms of the request when there are any, and
 	// a key whose algorithm is not signs nothing: an RSA key for an OpenID Provider which accepts PS256 alone needs the
 	// 'alg'. A key which is published by the Signer as well, has a 'use' other than 'sig' or has a 'key_ops' without

@@ -87,7 +87,3 @@ type rsa15TestConfig struct {
 func (*rsa15TestConfig) GetEnableRSA15KeyManagement(_ context.Context) bool {
 	return true
 }
-
-func allEncryptionKeyAlgorithms() []jose.KeyAlgorithm {
-	return GetEncryptionKeyAlgorithms(context.Background(), &rsa15TestConfig{})
-}

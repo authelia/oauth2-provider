@@ -718,7 +718,7 @@ func (c *TxnTokenTypeHandler) signTxnToken(ctx context.Context, client oauth2.Cl
 }
 
 func (c *TxnTokenTypeHandler) txnTokenAlgorithms(ctx context.Context, client oauth2.Client) []jose.SignatureAlgorithm {
-	algs := txntoken.DefaultAlgorithms()
+	algs := append(txntoken.DefaultAlgorithms(), optInSignatureAlgorithms(ctx, c.Config)...)
 
 	permitted := oauth2.SecurityProfileSigningAlgValues(ctx, c.Config, client)
 	if permitted == nil {

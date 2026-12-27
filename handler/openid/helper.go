@@ -7,9 +7,11 @@ package openid
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha3"
 	"crypto/sha512"
 	"encoding/base64"
 	"hash"
+	"slices"
 	"time"
 
 	"github.com/pkg/errors"
@@ -97,15 +99,26 @@ func (i *IDTokenHandleHelper) IssueExplicitIDToken(ctx context.Context, lifespan
 // client's registered 'id_token_signed_response_alg', as the session's ID Token headers never carry 'alg'.
 //
 // See: https://openid.net/specs/openid-connect-core-1_0.html#HybridIDToken
+// See: https://openid.net/specs/openid-connect-token-hash-algorithms-1_0.html
 func (i *IDTokenHandleHelper) ComputeHash(_ context.Context, client oauth2.Client, token string) (sum string, err error) {
-	h := hashFor(idTokenSigningAlg(client))
+	alg := idTokenSigningAlg(client)
 
-	if _, err = h.Write([]byte(token)); err != nil {
-		return "", err
+	var digest []byte
+
+	if slices.Contains(jwt.MLDSASignatureAlgorithms, jose.SignatureAlgorithm(alg)) {
+		// OpenID Connect Token Hash Algorithm Implementer's Guide 1.0.
+		digest = sha3.SumSHAKE256([]byte(token), mldsaTokenHashSize)
+	} else {
+		h := hashFor(alg)
+
+		if _, err = h.Write([]byte(token)); err != nil {
+			return "", err
+		}
+
+		digest = h.Sum(nil)
 	}
 
 	// The left-most half of the hash octets, not of their encoded representation.
-	digest := h.Sum(nil)
 
 	return base64.RawURLEncoding.EncodeToString(digest[:len(digest)/2]), nil
 }

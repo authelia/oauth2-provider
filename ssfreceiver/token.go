@@ -50,7 +50,7 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 		jwe       *jose.JSONWebEncryption
 		signed    = token
 		encrypted = jwt.IsEncryptedJWT(token)
-		keyAlgs   = asymmetricKeyAlgorithms()
+		keyAlgs   = asymmetricKeyAlgorithms(ctx, r.Config.Strategy)
 	)
 
 	if encrypted {
@@ -402,12 +402,19 @@ func decodeFault(cause error) (serr *SetError, err error) {
 	}
 }
 
-// asymmetricKeyAlgorithms returns the JWE key management algorithms that use a key pair of the Receiver.
+// asymmetricKeyAlgorithms returns the JWE key management algorithms that use a key pair of the Receiver. The
+// HPKE algorithms are those of a key of the strategy, which refuses them unless its configuration permits them.
 //
 // See: https://www.rfc-editor.org/rfc/rfc8417#section-5.1
-func asymmetricKeyAlgorithms() (algs []jose.KeyAlgorithm) {
+func asymmetricKeyAlgorithms(ctx context.Context, strategy jwt.Strategy) (algs []jose.KeyAlgorithm) {
 	for _, alg := range jwt.EncryptionKeyAlgorithms {
 		if !jwt.IsEncryptedJWTClientSecretAlg(alg) {
+			algs = append(algs, alg)
+		}
+	}
+
+	for _, value := range strategy.DecryptionAlgValues(ctx) {
+		if alg := jose.KeyAlgorithm(value); jwt.IsHPKEKeyEncryptionAlg(alg) || jwt.IsIntegratedEncryptionAlgStr(value) {
 			algs = append(algs, alg)
 		}
 	}

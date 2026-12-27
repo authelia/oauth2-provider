@@ -181,7 +181,8 @@ func (i *DefaultIssuer) GetIssuerVerificationJWK(ctx context.Context, kid, alg, 
 }
 
 // GetIssuerSigningAlgValues returns the sorted unique algorithms of the issuing keys with a use of sig, excluding none.
-// The algorithms of the verification only keys are not included.
+// The algorithms of the verification only keys are not included, nor is one of MLDSASignatureAlgorithms whose key can not
+// sign with it.
 //
 // See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
 func (i *DefaultIssuer) GetIssuerSigningAlgValues(ctx context.Context) (algs []string) {
@@ -189,7 +190,7 @@ func (i *DefaultIssuer) GetIssuerSigningAlgValues(ctx context.Context) (algs []s
 }
 
 // GetIssuerDecryptionAlgValues returns the sorted unique algorithms of the issuing keys and the verification only keys
-// with a use of enc.
+// with a use of enc, excluding an HPKE algorithm whose key can not decrypt with it.
 func (i *DefaultIssuer) GetIssuerDecryptionAlgValues(ctx context.Context) (algs []string) {
 	return keyAlgValues(i.verificationKeys(), JSONWebTokenUseEncryption)
 }
@@ -225,7 +226,7 @@ func keyAlgValues(jwks *jose.JSONWebKeySet, use string) (algs []string) {
 			continue
 		}
 
-		if key.Algorithm == "" || key.Algorithm == JSONWebTokenAlgNone {
+		if key.Algorithm == "" || key.Algorithm == JSONWebTokenAlgNone || !isOptInJWKUsable(key) {
 			continue
 		}
 
@@ -251,6 +252,12 @@ func keyAlgValues(jwks *jose.JSONWebKeySet, use string) (algs []string) {
 // and a use value of 'sig', and every algorithm which resolves this way must be returned, as the former is advertised
 // and accepted in client registrations and the latter is what tokens are signed with. An implementation which
 // resolves aliases of an algorithm, such as 'EdDSA' and 'Ed25519', must therefore return each alias it resolves.
+//
+// A key with one of MLDSASignatureAlgorithms, HPKEEncryptionKeyAlgorithms, HPKEIntegratedEncryptionAlgorithms or
+// HPKEPostQuantumEncryptionKeyAlgorithms opts in to its algorithm. The default of each list of permitted algorithms then
+// has it as well, so it is advertised and accepted from clients. A verification only key does the same. As the algorithm
+// is then advertised, an implementation must only return one whose key can perform it: a private key, or an opaque one, of
+// the type and parameter set the algorithm uses. See the Experimental Algorithms section of the oauth2 package.
 //
 // An implementation which holds keys that must verify or decrypt but never issue, such as during a key rotation,
 // also implements IssuerVerificationJWKProvider.

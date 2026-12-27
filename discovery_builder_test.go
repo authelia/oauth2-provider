@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1723,6 +1724,8 @@ func TestOpenIDMetadataCheckSessionIFrame(t *testing.T) {
 	}
 }
 
+var discoveryRSAKey = sync.OnceValue(gen.MustRSAKey)
+
 func newDiscoveryAllEnabledConfig() *oauth2.Config {
 	config := &oauth2.Config{
 		Issuer: "https://auth.example.com",
@@ -1766,7 +1769,7 @@ func newDiscoveryAllEnabledConfig() *oauth2.Config {
 
 	config.ResponseModeParameterHandlers = oauth2.ResponseModeParameterHandlers{&oauth2.RFC9207ResponseModeParameterHandler{Config: config}}
 
-	key := gen.MustRSAKey()
+	key := discoveryRSAKey()
 
 	config.JWTSecuredAuthorizeResponseModeStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}
 	config.IntrospectionJWTResponseStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}

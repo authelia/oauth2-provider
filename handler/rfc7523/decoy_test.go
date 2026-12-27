@@ -8,7 +8,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,23 +38,35 @@ func TestDecoyKeyReachesSignatureVerification(t *testing.T) {
 	_, ed, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 
-	algs := oauth2jwt.ToSignatureAlgorithms((&oauth2.Config{}).GetRFC7523AssertionSigningAlgValues(t.Context()))
+	algs := slices.Concat(oauth2jwt.ToSignatureAlgorithms((&oauth2.Config{}).GetRFC7523AssertionSigningAlgValues(t.Context())), oauth2jwt.MLDSASignatureAlgorithms)
+
+	mldsa44, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+
+	mldsa65, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+
+	mldsa87, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
 
 	keys := map[jose.SignatureAlgorithm]any{
-		jose.EdDSA:   ed,
-		jose.Ed25519: ed,
-		jose.RS256:   jwtBearerKey,
-		jose.RS384:   jwtBearerKey,
-		jose.RS512:   jwtBearerKey,
-		jose.PS256:   jwtBearerKey,
-		jose.PS384:   jwtBearerKey,
-		jose.PS512:   jwtBearerKey,
-		jose.ES256:   p256,
-		jose.ES384:   p384,
-		jose.ES512:   p521,
-		jose.HS256:   secret,
-		jose.HS384:   secret,
-		jose.HS512:   secret,
+		jose.ML_DSA_44: mldsa44,
+		jose.ML_DSA_65: mldsa65,
+		jose.ML_DSA_87: mldsa87,
+		jose.EdDSA:     ed,
+		jose.Ed25519:   ed,
+		jose.RS256:     jwtBearerKey,
+		jose.RS384:     jwtBearerKey,
+		jose.RS512:     jwtBearerKey,
+		jose.PS256:     jwtBearerKey,
+		jose.PS384:     jwtBearerKey,
+		jose.PS512:     jwtBearerKey,
+		jose.ES256:     p256,
+		jose.ES384:     p384,
+		jose.ES512:     p521,
+		jose.HS256:     secret,
+		jose.HS384:     secret,
+		jose.HS512:     secret,
 	}
 
 	for _, alg := range algs {

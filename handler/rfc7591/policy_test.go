@@ -441,6 +441,11 @@ func TestRegistrationPolicyCheck(t *testing.T) {
 			metadata: oauth2.ClientRegistrationMetadata{AuthorizationEncryptedResponseAlg: policyTestAlgRSAOAEP256},
 		},
 		{
+			name:     "ShouldTreatEncryptedResponseEncAsNoValuesForIntegratedEncryption",
+			policy:   map[string]any{"introspection_encrypted_response_enc": rule(policyRuleSubsetOf, "A256GCM")},
+			metadata: oauth2.ClientRegistrationMetadata{IntrospectionEncryptedResponseAlg: "HPKE-0"},
+		},
+		{
 			name:   "ShouldTreatEncryptedResponseEncAsNoValuesWhenUnencrypted",
 			policy: map[string]any{"introspection_encrypted_response_enc": rule(policyRuleSubsetOf, "A256GCM")},
 		},

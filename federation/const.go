@@ -583,6 +583,7 @@ var (
 		jose.PS256, jose.PS384, jose.PS512,
 		jose.ES256, jose.ES384, jose.ES512,
 		jose.EdDSA,
+		jose.ML_DSA_44, jose.ML_DSA_65, jose.ML_DSA_87,
 	}
 )
 

@@ -6,8 +6,11 @@ package openid4vp_test
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -265,6 +268,33 @@ func TestHandleRequestObject_OpenIDFederation(t *testing.T) {
 				assert.Equal(t, http.StatusOK, recorder.Code)
 				assert.NoError(t, request.LastErr)
 			})
+		})
+	}
+}
+
+func TestHandleRequestObject_OpenIDFederationWalletEncryptionAlgorithm(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected int
+	}{
+		{name: "ShouldAcceptECDH", have: "ECDH-ES", expected: http.StatusOK},
+		{name: "ShouldAcceptHPKE", have: "HPKE-9-KE", expected: http.StatusOK},
+		{name: "ShouldRejectIntegratedEncryption", have: "HPKE-0", expected: http.StatusBadRequest},
+		{name: "ShouldRejectRSA", have: "RSA-OAEP-256", expected: http.StatusBadRequest},
+	}
+
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					request := newFederationVerifierFixture(t).Request(t, store, nil)
+
+					recorder := request.Fetch(t, http.MethodPost, contentTypeForm, url.Values{"wallet_metadata": {`{"authorization_encryption_alg_values_supported":["` + tc.have + `"]}`}}.Encode())
+
+					assert.Equal(t, tc.expected, recorder.Code, request.LastErr)
+				})
+			}
 		})
 	}
 }
@@ -540,12 +570,12 @@ func TestHandleResponse_OpenIDFederationDecryptionKey(t *testing.T) {
 			key.Use = "sig"
 
 			return key
-		}, err: "not an ecdh-es encryption key"},
+		}, err: "not an ecdh-es or hpke encryption key"},
 		{name: "ShouldRefuseKeyWrapAlgorithm", mutate: func(key *jose.JSONWebKey) *jose.JSONWebKey {
 			key.Algorithm = "ECDH-ES+A128KW"
 
 			return key
-		}, err: "not an ecdh-es encryption key"},
+		}, err: "not an ecdh-es or hpke encryption key"},
 		{name: "ShouldRefusePublicKey", mutate: func(key *jose.JSONWebKey) *jose.JSONWebKey {
 			public := key.Public()
 
@@ -576,6 +606,44 @@ func TestHandleResponse_OpenIDFederationDecryptionKey(t *testing.T) {
 					assert.Equal(t, openid4vp.StatusRequested, response.Record(t).Status)
 				})
 			}
+		})
+	}
+}
+
+func TestHandleResponse_OpenIDFederationX25519(t *testing.T) {
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			private, err := ecdh.X25519().GenerateKey(rand.Reader)
+			require.NoError(t, err)
+
+			fixture := newFederationVerifierFixture(t)
+			fixture.decryption.Key = private
+
+			response := fixture.Response(t, store, nil)
+			recorder := response.Post(t, response.Encrypted(t, response.Payload(t), response.PublicKey, jose.A256GCM))
+
+			assert.Equal(t, http.StatusOK, recorder.Code, response.LastErr)
+			assert.NoError(t, response.LastErr)
+			assert.NotEqual(t, openid4vp.StatusRequested, response.Record(t).Status)
+		})
+	}
+}
+
+func TestHandleResponse_OpenIDFederationHPKE(t *testing.T) {
+	for name, store := range testStores() {
+		t.Run(name, func(t *testing.T) {
+			private, err := hpke.MLKEM768X25519().GenerateKey()
+			require.NoError(t, err)
+
+			fixture := newFederationVerifierFixture(t)
+			fixture.decryption.Key, fixture.decryption.Algorithm = private, string(jose.HPKE_9_KE)
+
+			response := fixture.Response(t, store, nil)
+			recorder := response.Post(t, response.Encrypted(t, response.Payload(t), response.PublicKey, jose.A256GCM))
+
+			assert.Equal(t, http.StatusOK, recorder.Code, response.LastErr)
+			assert.NoError(t, response.LastErr)
+			assert.NotEqual(t, openid4vp.StatusRequested, response.Record(t).Status)
 		})
 	}
 }
@@ -729,18 +797,37 @@ func TestConfig_VerifierMetadataKeys(t *testing.T) {
 		}, err: "a verifier metadata key has no alg"},
 		{name: "ShouldRefuseEncryptionKeyWithOtherAlgorithm", mutate: func(_, encryption *jose.JSONWebKey) {
 			encryption.Algorithm = "ECDH-ES+A256KW"
-		}, err: "a verifier metadata encryption key has an alg other than ECDH-ES"},
+		}, err: "a verifier metadata encryption key has an alg other than ECDH-ES or an HPKE key encryption algorithm"},
 		{name: "ShouldRefuseRSAEncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
 			encryption.Key = gen.MustRSAKey().Public()
-		}, err: "a verifier metadata encryption key is not an elliptic curve key"},
+		}, err: "a verifier metadata encryption key is not a key of its alg"},
 		{name: "ShouldRefuseEd25519EncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
 			public, _, _ := ed25519.GenerateKey(nil)
 
 			encryption.Key = public
-		}, err: "a verifier metadata encryption key is not an elliptic curve key"},
+		}, err: "a verifier metadata encryption key is not a key of its alg"},
 		{name: "ShouldAcceptP256EncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
 			encryption.Key = gen.MustES256Key().Public()
 		}},
+		{name: "ShouldAcceptX25519EncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
+			private, _ := ecdh.X25519().GenerateKey(rand.Reader)
+
+			encryption.Key = private.PublicKey()
+		}},
+		{name: "ShouldAcceptHPKEEncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
+			encryption.Algorithm = string(jose.HPKE_0_KE)
+		}},
+		{name: "ShouldRefuseHPKEEncryptionKeyOfAnotherCurve", mutate: func(_, encryption *jose.JSONWebKey) {
+			encryption.Algorithm = string(jose.HPKE_1_KE)
+		}, err: "a verifier metadata encryption key is not a key of its alg"},
+		{name: "ShouldAcceptPostQuantumEncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
+			private, _ := hpke.MLKEM768X25519().GenerateKey()
+
+			encryption.Key, encryption.Algorithm = private.PublicKey(), string(jose.HPKE_9_KE)
+		}},
+		{name: "ShouldRefuseIntegratedEncryptionKey", mutate: func(_, encryption *jose.JSONWebKey) {
+			encryption.Algorithm = string(jose.HPKE_0)
+		}, err: "a verifier metadata encryption key has an alg other than ECDH-ES or an HPKE key encryption algorithm"},
 		{name: "ShouldAcceptRSASigningKey", mutate: func(signing, _ *jose.JSONWebKey) {
 			signing.Key, signing.Algorithm = gen.MustRSAKey().Public(), "PS256"
 		}},

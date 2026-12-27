@@ -82,7 +82,7 @@ func validateCIBASigningAlg(ctx context.Context, config LocalValidatorConfig, me
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must be an asymmetric signing algorithm.", consts.ClientMetadataBackChannelAuthenticationRequestSigningAlg, alg))
 		}
 
-		if err = validateValueSupported(consts.ClientMetadataBackChannelAuthenticationRequestSigningAlg, alg, config.GetCIBARequestSigningAlgValues(ctx)); err != nil {
+		if err = validateValueSupported(consts.ClientMetadataBackChannelAuthenticationRequestSigningAlg, alg, oauth2.FilterSecurityProfileSigningAlgValues(ctx, config, nil, config.GetCIBARequestSigningAlgValues(ctx))); err != nil {
 			return err
 		}
 	}

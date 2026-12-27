@@ -7,6 +7,8 @@ package rfc7523
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
+	"sync"
 
 	"authelia.com/provider/jose"
 	"authelia.com/provider/jose/jwt"
@@ -36,9 +38,26 @@ func decoyKey(alg jose.SignatureAlgorithm) any {
 		return decoyHMACKey
 	case jose.EdDSA, jose.Ed25519:
 		return decoyEd25519Key()
+	case jose.ML_DSA_44:
+		return decoyMLDSA44Key()
+	case jose.ML_DSA_65:
+		return decoyMLDSA65Key()
+	case jose.ML_DSA_87:
+		return decoyMLDSA87Key()
 	default:
 		return nil
 	}
+}
+
+func newDecoyMLDSAKey(params mldsa.Parameters) func() *mldsa.PublicKey {
+	return sync.OnceValue(func() *mldsa.PublicKey {
+		key, err := mldsa.NewPrivateKey(params, make([]byte, mldsa.PrivateKeySize))
+		if err != nil {
+			return nil
+		}
+
+		return key.PublicKey()
+	})
 }
 
 func decoyECDSAKey(curve elliptic.Curve) *ecdsa.PublicKey {

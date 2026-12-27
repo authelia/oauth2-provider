@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -254,7 +255,7 @@ func newClientAssertionWithConfig(ctx context.Context, config any, strategyJWT j
 		return &ClientAssertion{Assertion: assertion, Type: assertionType}, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The client assertion was encrypted with the 'alg' header value '%s' which derives the key from the client secret, but the client cannot be identified until the client assertion is decrypted.", alg))
 	}
 
-	if token, err = strategyJWT.Decode(ctx, assertion, append(clientAssertionJWEOptions(ctx, config), jwt.WithAllowUnverified(), jwt.WithSigAlgorithm(jwt.SignatureAlgorithmsNone...))...); err != nil {
+	if token, err = strategyJWT.Decode(ctx, assertion, append(clientAssertionJWEOptions(ctx, config), jwt.WithAllowUnverified(), jwt.WithSigAlgorithm(slices.Concat(jwt.SignatureAlgorithmsNone, jwt.MLDSASignatureAlgorithms)...))...); err != nil {
 		return &ClientAssertion{Assertion: assertion, Type: assertionType}, resolveJWTErrorToRFCError(err)
 	}
 

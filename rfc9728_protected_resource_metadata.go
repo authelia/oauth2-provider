@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"authelia.com/provider/oauth2/internal/consts"
@@ -172,7 +171,7 @@ func (f *Fosite) NewProtectedResourceMetadata(ctx context.Context, resource stri
 	}
 
 	if _, ok := f.Config.GetDPoPStrategy(ctx).(DPoPResourceStrategy); ok && f.Config.GetDPoPEnabled(ctx) {
-		metadata.DPoPSigningAlgValuesSupported = slices.Clone(f.Config.GetDPoPAllowedJWSAlgorithms(ctx))
+		metadata.DPoPSigningAlgValuesSupported = permittedSigningAlgValues(ctx, f.Config, f.Config.GetDPoPAllowedJWSAlgorithms(ctx))
 		metadata.DPoPBoundAccessTokensRequired = f.Config.GetDPoPEnforce(ctx)
 	}
 

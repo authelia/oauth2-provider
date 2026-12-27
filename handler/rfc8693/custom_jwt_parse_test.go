@@ -5,6 +5,7 @@
 package rfc8693
 
 import (
+	"crypto/mldsa"
 	"testing"
 	"time"
 
@@ -31,9 +32,16 @@ func TestCustomJWTTypeHandlerParse(t *testing.T) {
 		return token
 	}
 
+	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err)
+
 	var keyfunc jwt.Keyfunc = func(token *jwt.Token) (any, error) {
 		if token.SignatureAlgorithm == jose.HS256 {
 			return &jose.JSONWebKey{Key: secret, Algorithm: string(jose.HS256), Use: "sig"}, nil
+		}
+
+		if token.SignatureAlgorithm == jose.ML_DSA_44 {
+			return mldsaKey.PublicKey(), nil
 		}
 
 		return &rsaKey.PublicKey, nil
@@ -52,8 +60,12 @@ func TestCustomJWTTypeHandlerParse(t *testing.T) {
 		profile bool
 		skew    time.Duration
 		client  oauth2.Client
+		mldsa   bool
 		err     string
 	}{
+		{name: "ShouldRejectMLDSAByDefault", alg: jose.ML_DSA_44, key: mldsaKey, iat: now, client: other, err: "unexpected signature algorithm"},
+		{name: "ShouldAcceptMLDSAWithAKeyOfTheIssuer", alg: jose.ML_DSA_44, key: mldsaKey, iat: now, mldsa: true, client: other},
+		{name: "ShouldRejectMLDSAForAFAPI2ClientWithAKeyOfTheIssuer", alg: jose.ML_DSA_44, key: mldsaKey, iat: now, mldsa: true, client: fapi2, err: "unexpected signature algorithm"},
 		{name: "ShouldAcceptRS256ByDefault", alg: jose.RS256, key: rsaKey, iat: now, client: other},
 		{name: "ShouldRejectHS256ByDefault", alg: jose.HS256, key: secret, iat: now, client: other, err: "unexpected signature algorithm"},
 		{name: "ShouldAcceptHS256WhenConfigured", alg: jose.HS256, key: secret, iat: now, algs: []string{string(jose.HS256)}, client: other},
@@ -70,6 +82,12 @@ func TestCustomJWTTypeHandlerParse(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := &CustomJWTTypeHandler{Config: &oauth2.Config{FAPI2SecurityProfile: tc.profile, JWTClockSkew: tc.skew}}
+
+			config := handler.Config.(*oauth2.Config)
+
+			if tc.mldsa {
+				config.JWTStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: mldsaKey, KeyID: "a", Algorithm: "ML-DSA-44", Use: "sig"}}})}
+			}
 
 			token, err := handler.parse(t.Context(), tc.client, &JWTValidationConfig{ValidateFunc: keyfunc, SigningAlgValues: tc.algs}, sign(t, tc.alg, tc.key, tc.iat))
 

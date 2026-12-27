@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -886,6 +887,49 @@ func TestValidateTrustChainTrustAnchors(t *testing.T) {
 	}
 }
 
+func TestValidateTrustChainMLDSA(t *testing.T) {
+	key := testMLDSAKey(t, mldsa.MLDSA44())
+
+	compact := testSignWith(t, key, "k1", map[string]any{
+		claimIssuer:    testAnchor,
+		claimSubject:   testAnchor,
+		claimIssuedAt:  testChainNow - 100,
+		claimExpiresAt: testChainNow + 1000,
+		claimJWKS:      map[string]any{jwkSetKeys: []any{testJWK(t, key.PublicKey(), "k1")}},
+	})
+
+	anchors := []TrustAnchor{{EntityID: testAnchor, Keys: &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key.PublicKey(), KeyID: "k1"}}}}}
+
+	testCases := []struct {
+		name       string
+		algorithms []jose.SignatureAlgorithm
+		err        bool
+	}{
+		{"ShouldRefuseByDefault", nil, true},
+		{"ShouldRefuseOtherParameters", []jose.SignatureAlgorithm{jose.ML_DSA_65}, true},
+		{"ShouldAcceptWhenListed", []jose.SignatureAlgorithm{jose.ES256, jose.ML_DSA_44}, false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := testOptions(testChainNow)
+			opts.Algorithms = tc.algorithms
+
+			chain, err := ValidateTrustChain([]string{compact}, anchors, opts)
+
+			if tc.err {
+				assert.Error(t, err)
+				assert.Nil(t, chain)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.NotNil(t, chain)
+		})
+	}
+}
+
 func TestValidateTrustChainKeysOfASubordinate(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -1571,7 +1615,7 @@ func testDeepChain(t *testing.T, f *testFederation, intermediates int) (raw []st
 	return append(raw, f.anchor.subordinate(t, below))
 }
 
-func testSignWith(t *testing.T, key *ecdsa.PrivateKey, kid string, claims map[string]any) (compact string) {
+func testSignWith(t *testing.T, key any, kid string, claims map[string]any) (compact string) {
 	t.Helper()
 
 	signer, err := NewStaticSigner(jose.JSONWebKey{Key: key, KeyID: kid})

@@ -159,6 +159,32 @@ func TestGetAccessTokenHash(t *testing.T) {
 	}
 }
 
+func TestComputeHashMLDSA(t *testing.T) {
+	// OpenID Connect Token Hash Algorithm Implementer's Guide 1.0 Section 3.
+	const token = "YmJiZTAwYmYtMzgyOC00NzhkLTkyOTItNjJjNDM3MGYzOWIy9sFhvH8K_x8UIHj1osisS57f5DduL"
+
+	testCases := []struct {
+		name     string
+		alg      string
+		expected string
+	}{
+		{"ShouldUseSHAKE256ForMLDSA44", "ML-DSA-44", "sB_U72jyb0WgtX8TsVoqJnm6CD295W9gfSDRxkilB3I"},
+		{"ShouldUseSHAKE256ForMLDSA65", "ML-DSA-65", "sB_U72jyb0WgtX8TsVoqJnm6CD295W9gfSDRxkilB3I"},
+		{"ShouldUseSHAKE256ForMLDSA87", "ML-DSA-87", "sB_U72jyb0WgtX8TsVoqJnm6CD295W9gfSDRxkilB3I"},
+		{"ShouldUseSHA256ForES256", "ES256", "xsZZrUssMXjL3FBlzoSh2g"},
+		{"ShouldUseSHA512ForEd25519", "Ed25519", "p2LHG4H-8pYDc0hyVOo3iIHvZJUqe9tbj3jESOuXbkY"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			sum, err := (&IDTokenHandleHelper{}).ComputeHash(t.Context(), newIDTokenSignedClient(tc.alg), token)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, sum)
+		})
+	}
+}
+
 func newIDTokenSignedClient(alg string) oauth2.Client {
 	return &oauth2.DefaultRegisteredClient{DefaultClient: &oauth2.DefaultClient{ID: "foo"}, IDTokenSignedResponseAlg: alg}
 }

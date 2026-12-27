@@ -11,6 +11,8 @@ extend-ignore-re = [
     "\\(ba\\|da\\|a\\|k\\|z\\)\\?sh",
     # base64url status list values in test vectors
     "\"lst\": \"[A-Za-z0-9_-]+\"",
+    # base64url post-quantum keys and signatures in test vectors
+    "\"[A-Za-z0-9_-]{1000,}\"",
 ]
 
 [default.extend-words]

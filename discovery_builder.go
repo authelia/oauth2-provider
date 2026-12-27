@@ -152,7 +152,7 @@ func (f *Fosite) newOAuth2AuthorizationServerMetadata(ctx context.Context, capab
 	}
 
 	if slices.ContainsFunc(metadata.TokenEndpointAuthMethodsSupported, isJWTClientAuthMethod) {
-		metadata.TokenEndpointAuthSigningAlgValuesSupported = withoutNone(config.GetClientAssertionSigningAlgValues(ctx))
+		metadata.TokenEndpointAuthSigningAlgValuesSupported = withoutNone(permittedSigningAlgValues(ctx, config, config.GetClientAssertionSigningAlgValues(ctx)))
 
 		if len(metadata.TokenEndpointAuthSigningAlgValuesSupported) == 0 {
 			return nil, errors.New("the authorization server metadata lists a JWT client authentication method in 'token_endpoint_auth_methods_supported' but no 'token_endpoint_auth_signing_alg_values_supported'")
@@ -206,7 +206,8 @@ func (f *Fosite) newOAuth2AuthorizationServerMetadata(ctx context.Context, capab
 // Metadata, the registered handlers and the Configurator. An extension whose feature is disabled is omitted. In
 // addition to the errors of NewOAuth2AuthorizationServerMetadata, it returns an error when no OpenID Connect handler is
 // registered, when the 'jwks_uri' or 'subject_types_supported' member is missing, or when the
-// 'id_token_signing_alg_values_supported' member is missing or does not include 'RS256'.
+// 'id_token_signing_alg_values_supported' member is missing or does not include 'RS256', unless a security profile holds the
+// whole server to other algorithms.
 //
 // See: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
 func (f *Fosite) NewOpenIDConnectProviderMetadata(ctx context.Context) (metadata *OpenIDConnectProviderMetadata, err error) {
@@ -247,6 +248,10 @@ func (f *Fosite) newOpenIDConnectProviderMetadata(ctx context.Context) (metadata
 		return nil, errors.New("the openid provider metadata requires 'id_token_signing_alg_values_supported' but the id token issuer has no signing keys")
 	}
 
+	if algs = permittedSigningAlgValues(ctx, config, algs); len(algs) == 0 {
+		return nil, errors.New("the openid provider metadata requires 'id_token_signing_alg_values_supported' but the id token issuer has no signing key with an algorithm the security profile permits")
+	}
+
 	if !slices.Contains(algs, string(jose.RS256)) && !IsSecurityProfileRestrictingSigningAlgValues(ctx, config) {
 		return nil, errors.New("the openid provider metadata requires 'id_token_signing_alg_values_supported' to include 'RS256' but the id token issuer has no 'RS256' signing key")
 	}
@@ -265,7 +270,7 @@ func (f *Fosite) newOpenIDConnectProviderMetadata(ctx context.Context) (metadata
 		IDTokenSigningAlgValuesSupported:     algs,
 		IDTokenEncryptionAlgValuesSupported:  slices.Clone(config.GetResponseEncryptionAlgValues(ctx, ResponseEncryptionTargetIDToken)),
 		IDTokenEncryptionEncValuesSupported:  slices.Clone(config.GetResponseEncryptionEncValues(ctx, ResponseEncryptionTargetIDToken)),
-		UserinfoSigningAlgValuesSupported:    SupportedUserinfoSignedResponseAlgValues(ctx, config),
+		UserinfoSigningAlgValuesSupported:    permittedSigningAlgValues(ctx, config, SupportedUserinfoSignedResponseAlgValues(ctx, config)),
 		UserinfoEncryptionAlgValuesSupported: slices.Clone(config.GetResponseEncryptionAlgValues(ctx, ResponseEncryptionTargetUserInfo)),
 		UserinfoEncryptionEncValuesSupported: slices.Clone(config.GetResponseEncryptionEncValues(ctx, ResponseEncryptionTargetUserInfo)),
 		DisplayValuesSupported:               slices.Clone(config.GetDisplayValuesSupported(ctx)),
@@ -448,7 +453,7 @@ func (f *Fosite) cibaMetadata(ctx context.Context, urls EndpointURLs) *OpenIDCon
 	return &OpenIDConnectCIBAMetadata{
 		BackChannelTokenDeliveryModesSupported:                    slices.Clone(f.Config.GetCIBATokenDeliveryModes(ctx)),
 		BackChannelAuthenticationEndpoint:                         urls.BackChannelAuthentication,
-		BackChannelAuthenticationRequestSigningAlgValuesSupported: slices.Clone(f.Config.GetCIBARequestSigningAlgValues(ctx)),
+		BackChannelAuthenticationRequestSigningAlgValuesSupported: permittedSigningAlgValues(ctx, f.Config, f.Config.GetCIBARequestSigningAlgValues(ctx)),
 		BackChannelUserCodeParameterSupported:                     f.Config.GetCIBAUserCodeSupported(ctx),
 		BackChannelEndpointLoginHintTokenTypesSupported:           slices.Clone(f.Config.GetCIBALoginHintTokenTypes(ctx)),
 	}
@@ -598,7 +603,7 @@ func advertisedMutualTLSAliases(aliases, advertised RFC8705MutualTLSEndpointAlia
 
 func (f *Fosite) rfc9101Metadata(ctx context.Context) *RFC9101JWTSecuredAuthorizationRequestMetadata {
 	return &RFC9101JWTSecuredAuthorizationRequestMetadata{
-		RequestObjectSigningAlgValuesSupported:    SupportedRequestObjectSigningAlgValues(ctx, f.Config),
+		RequestObjectSigningAlgValuesSupported:    permittedSigningAlgValues(ctx, f.Config, SupportedRequestObjectSigningAlgValues(ctx, f.Config)),
 		RequestObjectEncryptionAlgValuesSupported: slices.Clone(f.Config.GetRequestObjectEncryptionAlgValues(ctx)),
 		RequestObjectEncryptionEncValuesSupported: slices.Clone(f.Config.GetRequestObjectEncryptionEncValues(ctx)),
 		RequireSignedRequestObject:                f.Config.GetRequireSignedRequestObject(ctx),
@@ -665,7 +670,7 @@ func (f *Fosite) rfc9449Metadata(ctx context.Context) *RFC9449DPoPMetadata {
 	}
 
 	return &RFC9449DPoPMetadata{
-		DPoPSigningAlgValuesSupported: slices.Clone(f.Config.GetDPoPAllowedJWSAlgorithms(ctx)),
+		DPoPSigningAlgValuesSupported: permittedSigningAlgValues(ctx, f.Config, f.Config.GetDPoPAllowedJWSAlgorithms(ctx)),
 	}
 }
 
@@ -712,7 +717,7 @@ func (f *Fosite) rfc9701Metadata(ctx context.Context) *RFC9701JWTIntrospectionRe
 	}
 
 	return &RFC9701JWTIntrospectionResponseMetadata{
-		IntrospectionSigningAlgValuesSupported:    SupportedIntrospectionSignedResponseAlgValues(ctx, f.Config),
+		IntrospectionSigningAlgValuesSupported:    permittedSigningAlgValues(ctx, f.Config, SupportedIntrospectionSignedResponseAlgValues(ctx, f.Config)),
 		IntrospectionEncryptionAlgValuesSupported: slices.Clone(f.Config.GetResponseEncryptionAlgValues(ctx, ResponseEncryptionTargetIntrospection)),
 		IntrospectionEncryptionEncValuesSupported: slices.Clone(f.Config.GetResponseEncryptionEncValues(ctx, ResponseEncryptionTargetIntrospection)),
 	}
@@ -741,7 +746,7 @@ func (f *Fosite) jarmMetadata(ctx context.Context) *OpenIDConnectJARMMetadata {
 	}
 
 	return &OpenIDConnectJARMMetadata{
-		AuthorizationSigningAlgValuesSupported:    SupportedAuthorizationSignedResponseAlgValues(ctx, f.Config),
+		AuthorizationSigningAlgValuesSupported:    permittedSigningAlgValues(ctx, f.Config, SupportedAuthorizationSignedResponseAlgValues(ctx, f.Config)),
 		AuthorizationEncryptionAlgValuesSupported: slices.Clone(f.Config.GetResponseEncryptionAlgValues(ctx, ResponseEncryptionTargetAuthorization)),
 		AuthorizationEncryptionEncValuesSupported: slices.Clone(f.Config.GetResponseEncryptionEncValues(ctx, ResponseEncryptionTargetAuthorization)),
 	}
@@ -920,7 +925,7 @@ func isOpenIDFederationAutomaticAuthenticationSupported(ctx context.Context, con
 	algs := FilterSecurityProfileSigningAlgValues(ctx, config, nil, SupportedEndpointAuthSigningAlgValues(ctx, config, ClientAuthEndpointToken))
 
 	return slices.Contains(methods, consts.ClientAuthMethodPrivateKeyJWT) && slices.ContainsFunc(algs, func(alg string) bool {
-		return slices.Contains(jwt.SignatureAlgorithms, jose.SignatureAlgorithm(alg)) && !jwt.IsSignedJWTClientSecretAlgStr(alg)
+		return slices.Contains(slices.Concat(jwt.SignatureAlgorithms, jwt.MLDSASignatureAlgorithms), jose.SignatureAlgorithm(alg)) && !jwt.IsSignedJWTClientSecretAlgStr(alg)
 	})
 }
 
@@ -1122,10 +1127,10 @@ func hasMarker[T any](ctx context.Context, config Configurator) bool {
 // accepts, which must not be empty.
 func endpointAuthSigningAlgValues(ctx context.Context, config Configurator, endpoint ClientAuthEndpoint, methodsName, algsName string) (algs []string, err error) {
 	if !slices.ContainsFunc(SupportedEndpointAuthMethods(ctx, config, endpoint), isJWTClientAuthMethod) {
-		return withoutNone(configuredEndpointAuthSigningAlgValues(ctx, config, endpoint)), nil
+		return withoutNone(permittedSigningAlgValues(ctx, config, configuredEndpointAuthSigningAlgValues(ctx, config, endpoint))), nil
 	}
 
-	if algs = withoutNone(SupportedEndpointAuthSigningAlgValues(ctx, config, endpoint)); len(algs) == 0 {
+	if algs = withoutNone(permittedSigningAlgValues(ctx, config, SupportedEndpointAuthSigningAlgValues(ctx, config, endpoint))); len(algs) == 0 {
 		return nil, fmt.Errorf("the authorization server metadata lists a JWT client authentication method in '%s' but no '%s'", methodsName, algsName)
 	}
 
@@ -1161,6 +1166,12 @@ func validateConfiguredEndpointAuthMethods(ctx context.Context, config Configura
 
 func isJWTClientAuthMethod(method string) bool {
 	return method == consts.ClientAuthMethodPrivateKeyJWT || method == consts.ClientAuthMethodClientSecretJWT
+}
+
+// permittedSigningAlgValues returns a copy of the algs the security profile of the whole authorization server permits, as
+// the others are refused by every request and response.
+func permittedSigningAlgValues(ctx context.Context, config any, algs []string) []string {
+	return slices.Clone(FilterSecurityProfileSigningAlgValues(ctx, config, nil, algs))
 }
 
 func withoutNone(algs []string) (out []string) {

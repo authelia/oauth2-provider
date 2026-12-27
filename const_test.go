@@ -209,6 +209,7 @@ const (
 const authMethodsTestSecret = "0123456789abcdef0123456789abcdef"
 
 const testDiscoveryACRValue = "urn:example:acr:mfa"
+const testDiscoveryClientSecret = "a-client-secret-of-at-least-sixty-four-bytes-for-every-algorithm-0123"
 
 const (
 	capabilityResponseTypes capabilityMethod = iota

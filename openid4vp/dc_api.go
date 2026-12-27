@@ -109,7 +109,7 @@ func (v *Verifier) NewDCAPITransaction(ctx context.Context, params *DCAPIParams)
 
 	var id string
 
-	if id, err = initializeRecord(record, false); err != nil {
+	if id, err = initializeRecord(record, false, config.ResponseEncryptionAlg); err != nil {
 		return nil, err
 	}
 

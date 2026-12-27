@@ -72,7 +72,7 @@ func (m *walletMetadata) check(config *Config, record *Transaction) (err error) 
 
 	// OpenID4VP 1.0 Section 5.10 and Section 8.3, HAIP 1.0 Section 5.
 	switch {
-	case m.AuthorizationEncryptionAlgValuesSupported != nil && !slices.Contains(m.AuthorizationEncryptionAlgValuesSupported, keyAlgorithmECDH):
+	case m.AuthorizationEncryptionAlgValuesSupported != nil && !slices.ContainsFunc(m.AuthorizationEncryptionAlgValuesSupported, record.permitsResponseEncryptionAlgorithm):
 		return fmt.Errorf("%w: the wallet does not support the response encryption algorithm", ErrWalletCapabilities)
 	case m.AuthorizationEncryptionEncValuesSupported != nil && !intersects(m.AuthorizationEncryptionEncValuesSupported, responseEncryptionValues):
 		return fmt.Errorf("%w: the wallet supports no accepted response content encryption", ErrWalletCapabilities)

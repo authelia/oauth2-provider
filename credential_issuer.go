@@ -613,7 +613,7 @@ func validateCredentialConfigurationBinding(configuration *CredentialConfigurati
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the proof signing algorithm '%s' which is not an asymmetric algorithm.", configuration.ID, alg))
 		}
 
-		if !slices.Contains(jwt.SignatureAlgorithms, alg) {
+		if !slices.Contains(jwt.SignatureAlgorithms, alg) && !slices.Contains(jwt.MLDSASignatureAlgorithms, alg) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the proof signing algorithm '%s' which is not a supported signature algorithm.", configuration.ID, alg))
 		}
 	}
@@ -693,7 +693,7 @@ func validateCredentialConfigurationKeyAttestations(config *CredentialIssuerConf
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the attestation proof signing algorithm '%s' which is not an asymmetric algorithm.", configuration.ID, alg))
 		}
 
-		if !slices.Contains(jwt.SignatureAlgorithms, alg) {
+		if !slices.Contains(jwt.SignatureAlgorithms, alg) && !slices.Contains(jwt.MLDSASignatureAlgorithms, alg) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the attestation proof signing algorithm '%s' which is not a supported JWS algorithm.", configuration.ID, alg))
 		}
 	}

@@ -285,6 +285,13 @@ func TestValidateCredentialIssuerConfig(t *testing.T) {
 			expected: "The credential configuration 'IdentityCredential' has the proof signing algorithm 'RSA-OAEP' which is not a supported signature algorithm.",
 		},
 		{
+			name:   "ShouldPassMLDSAProofAlgorithm",
+			issuer: testCredentialIssuer,
+			mutate: func(config *CredentialIssuerConfig) {
+				config.Configurations[0].ProofSigningAlgValuesSupported = []jose.SignatureAlgorithm{jose.ML_DSA_44}
+			},
+		},
+		{
 			name:   "ShouldFailUnknownProofAlgorithm",
 			issuer: testCredentialIssuer,
 			mutate: func(config *CredentialIssuerConfig) {

@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"errors"
 	"fmt"
@@ -328,6 +329,8 @@ func publicKeyAlgorithms(key any) (algorithms []jose.SignatureAlgorithm) {
 		}
 	case ed25519.PublicKey:
 		return []jose.SignatureAlgorithm{jose.EdDSA}
+	case *mldsa.PublicKey:
+		return []jose.SignatureAlgorithm{jose.SignatureAlgorithm(k.Parameters().String())}
 	}
 
 	return nil

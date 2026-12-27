@@ -20,9 +20,9 @@ import (
 // See: https://openid.net/specs/openid-federation-1_0.html#section-3.2
 type Options struct {
 	// Algorithms are the accepted values of the 'alg' header parameter. An empty value accepts RS256, PS256, ES256,
-	// ES384, ES512 and EdDSA. The value 'none' and every algorithm which is not a digital signature are never
-	// accepted, and a value without an algorithm which is accepted is an ErrServerError of every function which takes
-	// the Options.
+	// ES384, ES512 and EdDSA. ML-DSA-44, ML-DSA-65 and ML-DSA-87 are only accepted when listed. The value 'none' and
+	// every algorithm which is not a digital signature are never accepted, and a value without an algorithm which is
+	// accepted is an ErrServerError of every function which takes the Options.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-3.2
 	Algorithms []jose.SignatureAlgorithm

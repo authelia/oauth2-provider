@@ -94,11 +94,12 @@ func TestDiscoveryHookRuns(t *testing.T) {
 func TestDiscoveryHookFAPI2SecurityProfileWithoutRS256(t *testing.T) {
 	config := newDiscoveryAllEnabledConfig()
 	config.FAPI2SecurityProfile = true
+	config.RevocationEndpointAuthSigningAlgValues = []string{string(jose.ES256)}
 	config.DiscoveryMetadataHooks = []oauth2.DiscoveryMetadataHook{&discoveryMutateHook{mutate: func(m *oauth2.OpenIDConnectProviderMetadata) {
 		m.IDTokenSigningAlgValuesSupported = []string{string(jose.ES256)}
 	}}}
 
-	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
+	provider := composeDiscoveryOpenID(config, newDiscoveryES256Strategy(config))
 
 	metadata, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 	require.NoError(t, err)
@@ -109,11 +110,12 @@ func TestDiscoveryHookFAPI2SecurityProfileWithoutRS256(t *testing.T) {
 func TestDiscoveryHookFAPI2SecurityProfileWithoutIDTokenAlgorithms(t *testing.T) {
 	config := newDiscoveryAllEnabledConfig()
 	config.FAPI2SecurityProfile = true
+	config.RevocationEndpointAuthSigningAlgValues = []string{string(jose.ES256)}
 	config.DiscoveryMetadataHooks = []oauth2.DiscoveryMetadataHook{&discoveryMutateHook{mutate: func(m *oauth2.OpenIDConnectProviderMetadata) {
 		m.IDTokenSigningAlgValuesSupported = nil
 	}}}
 
-	provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
+	provider := composeDiscoveryOpenID(config, newDiscoveryES256Strategy(config))
 
 	_, err := provider.NewOpenIDConnectProviderMetadata(t.Context())
 
@@ -148,9 +150,10 @@ func TestDiscoverySigningFAPI2SecurityProfile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := newDiscoveryAllEnabledConfig()
 			config.FAPI2SecurityProfile = true
+			config.RevocationEndpointAuthSigningAlgValues = []string{string(jose.ES256)}
 			config.DiscoveryMetadataSigningStrategy = &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: tc.keys})}
 
-			provider := compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey())
+			provider := composeDiscoveryOpenID(config, newDiscoveryES256Strategy(config))
 
 			metadata, err := provider.NewOAuth2AuthorizationServerMetadata(t.Context())
 			if tc.err != "" {
@@ -341,4 +344,10 @@ func (h *discoveryMutateHook) HandleDiscoveryMetadata(_ context.Context, metadat
 	h.mutate(metadata)
 
 	return nil
+}
+
+func newDiscoveryES256Strategy(config *oauth2.Config) *jwt.DefaultStrategy {
+	return &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+		{Key: gen.MustES256Key(), KeyID: "es256", Algorithm: string(jose.ES256), Use: jwt.JSONWebTokenUseSignature},
+	}})}
 }

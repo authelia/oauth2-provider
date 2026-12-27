@@ -87,5 +87,5 @@ var (
 	errDecryptionKeyProvider = errors.New("openid4vp response decryption key provider failed")
 	errNoDecryptionKey       = errors.New("openid4vp response decryption key is unknown")
 	errInvalidDecryptionKey  = errors.New("openid4vp response decryption key is not a private key with the kid of the response")
-	errDecryptionKeyUsage    = errors.New("openid4vp response decryption key is not an ecdh-es encryption key")
+	errDecryptionKeyUsage    = errors.New("openid4vp response decryption key is not an ecdh-es or hpke encryption key")
 )

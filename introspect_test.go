@@ -48,6 +48,16 @@ func TestAccessTokenFromRequest(t *testing.T) {
 			expected: "TokenFromHeader",
 		},
 		{
+			name: "ShouldReturnTokenFromBearerHeaderWithSeveralSpaces",
+			setup: func() *http.Request {
+				req, _ := http.NewRequest(http.MethodGet, "http://example.com/test", nil)
+				req.Header.Add(consts.HeaderAuthorization, "Bearer   TokenFromHeader")
+
+				return req
+			},
+			expected: "TokenFromHeader",
+		},
+		{
 			name: "ShouldReturnTokenFromBearerHeaderCaseInsensitive",
 			setup: func() *http.Request {
 				req, _ := http.NewRequest(http.MethodGet, "http://example.com/test", nil)

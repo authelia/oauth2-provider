@@ -104,7 +104,7 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeResponse(ctx context.Co
 	rm := request.GetResponseMode()
 
 	if rm == ResponseModeJWT {
-		if request.GetResponseTypes().ExactOne(consts.ResponseTypeAuthorizationCodeFlow) {
+		if defaultResponseModeForResponseTypes(request.GetResponseTypes()) == ResponseModeQuery {
 			rm = ResponseModeQueryJWT
 		} else {
 			rm = ResponseModeFragmentJWT

@@ -246,7 +246,7 @@ func (c *RefreshTokenTypeHandler) validate(ctx context.Context, request oauth2.A
 		claims[consts.ClaimExpirationTime] = expires.Unix()
 	}
 
-	claims[consts.ClaimAudience] = oauth2.JoinGrantedAudienceAndResource(request.GetGrantedAudience(), request.GetGrantedResource())
+	claims[consts.ClaimAudience] = oauth2.JoinGrantedAudienceAndResource(or.GetGrantedAudience(), or.GetGrantedResource())
 
 	// An ID-JAG carries the authentication context of the login the refresh token was issued for (Section 4.3.3).
 	if role == tokenRoleSubject && IsIDJAGRequest(ctx, request, c.Config) {

@@ -278,6 +278,12 @@ func TestDefaultLocaleBundleInit(t *testing.T) {
 func newTestCatalog() MessageCatalog {
 	return NewDefaultMessageCatalog([]*DefaultLocaleBundle{
 		{
+			LangTag: "de",
+			Messages: []*DefaultMessage{
+				{ID: "badRequestBody", FormattedMessage: "Der HTTP-Body konnte nicht gelesen werden."},
+			},
+		},
+		{
 			LangTag: "en",
 			Messages: []*DefaultMessage{
 				{ID: "badRequestMethod", FormattedMessage: "HTTP method is '%s', expected 'POST'."},

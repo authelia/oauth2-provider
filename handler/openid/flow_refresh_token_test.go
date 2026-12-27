@@ -201,7 +201,7 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 			},
 		},
 		{
-			name: "ShouldPassOmittingTheOriginalNonce",
+			name: "ShouldPassOmittingTheClaimsOfTheAuthorizationResponse",
 			areq: &oauth2.AccessRequest{
 				GrantTypes: []string{consts.GrantTypeRefreshToken},
 				Request: oauth2.Request{
@@ -212,8 +212,10 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 					Session: &DefaultSession{
 						Subject: "foo",
 						Claims: &jwt.IDTokenClaims{
-							Subject: "foo",
-							Nonce:   "original-authentication-nonce",
+							Subject:   "foo",
+							Nonce:     "original-authentication-nonce",
+							CodeHash:  "original-code-hash",
+							StateHash: "original-state-hash",
 						},
 					},
 				},
@@ -224,7 +226,11 @@ func TestOpenIDConnectRefreshHandler_PopulateTokenEndpointResponse(t *testing.T)
 					return key.PublicKey, nil
 				})
 				require.NoError(t, err)
-				assert.NotContains(t, decodedIdToken.Claims.ToMapClaims(), consts.ClaimNonce)
+
+				claims := decodedIdToken.Claims.ToMapClaims()
+				assert.NotContains(t, claims, consts.ClaimNonce)
+				assert.NotContains(t, claims, consts.ClaimCodeHash)
+				assert.NotContains(t, claims, consts.ClaimStateHash)
 			},
 		},
 		{

@@ -454,7 +454,7 @@ func TestRefreshTrustMarkOfTheEntityItselfWithAnotherContext(t *testing.T) {
 				return nil, nil
 			}
 
-			mark, err := e.IssueTrustMark(context.Background(), testMarkType, testLeafID)
+			mark, err := e.IssueTrustMark(t.Context(), testMarkType, testLeafID)
 			if err != nil {
 				return nil, err
 			}

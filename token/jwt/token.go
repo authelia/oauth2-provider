@@ -20,6 +20,13 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
+// Keyfunc is used by parsing methods to supply the key for verification.  The function receives the parsed, but
+// unverified Token. This allows you to use properties in the Header of the token (such as `kid`) to identify which key
+// to use.
+type Keyfunc func(token *Token) (key any, err error)
+
+type unsafeNoneMagicConstant string
+
 // New returns a new Token.
 func New() *Token {
 	return &Token{

@@ -426,7 +426,7 @@ func TestCIBATokenConcurrentRedemptionIssuesOnce(t *testing.T) {
 
 	for range 2 {
 		go func() {
-			response, err := f.poll(context.Background(), client, id, time.Now().UTC())
+			response, err := f.poll(t.Context(), client, id, time.Now().UTC())
 			outcomes <- outcome{response, err}
 		}()
 	}
@@ -559,7 +559,7 @@ func TestCIBALongPolling(t *testing.T) {
 						return
 					}
 
-					f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
+					f.decide(t, t.Context(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
 				}()
 
 				start := time.Now()
@@ -612,7 +612,7 @@ func TestCIBALongPolling(t *testing.T) {
 						return
 					}
 
-					f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
+					f.decide(t, t.Context(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
 				}()
 
 				response, err := f.poll(t.Context(), client, id, request.RequestedAt)
@@ -633,7 +633,7 @@ func TestCIBALongPolling(t *testing.T) {
 				first := make(chan error, 1)
 
 				go func() {
-					_, err := f.poll(context.Background(), client, id, now)
+					_, err := f.poll(t.Context(), client, id, now)
 					first <- err
 				}()
 
@@ -667,14 +667,14 @@ func TestCIBALongPolling(t *testing.T) {
 				first, second := make(chan outcome, 1), make(chan outcome, 1)
 
 				go func() {
-					response, err := f.poll(context.Background(), client, id, now.Add(-6*time.Second))
+					response, err := f.poll(t.Context(), client, id, now.Add(-6*time.Second))
 					first <- outcome{response, err}
 				}()
 
 				require.True(t, store.waitRecorded(t))
 
 				go func() {
-					response, err := f.poll(store.held(context.Background()), client, id, now)
+					response, err := f.poll(store.held(t.Context()), client, id, now)
 					second <- outcome{response, err}
 				}()
 
@@ -682,7 +682,7 @@ func TestCIBALongPolling(t *testing.T) {
 
 				store.gate.Lock()
 
-				f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
+				f.decide(t, t.Context(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
 
 				o := <-first
 
@@ -713,14 +713,14 @@ func TestCIBALongPolling(t *testing.T) {
 				first, second := make(chan outcome, 1), make(chan outcome, 1)
 
 				go func() {
-					response, err := f.poll(store.delayed(context.Background()), client, id, now.Add(-time.Second))
+					response, err := f.poll(store.delayed(t.Context()), client, id, now.Add(-time.Second))
 					first <- outcome{response, err}
 				}()
 
 				require.True(t, store.waitArrived(t))
 
 				go func() {
-					response, err := f.poll(store.held(context.Background()), client, id, now)
+					response, err := f.poll(store.held(t.Context()), client, id, now)
 					second <- outcome{response, err}
 				}()
 
@@ -736,7 +736,7 @@ func TestCIBALongPolling(t *testing.T) {
 
 				store.gate.Lock()
 
-				f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
+				f.decide(t, t.Context(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
 
 				o := <-first
 
@@ -768,14 +768,14 @@ func TestCIBALongPolling(t *testing.T) {
 				first, second := make(chan outcome, 1), make(chan outcome, 1)
 
 				go func() {
-					response, err := f.poll(store.held(store.delayed(context.Background())), client, id, now)
+					response, err := f.poll(store.held(store.delayed(t.Context())), client, id, now)
 					first <- outcome{response, err}
 				}()
 
 				require.True(t, store.waitArrived(t))
 
 				go func() {
-					response, err := f.poll(context.Background(), client, id, now)
+					response, err := f.poll(t.Context(), client, id, now)
 					second <- outcome{response, err}
 				}()
 
@@ -787,7 +787,7 @@ func TestCIBALongPolling(t *testing.T) {
 
 				store.gate.Lock()
 
-				f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
+				f.decide(t, t.Context(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
 
 				o := <-second
 
@@ -813,7 +813,7 @@ func TestCIBALongPolling(t *testing.T) {
 				first := make(chan error, 1)
 
 				go func() {
-					_, err := f.poll(store.held(context.Background()), client, id, now.Add(-6*time.Second))
+					_, err := f.poll(store.held(t.Context()), client, id, now.Add(-6*time.Second))
 					first <- err
 				}()
 
@@ -858,14 +858,14 @@ func TestCIBALongPolling(t *testing.T) {
 
 				for i := range polls {
 					go func() {
-						response, err := f.poll(context.Background(), client, id, now.Add(-time.Duration(polls-1-i)*6*time.Second))
+						response, err := f.poll(t.Context(), client, id, now.Add(-time.Duration(polls-1-i)*6*time.Second))
 						outcomes <- outcome{response, err}
 					}()
 
 					require.True(t, store.waitRecorded(t))
 				}
 
-				f.decide(t, context.Background(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
+				f.decide(t, t.Context(), client, consts.CIBAModePoll, signature, oauth2.CIBAStatusApproved)
 
 				var issued *oauth2.AccessResponse
 

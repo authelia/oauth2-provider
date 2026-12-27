@@ -132,7 +132,7 @@ func TestExchangeOfATokenOfAFederationClient(t *testing.T) {
 func TestExchangeOfACustomJWTOfAFederationClient(t *testing.T) {
 	const id = "https://rp.example.com"
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name      string
 		permitted []string
 		wrap      bool
@@ -142,7 +142,9 @@ func TestExchangeOfACustomJWTOfAFederationClient(t *testing.T) {
 		{"ShouldRefuseACustomClientWithoutARestriction", nil, true, oauth2.ErrInvalidRequest},
 		{"ShouldAllowACustomClientPermittingTheClient", []string{"my-client"}, true, nil},
 		{"ShouldAllowAClientPermittingTheClient", []string{"my-client"}, false, nil},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			config, store, _ := newExchangeFixture(t)
 

@@ -28,13 +28,15 @@ func TestSignatureAlgorithmsEdDSAValues(t *testing.T) {
 		return out
 	}
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name string
 		have []jose.SignatureAlgorithm
 	}{
 		{name: "SignatureAlgorithms", have: SignatureAlgorithms},
 		{name: "SignatureAlgorithmsNone", have: SignatureAlgorithmsNone},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, []string{"EdDSA", "Ed25519"}, edDSA(tc.have))
 

@@ -189,4 +189,6 @@ func newHAIPClient(haip bool) *testHAIPClient {
 	}
 }
 
-var _ HAIPProfileClient = (*testHAIPClient)(nil)
+var (
+	_ HAIPProfileClient = (*testHAIPClient)(nil)
+)

@@ -2,24 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package clientmetadata has the rules for the names of client metadata parameters which more than one registration
-// uses.
 package clientmetadata
 
 import (
 	"slices"
 	"strings"
-
-	"authelia.com/provider/oauth2/internal/consts"
 )
-
-var humanReadable = []string{
-	consts.ClientMetadataClientName,
-	consts.ClientMetadataClientURI,
-	consts.ClientMetadataLogoURI,
-	consts.ClientMetadataPolicyURI,
-	consts.ClientMetadataTOSURI,
-}
 
 // IsLanguageTagged reports whether the name is that of a human-readable client metadata parameter, or of one of the
 // others, with a language tag.

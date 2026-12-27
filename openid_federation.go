@@ -26,18 +26,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	// OpenIDFederationRegistrationTypeAutomatic is the 'automatic' client registration type.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
-	OpenIDFederationRegistrationTypeAutomatic = "automatic"
-
-	// OpenIDFederationRegistrationTypeExplicit is the 'explicit' client registration type.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2
-	OpenIDFederationRegistrationTypeExplicit = "explicit"
-)
-
 // IsOpenIDFederationEntityIdentifier reports whether id is an Entity Identifier: a URL which uses the https scheme, has
 // a host component and has no query or fragment component. An identifier is also refused when it has a userinfo
 // component, a host with a character which is not ASCII, a percent-encoded octet or an IPv6 zone, a port which is empty

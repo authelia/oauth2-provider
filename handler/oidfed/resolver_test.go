@@ -380,7 +380,7 @@ func TestResolveOutcomes(t *testing.T) {
 		waiting := make(chan error, 1)
 
 		go func() {
-			_, err := e.resolver.ResolveOpenIDFederationClient(context.Background(), testRP)
+			_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), testRP)
 
 			waiting <- err
 		}()
@@ -415,7 +415,7 @@ func TestResolveOutcomes(t *testing.T) {
 		peer, plain := make(chan error, 1), make(chan error, 1)
 
 		go func() {
-			_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(context.Background(), nil, e.op.Chain(testB)), testRP)
+			_, err := e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), nil, e.op.Chain(testB)), testRP)
 
 			peer <- err
 		}()
@@ -423,7 +423,7 @@ func TestResolveOutcomes(t *testing.T) {
 		<-started
 
 		go func() {
-			_, err := e.resolver.ResolveOpenIDFederationClient(context.Background(), testRP)
+			_, err := e.resolver.ResolveOpenIDFederationClient(t.Context(), testRP)
 
 			plain <- err
 		}()
@@ -506,7 +506,7 @@ func TestResolveRegistrationTypes(t *testing.T) {
 		requireNotFound(t, err)
 	})
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name  string
 		setup func(t *testing.T, e *testEnv)
 		types any
@@ -540,7 +540,9 @@ func TestResolveRegistrationTypes(t *testing.T) {
 		{"ShouldRefuseAnEntityWhichCanNotRegisterAsBefore", func(_ *testing.T, e *testEnv) {
 			e.provider.OpenIDFederationClientRegistrationTypes = []string{"automatic"}
 		}, []string{"explicit"}, func(t *testing.T, err error) { requireRefused(t, err, oauth2.ErrInvalidMetadata) }, 1},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, supplied := range []bool{false, true} {
 				e := newTestEnv(t, func(e *testEnv) { e.types = []string{"automatic", "explicit"} })
@@ -1452,7 +1454,7 @@ func testResolveAutomatic(t *testing.T, store func() testStore) {
 		)
 
 		for i := range clients {
-			wg.Go(func() { clients[i], errs[i] = e.resolver.ResolveOpenIDFederationClient(context.Background(), testRP) })
+			wg.Go(func() { clients[i], errs[i] = e.resolver.ResolveOpenIDFederationClient(t.Context(), testRP) })
 		}
 
 		time.Sleep(50 * time.Millisecond)

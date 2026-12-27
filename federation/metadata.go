@@ -115,5 +115,3 @@ func (e *parameterError) Error() (message string) {
 func (e *parameterError) Unwrap() (cause error) {
 	return e.cause
 }
-
-var errNullParameter = errors.New("a metadata parameter is null")

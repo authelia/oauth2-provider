@@ -1576,7 +1576,7 @@ func TestEndpointTrustMarkStatusClient(t *testing.T) {
 		return func(m *testMarks, rw http.ResponseWriter, mark string) {
 			have := a(m)
 
-			compact, err := federation.Sign(context.Background(), have.signer.Signer(), have.typ, have.claims(m, mark), nil)
+			compact, err := federation.Sign(t.Context(), have.signer.Signer(), have.typ, have.claims(m, mark), nil)
 			if err != nil {
 				rw.WriteHeader(http.StatusInternalServerError)
 
@@ -2076,7 +2076,7 @@ func testNewStatusIssuer(t *testing.T, tc testStatusAuthentication) (s *testStat
 
 		claims := map[string]any{"iss": testMarkIssuerID, "iat": s.m.f.Now().Unix(), "trust_mark": form.Get("trust_mark"), "status": federation.StatusActive}
 
-		compact, err := federation.Sign(context.Background(), s.m.tmi.Signer(), federation.TypeTrustMarkStatusResponse, claims, nil)
+		compact, err := federation.Sign(t.Context(), s.m.tmi.Signer(), federation.TypeTrustMarkStatusResponse, claims, nil)
 		if err != nil {
 			rw.WriteHeader(http.StatusInternalServerError)
 

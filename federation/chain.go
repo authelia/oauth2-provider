@@ -209,19 +209,6 @@ func (c *TrustChain) Raw() (raw []string) {
 	return slices.Clone(c.raw)
 }
 
-const (
-	maxChainIntermediates = 10
-
-	chainStatementsWithoutIntermediates = 3
-
-	maxChainStatements = maxChainIntermediates + chainStatementsWithoutIntermediates
-
-	maxStatementBytesLimit = 1 << 32
-
-	jwkUseSignature    = "sig"
-	jwkOperationVerify = "verify"
-)
-
 type chainValidator struct {
 	statements []*EntityStatement
 	anchors    []TrustAnchor

@@ -5,7 +5,6 @@
 package cimd
 
 import (
-	"errors"
 	"math"
 	"time"
 
@@ -75,8 +74,6 @@ var fallbackScopeStrategies = []oauth2.ScopeStrategy{
 }
 
 var (
-	errClientIDMismatch = errors.New("the client_id does not match the client identifier")
-
 	knownMembers = buildKnownMembers()
 
 	secretAuthMethods = []string{

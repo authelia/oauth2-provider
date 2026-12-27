@@ -176,7 +176,7 @@ func TestCeiling(t *testing.T) {
 	}
 
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-6.1.3.1.5
-	for _, tc := range []struct {
+	parameterTestCases := []struct {
 		name, parameter, values string
 		have                    map[string]any
 	}{
@@ -184,7 +184,9 @@ func TestCeiling(t *testing.T) {
 		{"ShouldRefuseAPolicyWithoutAPermittedResponseType", "response_types", `["id_token"]`, nil},
 		{"ShouldRefuseAPolicyWithoutAPermittedResponseMode", "response_modes", `["fragment"]`, map[string]any{"response_modes": []string{"query"}}},
 		{"ShouldRefuseAPolicyWithoutAPermittedAuthMethod", "token_endpoint_auth_methods_supported", `["tls_client_auth"]`, map[string]any{"token_endpoint_auth_methods_supported": []string{"private_key_jwt"}}},
-	} {
+	}
+
+	for _, tc := range parameterTestCases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTestEnv(t)
 

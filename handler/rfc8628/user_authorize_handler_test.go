@@ -73,7 +73,7 @@ func TestUserAuthorizeHandler_PopulateRFC8628UserAuthorizeEndpointResponse(t *te
 		RFC8628CodeLifespan:   time.Minute * 24,
 	}, "authelia_%s_")
 
-	tests := []struct {
+	testCases := []struct {
 		name    string
 		fields  fields
 		args    args
@@ -227,25 +227,25 @@ func TestUserAuthorizeHandler_PopulateRFC8628UserAuthorizeEndpointResponse(t *te
 			},
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			d := &UserAuthorizeHandler{
-				Storage:  tt.fields.Storage,
-				Strategy: tt.fields.Strategy,
-				Config:   tt.fields.Config,
+				Storage:  tc.fields.Storage,
+				Strategy: tc.fields.Strategy,
+				Config:   tc.fields.Config,
 			}
-			if tt.setup != nil {
-				tt.setup(t, tt.args.req, &tt.fields, &tt.args)
+			if tc.setup != nil {
+				tc.setup(t, tc.args.req, &tc.fields, &tc.args)
 			}
 
-			if tt.wantErr != nil {
-				tt.wantErr(t, d.PopulateRFC8628UserAuthorizeEndpointResponse(tt.args.ctx, tt.args.req, tt.args.resp),
+			if tc.wantErr != nil {
+				tc.wantErr(t, d.PopulateRFC8628UserAuthorizeEndpointResponse(tc.args.ctx, tc.args.req, tc.args.resp),
 					fmt.Sprintf("PopulateRFC8628UserAuthorizeEndpointResponse(%v, %v, %v)",
-						tt.args.ctx, tt.args.req, tt.args.resp))
+						tc.args.ctx, tc.args.req, tc.args.resp))
 			}
 
-			if tt.check != nil {
-				tt.check(t, tt.args.resp, &tt.args)
+			if tc.check != nil {
+				tc.check(t, tc.args.resp, &tc.args)
 			}
 		})
 	}
@@ -460,7 +460,7 @@ func TestUserAuthorizeHandler_PopulateRFC8628UserAuthorizeEndpointResponse_Handl
 		RFC8628CodeLifespan:   time.Minute * 24,
 	}, "authelia_%s_")
 
-	tests := []struct {
+	testCases := []struct {
 		name    string
 		fields  fields
 		args    args
@@ -910,25 +910,25 @@ func TestUserAuthorizeHandler_PopulateRFC8628UserAuthorizeEndpointResponse_Handl
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			d := &UserAuthorizeHandler{
-				Storage:  tt.fields.Storage,
-				Strategy: tt.fields.Strategy,
-				Config:   tt.fields.Config,
+				Storage:  tc.fields.Storage,
+				Strategy: tc.fields.Strategy,
+				Config:   tc.fields.Config,
 			}
-			if tt.setup != nil {
-				tt.setup(t, tt.args.req, &tt.fields, &tt.args)
+			if tc.setup != nil {
+				tc.setup(t, tc.args.req, &tc.fields, &tc.args)
 			}
 
-			if session, ok := tt.args.req.GetSession().(*openid.DefaultSession); ok && session != nil {
+			if session, ok := tc.args.req.GetSession().(*openid.DefaultSession); ok && session != nil {
 				session.SetSubject("user")
 				session.UserCodeBindingSubject = "user"
 			}
 
-			if tt.wantErr != nil {
-				tt.wantErr(t, d.HandleRFC8628UserAuthorizeEndpointRequest(tt.args.ctx, tt.args.req),
-					fmt.Sprintf("HandleRFC8628UserAuthorizeEndpointRequest(%v, %v)", tt.args.ctx, tt.args.req))
+			if tc.wantErr != nil {
+				tc.wantErr(t, d.HandleRFC8628UserAuthorizeEndpointRequest(tc.args.ctx, tc.args.req),
+					fmt.Sprintf("HandleRFC8628UserAuthorizeEndpointRequest(%v, %v)", tc.args.ctx, tc.args.req))
 			}
 		})
 	}

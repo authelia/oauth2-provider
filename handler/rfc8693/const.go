@@ -13,11 +13,6 @@ import (
 const defaultAuthorizationGrantLifespan = 5 * time.Minute
 
 const (
-	tokenRoleSubject tokenRole = iota
-	tokenRoleActor
-)
-
-const (
 	defaultTxnTokenWindow         = 5 * time.Minute
 	defaultTxnTokenMaxChainLength = 8
 )

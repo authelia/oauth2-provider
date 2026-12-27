@@ -118,14 +118,6 @@ func (s *MemorySubordinateStorage) Delete(id string) {
 	delete(s.subordinates, id)
 }
 
-// ClaimTrustMarkGrant is the name of the additional Claim in which a MemoryTrustMarkStorage has the identifier of the
-// grant of a Trust Mark. The name is a Collision-Resistant Name of RFC 7519 in the namespace of this module, which is
-// not taken for a Claim that is registered or that a federation defines. It is not 'jti': a 'jti' identifies one JWT,
-// and the identifier is the same in every Trust Mark which is issued for one grant.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-7.1
-const ClaimTrustMarkGrant = "https://authelia.com/provider/oauth2/federation/trust_mark_grant"
-
 // MemoryTrustMarkStorage is a TrustMarkStorage which has the Entities with each type of Trust Mark in memory. It is
 // safe for concurrent use, and compares the Trust Mark type identifiers and the Entity Identifiers byte for byte. It
 // has what Grant and Revoke were called with since it was made and nothing else: a Trust Mark which another storage
@@ -294,8 +286,6 @@ type replayKey struct {
 	issuer string
 	jti    string
 }
-
-const memoryReplaySweep = time.Minute
 
 // NewMemoryReplay returns a MemoryReplay without a record. The provider is the Clock of the Config of the Entity, whose
 // Clock for the context of a call is the current time through clock.GetClock, and a nil provider is clock.Real, the

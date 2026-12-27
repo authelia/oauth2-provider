@@ -22,13 +22,15 @@ import (
 )
 
 func TestResolveReplayedTrustChain(t *testing.T) {
-	for _, s := range []struct {
+	testCases := []struct {
 		name  string
 		store func() testStore
 	}{
 		{"Memory", func() testStore { return storage.NewMemoryStore() }},
 		{"HydratingMemory", func() testStore { return storage.NewHydratingMemoryStore() }},
-	} {
+	}
+
+	for _, s := range testCases {
 		t.Run(s.name, func(t *testing.T) {
 			newTest := func(t *testing.T, mutate ...func(e *testEnv)) *testEnv {
 				return newTestEnv(t, append([]func(e *testEnv){func(e *testEnv) { e.store = s.store() }}, mutate...)...)
@@ -63,7 +65,7 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 		return e, old
 	}
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name string
 		end  func(e *testEnv, record *oauth2.OpenIDFederationRegistration)
 	}{
@@ -73,7 +75,9 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 		}},
 		{"ShouldDiscoverWhenTheRegistrationHasNoMetadata", func(_ *testEnv, record *oauth2.OpenIDFederationRegistration) { record.Metadata = nil }},
 		{"ShouldDiscoverWhenTheRegistrationTypeIsNotConfigured", func(_ *testEnv, record *oauth2.OpenIDFederationRegistration) { record.RegistrationType = "explicit" }},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			e, old := setup(t)
 
@@ -409,7 +413,7 @@ func testReplayedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...f
 }
 
 func testReplayedTrustChainRace(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		mixed    bool
 		expired  bool
@@ -421,7 +425,9 @@ func testReplayedTrustChainRace(t *testing.T, newTest func(t *testing.T, mutate 
 		{"ShouldDiscoverWhenTheLaterRegistrationOfARaceIsExpired", false, true, false, 3},
 		{"ShouldDiscoverWhenTheRegistrationOfTheSameTimeOfARaceIsExpired", true, true, false, 3},
 		{"ShouldRefuseWhenATrustChainIsRequiredAfterARace", false, true, true, 2},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var (
 				later *oauth2.OpenIDFederationRegistration
@@ -650,7 +656,7 @@ func testPublishedConfiguration(t *testing.T, newTest func(t *testing.T, mutate 
 		return e, e.rp.Chain(testA)
 	}
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name  string
 		serve func(t *testing.T, e *testEnv) (compact string)
 	}{
@@ -670,7 +676,9 @@ func testPublishedConfiguration(t *testing.T, newTest func(t *testing.T, mutate 
 
 			return compact[:len(compact)-8] + "AAAAAAAA"
 		}},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			e, chain := setup(t)
 
@@ -722,7 +730,7 @@ func testPublishedConfiguration(t *testing.T, newTest func(t *testing.T, mutate 
 }
 
 func testUnvouchedConfiguration(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		after    time.Duration
 		replaced bool
@@ -734,7 +742,9 @@ func testUnvouchedConfiguration(t *testing.T, newTest func(t *testing.T, mutate 
 		{"ShouldRefuseARevokedEntityWhenNoSuperiorKnowsTheKeyOfThePublishedOne", 11 * time.Minute, false, true, ""},
 		{"ShouldKeepTheRegistrationWhenTheKeyOfTheTrustChainIsNotPublished", time.Minute, true, false, testCallback},
 		{"ShouldRefuseAnExpiredRegistrationWhenTheKeyOfTheTrustChainIsNotPublished", 11 * time.Minute, true, false, ""},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var lost testErrors
 
@@ -793,7 +803,7 @@ func testUnvouchedConfiguration(t *testing.T, newTest func(t *testing.T, mutate 
 func testFailedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...func(e *testEnv)) *testEnv) {
 	const sibling = "https://sibling.rp.example"
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name   string
 		stored bool
 		after  time.Duration
@@ -808,14 +818,14 @@ func testFailedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...fun
 
 			e.f.SetNow(e.f.Now().Add(time.Second))
 
-			record, err := e.store.GetOpenIDFederationRegistration(context.Background(), testRP)
+			record, err := e.store.GetOpenIDFederationRegistration(t.Context(), testRP)
 			if err != nil {
 				panic(err)
 			}
 
 			record.IssuedAt = e.f.Now()
 
-			if err = e.put(context.Background(), record); err != nil {
+			if err = e.put(t.Context(), record); err != nil {
 				panic(err)
 			}
 
@@ -824,7 +834,9 @@ func testFailedTrustChain(t *testing.T, newTest func(t *testing.T, mutate ...fun
 		{"ShouldTryARefusedTrustChainOfAnExpiredRegistrationOnce", true, 10 * time.Minute, testA, func(e *testEnv) { e.refuse = federation.ErrInvalidTrustChain }, oauth2.ErrInvalidTrustChain},
 		{"ShouldTryATrustChainOfAnExpiredRegistrationWhichFailedForNowOnce", true, 10 * time.Minute, testA, func(e *testEnv) { e.refuse = federation.ErrTemporarilyUnavailable }, oauth2.ErrTemporarilyUnavailable},
 		{"ShouldTryARefusedTrustChainWithoutARegistrationOnce", false, 0, testA, func(e *testEnv) { e.refuse = federation.ErrInvalidTrustChain }, oauth2.ErrInvalidTrustChain},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTest(t, func(e *testEnv) { e.config.MaxLifespan = 10 * time.Minute })
 

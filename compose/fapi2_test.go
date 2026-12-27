@@ -631,7 +631,7 @@ func TestApplyFAPI2SecurityProfile(t *testing.T) {
 	assert.Equal(t, []string{string(jose.PS256)}, config.RFC7523AssertionSigningAlgValues)
 	assert.Nil(t, config.IntrospectionEndpointAuthSigningAlgValues)
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		methods  []string
 		expected []string
@@ -640,7 +640,9 @@ func TestApplyFAPI2SecurityProfile(t *testing.T) {
 		{"ShouldKeepABearerOnlyIntrospectionList", []string{consts.AuthSchemeBearer}, []string{consts.AuthSchemeBearer}},
 		{"ShouldKeepATokenOnlyIntrospectionList", []string{consts.AuthSchemeBearer, consts.AuthSchemeDPoP}, []string{consts.AuthSchemeBearer, consts.AuthSchemeDPoP}},
 		{"ShouldReplaceIntrospectionClientMethodsNonePermitted", []string{consts.ClientAuthMethodClientSecretBasic, consts.AuthSchemeBearer}, append(slices.Clone(oauth2.FAPI2SecurityProfileClientAuthMethods), consts.AuthSchemeBearer)},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			custom := &oauth2.Config{IntrospectionEndpointAuthMethods: tc.methods}
 

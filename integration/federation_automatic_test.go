@@ -96,13 +96,15 @@ func TestFederationAutomaticLogin(t *testing.T) {
 
 func TestFederationAutomaticPARLogin(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name   string
 			object bool
 		}{
 			{"ShouldGoOnWithThePushedParameters", false},
 			{"ShouldGoOnWithThePushedRequestObject", true},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				env := newFederationEnv(t, store())
 
@@ -325,12 +327,14 @@ func TestFederationAutomaticUntrusted(t *testing.T) {
 
 func TestFederationAutomaticPolicyWithoutAValue(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name, parameter, values string
 		}{
 			{"ShouldRefuseWithoutAGrantType", "grant_types", `["client_credentials"]`},
 			{"ShouldRefuseWithoutAResponseType", "response_types", `["id_token"]`},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				env := newFederationEnv(t, store())
 

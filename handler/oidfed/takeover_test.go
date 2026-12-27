@@ -392,7 +392,7 @@ func TestResolveTrustChainOfAnotherPartyWithoutConfirmation(t *testing.T) {
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 func TestResolveTrustChainOfARegisteredEntityWithoutConfirmation(t *testing.T) {
 	t.Run("ShouldRenewWithTheKeyOfTheRegistrationWhileTheEntityDoesNotAnswer", func(t *testing.T) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name    string
 			serve   http.HandlerFunc
 			renewed bool
@@ -400,7 +400,9 @@ func TestResolveTrustChainOfARegisteredEntityWithoutConfirmation(t *testing.T) {
 			{"WhichRefuses", testLocations[1].serve, true},
 			{"WhichDoesNotAnswer", testLocations[2].serve, true},
 			{"WhichPublishesNothing", http.NotFound, false},
-		} {
+		}
+
+		for _, tc := range testCases {
 			for _, required := range []bool{false, true} {
 				t.Run(tc.name, func(t *testing.T) {
 					e := newTestEnv(t, func(e *testEnv) {

@@ -5,7 +5,6 @@
 package openid4vp_test
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -340,7 +339,7 @@ func TestHandleResponse_Replay(t *testing.T) {
 			for range 16 {
 				wg.Go(func() {
 					recorder := httptest.NewRecorder()
-					request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "https://rp.example/response", strings.NewReader(body))
+					request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://rp.example/response", strings.NewReader(body))
 					request.Header.Set("Content-Type", contentTypeForm)
 
 					_ = concurrent.Request.Verifier.HandleResponse(recorder, request)

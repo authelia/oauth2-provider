@@ -19,11 +19,30 @@ import (
 
 	"authelia.com/provider/jose"
 
+	"authelia.com/provider/oauth2/clock"
 	"authelia.com/provider/oauth2/federation"
 )
 
 // ClientIDPrefix is a Client Identifier Prefix. OpenID4VP 1.0 Section 5.9.
 type ClientIDPrefix string
+
+const (
+	// PrefixX509Hash identifies the Verifier by the SHA-256 hash of its leaf certificate. It is the default, and the
+	// prefix HAIP 1.0 Section 5 requires for signed requests. OpenID4VP 1.0 Section 5.9.3.
+	PrefixX509Hash ClientIDPrefix = "x509_hash"
+
+	// PrefixX509SANDNS identifies the Verifier by a dNSName Subject Alternative Name of its leaf certificate. OpenID4VP
+	// 1.0 Section 5.9.3.
+	PrefixX509SANDNS ClientIDPrefix = "x509_san_dns"
+
+	// PrefixRedirectURI identifies the Verifier by its Response URI. Requests with this prefix are never signed.
+	// OpenID4VP 1.0 Section 5.9.3.
+	PrefixRedirectURI ClientIDPrefix = "redirect_uri"
+
+	// PrefixOpenIDFederation identifies the Verifier by its OpenID Federation 1.0 Entity Identifier. The Wallet takes
+	// the Verifier metadata from the Trust Chain and ignores client_metadata. OpenID4VP 1.0 Section 5.9.3.
+	PrefixOpenIDFederation ClientIDPrefix = "openid_federation"
+)
 
 // ClientIdentityProvider supplies the identity the Verifier presents to the Wallet. It is called for every request
 // built, so the application can rotate the key and certificates without restarting.
@@ -352,3 +371,7 @@ func parseResponseURI(responseURI string) (parsed *url.URL, err error) {
 
 	return parsed, nil
 }
+
+var (
+	_ clock.Clock = instant{}
+)

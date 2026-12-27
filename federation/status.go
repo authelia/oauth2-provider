@@ -149,5 +149,3 @@ func (t *tokenClaims) statusResponse(issuer, mark string) (response *TrustMarkSt
 
 	return response, nil
 }
-
-var kindStatusResponse = tokenKind{nameStatusResponse, TypeTrustMarkStatusResponse, maxKeysJWTLength, ErrInvalidTrustChain}

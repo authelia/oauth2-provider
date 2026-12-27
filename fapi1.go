@@ -21,6 +21,21 @@ import (
 // See: https://openid.net/specs/openid-financial-api-part-2-1_0.html
 type FAPI1SecurityProfile int
 
+const (
+	// FAPI1SecurityProfileNone holds the authorization server or client to neither FAPI 1.0 profile.
+	FAPI1SecurityProfileNone FAPI1SecurityProfile = iota
+
+	// FAPI1SecurityProfileBaseline holds the authorization server or client to FAPI 1.0 Part 1: Baseline.
+	//
+	// See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2
+	FAPI1SecurityProfileBaseline
+
+	// FAPI1SecurityProfileAdvanced holds the authorization server or client to FAPI 1.0 Part 2: Advanced.
+	//
+	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
+	FAPI1SecurityProfileAdvanced
+)
+
 // String returns the name of the profile.
 func (p FAPI1SecurityProfile) String() string {
 	switch p {

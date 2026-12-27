@@ -590,7 +590,7 @@ func TestHTTPBackChannelNotifierGuardsASuppliedClientWithoutAConfig(t *testing.T
 }
 
 func TestClientKeySetEncodeErrorOfATrustFailure(t *testing.T) {
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		err      error
 		expected *RFC6749Error
@@ -602,7 +602,9 @@ func TestClientKeySetEncodeErrorOfATrustFailure(t *testing.T) {
 		{"ShouldAnswerATrustFailureWithATransientCauseAsAServerError", ErrInvalidTrustChain.WithWrap(ErrTemporarilyUnavailable), ErrServerError, ErrInvalidTrustChain},
 		{"ShouldKeepATransientFailure", ErrTemporarilyUnavailable.WithWrap(ErrInvalidTrustChain), ErrTemporarilyUnavailable, ErrTemporarilyUnavailable},
 		{"ShouldKeepAnotherError", ErrInvalidRequest, ErrInvalidRequest, ErrInvalidRequest},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newFederationFetchEnv(t, "automatic", federationFetchPath)
 			env.config.OpenIDFederationJWKSFetcherStrategy = &federationFetchFailure{err: tc.err}

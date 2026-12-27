@@ -116,13 +116,15 @@ func TestFederationClientAutomaticRegistration(t *testing.T) {
 
 func TestFederationClientAutomaticRegistrationUpdate(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name    string
 			chained bool
 		}{
 			{"ShouldResolveTheKeysAgainWithoutATrustChain", false},
 			{"ShouldUseTheLaterTrustChain", true},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				env, party := newFederationApplication(t, store(), withFederationClockSkew)
 
@@ -148,7 +150,7 @@ func TestFederationClientAutomaticRegistrationUpdate(t *testing.T) {
 
 func TestFederationClientExplicitRegistration(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name, method string
 			secret       bool
 			send         func(login *federationLogin) (response *federationResponse)
@@ -166,7 +168,9 @@ func TestFederationClientExplicitRegistration(t *testing.T) {
 			{"ShouldAuthenticateWithTheSecretAndPushTheParameters", "client_secret_basic", true, func(login *federationLogin) (response *federationResponse) {
 				return login.get(login.push(login.parameters()))
 			}, "/par"},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				env, party := newFederationApplication(t, store(), withFederationTypes("explicit"), withFederationClientSecret)
 

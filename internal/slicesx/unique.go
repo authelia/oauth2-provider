@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package slicesx holds slice functions the standard library slices package lacks.
 package slicesx
 
 // Unique returns the distinct elements of s in the order they first appear.

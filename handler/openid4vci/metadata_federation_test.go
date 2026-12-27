@@ -177,7 +177,7 @@ func TestFederationIssuerTrustChain_ResolveWithoutLock(t *testing.T) {
 	blocked := make(chan error, 1)
 
 	go func() {
-		_, _, berr := provider.GetCredentialIssuerTrustChain(context.Background(), testFederationIssuer, "issuer-1")
+		_, _, berr := provider.GetCredentialIssuerTrustChain(t.Context(), testFederationIssuer, "issuer-1")
 		blocked <- berr
 	}()
 

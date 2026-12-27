@@ -1564,7 +1564,7 @@ func TestMemoryTrustMarkStorage(t *testing.T) {
 			_, was := revoked[identifier]
 			mu.Unlock()
 
-			value, err := storage.GetTrustMarkStatus(context.Background(), mark(testMarkType, subject, identifier))
+			value, err := storage.GetTrustMarkStatus(t.Context(), mark(testMarkType, subject, identifier))
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -1592,13 +1592,13 @@ func TestMemoryTrustMarkStorage(t *testing.T) {
 
 					var identifier string
 
-					if granted, err := storage.GetTrustMarkGrant(context.Background(), testMarkType, subject); err == nil {
+					if granted, err := storage.GetTrustMarkGrant(t.Context(), testMarkType, subject); err == nil {
 						identifier = granted.Claims[entity.ClaimTrustMarkGrant].(string)
 
 						check(subject, identifier)
 					}
 
-					_, _ = storage.ListTrustMarkSubjects(context.Background(), testMarkType)
+					_, _ = storage.ListTrustMarkSubjects(t.Context(), testMarkType)
 
 					storage.Revoke(testMarkType, subject)
 

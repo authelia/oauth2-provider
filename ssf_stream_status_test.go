@@ -370,12 +370,14 @@ func TestSSFStreamStatusMisbehavingStore(t *testing.T) {
 	h := newSSFHandlerHarness(t, nil)
 	h.provider.Store = ssfMisbehavingStore{h.store.MemoryStore}
 
-	for _, tc := range []struct{ name, method, target, body string }{
+	testCases := []struct{ name, method, target, body string }{
 		{"Read", http.MethodGet, ssfStatusURL + "?stream_id=x", ""},
 		{"ReadNil", http.MethodGet, ssfStatusURL + "?stream_id=nil", ""},
 		{"Update", http.MethodPost, ssfStatusURL, `{"stream_id":"x","status":"paused"}`},
 		{"UpdateNil", http.MethodPost, ssfStatusURL, `{"stream_id":"nil","status":"paused"}`},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			rw := h.doStatus(t, "a", tc.method, tc.target, "application/json", tc.body)
 			assert.Equal(t, http.StatusNotFound, rw.Code)

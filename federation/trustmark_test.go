@@ -1404,7 +1404,7 @@ func TestValidateStatus(t *testing.T) {
 	t.Run("ShouldAskForTheStatusOfATrustMarkWhichExpiresWithAlwaysCheckStatus", func(t *testing.T) {
 		expiring := m.mark(t, m.tmi, testLeafID, testMarkListed)
 
-		for _, tc := range []struct {
+		testCases := []struct {
 			name   string
 			status string
 			fail   error
@@ -1414,7 +1414,9 @@ func TestValidateStatus(t *testing.T) {
 			{name: "ShouldRefuseStatusRevoked", status: federation.StatusRevoked, err: federation.ErrInvalidTrustChain},
 			{name: "ShouldRefuseTrustMarkWhichTheIssuerDoesNotKnow", fail: federation.ErrNotFound, err: federation.ErrInvalidTrustChain},
 			{name: "ShouldReturnTemporarilyUnavailableWhenTheStatusIsNotObtained", fail: errors.New("the connection was refused"), err: federation.ErrTemporarilyUnavailable},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				status := &testStatus{status: tc.status, err: tc.fail}
 

@@ -15,51 +15,11 @@ import (
 	"slices"
 	"strconv"
 
-	"authelia.com/provider/jose"
-
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/internal/clientmetadata"
 	"authelia.com/provider/oauth2/internal/consts"
 )
-
-// informationalMembers are the informational metadata parameters which are not members of the
-// oauth2.ClientRegistrationMetadata.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.2
-var informationalMembers = []string{
-	consts.DiscoveryOrganizationName,
-	consts.DiscoveryDisplayName,
-	consts.DiscoveryDescription,
-	consts.DiscoveryKeywords,
-	consts.DiscoveryInformationURI,
-	consts.DiscoveryOrganizationURI,
-}
-
-// responseDefaults are the metadata parameters which have a default value that a client without them has at this
-// authorization server, some only in the presence of another one.
-//
-// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
-var responseDefaults = []struct {
-	name  string
-	value any
-	with  string
-}{
-	{consts.ClientMetadataApplicationType, consts.ApplicationTypeWeb, ""},
-	{consts.ClientMetadataIDTokenSignedResponseAlg, string(jose.RS256), ""},
-	{"require_auth_time", false, ""},
-	{"require_signed_request_object", false, ""},
-	{"require_pushed_authorization_requests", false, ""},
-	{"tls_client_certificate_bound_access_tokens", false, ""},
-	{"dpop_bound_access_tokens", false, ""},
-	{"backchannel_logout_session_required", false, consts.ClientMetadataBackChannelLogoutURI},
-	{"frontchannel_logout_session_required", false, consts.ClientMetadataFrontChannelLogoutURI},
-	{consts.ClientMetadataIDTokenEncryptedResponseEnc, string(jose.A128CBC_HS256), consts.ClientMetadataIDTokenEncryptedResponseAlg},
-	{consts.ClientMetadataUserinfoEncryptedResponseEnc, string(jose.A128CBC_HS256), consts.ClientMetadataUserinfoEncryptedResponseAlg},
-	{consts.ClientMetadataAuthorizationEncryptedResponseEnc, string(jose.A128CBC_HS256), consts.ClientMetadataAuthorizationEncryptedResponseAlg},
-	{consts.ClientMetadataIntrospectionEncryptedResponseEnc, string(jose.A128CBC_HS256), consts.ClientMetadataIntrospectionEncryptedResponseAlg},
-	{consts.ClientMetadataAccessTokenEncryptedResponseEnc, string(jose.A128CBC_HS256), consts.ClientMetadataAccessTokenEncryptedResponseAlg},
-}
 
 // respond returns the signed response for the registration, which is stored next without a change of what the response
 // tells. The secret is empty for a client without one.

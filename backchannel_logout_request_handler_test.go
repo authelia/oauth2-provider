@@ -520,6 +520,50 @@ func TestSendBackChannelLogout_SpecialUseAddressGuard(t *testing.T) {
 	}
 }
 
+func TestSendBackChannelLogout_KeepsTheLogoutTokenFromTheLogHooks(t *testing.T) {
+	f, config := newBCLProvider(t)
+
+	server, tokens := bclServer(t, http.StatusOK)
+
+	var logged, attempts atomic.Int32
+
+	config.HTTPClient.Logger = slog.New(slog.DiscardHandler)
+	config.HTTPClient.RequestLogHook = func(*slog.Logger, *http.Request, int) { logged.Add(1) }
+	config.HTTPClient.ResponseLogHook = func(*slog.Logger, *http.Response) { logged.Add(1) }
+	config.HTTPClient.AttemptHook = func(context.Context, resilient.AttemptInfo) { attempts.Add(1) }
+
+	results, err := f.SendBackChannelLogout(t.Context(), oauth2.NewBackChannelLogoutRequest("alice", "", []oauth2.Client{bclClient("rp-1", server.URL, false)}))
+
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+
+	assert.True(t, results[0].Success())
+	assert.Len(t, *tokens, 1)
+	assert.Zero(t, logged.Load())
+	assert.Equal(t, int32(1), attempts.Load())
+	assert.NotNil(t, config.HTTPClient.RequestLogHook)
+}
+
+func TestSendBackChannelLogout_ReportsTheStatusOfAResponseOverTheBodyLimitOfTheClient(t *testing.T) {
+	f, config := newBCLProvider(t)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("the session is ended"))
+	}))
+	t.Cleanup(server.Close)
+
+	config.HTTPClient.MaxResponseBodySize = 4
+
+	results, err := f.SendBackChannelLogout(t.Context(), oauth2.NewBackChannelLogoutRequest("alice", "", []oauth2.Client{bclClient("rp-1", server.URL, false)}))
+
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+
+	assert.True(t, results[0].Success())
+	assert.Equal(t, http.StatusOK, results[0].Status)
+	assert.Equal(t, int64(4), config.HTTPClient.MaxResponseBodySize)
+}
+
 func newBCLProvider(t *testing.T) (*oauth2.Fosite, *oauth2.Config) {
 	t.Helper()
 
@@ -609,48 +653,4 @@ func (b *bclClosingBody) Close() (err error) {
 	b.closed.Store(true)
 
 	return nil
-}
-
-func TestSendBackChannelLogout_KeepsTheLogoutTokenFromTheLogHooks(t *testing.T) {
-	f, config := newBCLProvider(t)
-
-	server, tokens := bclServer(t, http.StatusOK)
-
-	var logged, attempts atomic.Int32
-
-	config.HTTPClient.Logger = slog.New(slog.DiscardHandler)
-	config.HTTPClient.RequestLogHook = func(*slog.Logger, *http.Request, int) { logged.Add(1) }
-	config.HTTPClient.ResponseLogHook = func(*slog.Logger, *http.Response) { logged.Add(1) }
-	config.HTTPClient.AttemptHook = func(context.Context, resilient.AttemptInfo) { attempts.Add(1) }
-
-	results, err := f.SendBackChannelLogout(t.Context(), oauth2.NewBackChannelLogoutRequest("alice", "", []oauth2.Client{bclClient("rp-1", server.URL, false)}))
-
-	require.NoError(t, err)
-	require.Len(t, results, 1)
-
-	assert.True(t, results[0].Success())
-	assert.Len(t, *tokens, 1)
-	assert.Zero(t, logged.Load())
-	assert.Equal(t, int32(1), attempts.Load())
-	assert.NotNil(t, config.HTTPClient.RequestLogHook)
-}
-
-func TestSendBackChannelLogout_ReportsTheStatusOfAResponseOverTheBodyLimitOfTheClient(t *testing.T) {
-	f, config := newBCLProvider(t)
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("the session is ended"))
-	}))
-	t.Cleanup(server.Close)
-
-	config.HTTPClient.MaxResponseBodySize = 4
-
-	results, err := f.SendBackChannelLogout(t.Context(), oauth2.NewBackChannelLogoutRequest("alice", "", []oauth2.Client{bclClient("rp-1", server.URL, false)}))
-
-	require.NoError(t, err)
-	require.Len(t, results, 1)
-
-	assert.True(t, results[0].Success())
-	assert.Equal(t, http.StatusOK, results[0].Status)
-	assert.Equal(t, int64(4), config.HTTPClient.MaxResponseBodySize)
 }

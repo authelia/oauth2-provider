@@ -32,12 +32,6 @@ type StatementCache interface {
 	Set(ctx context.Context, issuer, subject, compact string, expires time.Time)
 }
 
-// MemoryStatementCacheLimit is the number of Entity Statements which the StatementCache of NewMemoryStatementCache
-// keeps at most.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-10.2
-const MemoryStatementCacheLimit = 1024
-
 // NewMemoryStatementCache returns a StatementCache which keeps at most MemoryStatementCacheLimit statements in
 // memory and is safe for concurrent use. A statement is never returned at or after the time it expires, and is not
 // kept when it is set with a time which is not in the future. When a statement is set and the limit is reached, the

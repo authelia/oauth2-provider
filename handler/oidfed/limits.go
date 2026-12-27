@@ -16,20 +16,6 @@ import (
 	"authelia.com/provider/oauth2/internal/urls"
 )
 
-const (
-	evidenceLifespan    = 24 * time.Hour
-	absentLifespan      = time.Minute
-	unavailableLifespan = 30 * time.Second
-	staleLifespan       = time.Hour
-	refusalLifespan     = 30 * time.Second
-
-	memorySize       = 16384
-	memoryDomainSize = 1024
-
-	refusalsSize       = 1024
-	refusalsDomainSize = 64
-)
-
 type tier int
 
 const (

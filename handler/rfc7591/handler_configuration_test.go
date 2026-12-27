@@ -775,13 +775,15 @@ func TestClientConfigurationHandlerReportsRegistrationTimes(t *testing.T) {
 	require.False(t, registered.ClientIDIssuedAt.IsZero())
 	require.False(t, registered.ClientSecretExpiresAt.IsZero())
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name   string
 		method string
 	}{
 		{name: "ShouldReportOnRead", method: http.MethodGet},
 		{name: "ShouldReportOnUpdate", method: http.MethodPut},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			requester := oauth2.NewClientConfigurationRequest()
 			requester.Method = tc.method

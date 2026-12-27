@@ -16,10 +16,6 @@ import (
 	"github.com/go-resilient/resilient"
 )
 
-// ErrSpecialUseAddress is the error for a special-use address which is refused. It is that of the guard of the HTTP
-// client, so that the error of a client which the application guarded itself is recognized as well.
-var ErrSpecialUseAddress = resilient.ErrSSRFBlocked
-
 // IsSpecialUseAddress reports whether addr is a special-use address.
 func IsSpecialUseAddress(addr netip.Addr) (special bool) {
 	return !resilient.IsPublicAddr(addr)

@@ -2,9 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package hmac is the default implementation for generating and validating challenges. It uses SHA-512/256 to
-// generate and validate challenges.
-
 package hmac
 
 import (

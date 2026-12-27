@@ -16,6 +16,13 @@ import (
 
 type componentKind uint8
 
+const (
+	kindInvalid componentKind = iota
+	kindKey
+	kindIndex
+	kindWildcard
+)
+
 // Component is one element of a claims path pointer: a key (JSON string), an index (non-negative JSON integer) or a
 // wildcard (JSON null). The zero value is invalid.
 type Component struct {

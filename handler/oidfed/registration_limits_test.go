@@ -149,7 +149,7 @@ func TestExplicitRegistrationLimits(t *testing.T) {
 	})
 
 	t.Run("ShouldReleaseEachPlaceOnce", func(t *testing.T) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name   string
 			hook   func(ctx context.Context)
 			status int
@@ -159,7 +159,9 @@ func TestExplicitRegistrationLimits(t *testing.T) {
 			{"Panic", func(context.Context) { panic("hidden") }, http.StatusInternalServerError, "server_error"},
 			{"Goexit", func(context.Context) { runtime.Goexit() }, http.StatusInternalServerError, "server_error"},
 			{"Time", func(ctx context.Context) { <-ctx.Done() }, http.StatusServiceUnavailable, "temporarily_unavailable"},
-		} {
+		}
+
+		for _, tc := range testCases {
 			for name, stored := range map[string]bool{"WithoutARegistration": false, "WithARegistration": true} {
 				t.Run(tc.name+"/"+name, func(t *testing.T) {
 					var (
@@ -253,7 +255,7 @@ func (e *explicitEnv) hang(t *testing.T, ids ...string) (release func()) {
 
 		e.f.Fail(host, http.StatusNotFound)
 
-		wg.Go(func() { e.sendWith(context.Background(), federation.MediaTypeEntityStatement, request) })
+		wg.Go(func() { e.sendWith(t.Context(), federation.MediaTypeEntityStatement, request) })
 
 		select {
 		case <-started:

@@ -295,14 +295,6 @@ func TestPushErrorNotificationRejectsUnpermittedErrors(t *testing.T) {
 	}
 }
 
-func newCIBANotifierTestRequest(id, token string) *oauth2.BackChannelAuthenticationRequest {
-	request := oauth2.NewBackChannelAuthenticationRequest()
-	request.SetID(id)
-	request.ClientNotificationToken = token
-
-	return request
-}
-
 func TestHTTPNotifierAcceptsAResponseOverTheBodyLimitOfTheClient(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		_, _ = rw.Write([]byte("the notification is accepted"))
@@ -315,4 +307,12 @@ func TestHTTPNotifierAcceptsAResponseOverTheBodyLimitOfTheClient(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, int64(4), client.MaxResponseBodySize)
+}
+
+func newCIBANotifierTestRequest(id, token string) *oauth2.BackChannelAuthenticationRequest {
+	request := oauth2.NewBackChannelAuthenticationRequest()
+	request.SetID(id)
+	request.ClientNotificationToken = token
+
+	return request
 }

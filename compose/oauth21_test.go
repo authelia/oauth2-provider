@@ -428,7 +428,7 @@ func TestApplyOAuth21Profile(t *testing.T) {
 		assert.Nil(t, custom.TokenEndpointAuthMethods)
 	})
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		lifespan time.Duration
 		maximum  time.Duration
@@ -442,7 +442,9 @@ func TestApplyOAuth21Profile(t *testing.T) {
 		{"ShouldCapAMaximumBeyondTheConfiguredLifespan", 8 * time.Hour, 24 * time.Hour, 8 * time.Hour},
 		{"ShouldCapAMaximumBeyondTheDefaultLifespan", 0, 60 * 24 * time.Hour, 30 * 24 * time.Hour},
 		{"ShouldKeepAMaximumWithinTheDefaultLifespan", -1, 24 * time.Hour, 24 * time.Hour},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			custom := &oauth2.Config{RefreshTokenLifespan: tc.lifespan, RefreshTokenMaximumLifespan: tc.maximum}
 

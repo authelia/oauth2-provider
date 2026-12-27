@@ -129,7 +129,7 @@ func TestCarrySessionBindingGrantManagementAsOneState(t *testing.T) {
 }
 
 func TestCarrySessionBindingClientAttestation(t *testing.T) {
-	for _, store := range []struct {
+	testCases := []struct {
 		name  string
 		store interface {
 			CreateAccessTokenSession(ctx context.Context, signature string, request oauth2.Requester) (err error)
@@ -138,7 +138,9 @@ func TestCarrySessionBindingClientAttestation(t *testing.T) {
 	}{
 		{name: "MemoryStore", store: storage.NewMemoryStore()},
 		{name: "HydratingMemoryStore", store: storage.NewHydratingMemoryStore()},
-	} {
+	}
+
+	for _, store := range testCases {
 		t.Run(store.name, func(t *testing.T) {
 			request := oauth2.NewRequest()
 			request.ID = "request-1"

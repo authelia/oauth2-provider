@@ -103,7 +103,7 @@ func TestSignedMetadataTrustChain(t *testing.T) {
 		assert.Equal(t, []string{"issuer-1"}, chains.kids)
 	})
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		lifespan time.Duration
 		expires  time.Time
@@ -111,7 +111,9 @@ func TestSignedMetadataTrustChain(t *testing.T) {
 	}{
 		{name: "ShouldCapLifespanAtTrustChainExpiry", lifespan: 2 * time.Hour, expires: now.Add(time.Hour), expected: now.Add(time.Hour)},
 		{name: "ShouldKeepLifespanBeforeTrustChainExpiry", lifespan: time.Minute, expires: now.Add(time.Hour), expected: now.Add(time.Minute)},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			provider, metadata := testTrustChainMetadataProvider(t, pki, &testIssuerTrustChain{chain: []string{"first"}, expiresAt: tc.expires}, tc.lifespan, now)
 
@@ -133,7 +135,7 @@ func TestSignedMetadataTrustChain(t *testing.T) {
 		})
 	}
 
-	for _, tc := range []struct {
+	chainTestCases := []struct {
 		name   string
 		chains *testIssuerTrustChain
 	}{
@@ -143,7 +145,9 @@ func TestSignedMetadataTrustChain(t *testing.T) {
 		{name: "ShouldWriteServerErrorOnTrustChainExpiringNow", chains: &testIssuerTrustChain{chain: []string{"first"}, expiresAt: now}},
 		{name: "ShouldWriteServerErrorOnTrustChainExpiringWithinTheSecond", chains: &testIssuerTrustChain{chain: []string{"first"}, expiresAt: now.Add(500 * time.Millisecond)}},
 		{name: "ShouldWriteServerErrorOnTrustChainWithoutExpiry", chains: &testIssuerTrustChain{chain: []string{"first"}}},
-	} {
+	}
+
+	for _, tc := range chainTestCases {
 		t.Run(tc.name, func(t *testing.T) {
 			provider, metadata := testTrustChainMetadataProvider(t, pki, tc.chains, time.Hour, now)
 

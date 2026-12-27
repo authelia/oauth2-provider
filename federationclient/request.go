@@ -26,17 +26,6 @@ import (
 	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
-const (
-	clientAssertionLifespan = time.Minute
-
-	tokenIDBytes = 32
-
-	parameterTrustChain     = "trust_chain"
-	parameterPeerTrustChain = "peer_trust_chain"
-
-	keyOperationSign = "sign"
-)
-
 // RequestObjectOptions are the content of a Request Object. The zero value is a Request Object without a parameter of
 // the Authentication Request and without a Trust Chain.
 //
@@ -398,25 +387,6 @@ func (as *identity) parameter(name string, value any) (raw json.RawMessage, err 
 	return raw, nil
 }
 
-var refusedTypes = []reflect.Type{reflect.TypeFor[time.Duration](), reflect.TypeFor[time.Time]()}
-
-// The name 'client_id' is refused in another case.
-var refusedParameters = []string{
-	consts.ClaimIssuer,
-	consts.ClaimSubject,
-	consts.ClaimAudience,
-	consts.ClaimJWTID,
-	consts.ClaimIssuedAt,
-	consts.ClaimExpirationTime,
-	consts.FormParameterClientID,
-	consts.FormParameterClientSecret,
-	consts.FormParameterClientAssertion,
-	consts.FormParameterClientAssertionType,
-	consts.FormParameterRequest,
-	consts.FormParameterRequestURI,
-	parameterTrustChain,
-}
-
 type token struct {
 	client    *identity
 	typ       string
@@ -595,8 +565,6 @@ func supportedValues(provider *Provider, parameter string) (values []string, lis
 func errNotSupported(provider *Provider, parameter, value string) (err error) {
 	return errServer(fmt.Errorf("federationclient: the provider %q does not have %q in its metadata parameter '%s'", provider.EntityID, value, parameter))
 }
-
-var errNoProvider = errors.New("federationclient: the provider is nil")
 
 func errOwnExpired() (err error) {
 	return federation.ErrInvalidTrustChain.WithDescription("The Trust Chain of the Relying Party is expired.").WithCause(errChainExpired)

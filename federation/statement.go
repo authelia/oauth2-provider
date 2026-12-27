@@ -667,15 +667,6 @@ func (p *statementParser) critical() (err error) {
 	return nil
 }
 
-const (
-	reasonNotString  = "is not a string"
-	reasonNotStrings = "is not an array of strings"
-	reasonEmptyArray = "is the empty array"
-	reasonNotObject  = "is not a JSON object"
-
-	reasonNotAfterEpoch = "is not a time after the epoch"
-)
-
 type claimError struct {
 	reason string
 	cause  error
@@ -894,13 +885,6 @@ func shiftDecimal(digits string, point int, exponent string) (integer, fraction 
 
 	return integer, fraction, nil
 }
-
-const (
-	numericDateMaximum = 1 << 62
-	numericDateDigits  = 19
-)
-
-var errNumericDateRange = errors.New("federation: the number is not within the range of a time")
 
 func decodeCritical(raw json.RawMessage) (names []string, err error) {
 	if names, err = decodeClaimNames(raw); err != nil {
@@ -1131,130 +1115,3 @@ func decodeAudience(raw json.RawMessage) (audience []string, err error) {
 
 	return audience, nil
 }
-
-var (
-	statementClaims = []struct {
-		name   string
-		decode func(p *statementParser, raw json.RawMessage) (err error)
-	}{
-		{claimIssuer, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.Issuer, err = decodeIdentifier(raw)
-
-			return err
-		}},
-		{claimSubject, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.Subject, err = decodeIdentifier(raw)
-
-			return err
-		}},
-		{claimIssuedAt, func(p *statementParser, raw json.RawMessage) (err error) {
-			if p.issued, err = decodeIssuedAt(raw); err == nil {
-				p.statement.IssuedAt = p.issued.ceil()
-			}
-
-			return err
-		}},
-		{claimExpiresAt, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.expires, err = decodeNumericDate(raw)
-
-			p.statement.ExpiresAt = p.expires.floor()
-
-			return err
-		}},
-		{claimJWKS, func(p *statementParser, raw json.RawMessage) (err error) {
-			if p.statement.JWKS, p.statement.keyExpiries, err = decodeJWKS(raw, p.opts); errors.Is(err, errNoUsableKey) {
-				if p.kind != KindExplicitRegistrationResponse {
-					return &claimError{"has no key which is usable", err}
-				}
-
-				p.statement.JWKS = &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{}}
-			} else if err != nil {
-				return &claimError{"is not a JWK Set of public keys which each have a unique 'kid'", err}
-			}
-
-			return nil
-		}},
-		{claimMetadata, func(p *statementParser, raw json.RawMessage) (err error) {
-			if p.statement.Metadata, err = decodeMetadata(raw); err != nil {
-				return &claimError{"is not a JSON object of JSON objects of metadata parameters which are not null", err}
-			}
-
-			return nil
-		}},
-		{claimCritical, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.Crit, err = decodeCritical(raw)
-
-			return err
-		}},
-		{claimAuthorityHints, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.AuthorityHints, err = decodeIdentifiers(raw, false)
-
-			return err
-		}},
-		{claimTrustAnchorHints, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.TrustAnchorHints, err = decodeIdentifiers(raw, false)
-
-			return err
-		}},
-		{claimTrustMarks, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.TrustMarks, err = decodeTrustMarks(raw)
-
-			return err
-		}},
-		{claimTrustMarkIssuers, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.TrustMarkIssuers, err = decodeTrustMarkIssuers(raw)
-
-			return err
-		}},
-		{claimTrustMarkOwners, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.TrustMarkOwners, err = decodeTrustMarkOwners(raw, p.opts)
-
-			return err
-		}},
-		{claimConstraints, func(p *statementParser, raw json.RawMessage) (err error) {
-			if p.statement.Constraints, err = decodeConstraints(raw); err != nil {
-				return &claimError{"is not a JSON object of constraints which are valid", err}
-			}
-
-			return nil
-		}},
-		{claimMetadataPolicy, func(p *statementParser, raw json.RawMessage) (err error) {
-			if p.statement.MetadataPolicy, err = decodeMetadataPolicy(raw); err != nil {
-				return &claimError{"is not a JSON object of three levels of JSON objects", err}
-			}
-
-			return nil
-		}},
-		{claimMetadataPolicyCritical, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.MetadataPolicyCrit, err = decodePolicyCritical(raw)
-
-			return err
-		}},
-		{claimSourceEndpoint, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.SourceEndpoint, err = decodeSourceEndpoint(raw)
-
-			return err
-		}},
-		{claimAudience, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.Audience, err = decodeAudience(raw)
-
-			return err
-		}},
-		{claimTrustAnchor, func(p *statementParser, raw json.RawMessage) (err error) {
-			p.statement.TrustAnchor, err = decodeIdentifier(raw)
-
-			return err
-		}},
-	}
-
-	statementClaimNames = []string{
-		claimIssuer, claimSubject, claimIssuedAt, claimExpiresAt, claimJWKS, claimMetadata, claimCritical,
-		claimAuthorityHints, claimTrustAnchorHints, claimTrustMarks, claimTrustMarkIssuers, claimTrustMarkOwners,
-		claimConstraints, claimMetadataPolicy, claimMetadataPolicyCritical, claimSourceEndpoint,
-		claimAudience, claimTrustAnchor,
-	}
-
-	entityConfigurationClaims = []string{claimAuthorityHints, claimTrustAnchorHints, claimTrustMarks, claimTrustMarkIssuers, claimTrustMarkOwners}
-
-	subordinateStatementClaims = []string{claimConstraints, claimMetadataPolicy, claimMetadataPolicyCritical, claimSourceEndpoint}
-)

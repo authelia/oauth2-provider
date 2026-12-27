@@ -27,36 +27,6 @@ import (
 	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
-const (
-	registrationLifespan = 24 * time.Hour
-
-	// An OpenID Provider resolves the Relying Party before it answers.
-	registrationTimeout = 30 * time.Second
-
-	configurationTimeout = 10 * time.Second
-
-	maxRegistrationResponseBytes = 1 << 20
-	maxRegistrationErrorBytes    = 4096
-	maxErrorCodeBytes            = 64
-	maxErrorDescriptionBytes     = 256
-
-	registrationTypeExplicit = "explicit"
-
-	parameterRegistrationTypes = "client_registration_types"
-
-	mediaTypeJSON = "application/json"
-)
-
-// ErrMayBeRegistered is in the error of Register when the OpenID Provider may have registered the Relying Party: its
-// response was refused, it failed or did not answer, or the context ended while a registration was in progress. The
-// former registration and its client secret may then no longer be valid. The application calls Register again with the
-// same RegistrationRequest, after 30 seconds and a limited number of times: a response which was refused for its
-// content does not improve by itself. The Client makes that request although it has the former Registration.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
-// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.5
-var ErrMayBeRegistered = errors.New("federationclient: the provider may have registered the Relying Party")
-
 // RegistrationRequest is what a Relying Party registers with. The zero value is refused, as it has no AuthorityHints.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.1
@@ -411,9 +381,6 @@ func hasSecretKey(jwks any) (has bool) {
 		})
 	})
 }
-
-// See: https://www.rfc-editor.org/rfc/rfc7518#section-6
-var secretKeyMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
 
 func (c *Client) enroll(ctx context.Context, e *enrollment) {
 	defer func() {

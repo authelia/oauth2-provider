@@ -46,7 +46,7 @@ func TestMatch_Claims(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			query := parseCredentialQuery(t, tc.claims)
 
-			actual, err := query.Match(context.Background(), testCredential(t), nil)
+			actual, err := query.Match(t.Context(), testCredential(t), nil)
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
@@ -77,7 +77,7 @@ func TestMatch_ClaimValueNumbers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			credential := &Credential{Format: FormatSDJWTVC, Types: []string{testVCT}, Claims: map[string]any{"n": tc.claim}, HolderBound: true}
 
-			_, err := query.Match(context.Background(), credential, nil)
+			_, err := query.Match(t.Context(), credential, nil)
 
 			if tc.expected {
 				assert.NoError(t, err)
@@ -107,7 +107,7 @@ func TestMatch_ClaimSets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			credential := &Credential{Format: FormatSDJWTVC, Types: []string{testVCT}, Claims: tc.claims, HolderBound: true}
 
-			actual, err := query.Match(context.Background(), credential, nil)
+			actual, err := query.Match(t.Context(), credential, nil)
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
@@ -126,7 +126,7 @@ func TestMatch_Format(t *testing.T) {
 	credential := testCredential(t)
 	credential.Format = "other"
 
-	actual, err := query.Match(context.Background(), credential, nil)
+	actual, err := query.Match(t.Context(), credential, nil)
 
 	assert.ErrorIs(t, err, ErrFormatMismatch)
 	assert.Nil(t, actual)
@@ -135,7 +135,7 @@ func TestMatch_Format(t *testing.T) {
 func TestMatch_FormatNotConfigured(t *testing.T) {
 	query := parseCredentialQuery(t, ``)
 
-	actual, err := query.Match(context.Background(), testCredential(t), &MatchOptions{Formats: []Format{&testFormat{identifier: "mso_mdoc"}}})
+	actual, err := query.Match(t.Context(), testCredential(t), &MatchOptions{Formats: []Format{&testFormat{identifier: "mso_mdoc"}}})
 
 	assert.ErrorIs(t, err, ErrFormatMismatch)
 	assert.Nil(t, actual)
@@ -166,7 +166,7 @@ func TestMatch_Type(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			credential := &Credential{Format: FormatSDJWTVC, Types: tc.types, HolderBound: true}
 
-			actual, err := query.Match(context.Background(), credential, &MatchOptions{Types: tc.resolver})
+			actual, err := query.Match(t.Context(), credential, &MatchOptions{Types: tc.resolver})
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
@@ -187,8 +187,8 @@ func TestMatch_Type(t *testing.T) {
 func TestMatch_TypeOtherRequested(t *testing.T) {
 	query := &CredentialQuery{ID: "pid", Format: FormatSDJWTVC, Meta: map[string]any{MetaVCTValues: []string{"urn:x", "urn:c"}}}
 
-	_, errMatch := query.Match(context.Background(), &Credential{Format: FormatSDJWTVC, Types: []string{"urn:c"}, HolderBound: true}, nil)
-	_, errMismatch := query.Match(context.Background(), &Credential{Format: FormatSDJWTVC, Types: []string{"urn:a", "urn:b"}, HolderBound: true}, nil)
+	_, errMatch := query.Match(t.Context(), &Credential{Format: FormatSDJWTVC, Types: []string{"urn:c"}, HolderBound: true}, nil)
+	_, errMismatch := query.Match(t.Context(), &Credential{Format: FormatSDJWTVC, Types: []string{"urn:a", "urn:b"}, HolderBound: true}, nil)
 
 	assert.NoError(t, errMatch)
 	assert.ErrorIs(t, errMismatch, ErrTypeMismatch)
@@ -197,7 +197,7 @@ func TestMatch_TypeOtherRequested(t *testing.T) {
 func TestMatch_MalformedMeta(t *testing.T) {
 	query := &CredentialQuery{ID: "pid", Format: FormatSDJWTVC, Meta: map[string]any{MetaVCTValues: []any{1}}}
 
-	actual, err := query.Match(context.Background(), &Credential{Format: FormatSDJWTVC, Types: []string{testVCT}, HolderBound: true}, nil)
+	actual, err := query.Match(t.Context(), &Credential{Format: FormatSDJWTVC, Types: []string{testVCT}, HolderBound: true}, nil)
 
 	assert.ErrorIs(t, err, ErrInvalidQuery)
 	assert.NotErrorIs(t, err, ErrTypeMismatch)
@@ -211,8 +211,8 @@ func TestMatch_HolderBinding(t *testing.T) {
 	credential := testCredential(t)
 	credential.HolderBound = false
 
-	actualRequired, errRequired := required.Match(context.Background(), credential, nil)
-	actualNotRequired, errNotRequired := notRequired.Match(context.Background(), credential, nil)
+	actualRequired, errRequired := required.Match(t.Context(), credential, nil)
+	actualNotRequired, errNotRequired := notRequired.Match(t.Context(), credential, nil)
 
 	assert.ErrorIs(t, errRequired, ErrHolderBindingRequired)
 	assert.Nil(t, actualRequired)
@@ -225,8 +225,8 @@ func TestMatch_InvalidInput(t *testing.T) {
 
 	var nilQuery *CredentialQuery
 
-	actualNilCredential, errNilCredential := query.Match(context.Background(), nil, nil)
-	actualNilQuery, errNilQuery := nilQuery.Match(context.Background(), testCredential(t), nil)
+	actualNilCredential, errNilCredential := query.Match(t.Context(), nil, nil)
+	actualNilQuery, errNilQuery := nilQuery.Match(t.Context(), testCredential(t), nil)
 
 	assert.ErrorIs(t, errNilCredential, ErrFormatMismatch)
 	assert.Nil(t, actualNilCredential)

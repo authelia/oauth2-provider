@@ -58,7 +58,7 @@ func TestMatch_AKI(t *testing.T) {
 			query := &CredentialQuery{ID: "pid", Format: FormatSDJWTVC, Meta: map[string]any{MetaVCTValues: []any{testVCT}}, TrustedAuthorities: tc.authorities}
 			credential := &Credential{Format: FormatSDJWTVC, Types: []string{testVCT}, Certificates: tc.certificates, HolderBound: true}
 
-			actual, err := query.Match(context.Background(), credential, &MatchOptions{Authorities: tc.matchers})
+			actual, err := query.Match(t.Context(), credential, &MatchOptions{Authorities: tc.matchers})
 
 			if tc.err != nil {
 				assert.ErrorIs(t, err, tc.err)
@@ -82,9 +82,9 @@ func TestAKIMatcher(t *testing.T) {
 	leafAKI := base64.RawURLEncoding.EncodeToString(leaf.AuthorityKeyId)
 	matcher := &akiMatcher{}
 
-	matched, err := matcher.MatchAuthority(context.Background(), []string{"not base64url!", leafAKI}, &Credential{Certificates: []*x509.Certificate{nil, {}, leaf}})
-	matchedEmpty, errEmpty := matcher.MatchAuthority(context.Background(), []string{""}, &Credential{Certificates: []*x509.Certificate{{}}})
-	matchedNil, errNil := matcher.MatchAuthority(context.Background(), []string{leafAKI}, nil)
+	matched, err := matcher.MatchAuthority(t.Context(), []string{"not base64url!", leafAKI}, &Credential{Certificates: []*x509.Certificate{nil, {}, leaf}})
+	matchedEmpty, errEmpty := matcher.MatchAuthority(t.Context(), []string{""}, &Credential{Certificates: []*x509.Certificate{{}}})
+	matchedNil, errNil := matcher.MatchAuthority(t.Context(), []string{leafAKI}, nil)
 
 	require.NoError(t, err)
 	assert.True(t, matched)

@@ -399,7 +399,7 @@ func TestJWKSURIDiscoveryReportsAnAbandonedWaitAsTemporarilyUnavailable(t *testi
 	trusted := oauth2.RFC7591TrustedIssuer{Issuer: server.URL}
 
 	go func() {
-		_, _ = discovery.resolve(context.Background(), config, trusted)
+		_, _ = discovery.resolve(t.Context(), config, trusted)
 	}()
 
 	<-started

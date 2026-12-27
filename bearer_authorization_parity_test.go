@@ -135,7 +135,7 @@ func TestBearerAuthorizationEnforcementPrecedesScope(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "https://as.example.com/endpoint", nil)
 	auth := BearerAuthorization{Audiences: []string{"urn:aud"}, Scopes: []string{"urn:need"}}
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		config   *Config
 		expected string
@@ -150,7 +150,9 @@ func TestBearerAuthorizationEnforcementPrecedesScope(t *testing.T) {
 			config:   &Config{MTLSEnforce: true},
 			expected: "The access token provided is expired, revoked, malformed, or invalid for other reasons. The credential used to authenticate the request is not bound to a client certificate. Mutual-TLS client certificate bound access tokens are enforced, so every credential presented to authenticate a request must be bound to a client certificate, but this credential records no binding.",
 		},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ValidateBearerAuthorization(ctx, tc.config, nil, r, newBearerRequester([]string{"read"}, []string{"urn:aud"}), "token", auth)
 

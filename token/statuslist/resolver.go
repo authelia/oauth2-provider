@@ -263,4 +263,6 @@ func (r *Resolver) maxEntries() int {
 	return r.MaxEntries
 }
 
-var _ Checker = (*Resolver)(nil)
+var (
+	_ Checker = (*Resolver)(nil)
+)

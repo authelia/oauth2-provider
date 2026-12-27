@@ -2,9 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package jwkset holds the rules for the keys of the 'jwks' metadata parameter of OpenID Federation 1.0.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
 package jwkset
 
 import (
@@ -19,11 +16,6 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/token/jwt"
 )
-
-// RSAMinimumKeySize is the size in bits of the smallest RSA key which is usable.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
-const RSAMinimumKeySize = 2048
 
 // Uses checks the 'use' of the keys of a JWK Set, each of which is given to Add before Check is called. The zero value
 // is ready to use.
@@ -140,11 +132,3 @@ func purposes(use string, operations []string, alg string) (signing, encryption 
 
 	return !encryption, encryption
 }
-
-var (
-	signingKeyOperations = []string{"sign", "verify"}
-
-	encryptionKeyOperations = []string{"encrypt", "decrypt", "wrapKey", "unwrapKey", "deriveKey", "deriveBits"}
-
-	encryptionAlgorithmPrefixes = []string{"RSA1_5", "RSA-OAEP", "ECDH-", "PBES2-", "HPKE-", "A128", "A192", "A256", "dir"}
-)

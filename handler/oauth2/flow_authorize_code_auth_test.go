@@ -240,14 +240,16 @@ func TestAuthorizeCode_HandleAuthorizeEndpointRequestHMAC(t *testing.T) {
 }
 
 func TestAuthorizeCode_IssueAuthorizeCodeFAPI2SecurityProfileClient(t *testing.T) {
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		fapi2    bool
 		expected time.Duration
 	}{
 		{"ShouldCapTheLifespan", true, time.Minute},
 		{"ShouldUseTheConfiguredLifespan", false, 5 * time.Minute},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := AuthorizeExplicitGrantHandler{
 				CoreStorage:           storage.NewMemoryStore(),

@@ -143,6 +143,38 @@ func TestParseClaimsRequest(t *testing.T) {
 	}
 }
 
+func TestClaimRequestUnmarshalJSON(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     string
+		expected oauth2.ClaimRequest
+		err      bool
+	}{
+		{name: "ShouldDecodeMembers", have: `{"essential":true,"value":"a","values":["b","c"]}`, expected: oauth2.ClaimRequest{Essential: true, Value: "a", Values: []any{"b", "c"}}},
+		{name: "ShouldIgnoreMemberOfAnotherCase", have: `{"value":"a","VALUE":"b"}`, expected: oauth2.ClaimRequest{Value: "a"}},
+		{name: "ShouldRejectRepeatedMember", have: `{"value":"a","value":"b"}`, err: true},
+		{name: "ShouldRejectRepeatedNestedMember", have: `{"value":{"a":1,"a":2}}`, err: true},
+		{name: "ShouldRejectInvalidUTF8", have: "{\"value\":\"\xff\"}", err: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var actual oauth2.ClaimRequest
+
+			err := json.Unmarshal([]byte(tc.have), &actual)
+
+			if tc.err {
+				assert.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
 func TestClaimRequestMatches(t *testing.T) {
 	testCases := []struct {
 		name     string

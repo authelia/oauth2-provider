@@ -43,6 +43,7 @@ func TestChainFromCompactJWS(t *testing.T) {
 		{"ShouldFailInvalidDER", encodeTestCompactJWS(t, map[string]any{"alg": "ES256", "x5c": []any{base64.StdEncoding.EncodeToString([]byte("not a certificate"))}}), nil, ErrMalformedChain},
 		{"ShouldFailHeaderNotBase64URL", "!!!.e30.c2ln", nil, ErrMalformedChain},
 		{"ShouldFailHeaderNotJSON", base64.RawURLEncoding.EncodeToString([]byte("nope")) + ".e30.c2ln", nil, ErrMalformedChain},
+		{"ShouldFailHeaderRepeatedMember", base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ES256","x5c":["`+encodeTestChain(pki.intermediate)[0].(string)+`"],"x5c":["`+encodeTestChain(pki.leaf)[0].(string)+`"]}`)) + ".e30.c2ln", nil, ErrMalformedChain},
 		{"ShouldFailNotCompact", "abc", nil, ErrMalformedChain},
 	}
 

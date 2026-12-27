@@ -125,6 +125,24 @@ func TestExplicitRegistrationRequest(t *testing.T) {
 			},
 			err: "invalid_trust_anchor", cheap: true,
 		},
+		{
+			name: "ShouldRefuseAChainToAnAnchorWhichIsNotConfiguredWithARepeatedMember",
+			have: func(t *testing.T, e *explicitEnv) (string, []byte) {
+				e.f.AddEntity("https://other.example")
+
+				raw := append([]string{e.request(t, e.rp, nil, nil)}, e.f.AddEntity("https://x.example", "https://other.example").Chain("https://other.example")[1:]...)
+
+				return e.body(t, testRepeatMember(t, raw))
+			},
+			err: "invalid_trust_anchor", cheap: true,
+		},
+		{
+			name: "ShouldDiscoverToTheSameAnchorWhenTheChainBodyHasARepeatedMember",
+			have: func(t *testing.T, e *explicitEnv) (string, []byte) {
+				return e.body(t, testRepeatMember(t, append([]string{e.request(t, e.rp, nil, nil)}, e.rp.Chain(testB)[1:]...)))
+			},
+			anchor: testB, requests: 6,
+		},
 
 		{name: "ShouldRefuseAnotherMediaType", have: func(t *testing.T, e *explicitEnv) (string, []byte) {
 			return "application/json", []byte(e.request(t, e.rp, nil, nil))
@@ -2264,4 +2282,18 @@ type failingReader struct{}
 
 func (failingReader) Read([]byte) (n int, err error) {
 	return 0, io.ErrUnexpectedEOF
+}
+
+func testRepeatMember(t *testing.T, chain []string) (repeated []string) {
+	t.Helper()
+
+	parts := strings.Split(chain[len(chain)-1], ".")
+	require.Len(t, parts, 3)
+
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	require.NoError(t, err)
+
+	parts[1] = base64.RawURLEncoding.EncodeToString(append([]byte(`{"iat":1,`), payload[1:]...))
+
+	return append(chain[:len(chain)-1:len(chain)-1], strings.Join(parts, "."))
 }

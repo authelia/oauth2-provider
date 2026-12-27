@@ -100,7 +100,7 @@ func (d *AuthorizationDetail) UnmarshalJSON(data []byte) (err error) {
 
 		switch key {
 		case authorizationDetailMemberType:
-			err = json.Unmarshal(value, &d.Type)
+			err = strictjson.Unmarshal(value, &d.Type)
 		case authorizationDetailMemberLocations:
 			d.Locations, err = decodeAuthorizationDetailStrings(key, value)
 		case authorizationDetailMemberActions:
@@ -108,7 +108,7 @@ func (d *AuthorizationDetail) UnmarshalJSON(data []byte) (err error) {
 		case authorizationDetailMemberDataTypes:
 			d.DataTypes, err = decodeAuthorizationDetailStrings(key, value)
 		case authorizationDetailMemberIdentifier:
-			err = json.Unmarshal(value, &d.Identifier)
+			err = strictjson.Unmarshal(value, &d.Identifier)
 		case authorizationDetailMemberPrivileges:
 			d.Privileges, err = decodeAuthorizationDetailStrings(key, value)
 		default:
@@ -196,7 +196,7 @@ func ParseAuthorizationDetails(raw string) (details AuthorizationDetails, err er
 			return nil, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The 'authorization_details' parameter element at index %d must be a JSON object.", i))
 		}
 
-		if err = json.Unmarshal(element, &details[i]); err != nil {
+		if err = strictjson.Unmarshal(element, &details[i]); err != nil {
 			if null, ok := errors.AsType[*authorizationDetailNullMemberError](err); ok {
 				if null.element {
 					return nil, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The 'authorization_details' parameter element at index %d member '%s' must not contain null.", i, null.member).WithWrap(err).WithDebugError(err))
@@ -232,7 +232,7 @@ func (e *authorizationDetailNullMemberError) Error() string {
 func decodeAuthorizationDetailStrings(key string, value []byte) (values []string, err error) {
 	var raw []*string
 
-	if err = json.Unmarshal(value, &raw); err != nil {
+	if err = strictjson.Unmarshal(value, &raw); err != nil {
 		return nil, err
 	}
 
@@ -260,10 +260,7 @@ func isAuthorizationDetailCommonMember(key string) bool {
 }
 
 func decodeAuthorizationDetailValue(data []byte) (value any, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-
-	if err = decoder.Decode(&value); err != nil {
+	if err = strictjson.UnmarshalUseNumber(data, &value); err != nil {
 		return nil, err
 	}
 

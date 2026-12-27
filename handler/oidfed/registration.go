@@ -26,6 +26,7 @@ import (
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/randx"
 	"authelia.com/provider/oauth2/internal/reflection"
+	"authelia.com/provider/oauth2/internal/strictjson"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -340,7 +341,7 @@ func (h *RegistrationHandler) prepare(ctx context.Context, contentType string, b
 	compact, chain := string(body), []string(nil)
 
 	if mediaType == federation.MediaTypeTrustChain {
-		if err = json.Unmarshal(body, &chain); err != nil || len(chain) == 0 {
+		if err = strictjson.Unmarshal(body, &chain); err != nil || len(chain) == 0 {
 			return nil, errRequest(err, "The body of the request is not an array of Entity Statements.")
 		}
 
@@ -493,7 +494,8 @@ func (r *Resolver) checkFirstEntry(ctx context.Context, id, compact string) (err
 }
 
 // rootOf returns who issued the last statement of a Trust Chain which is not valid, or the empty string. It is what the
-// sender wrote.
+// sender wrote, and is only used to refuse the request or to limit discovery to a configured Trust Anchor, so it is read
+// from a statement with a repeated member too.
 func rootOf(raw []string) (id string) {
 	parts := strings.Split(raw[len(raw)-1], ".")
 

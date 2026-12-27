@@ -44,19 +44,6 @@ type Fetcher interface {
 	SubordinateStatement(ctx context.Context, issuer, endpoint, subject string) (compact string, err error)
 }
 
-const (
-	// DefaultFetchTimeout is the default time which a request of an HTTPFetcher and the reading of its response is
-	// permitted to take.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultFetchTimeout = 5 * time.Second
-
-	// DefaultMaxBodyBytes is the default size of the largest response body which an HTTPFetcher accepts.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxBodyBytes int64 = 65536
-)
-
 // HTTPFetcher is a Fetcher which makes one HTTP GET request for each statement. Only a URL which uses the https
 // scheme, has a host which is ASCII without percent-encoding, has no port or a port from 1 to 65535, and has no
 // userinfo or fragment component is requested. A fetch endpoint is requested only when its query component is encoded
@@ -147,8 +134,6 @@ func (f *HTTPFetcher) SubordinateStatement(ctx context.Context, issuer, endpoint
 	return f.get(ctx, u.String())
 }
 
-var fetchParameters = []string{claimSubject}
-
 // ValidateEndpoint returns an ErrInvalidRequest unless the endpoint is a URL which the 'federation_entity' metadata
 // parameter with the name, such as MetadataFetchEndpoint, is permitted to have: one which uses the https scheme and has
 // no fragment component, and which is permitted a port, a path and a query component. A name which is not that of
@@ -168,16 +153,6 @@ func ValidateEndpoint(name, endpoint string) (err error) {
 	_, err = parseEndpoint(endpoint, append(slices.Clone(parameters), parameterClientAssertion, parameterClientAssertionType))
 
 	return err
-}
-
-var endpointParameters = map[string][]string{
-	MetadataFetchEndpoint:           fetchParameters,
-	MetadataListEndpoint:            listParameters,
-	MetadataResolveEndpoint:         resolveParameters,
-	MetadataTrustMarkStatusEndpoint: statusParameters,
-	MetadataTrustMarkListEndpoint:   markParameters,
-	MetadataTrustMarkEndpoint:       markParameters,
-	MetadataHistoricalKeysEndpoint:  nil,
 }
 
 func parseEndpoint(endpoint string, parameters []string) (u *url.URL, err error) {

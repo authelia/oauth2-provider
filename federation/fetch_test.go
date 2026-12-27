@@ -466,24 +466,6 @@ func TestHTTPFetcher(t *testing.T) {
 	})
 }
 
-func testAssertError(t *testing.T, err error, expected *federation.Error) {
-	t.Helper()
-
-	var actual *federation.Error
-
-	require.ErrorAs(t, err, &actual)
-	assert.Equal(t, expected.Code, actual.Code, "%v", err)
-}
-
-func testAssertContextError(t *testing.T, err, expected error) {
-	t.Helper()
-
-	var coded *federation.Error
-
-	require.ErrorIs(t, err, expected)
-	assert.NotErrorAs(t, err, &coded)
-}
-
 func TestHTTPFetcherBodyLimitOfTheClient(t *testing.T) {
 	const (
 		host = "entity.example"
@@ -523,4 +505,22 @@ func TestHTTPFetcherBodyLimitOfTheClient(t *testing.T) {
 			assert.Empty(t, actual)
 		})
 	}
+}
+
+func testAssertError(t *testing.T, err error, expected *federation.Error) {
+	t.Helper()
+
+	var actual *federation.Error
+
+	require.ErrorAs(t, err, &actual)
+	assert.Equal(t, expected.Code, actual.Code, "%v", err)
+}
+
+func testAssertContextError(t *testing.T, err, expected error) {
+	t.Helper()
+
+	var coded *federation.Error
+
+	require.ErrorIs(t, err, expected)
+	assert.NotErrorAs(t, err, &coded)
 }

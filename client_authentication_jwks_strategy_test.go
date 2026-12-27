@@ -310,7 +310,7 @@ func TestDefaultJWKSFetcherStrategyCoalescing(t *testing.T) {
 		second := make(chan refreshed, 1)
 
 		go func() {
-			set, fetched, _ := s.Refresh(context.Background(), srv.URL)
+			set, fetched, _ := s.Refresh(t.Context(), srv.URL)
 
 			second <- refreshed{set, fetched}
 		}()
@@ -699,37 +699,6 @@ func TestDefaultJWKSFetcherStrategyHardening(t *testing.T) {
 	})
 }
 
-func initServerWithKey(t *testing.T) *httptest.Server {
-	var (
-		set *jose.JSONWebKeySet
-		h   http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
-			require.NoError(t, json.NewEncoder(w).Encode(set))
-		}
-	)
-
-	ts := httptest.NewServer(h)
-
-	set = &jose.JSONWebKeySet{
-		Keys: []jose.JSONWebKey{
-			{
-				KeyID: "bar",
-				Use:   "sig",
-				Key:   &gen.MustRSAKey().PublicKey,
-			},
-		},
-	}
-
-	t.Cleanup(ts.Close)
-
-	return ts
-}
-
-type failingTripper struct{}
-
-func (r *failingTripper) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errRoundTrip
-}
-
 func TestDefaultJWKSFetcherStrategyBodyLimitOfTheClient(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -761,4 +730,35 @@ func TestDefaultJWKSFetcherStrategyBodyLimitOfTheClient(t *testing.T) {
 			assert.False(t, isTransientFetchFailure(err))
 		})
 	}
+}
+
+func initServerWithKey(t *testing.T) *httptest.Server {
+	var (
+		set *jose.JSONWebKeySet
+		h   http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
+			require.NoError(t, json.NewEncoder(w).Encode(set))
+		}
+	)
+
+	ts := httptest.NewServer(h)
+
+	set = &jose.JSONWebKeySet{
+		Keys: []jose.JSONWebKey{
+			{
+				KeyID: "bar",
+				Use:   "sig",
+				Key:   &gen.MustRSAKey().PublicKey,
+			},
+		},
+	}
+
+	t.Cleanup(ts.Close)
+
+	return ts
+}
+
+type failingTripper struct{}
+
+func (r *failingTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errRoundTrip
 }

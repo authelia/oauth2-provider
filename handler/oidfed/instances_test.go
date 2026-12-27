@@ -34,7 +34,7 @@ func TestResolveWithInstances(t *testing.T) {
 }
 
 func testInstances(t *testing.T, newTest func(t *testing.T) *testEnv) {
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		existing bool
 		chain    bool
@@ -43,7 +43,9 @@ func testInstances(t *testing.T, newTest func(t *testing.T) *testEnv) {
 		{"ShouldNotReplaceALaterFirstRegistrationFromATrustChain", false, true},
 		{"ShouldNotReplaceALaterReplacement", true, false},
 		{"ShouldNotReplaceALaterReplacementFromATrustChain", true, true},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTest(t)
 
@@ -96,7 +98,7 @@ func testInstances(t *testing.T, newTest func(t *testing.T) *testEnv) {
 
 		slow := e.instance(t, func() {
 			if writes.Add(1) == 1 {
-				assert.NoError(t, e.store.DeleteOpenIDFederationRegistration(context.Background(), testRP))
+				assert.NoError(t, e.store.DeleteOpenIDFederationRegistration(t.Context(), testRP))
 			}
 		})
 

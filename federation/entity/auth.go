@@ -22,48 +22,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 )
 
-const (
-	// ClientAuthenticationMaxAge is the time for which an Entity authenticates a client with the Federation Entity Keys
-	// of a Trust Chain which it resolved for the client, from the time at which the resolution started, and never
-	// after the ExpiresAt of that Trust Chain.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
-	ClientAuthenticationMaxAge = time.Minute
-
-	// ClientAuthenticationKnownAge is the time for which an Entity keeps the Federation Entity Keys of a client after
-	// the resolution which found them started. After the ClientAuthenticationMaxAge they authenticate no request, and
-	// only decide whether the client is resolved again with a discovery which is kept.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	ClientAuthenticationKnownAge = 24 * time.Hour
-
-	// ClientAuthenticationLimit is the number of clients whose Federation Entity Keys an Entity keeps at most. A
-	// client whose assertion was not verified is forgotten for another, the one which was used least recently first.
-	// A client whose assertion was verified is forgotten only for another such client.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	ClientAuthenticationLimit = 1024
-
-	// MaxClientIdentifierLength is the number of bytes which the Entity Identifier of a client which authenticates is
-	// permitted.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
-	MaxClientIdentifierLength = 2048
-)
-
-const (
-	parameterClientAssertion     = "client_assertion"
-	parameterClientAssertionType = "client_assertion_type"
-
-	clientAssertionTypeJWTBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" //nolint:gosec // G101: assertion type URN, not a credential.
-)
-
-// ErrClientAssertionReplayed is the error which ClientAuthenticationConfig.Replay returns, or wraps, for a client
-// authentication JWT whose issuer and 'jti' Claim it has recorded before.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
-var ErrClientAssertionReplayed = errors.New("entity: the client authentication JWT was used before")
-
 // ClientAuthenticationConfig is the configuration of the client authentication at the federation endpoints of an
 // Entity, of which the method 'private_key_jwt' is implemented. The Entity Configuration and a signed JWK Set are
 // never authenticated: a request for one is answered whatever parameters it has.

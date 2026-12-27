@@ -174,4 +174,6 @@ func httpsURL(raw string) (target *url.URL, err error) {
 	return target, nil
 }
 
-var _ Fetcher = (*HTTPFetcher)(nil)
+var (
+	_ Fetcher = (*HTTPFetcher)(nil)
+)

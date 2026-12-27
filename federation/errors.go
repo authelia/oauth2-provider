@@ -203,3 +203,25 @@ func WriteError(rw http.ResponseWriter, err error) {
 
 	_, _ = rw.Write(body)
 }
+
+var errConstraintName = errors.New("federation: a name is not a host name or a host name with one leading period")
+
+var errNoUsableKey = errors.New("federation: the JWK Set has no key which is usable")
+
+var errNullParameter = errors.New("a metadata parameter is null")
+
+var errNullOutput = errors.New("federation: the metadata policy operator output a metadata parameter which is null")
+
+var (
+	errNotValue    = errors.New("a value is not a JSON value")
+	errNotNumber   = errors.New("a number is not a JSON number")
+	errNumberRange = errors.New("a number has an exponent which is not within the range of the numbers which are compared")
+)
+
+var errNumericDateRange = errors.New("federation: the number is not within the range of a time")
+
+// ErrTrustMarkExpired is the cause of the error of VerifyTrustMark for a Trust Mark whose signature and Claims are
+// valid and whose 'exp' Claim is in the past, for which a Trust Mark status endpoint answers 'expired'.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-8.4.2
+var ErrTrustMarkExpired = errors.New("federation: the Trust Mark is expired")

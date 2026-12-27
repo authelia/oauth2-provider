@@ -16,20 +16,6 @@ import (
 	"authelia.com/provider/oauth2/internal/urls"
 )
 
-const (
-	storageTimeout = 10 * time.Second
-	reportTimeout  = 10 * time.Second
-	signerTimeout  = 10 * time.Second
-
-	// The time from the start of a resolution after which a Trust Chain which is usable is returned in its place.
-	resolutionPatience = 2 * time.Second
-
-	maxResolutions = 4
-
-	memoryLifespan = 30 * time.Second
-	memoryLimit    = 1024
-)
-
 type resolution struct {
 	done     chan struct{}
 	begun    time.Time

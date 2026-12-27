@@ -14,6 +14,23 @@ import (
 // Purpose identifies the use of a certificate chain so the application can select the trust anchors permitted for it.
 type Purpose string
 
+const (
+	// PurposeCredentialIssuer validates the signer of an issued credential.
+	PurposeCredentialIssuer Purpose = "credential_issuer" //nolint:gosec // G101: an identifier, not a credential.
+
+	// PurposeStatusList validates the signer of a status list token.
+	PurposeStatusList Purpose = "status_list"
+
+	// PurposeKeyAttestation validates the signer of a key attestation.
+	PurposeKeyAttestation Purpose = "key_attestation"
+
+	// PurposeWalletAttestation validates the signer of a wallet attestation.
+	PurposeWalletAttestation Purpose = "wallet_attestation"
+
+	// PurposeVerifierClientID validates the certificate of a verifier client identifier.
+	PurposeVerifierClientID Purpose = "verifier_client_id"
+)
+
 // AnchorRequest describes the chain the trust anchors are requested for.
 type AnchorRequest struct {
 	// Purpose is the use of the chain.

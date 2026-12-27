@@ -861,7 +861,7 @@ func TestSSFStreamHandlerUnauthorized(t *testing.T) {
 func TestWriteSSFErrorDPoP(t *testing.T) {
 	provider := &Fosite{Config: &Config{DPoPEnabled: true, DPoPStrategy: ssfNonceStrategy{}, DPoPAllowedJWSAlgorithms: []string{"ES256"}}}
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name  string
 		err   *RFC6749Error
 		code  string
@@ -869,7 +869,9 @@ func TestWriteSSFErrorDPoP(t *testing.T) {
 	}{
 		{name: "ShouldChallengeInvalidProof", err: ErrInvalidDPoPProof, code: "invalid_dpop_proof"},
 		{name: "ShouldChallengeNonce", err: ErrUseDPoPNonce, code: "use_dpop_nonce", nonce: "n-1"},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, ssfHandlerURL, nil)
 			r.Header.Set(consts.HeaderAuthorization, "DPoP abc")

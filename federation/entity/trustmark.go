@@ -25,20 +25,6 @@ import (
 	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
-const (
-	parameterTrustMark = "trust_mark"
-
-	maxStatusBytes = 64
-
-	nameTrustMarkEndpoint       = "Trust Mark"
-	nameTrustMarkStatusEndpoint = "Trust Mark status"
-	nameTrustMarkListEndpoint   = "Trust Marked Entities listing"
-)
-
-var trustMarkEndpoints = []string{
-	federation.MetadataTrustMarkEndpoint, federation.MetadataTrustMarkStatusEndpoint, federation.MetadataTrustMarkListEndpoint,
-}
-
 // TrustMarkIssuerConfig is the configuration of a Trust Mark Issuer: the types of Trust Mark which the Entity issues
 // and the storage of the Entities which have them. New refuses one without a Storage, without a type, with a type
 // which is not valid, and without Endpoints.TrustMarkStatus, which a Trust Mark Issuer SHOULD publish.
@@ -755,8 +741,6 @@ func (e *Entity) repaired(cause error) {
 	}
 }
 
-const reportedLimit = 1024
-
 type delegationError struct {
 	cause error
 }
@@ -768,8 +752,6 @@ func (e *delegationError) Error() (message string) {
 func (e *delegationError) Unwrap() (cause error) {
 	return e.cause
 }
-
-var markClaims = []string{"iss", "sub", "trust_mark_type", "iat", "exp", "logo_uri", "ref", "delegation"}
 
 func (e *Entity) marked(ctx context.Context, markType, subject string) (ids []string, err error) {
 	if !e.issued(ctx, markType) {

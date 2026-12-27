@@ -414,5 +414,3 @@ func (t *tokenClaims) resolvedAudience(response *ResolveResponse, self *string) 
 
 	return nil
 }
-
-var kindResolveResponse = tokenKind{nameResolveResponse, TypeResolveResponse, maxResolveResponseLength, ErrInvalidTrustChain}

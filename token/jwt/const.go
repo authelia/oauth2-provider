@@ -5,24 +5,12 @@
 package jwt
 
 import (
-	"errors"
 	"regexp"
 	"time"
 
 	"authelia.com/provider/jose"
 
 	"authelia.com/provider/oauth2/internal/consts"
-)
-
-const (
-	// JWTScopeFieldUnset indicates the scope encoding is not set.
-	JWTScopeFieldUnset JWTScopeFieldEnum = iota
-	// JWTScopeFieldList encodes the scope as a list of strings.
-	JWTScopeFieldList
-	// JWTScopeFieldString encodes the scope as a single space delimited string.
-	JWTScopeFieldString
-	// JWTScopeFieldBoth encodes the scope as both a list and a string.
-	JWTScopeFieldBoth
 )
 
 // securityEventMaxExponent bounds the exponent of a JSON number which is converted exactly, as the size of the result
@@ -494,20 +482,7 @@ var (
 	ContentEncryptionAlgorithms = []jose.ContentEncryption{jose.A128CBC_HS256, jose.A192CBC_HS384, jose.A256CBC_HS512, jose.A128GCM, jose.A192GCM, jose.A256GCM}
 )
 
-var (
-	// ErrInvalidType is returned when a claim has an invalid type.
-	ErrInvalidType = errors.New("invalid type for claim")
-)
-
-var errNoIssuer = errors.New("no issuer is configured")
-
-// ErrInvalidSecurityEvent is returned for an event payload that is missing a required claim or has an invalid value.
-var ErrInvalidSecurityEvent = errors.New("invalid security event")
-
 var securityEventTypes = map[string]func() SecurityEvent{}
-
-// ErrInvalidSubjectIdentifier is returned for a subject identifier that is missing a required member.
-var ErrInvalidSubjectIdentifier = errors.New("invalid subject identifier")
 
 var (
 	regexpSubjectPhoneNumber = regexp.MustCompile(`^\+[1-9][0-9]{1,14}$`)
@@ -529,12 +504,4 @@ var (
 	TimePrecision = time.Second
 	// TimeFunc returns the current time when validating claims.
 	TimeFunc = time.Now
-)
-
-var (
-	errJWERecipientNil       = errors.New("the JWE recipient key is nil")
-	errJWERecipientAlgorithm = errors.New("the JWE recipient key has no 'alg'")
-	errJWECompression        = errors.New("the JWE uses compression which is not supported")
-	errJWEKeyIDMissing       = errors.New("the JWE has no 'kid'")
-	errJWEPlaintextNotObject = errors.New("the JWE plaintext is not a JSON object")
 )

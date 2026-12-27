@@ -67,13 +67,15 @@ func TestFederationExplicitRegistrationCodeFlow(t *testing.T) {
 
 func TestFederationExplicitRegistrationTrustChainBody(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name   string
 			header bool
 		}{
 			{"ShouldRegisterWithATrustChainAsTheBody", false},
 			{"ShouldRegisterWithATrustChainInTheHeader", true},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				env := newFederationEnv(t, store(), withFederationTypes("explicit"))
 
@@ -223,7 +225,7 @@ func TestFederationExplicitRegistrationExpiryAtOtherEndpoints(t *testing.T) {
 
 func TestFederationExplicitRegistrationClientSecret(t *testing.T) {
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name, method string
 			status       int
 			send         func(env *federationEnv, form url.Values, secret string) (response *federationResponse)
@@ -237,7 +239,9 @@ func TestFederationExplicitRegistrationClientSecret(t *testing.T) {
 
 				return env.post(tokenRelativePath, form)
 			}},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				env := newFederationEnv(t, store(), withFederationTypes("explicit"), withFederationClientSecret)
 
@@ -347,12 +351,14 @@ func TestFederationExplicitRegistrationKeys(t *testing.T) {
 	)
 
 	forEachFederationStore(t, func(t *testing.T, store func() federationStore) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name, parameter, path, fetched string
 		}{
 			{"ShouldFetchTheJWKSWithItsFetcher", "jwks_uri", "/jwks", federationFetcherJWKS},
 			{"ShouldFetchTheSignedJWKSWithTheClientOfTheResolver", "signed_jwks_uri", "/signed", federationFetcherRegistration},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				env := newFederationEnv(t, store(), withFederationTypes("explicit"))
 

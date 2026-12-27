@@ -17,11 +17,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 )
 
-const (
-	buildTimeout    = 10 * time.Second
-	buildRetryDelay = 5 * time.Second
-)
-
 type cache struct {
 	mu      sync.Mutex
 	current *configuration

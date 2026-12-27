@@ -31,65 +31,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	// DefaultMaxLifespan is the default upper bound on the lifetime of a registration.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.3
-	DefaultMaxLifespan = 24 * time.Hour
-
-	// DefaultResolutionTimeout is the default time one resolution may take.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultResolutionTimeout = 15 * time.Second
-
-	// DefaultMaxConcurrentResolutions is the default number of resolutions in progress at once.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxConcurrentResolutions = 16
-
-	// DefaultMaxConcurrentResolutionsPerDomain is the default number of resolutions in progress at once for one
-	// registrable domain.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxConcurrentResolutionsPerDomain = 4
-
-	// DefaultResolutionRatePerDomain is the default number of resolutions started per second for one registrable
-	// domain.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultResolutionRatePerDomain = 10
-
-	// DefaultResolutionBurstPerDomain is the default number of resolutions which may be started at once for one
-	// registrable domain before DefaultResolutionRatePerDomain applies.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultResolutionBurstPerDomain = 20
-
-	// DefaultMaxRegistrationsPerDomain is the default number of registrations stored for one registrable domain.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxRegistrationsPerDomain = 100
-
-	// DefaultMaxTrustMarks is the default number of Trust Marks of one entity which are validated.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxTrustMarks = 10
-
-	pruneInterval = 5 * time.Minute
-	waitGrace     = time.Second
-
-	hintEntity   = "The client identifier is the Entity Identifier of an entity which could not be registered as a client."
-	hintRegister = "The client has no registration which is valid. It has to register again through OpenID Federation Explicit Registration."
-)
-
-// DefaultTokenEndpointAuthMethods is the default value of Config.TokenEndpointAuthMethods.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
-var DefaultTokenEndpointAuthMethods = []string{
-	consts.ClientAuthMethodPrivateKeyJWT,
-	consts.ClientAuthMethodSelfSignedTLSClientAuth,
-}
-
 // RegistrationTypesProvider provides the client registration types of the authorization server, as
 // oauth2.OpenIDFederationConfigProvider does.
 //
@@ -1369,17 +1310,6 @@ func answerLifespan(final bool) (lifespan time.Duration) {
 
 	return unavailableLifespan
 }
-
-const (
-	reasonRemembered = "this was determined by an earlier request"
-	reasonRequired   = "the request has no valid Trust Chain"
-)
-
-var (
-	errDomainLimit      = errors.New("oidfed: the limit of registrations of the domain is reached")
-	errChanged          = errors.New("oidfed: the registration was made by another request")
-	errRegistrationType = errors.New("oidfed: the entity does not support the registration type")
-)
 
 type unansweredError struct {
 	final  bool

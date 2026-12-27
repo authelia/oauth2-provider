@@ -12,6 +12,11 @@ import (
 
 type tokenRole int
 
+const (
+	tokenRoleSubject tokenRole = iota
+	tokenRoleActor
+)
+
 func (r tokenRole) hint() string {
 	switch r {
 	case tokenRoleActor:

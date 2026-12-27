@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,8 +16,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/internal/consts"
 )
-
-const maxEntityIDBytes = 2048
 
 // Provider is an OpenID Provider which a Client resolved through its Trust Chain. The caller owns it: a change of it
 // changes nothing which the Client keeps.
@@ -338,8 +335,6 @@ func (c *Client) expired(ctx context.Context, at time.Time) (expired bool) {
 func intersection(ids, with []string) (common []string) {
 	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(with, id) })
 }
-
-var errChainExpired = errors.New("federationclient: the Trust Chain is expired")
 
 func errExpired() (err error) {
 	return federation.ErrInvalidTrustChain.WithDescription("The Trust Chain of the provider is expired.").WithCause(errChainExpired)

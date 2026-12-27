@@ -364,7 +364,7 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 	for store, newStore := range stores {
 		for _, location := range locations {
 			for form, build := range forms {
-				for _, tc := range []struct {
+				testCases := []struct {
 					name   string
 					stored string
 					age    time.Duration
@@ -374,7 +374,9 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 					{"ExplicitRegistration", "explicit", 0},
 					{"ExpiredAutomaticRegistration", "automatic", 2 * time.Hour},
 					{"ExpiredExplicitRegistration", "explicit", 2 * time.Hour},
-				} {
+				}
+
+				for _, tc := range testCases {
 					t.Run(strings.Join([]string{store, location.name, form, tc.name}, "/"), func(t *testing.T) {
 						e := newExplicitEnv(t, func(e *testEnv) {
 							e.store, e.types, e.config.MaxLifespan = newStore(), []string{"automatic", "explicit"}, time.Hour
@@ -585,14 +587,16 @@ func TestExplicitRegistrationOfAnEntity(t *testing.T) {
 		requireFederationError(t, err, "invalid_trust_chain")
 	})
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		location http.HandlerFunc
 		want     string
 	}{
 		{"ShouldNotTakeADocumentClientWhichPublishesNothing", http.NotFound, "invalid_trust_chain"},
 		{"ShouldNotTakeADocumentClientWhichDoesNotAnswer", testAbort, "temporarily_unavailable"},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newExplicitEnv(t)
 			e.documents(t, tc.location)
@@ -934,7 +938,7 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 	})
 
 	t.Run("ShouldReplaceARegistrationWithOtherKeysBelowTrustedSuperiors", func(t *testing.T) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name    string
 			trusted []string
 			entity  func(t *testing.T, e *explicitEnv) *federationtest.Entity
@@ -947,7 +951,9 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 				return e.rp
 			}, testCallback},
 			{"TrustedIntermediate", []string{testLeaf}, func(t *testing.T, e *explicitEnv) *federationtest.Entity { return e.rogue(t, testRP) }, testAttacker},
-		} {
+		}
+
+		for _, tc := range testCases {
 			for _, location := range locations {
 				t.Run(tc.name+"/"+location.name, func(t *testing.T) {
 					e := newExplicitEnv(t, func(e *testEnv) { e.config.TrustedIntermediates = tc.trusted })
@@ -977,11 +983,13 @@ func TestExplicitRegistrationTrustedSuperiors(t *testing.T) {
 	})
 
 	t.Run("ShouldAskNoSuperiorOfATrustChainWhichIsNotTrusted", func(t *testing.T) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name    string
 			trusted []string
 			asked   int
-		}{{"NotTrusted", nil, 0}, {"Trusted", []string{testLeaf}, 1}} {
+		}{{"NotTrusted", nil, 0}, {"Trusted", []string{testLeaf}, 1}}
+
+		for _, tc := range testCases {
 			for _, location := range locations {
 				t.Run(tc.name+"/"+location.name, func(t *testing.T) {
 					e := newExplicitEnv(t, func(e *testEnv) { e.config.TrustedIntermediates = tc.trusted })
@@ -1190,7 +1198,7 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 		requireFederationError(t, err, "invalid_request", "24 hours")
 	})
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name          string
 		first, second time.Duration
 		refused       bool
@@ -1199,7 +1207,9 @@ func TestExplicitRegistrationReplay(t *testing.T) {
 		{"ShouldNotPutAnOlderRequestOverALaterOne", 0, time.Second, true, "https://rp.example/second"},
 		{"ShouldRefuseTheSecondOfTwoAtTheSameTime", 0, 0, true, "https://rp.example/second"},
 		{"ShouldPutALaterRequestOverAnOlderOne", time.Second, 0, false, "https://rp.example/first"},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newExplicitEnv(t)
 
@@ -1683,7 +1693,7 @@ func TestExplicitRegistrationCeiling(t *testing.T) {
 	})
 
 	t.Run("ShouldUseTheSecretStrategy", func(t *testing.T) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name          string
 			digest, plain string
 			err           error
@@ -1700,7 +1710,9 @@ func TestExplicitRegistrationCeiling(t *testing.T) {
 			{"RefuseDelete", "digest", "\x7fplain", nil, "server_error"},
 			{"RefuseAnotherScript", "digest", "pl\u00e4in", nil, "server_error"},
 			{"RefuseBytes", "digest", "plain\xff", nil, "server_error"},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				e := newExplicitEnv(t)
 				e.handler.config.AllowClientSecret = true
@@ -2005,7 +2017,7 @@ func TestExplicitRegistrationEndpoint(t *testing.T) {
 func TestNewRegistrationHandler(t *testing.T) {
 	e := newExplicitEnv(t)
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name   string
 		mutate func(config *RegistrationConfig)
 		err    string
@@ -2017,7 +2029,9 @@ func TestNewRegistrationHandler(t *testing.T) {
 		{"ShouldRequireSignerWhichIsNotNil", func(c *RegistrationConfig) { c.Signer = (*federation.StaticSigner)(nil) }, "signer"},
 		{"ShouldRequireClients", func(c *RegistrationConfig) { c.Clients = nil }, "clients"},
 		{"ShouldRefuseNegativeCap", func(c *RegistrationConfig) { c.MaxBodyBytes = -1 }, "MaxBodyBytes"},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			config := RegistrationConfig{Resolver: e.resolver, Signer: e.op.Signer(), Clients: e.store}
 

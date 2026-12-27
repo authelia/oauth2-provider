@@ -161,12 +161,6 @@ func ParseTrustMark(compact string, opts *Options) (mark *TrustMark, err error) 
 	return parsed.mark, nil
 }
 
-// ErrTrustMarkExpired is the cause of the error of VerifyTrustMark for a Trust Mark whose signature and Claims are
-// valid and whose 'exp' Claim is in the past, for which a Trust Mark status endpoint answers 'expired'.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-8.4.2
-var ErrTrustMarkExpired = errors.New("federation: the Trust Mark is expired")
-
 // VerifyTrustMark returns the Trust Mark of the JWS Compact Serialization when ParseTrustMark accepts it, its
 // signature validates with the one key of the keys which has its 'kid', and its times are current within
 // Options.ClockSkew of the current time, which is taken once. The keys are the Federation Entity Keys of the Entity
@@ -528,8 +522,6 @@ func UnverifiedTrustMarkIssuer(compact string) (issuer string, err error) {
 
 	return issuer, nil
 }
-
-const maxTrustMarkLength = int(DefaultMaxBodyBytes)
 
 type parsedTrustMark struct {
 	mark    *TrustMark
@@ -1171,103 +1163,3 @@ func (c *trustMarkCheck) result() (mark *TrustMark) {
 
 	return mark
 }
-
-var (
-	trustMarkClaims = []struct {
-		name     string
-		required bool
-		decode   func(p *parsedTrustMark, raw json.RawMessage) (err error)
-	}{
-		{claimIssuer, true, func(p *parsedTrustMark, raw json.RawMessage) (err error) {
-			p.mark.Issuer, err = decodeIdentifier(raw)
-
-			return err
-		}},
-		{claimSubject, true, func(p *parsedTrustMark, raw json.RawMessage) (err error) {
-			p.mark.Subject, err = decodeIdentifier(raw)
-
-			return err
-		}},
-		{claimTrustMarkType, true, func(p *parsedTrustMark, raw json.RawMessage) (err error) {
-			p.mark.Type, err = decodeValue(raw)
-
-			return err
-		}},
-		{claimIssuedAt, true, func(p *parsedTrustMark, raw json.RawMessage) (err error) {
-			if p.issued, err = decodeIssuedAt(raw); err == nil {
-				p.mark.IssuedAt = p.issued.ceil()
-			}
-
-			return err
-		}},
-		{claimExpiresAt, false, func(p *parsedTrustMark, raw json.RawMessage) (err error) {
-			if p.expires, err = decodeExpiration(raw); err == nil {
-				p.mark.ExpiresAt = p.expires.floor()
-			}
-
-			return err
-		}},
-		{claimLogoURI, false, func(p *parsedTrustMark, raw json.RawMessage) (err error) {
-			p.mark.LogoURI, err = decodeWebURL(raw)
-
-			return err
-		}},
-		{claimReference, false, func(p *parsedTrustMark, raw json.RawMessage) (err error) {
-			p.mark.Ref, err = decodeWebURL(raw)
-
-			return err
-		}},
-		{claimDelegation, false, func(p *parsedTrustMark, raw json.RawMessage) (err error) {
-			p.mark.Delegation, err = decodeValue(raw)
-
-			return err
-		}},
-	}
-
-	trustMarkDelegationClaims = []struct {
-		name     string
-		required bool
-		decode   func(d *trustMarkDelegation, raw json.RawMessage) (err error)
-	}{
-		{claimIssuer, true, func(d *trustMarkDelegation, raw json.RawMessage) (err error) {
-			d.issuer, err = decodeIdentifier(raw)
-
-			return err
-		}},
-		{claimSubject, true, func(d *trustMarkDelegation, raw json.RawMessage) (err error) {
-			d.subject, err = decodeIdentifier(raw)
-
-			return err
-		}},
-		{claimTrustMarkType, true, func(d *trustMarkDelegation, raw json.RawMessage) (err error) {
-			d.markType, err = decodeValue(raw)
-
-			return err
-		}},
-		{claimIssuedAt, true, func(d *trustMarkDelegation, raw json.RawMessage) (err error) {
-			d.issued, err = decodeIssuedAt(raw)
-
-			return err
-		}},
-		{claimExpiresAt, false, func(d *trustMarkDelegation, raw json.RawMessage) (err error) {
-			d.expires, err = decodeExpiration(raw)
-
-			return err
-		}},
-	}
-
-	trustMarkClaimNames = []string{
-		claimIssuer, claimSubject, claimTrustMarkType, claimIssuedAt, claimExpiresAt, claimLogoURI, claimReference, claimDelegation,
-	}
-
-	otherTypes = []string{
-		TypeEntityStatement, TypeTrustMarkDelegation, TypeResolveResponse, TypeJWKSet, TypeTrustMarkStatusResponse, TypeExplicitRegistrationResponse,
-		typeClientAssertion,
-	}
-
-	moduleTypes = []string{
-		"at+jwt", "software-statement+jwt", "logout+jwt", "oauth-authz-req+jwt", "client-authentication+jwt", "token-introspection+jwt", "dpop+jwt",
-		"oauth-id-jag+jwt", "txntoken+jwt", "secevent+jwt", "openid4vci-proof+jwt", "key-attestation+jwt", "oauth-client-attestation+jwt",
-		"oauth-client-attestation-pop+jwt", "openidvci-issuer-metadata+jwt", "statuslist+jwt", "kb+jwt",
-	}
-)

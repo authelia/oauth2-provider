@@ -24,36 +24,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const (
-	openIDFederationRequestObjectJTIPrefix = "federation-request:"
-
-	openIDFederationMaximumLifetime = 24 * time.Hour
-
-	openIDFederationRequestObjectParameter = "openid_federation_request_object"
-	openIDFederationRequestObjectProved    = "proved"
-	openIDFederationRequestObjectPushed    = "pushed"
-
-	// The largest Trust Chain package federation accepts: 10 Intermediate Entities, the Entity Configurations at both
-	// ends, and the Subordinate Statement about the subject.
-	openIDFederationHintMaximumStatements = 13
-
-	openIDFederationHintTrustChain     = "trust_chain"
-	openIDFederationHintPeerTrustChain = "peer_trust_chain"
-
-	// The largest statement package federation accepts by default.
-	openIDFederationHintMaximumStatementBytes = 64 << 10
-
-	// Each of the two Trust Chains at its largest, and as much as one statement for every other member.
-	openIDFederationHintMaximumPartBytes = (2*openIDFederationHintMaximumStatements + 1) * openIDFederationHintMaximumStatementBytes
-
-	// The header and the payload at their largest in base64url, and a signature.
-	openIDFederationHintMaximumObjectBytes = 2*((openIDFederationHintMaximumPartBytes+2)/3*4) + openIDFederationHintMaximumStatementBytes
-
-	hintOpenIDFederationClientAuthMethod = "A client of OpenID Federation automatic registration must authenticate with one of its keys."
-
-	hintOpenIDFederationRequestObject = "The request object does not meet the requirements of OpenID Federation automatic registration."
-)
-
 func openIDFederationTrustChainHint(ctx context.Context, config any, form url.Values) context.Context {
 	if !isOpenIDFederationAutomaticRegistrationEnabled(ctx, config) {
 		return ctx

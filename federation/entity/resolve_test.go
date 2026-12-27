@@ -2012,7 +2012,7 @@ func TestServeResolveDiscoveryLimits(t *testing.T) {
 
 				recorder := httptest.NewRecorder()
 
-				r.e.ServeResolve(recorder, httptest.NewRequestWithContext(context.Background(), http.MethodGet, testResolveTarget(subject, testSecondAnchorID, testAnchorID), nil))
+				r.e.ServeResolve(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, testResolveTarget(subject, testSecondAnchorID, testAnchorID), nil))
 
 				switch recorder.Code {
 				case http.StatusOK, http.StatusBadRequest, http.StatusNotFound, http.StatusServiceUnavailable:
@@ -2334,9 +2334,9 @@ func TestMemoryResolveCache(t *testing.T) {
 				for j := range 200 {
 					subject := fmt.Sprintf("https://rp%d.example", (i+j)%8)
 
-					cache.Set(context.Background(), subject, testAnchorID, response(subject, now.Add(time.Hour)))
+					cache.Set(t.Context(), subject, testAnchorID, response(subject, now.Add(time.Hour)))
 
-					if got, ok := cache.Get(context.Background(), subject, testAnchorID); ok {
+					if got, ok := cache.Get(t.Context(), subject, testAnchorID); ok {
 						got.Response.Metadata[federation.EntityTypeOpenIDRelyingParty]["contacts"] = j
 					}
 				}

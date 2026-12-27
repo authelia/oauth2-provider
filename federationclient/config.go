@@ -6,7 +6,6 @@ package federationclient
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -19,34 +18,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/internal/httpguard"
 	"authelia.com/provider/oauth2/internal/reflection"
-)
-
-const (
-	// DefaultMaxConcurrentResolutions is the default value of Config.MaxConcurrentResolutions.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxConcurrentResolutions = 16
-
-	// DefaultMaxConcurrentResolutionsPerDomain is the default value of Config.MaxConcurrentResolutionsPerDomain.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxConcurrentResolutionsPerDomain = 4
-
-	// DefaultRequestObjectLifespan is the default value of Config.RequestObjectLifespan.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1
-	DefaultRequestObjectLifespan = 5 * time.Minute
-
-	// MaxKeptProviders is the number of OpenID Providers which a Client keeps in memory at most. When one more is
-	// resolved, the one which was used least recently is removed, and is resolved again when it is used.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	MaxKeptProviders = 1024
-
-	// MaxRequestObjectLifespan is the largest value of Config.RequestObjectLifespan.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1
-	MaxRequestObjectLifespan = time.Hour
 )
 
 // Config is the configuration of a Client. Every field is required unless its comment has a default.
@@ -342,5 +313,3 @@ func errConfig(format string, args ...any) (err error) {
 func errServer(cause error) (err error) {
 	return federation.ErrServerError.WithCause(cause)
 }
-
-var errNotMade = errors.New("federationclient: the client was not made by New")

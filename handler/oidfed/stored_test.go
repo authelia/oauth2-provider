@@ -67,13 +67,15 @@ func TestResolveStoredRegistration(t *testing.T) {
 		assert.Nil(t, client)
 	})
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		metadata *oauth2.ClientRegistrationMetadata
 	}{
 		{"ShouldResolveAgainWithEmptyMetadata", &oauth2.ClientRegistrationMetadata{}},
 		{"ShouldResolveAgainWithoutMetadata", nil},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTestEnv(t)
 

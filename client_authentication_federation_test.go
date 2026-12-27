@@ -725,7 +725,7 @@ func TestOpenIDFederationLookupHintIsTranslated(t *testing.T) {
 		{ID: hint, FormattedMessage: "La entidad %s tiene que registrarse de nuevo."},
 	}}})
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name     string
 		returned error
 		expected string
@@ -733,7 +733,9 @@ func TestOpenIDFederationLookupHintIsTranslated(t *testing.T) {
 		{"ShouldTranslateTheHintOfTheLookupWithItsArguments", ErrInvalidClient.WithHintf(hint, "rp"), "La entidad rp tiene que registrarse de nuevo."},
 		{"ShouldKeepAHintWhichTheCatalogDoesNotHave", ErrInvalidClient.WithHint("Register again."), "Register again."},
 		{"ShouldKeepTheGenericHintWithoutAnother", ErrInvalidClient, generic},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for endpoint, request := range map[string]func(env *federationTestEnv) error{
 			"Authorize": func(env *federationTestEnv) error {
 				_, err := env.authorize(t, env.plain())
@@ -870,7 +872,7 @@ func TestPushedAuthorizeRequestWithAnErrorWhichWrapsItself(t *testing.T) {
 				done := make(chan error, 1)
 
 				go func() {
-					_, err := env.provider.NewPushedAuthorizeRequest(context.Background(), r)
+					_, err := env.provider.NewPushedAuthorizeRequest(t.Context(), r)
 
 					done <- err
 				}()
@@ -900,7 +902,7 @@ func TestPushedAuthorizeRequestWithAnErrorChainWhichReturnsToItself(t *testing.T
 			done := make(chan error, 1)
 
 			go func() {
-				_, err := env.provider.NewPushedAuthorizeRequest(context.Background(), r)
+				_, err := env.provider.NewPushedAuthorizeRequest(t.Context(), r)
 
 				done <- err
 			}()

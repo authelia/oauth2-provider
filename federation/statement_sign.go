@@ -236,5 +236,3 @@ func keyVerifies(members map[string]json.RawMessage) (verifies bool) {
 
 	return true
 }
-
-const algorithmPrefixSymmetric = "HS"

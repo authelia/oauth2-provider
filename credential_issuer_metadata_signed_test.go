@@ -284,13 +284,15 @@ func TestSignedMetadataFailures(t *testing.T) {
 		assert.Empty(t, rw.Body.Bytes())
 	})
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name string
 		now  time.Time
 	}{
 		{name: "ShouldWriteServerErrorBeforeNotBefore", now: pki.leaf.NotBefore.Add(-time.Second)},
 		{name: "ShouldWriteServerErrorAfterNotAfter", now: pki.leaf.NotAfter.Add(time.Second)},
-	} {
+	}
+
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			provider, metadata := testSignedMetadataProvider(t, pki, 0, true, tc.now)
 

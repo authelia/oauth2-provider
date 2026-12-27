@@ -17,8 +17,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const unknownKeyInterval = time.Minute
-
 type keyLookup struct {
 	done chan struct{}
 	err  error

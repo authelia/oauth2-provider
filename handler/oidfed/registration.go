@@ -29,24 +29,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-// DefaultMaxBodyBytes is the default largest body of an Explicit Registration request.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-const DefaultMaxBodyBytes = 262144
-
-const (
-	headerAllow         = "Allow"
-	headerCacheControl  = "Cache-Control"
-	headerContentLength = "Content-Length"
-
-	cacheControlNoStore = "no-store"
-
-	// The value has 256 bits, and bcrypt takes 72 bytes.
-	secretLength = 43
-
-	redactedClientSecret = "oidfed.GeneratedClientSecret{[redacted]}"
-)
-
 // RegistrationConfig configures a RegistrationHandler.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2
@@ -892,20 +874,6 @@ func versionOf(registration *oauth2.OpenIDFederationRegistration) (version uint6
 	return registration.Version
 }
 
-var (
-	errInvalidClientMetadata = &federation.Error{
-		Code:        "invalid_client_metadata",
-		Description: "The metadata of the client is not accepted by this authorization server.",
-		Status:      http.StatusBadRequest,
-	}
-
-	errInvalidRedirectURI = &federation.Error{
-		Code:        "invalid_redirect_uri",
-		Description: "A redirect URI of the client is not accepted by this authorization server.",
-		Status:      http.StatusBadRequest,
-	}
-)
-
 // errRegistration returns the error for metadata which is refused. It is one of the entity only when no superior
 // changed what is refused.
 //
@@ -1056,4 +1024,6 @@ func errUnconfirmed(cause error, id, reason string) error {
 	return errRefusedChain(errChain(id, "The key which signed the request is not confirmed, as %s: %s.", reason, quote(cause)), "The entity does not confirm the key which signed the request.")
 }
 
-var _ http.Handler = (*RegistrationHandler)(nil)
+var (
+	_ http.Handler = (*RegistrationHandler)(nil)
+)

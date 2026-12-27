@@ -267,8 +267,6 @@ func compactLength(key *jose.JSONWebKey, alg jose.SignatureAlgorithm, extra map[
 	return encoding.EncodedLen(len(data)) + encoding.EncodedLen(payload) + encoding.EncodedLen(signature) + 2
 }
 
-var reservedHeaderParameters = []string{headerType, headerAlgorithm, headerKeyID, headerJWK, headerCritical, headerBase64}
-
 func signingAlgorithm(key *jose.JSONWebKey) (alg jose.SignatureAlgorithm, err error) {
 	var permitted []jose.SignatureAlgorithm
 

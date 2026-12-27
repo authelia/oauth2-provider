@@ -16,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"authelia.com/provider/jose"
-
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/internal/clone"
 	"authelia.com/provider/oauth2/internal/consts"
@@ -583,51 +581,9 @@ func earliest(a, b time.Time) (first time.Time) {
 	return a
 }
 
-// assignedParameters are the parameters of a registration which only an OpenID Provider assigns.
-//
-// See: https://www.rfc-editor.org/rfc/rfc7591#section-3.2.1
-// See: https://www.rfc-editor.org/rfc/rfc7592#section-3
-var assignedParameters = []string{
-	consts.ClientRegistrationResponseClientID,
-	consts.ClientRegistrationResponseClientSecret,
-	consts.ClientRegistrationResponseClientIDIssuedAt,
-	consts.ClientRegistrationResponseClientSecretExpiresAt,
-	consts.ClientRegistrationResponseRegistrationAccessToken,
-	consts.ClientRegistrationResponseRegistrationClientURI,
-}
-
-// registrationDefaults are the values which a metadata parameter that is absent has by its specification.
-//
-// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
-var registrationDefaults = map[string]any{
-	consts.ClientMetadataGrantTypes:                        []any{consts.GrantTypeAuthorizationCode},
-	consts.ClientMetadataResponseTypes:                     []any{consts.ResponseTypeAuthorizationCodeFlow},
-	consts.ClientMetadataApplicationType:                   consts.ApplicationTypeWeb,
-	consts.ClientMetadataTokenEndpointAuthMethod:           consts.ClientAuthMethodClientSecretBasic,
-	consts.ClientMetadataIDTokenSignedResponseAlg:          string(jose.RS256),
-	consts.ClientMetadataAuthorizationSignedResponseAlg:    string(jose.RS256),
-	consts.ClientMetadataIntrospectionSignedResponseAlg:    string(jose.RS256),
-	consts.ClientMetadataIDTokenEncryptedResponseEnc:       string(jose.A128CBC_HS256),
-	consts.ClientMetadataUserinfoEncryptedResponseEnc:      string(jose.A128CBC_HS256),
-	consts.ClientMetadataRequestObjectEncryptionEnc:        string(jose.A128CBC_HS256),
-	consts.ClientMetadataAuthorizationEncryptedResponseEnc: string(jose.A128CBC_HS256),
-	consts.ClientMetadataIntrospectionEncryptedResponseEnc: string(jose.A128CBC_HS256),
-	consts.ClientMetadataAccessTokenEncryptedResponseEnc:   string(jose.A128CBC_HS256),
-	"require_auth_time":                                    false,
-	"require_signed_request_object":                        false,
-	"require_pushed_authorization_requests":                false,
-	"tls_client_certificate_bound_access_tokens":           false,
-	"dpop_bound_access_tokens":                             false,
-	"backchannel_logout_session_required":                  false,
-	"frontchannel_logout_session_required":                 false,
-	consts.ClientMetadataBackChannelUserCodeParameter:      false,
-}
-
 func errResponse(description string) (err *federation.Error) {
 	return federation.ErrInvalidTrustChain.WithDescription("%s", description)
 }
-
-var errExpiredRegistration = errors.New("federationclient: the registration is expired")
 
 func errRegistrationExpired() (err error) {
 	return federation.ErrInvalidTrustChain.WithDescription("The registration of the Relying Party is expired.").WithCause(errExpiredRegistration)

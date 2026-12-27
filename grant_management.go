@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -24,6 +25,33 @@ import (
 //
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
 type GrantManagementAction string
+
+const (
+	// GrantManagementActionCreate requests a new grant.
+	//
+	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
+	GrantManagementActionCreate GrantManagementAction = consts.GrantManagementActionCreate
+
+	// GrantManagementActionMerge requests the consented permissions be added to an existing grant.
+	//
+	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
+	GrantManagementActionMerge GrantManagementAction = consts.GrantManagementActionMerge
+
+	// GrantManagementActionReplace requests the consented permissions replace those of an existing grant.
+	//
+	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
+	GrantManagementActionReplace GrantManagementAction = consts.GrantManagementActionReplace
+
+	// GrantManagementActionQuery is the Grant Management API action which queries the status of a grant.
+	//
+	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-6.4
+	GrantManagementActionQuery GrantManagementAction = consts.GrantManagementActionQuery
+
+	// GrantManagementActionRevoke is the Grant Management API action which revokes a grant.
+	//
+	// See: https://openid.net/specs/oauth-v2-grant-management.html#section-6.5
+	GrantManagementActionRevoke GrantManagementAction = consts.GrantManagementActionRevoke
+)
 
 // GrantManagementConfig is the grant management configuration of the authorization server.
 //

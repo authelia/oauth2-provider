@@ -28,31 +28,6 @@ import (
 	"authelia.com/provider/oauth2/internal/slicesx"
 )
 
-const (
-	memberRegistrationTypes = "client_registration_types"
-	memberSuffixAlgorithm   = "_alg"
-
-	maxSignedJWKSBytes = 262144
-)
-
-var (
-	responseMembers = []string{
-		consts.ClientRegistrationResponseClientID,
-		consts.ClientRegistrationResponseClientSecret,
-		consts.ClientRegistrationResponseClientIDIssuedAt,
-		consts.ClientRegistrationResponseClientSecretExpiresAt,
-		consts.ClientRegistrationResponseRegistrationAccessToken,
-		consts.ClientRegistrationResponseRegistrationClientURI,
-	}
-
-	knownMembers = buildKnownMembers()
-
-	secretKeyWrapAlgorithms = []string{"dir", "A128KW", "A192KW", "A256KW", "A128GCMKW", "A192GCMKW", "A256GCMKW"}
-)
-
-// errSignedJWKS keeps what a server answered from the party which chose the URL.
-var errSignedJWKS = errors.New("the signed JWK Set was not served")
-
 type entityMetadata struct {
 	client  *oauth2.ClientRegistrationMetadata
 	jwks    json.RawMessage

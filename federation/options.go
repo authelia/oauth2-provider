@@ -14,11 +14,6 @@ import (
 	"authelia.com/provider/oauth2/clock"
 )
 
-// DefaultClockSkew is the default leeway for a time of a JWT which is in the future, such as its 'iat' Claim.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-3.2
-const DefaultClockSkew = 10 * time.Second
-
 // Options are the choices of a deployment for the validation of the JWTs of a federation. A nil Options is valid and
 // has the default of every field.
 //
@@ -139,17 +134,6 @@ func (o *Options) algorithms() (algorithms []jose.SignatureAlgorithm) {
 
 	return algorithms
 }
-
-var (
-	defaultAlgorithms = []jose.SignatureAlgorithm{jose.RS256, jose.PS256, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA}
-
-	signatureAlgorithms = []jose.SignatureAlgorithm{
-		jose.RS256, jose.RS384, jose.RS512,
-		jose.PS256, jose.PS384, jose.PS512,
-		jose.ES256, jose.ES384, jose.ES512,
-		jose.EdDSA,
-	}
-)
 
 func (o *Options) now() (now time.Time) {
 	if o == nil || o.Clock == nil {

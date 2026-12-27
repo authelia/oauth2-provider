@@ -608,11 +608,6 @@ func (c *RefreshTokenGrantHandler) RFC8693TokenTypesSupported(ctx context.Contex
 	return nil
 }
 
-var (
-	_ oauth2.TokenEndpointHandler                     = (*RefreshTokenGrantHandler)(nil)
-	_ oauth2.AuthorizationDetailsTokenEndpointHandler = (*RefreshTokenGrantHandler)(nil)
-)
-
 // withoutCredentialIssuerAudience removes the issuer identifier from the audience when the Credential Issuer is
 // configured and the original grant carries it, as the issuer audience is granted by the library rather than the
 // client. OpenID4VCI 1.0 Section 6.
@@ -633,3 +628,8 @@ func withoutCredentialIssuerAudience(ctx context.Context, config any, original o
 
 	return slices.DeleteFunc(slices.Clone(audience), func(value string) bool { return value == issuer })
 }
+
+var (
+	_ oauth2.TokenEndpointHandler                     = (*RefreshTokenGrantHandler)(nil)
+	_ oauth2.AuthorizationDetailsTokenEndpointHandler = (*RefreshTokenGrantHandler)(nil)
+)

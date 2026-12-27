@@ -5,7 +5,6 @@
 package compose
 
 import (
-	"errors"
 	"time"
 
 	"authelia.com/provider/oauth2"
@@ -34,28 +33,6 @@ const (
 	fapi2MinimumClockSkew             = oauth2.FAPI2SecurityProfileMinimumClockSkew
 	fapi2MaximumClockSkew             = oauth2.FAPI2SecurityProfileMaximumClockSkew
 	fapi2MaximumNonceLength           = 64
-)
-
-const (
-	// FAPI2MessageSigningRequests is signed authorization requests.
-	//
-	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.3
-	FAPI2MessageSigningRequests FAPI2MessageSigningParts = 1 << iota
-
-	// FAPI2MessageSigningResponses is signed authorization responses.
-	//
-	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.4
-	FAPI2MessageSigningResponses
-
-	// FAPI2MessageSigningIntrospection is signed introspection responses, and the restriction of the introspection
-	// endpoint to resource servers which comes with them.
-	//
-	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.5
-	// See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-6.2
-	FAPI2MessageSigningIntrospection
-
-	// FAPI2MessageSigningAll is every part of FAPI 2.0 Message Signing.
-	FAPI2MessageSigningAll = FAPI2MessageSigningRequests | FAPI2MessageSigningResponses | FAPI2MessageSigningIntrospection
 )
 
 const fapi2MaximumRequestObjectLifetime = 60 * time.Minute
@@ -88,13 +65,6 @@ const (
 	oauth21DefaultRefreshTokenMaxLifespan = 30 * 24 * time.Hour
 	oauth21MinimumTokenEntropy            = 22
 )
-
-// ErrJWTSecuredAuthorizeResponseModeIssuer is returned by ValidateJWTSecuredAuthorizeResponseMode when the JWT Secured
-// Authorization Response Mode is enabled without an issuer.
-var ErrJWTSecuredAuthorizeResponseModeIssuer = errors.New("oauth2: the JWT Secured Authorization Response Mode requires an issuer: set Issuer")
-
-// ErrHandlerOrder is wrapped by every error ValidateHandlerOrder returns.
-var ErrHandlerOrder = errors.New("oauth2: handlers are registered in an order which does not work")
 
 var fapiCIBAResponseEncryptionTargets = []oauth2.ResponseEncryptionTarget{
 	oauth2.ResponseEncryptionTargetIDToken,

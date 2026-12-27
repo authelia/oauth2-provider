@@ -430,15 +430,3 @@ func decodePublicJWK(members map[string]json.RawMessage, kid string) (key *jose.
 
 	return key, nil
 }
-
-var errNoUsableKey = errors.New("federation: the JWK Set has no key which is usable")
-
-var (
-	kindSignedJWKS = tokenKind{nameSignedJWKS, TypeJWKSet, maxKeysJWTLength, ErrInvalidMetadata}
-
-	asymmetricKeyTypes = []string{keyTypeRSA, keyTypeEC, keyTypeOKP, keyTypeAKP}
-
-	jwkPublicMembers = []string{jwkKeyType, jwkKeyID, jwkUse, jwkKeyOperations, jwkAlgorithm, "crv", "x", "y", "n", "e", "pub", "x5c", "x5u", "x5t", "x5t#S256"}
-
-	jwkPrivateMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
-)

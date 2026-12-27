@@ -467,5 +467,3 @@ func isHexadecimal(value string) (ok bool) {
 
 	return true
 }
-
-var errConstraintName = errors.New("federation: a name is not a host name or a host name with one leading period")

@@ -256,7 +256,7 @@ func TestResolver_SingleFlight(t *testing.T) {
 		wg.Go(func() {
 			started.Done()
 
-			statuses[i], errs[i] = resolver.CheckStatus(context.Background(), &Reference{URI: testURI, Index: 1})
+			statuses[i], errs[i] = resolver.CheckStatus(t.Context(), &Reference{URI: testURI, Index: 1})
 		})
 	}
 
@@ -284,13 +284,13 @@ func TestResolver_SingleFlightWaiterContext(t *testing.T) {
 	leader := make(chan error, 1)
 
 	go func() {
-		_, err := resolver.CheckStatus(context.Background(), &Reference{URI: testURI})
+		_, err := resolver.CheckStatus(t.Context(), &Reference{URI: testURI})
 		leader <- err
 	}()
 
 	require.Eventually(t, func() bool { return fetcher.calls.Load() == 1 }, time.Second, time.Millisecond)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	_, err := resolver.CheckStatus(ctx, &Reference{URI: testURI})
@@ -310,7 +310,7 @@ func TestResolver_SingleFlightLeaderCancelled(t *testing.T) {
 
 	resolver := &Resolver{Verifier: pki.verifier(newTestClock()), Fetcher: fetcher}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	leader := make(chan error, 1)
 
 	go func() {
@@ -328,7 +328,7 @@ func TestResolver_SingleFlightLeaderCancelled(t *testing.T) {
 	waiter := make(chan result, 1)
 
 	go func() {
-		status, err := resolver.CheckStatus(context.Background(), &Reference{URI: testURI, Index: 1})
+		status, err := resolver.CheckStatus(t.Context(), &Reference{URI: testURI, Index: 1})
 		waiter <- result{status, err}
 	}()
 
@@ -358,7 +358,7 @@ func TestResolver_SingleFlightFetchDeadline(t *testing.T) {
 
 	for i := range 8 {
 		wg.Go(func() {
-			_, errs[i] = resolver.CheckStatus(context.Background(), &Reference{URI: testURI, Index: 1})
+			_, errs[i] = resolver.CheckStatus(t.Context(), &Reference{URI: testURI, Index: 1})
 		})
 	}
 

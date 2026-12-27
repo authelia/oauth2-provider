@@ -1323,7 +1323,7 @@ func TestRegisterRenewal(t *testing.T) {
 		client, provider := e.resolved(t)
 
 		e.answer.claims = func(claims map[string]any) {
-			claims["jwks"], _ = e.f.Entity(testProviderID).Signer().PublicKeys(context.Background())
+			claims["jwks"], _ = e.f.Entity(testProviderID).Signer().PublicKeys(t.Context())
 		}
 
 		_, err := client.Register(t.Context(), provider, testRegistrationRequest())
@@ -2403,7 +2403,7 @@ func (e *testRegistrar) respond(t *testing.T, request *federation.EntityStatemen
 		typ = federation.TypeExplicitRegistrationResponse
 	}
 
-	response, err := federation.Sign(context.Background(), signer, typ, claims, nil)
+	response, err := federation.Sign(t.Context(), signer, typ, claims, nil)
 	assert.NoError(t, err)
 
 	return response

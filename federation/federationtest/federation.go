@@ -28,16 +28,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 )
 
-// FetchPath is the path which follows the Entity Identifier of an Entity in its fetch endpoint.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-8.1
-const FetchPath = "/federation_fetch"
-
-// DefaultLifetime is the time between the 'iat' Claim and the 'exp' Claim of the Entity Statements of an Entity.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-3.1.1
-const DefaultLifetime = time.Hour
-
 // Federation is a set of Entities which one TLS test server serves.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-1.2

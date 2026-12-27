@@ -14,18 +14,6 @@ import (
 	"authelia.com/provider/oauth2/internal/clone"
 )
 
-// ErrNotRegistered is the error of a Storage which has nothing stored for the key, and of Client.Registration without a
-// usable Registration. It is not federation.ErrNotFound, the 'not_found' error of Section 8.9.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-8.9
-// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.6
-var ErrNotRegistered = errors.New("federationclient: not registered")
-
-// MemoryStorageLimit is the number of registrations which the Storage of NewMemoryStorage keeps at most.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-const MemoryStorageLimit = 1024
-
 // Storage keeps the registrations which a Client made, by a key which the Client makes. It is safe for concurrent use.
 // Every call has a context which ends, at the latest after 10 seconds, after which it returns.
 //

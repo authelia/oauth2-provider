@@ -41,7 +41,7 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 			return func(claims map[string]any) { claims["authority_hints"] = []string{id} }
 		}
 
-		for _, tc := range []struct {
+		testCases := []struct {
 			name             string
 			have             func(t *testing.T, e *explicitEnv) (contentType string, body []byte)
 			anchor, superior string
@@ -64,7 +64,9 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 			{"PeerHeader", func(t *testing.T, e *explicitEnv) (string, []byte) {
 				return federation.MediaTypeEntityStatement, []byte(e.request(t, e.rp, nil, map[string]any{"peer_trust_chain": e.op.Chain(testB)}))
 			}, testB, testIM},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				e := newExplicitEnv(t)
 
@@ -351,7 +353,7 @@ func TestExplicitRegistrationResponseProcessing(t *testing.T) {
 	}
 
 	t.Run("ShouldAcceptTheResponse", func(t *testing.T) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name     string
 			metadata func(e *explicitEnv) federation.Metadata
 			policy   federation.MetadataPolicy
@@ -376,7 +378,9 @@ func TestExplicitRegistrationResponseProcessing(t *testing.T) {
 				"client_name#ja":            {"essential": raw(`true`)},
 				"information_uri":           {"default": raw(`"https://a.example/rp"`), "essential": raw(`true`)},
 			}}},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				e := newExplicitEnv(t)
 				e.rp.SetMetadata(tc.metadata(e))
@@ -497,7 +501,7 @@ func TestExplicitRegistrationResponseKeys(t *testing.T) {
 }
 
 func TestExplicitRegistrationResponseExpiry(t *testing.T) {
-	for _, tc := range []struct {
+	testCases := []struct {
 		name   string
 		mutate func(e *testEnv)
 		setup  func(e *explicitEnv)
@@ -508,7 +512,9 @@ func TestExplicitRegistrationResponseExpiry(t *testing.T) {
 		{name: "OfASuperior", setup: func(e *explicitEnv) { e.a.SetLifetime(2 * time.Minute) }, want: 2 * time.Minute},
 		{name: "OfTheMaxLifespan", mutate: func(e *testEnv) { e.config.MaxLifespan = 3 * time.Minute }, want: 3 * time.Minute},
 		{name: "OfTheMaxLifespanWithinASecond", mutate: func(e *testEnv) { e.config.MaxLifespan = 3*time.Minute + 400*time.Millisecond }, want: 3 * time.Minute},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for _, fraction := range []time.Duration{0, 700 * time.Millisecond} {
 			t.Run(tc.name+"/"+fraction.String(), func(t *testing.T) {
 				var mutate []func(e *testEnv)
@@ -587,7 +593,7 @@ func TestExplicitRegistrationResponseExpiry(t *testing.T) {
 func TestExplicitRegistrationSigner(t *testing.T) {
 	other := testSigningKey(t, "other")
 
-	for _, tc := range []struct {
+	testCases := []struct {
 		name string
 		sign func(end func(), signer federation.Signer) *testSigner
 		code string
@@ -630,7 +636,9 @@ func TestExplicitRegistrationSigner(t *testing.T) {
 		{"WhichDoesNotPublishItsKey", func(_ func(), signer federation.Signer) *testSigner {
 			return &testSigner{Signer: signer, key: &other}
 		}, "server_error", false},
-	} {
+	}
+
+	for _, tc := range testCases {
 		for _, stored := range []string{"", "automatic", "explicit"} {
 			t.Run(tc.name+"/"+stored, func(t *testing.T) {
 				l := &testErrors{}
@@ -1146,7 +1154,7 @@ func testExplicitRegistrationClient(t *testing.T, newStore func() oauth2.Storage
 	}
 
 	t.Run("ShouldRefuseAnotherAuthentication", func(t *testing.T) {
-		for _, tc := range []struct {
+		testCases := []struct {
 			name, method string
 			authenticate func(t *testing.T, e *explicitClientEnv, secret string, r *http.Request, form url.Values)
 		}{
@@ -1172,7 +1180,9 @@ func testExplicitRegistrationClient(t *testing.T, newStore func() oauth2.Storage
 			{"HS256WithoutASecret", "private_key_jwt", func(t *testing.T, _ *explicitClientEnv, _ string, _ *http.Request, form url.Values) {
 				maps.Copy(form, testSecretAssertion(t, "a-secret-of-thirty-two-characters"))
 			}},
-		} {
+		}
+
+		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
 				e := newExplicitClientEnv(t, newStore(), tc.method)
 

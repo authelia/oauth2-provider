@@ -55,7 +55,7 @@ func TestEnforceSenderConstrainedAccessTokens(t *testing.T) {
 		{name: "ShouldIssueABearerTokenWhenNotEnforced", mtls: true},
 	}
 
-	for _, order := range []struct {
+	orderTestCases := []struct {
 		name         string
 		bindingFirst bool
 		mtlsFirst    bool
@@ -64,7 +64,9 @@ func TestEnforceSenderConstrainedAccessTokens(t *testing.T) {
 		{"BindingFactoriesFirstMTLSFirst", true, true},
 		{"BindingFactoriesLastDPoPFirst", false, false},
 		{"BindingFactoriesLastMTLSFirst", false, true},
-	} {
+	}
+
+	for _, order := range orderTestCases {
 		for _, tc := range testCases {
 			t.Run(order.name+"/"+tc.name, func(t *testing.T) {
 				provider := newSenderConstrainedProvider(t, order.bindingFirst, order.mtlsFirst, tc.enforce, tc.client, tc.mtls)

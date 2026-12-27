@@ -142,15 +142,6 @@ func (e *Entity) ServeEntityConfiguration(rw http.ResponseWriter, r *http.Reques
 	x.answer(federation.MediaTypeEntityStatement, cacheControlMaxAge+strconv.FormatInt(int64(age/time.Second), 10), c.compact)
 }
 
-const (
-	parameterJWKS       = "jwks"
-	parameterJWKSURI    = "jwks_uri"
-	parameterSignedJWKS = "signed_jwks_uri"
-	parameterIssuer     = "issuer"
-)
-
-var issuerTypes = []string{federation.EntityTypeOpenIDProvider, federation.EntityTypeOAuthAuthorizationServer}
-
 func (e *Entity) build(ctx context.Context, f *flight, now time.Time) (c *configuration, err error) {
 	var (
 		keys        *jose.JSONWebKeySet
@@ -440,20 +431,6 @@ func rawThumbprint(members map[string]json.RawMessage) (thumbprint string) {
 	return string(sum[:])
 }
 
-const (
-	memberKeys    = "keys"
-	memberKeyType = "kty"
-	memberCurve   = "crv"
-)
-
-var thumbprintMembers = map[string][]string{
-	"RSA": {"e", memberKeyType, "n"},
-	"EC":  {memberCurve, memberKeyType, "x", "y"},
-	"OKP": {memberCurve, memberKeyType, "x"},
-}
-
-var privateMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
-
 func (e *Entity) hints(ctx context.Context) (authorities, anchors []string, err error) {
 	if e.config.AuthorityHints != nil {
 		if authorities, err = e.config.AuthorityHints(ctx); err != nil {
@@ -533,15 +510,3 @@ func earliest(a, b time.Time) (t time.Time) {
 
 	return a
 }
-
-var configuredParameters = func() (names []string) {
-	endpoints := (Endpoints{}).all()
-
-	names = make([]string, 0, 2*len(endpoints)+4)
-
-	for _, endpoint := range endpoints {
-		names = append(names, endpoint.parameter, endpoint.parameter+federation.MetadataAuthMethodsSuffix)
-	}
-
-	return append(names, parameterJWKS, parameterJWKSURI, parameterSignedJWKS, federation.MetadataEndpointAuthSigningAlgValuesSupported)
-}()

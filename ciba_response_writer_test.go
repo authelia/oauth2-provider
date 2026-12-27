@@ -210,4 +210,6 @@ func (c *cibaTestHAIPClient) GetHAIPProfile() bool {
 	return true
 }
 
-var _ oauth2.HAIPProfileClient = (*cibaTestHAIPClient)(nil)
+var (
+	_ oauth2.HAIPProfileClient = (*cibaTestHAIPClient)(nil)
+)

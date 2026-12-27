@@ -2714,7 +2714,7 @@ func testNewResolver(t *testing.T, f *federationtest.Federation, mutate func(con
 func testSign(t *testing.T, entity *federationtest.Entity, claims map[string]any) (compact string) {
 	t.Helper()
 
-	compact, err := federation.Sign(context.Background(), entity.Signer(), federation.TypeEntityStatement, claims, nil)
+	compact, err := federation.Sign(t.Context(), entity.Signer(), federation.TypeEntityStatement, claims, nil)
 	if err != nil {
 		t.Errorf("the Entity Statement could not be signed: %v", err)
 	}

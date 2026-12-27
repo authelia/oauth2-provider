@@ -670,7 +670,7 @@ func TestClientRegistrationHandlerReportsRecordedClientIDIssuedAt(t *testing.T) 
 }
 
 func TestClientRegistrationHandlerRecordsClientIDIssuedAtFromClock(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	handler, config, store := newRegistrationHandler(t)
 
 	issued := time.Unix(1700000000, 0).UTC()

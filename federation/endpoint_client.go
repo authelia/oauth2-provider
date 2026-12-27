@@ -27,26 +27,6 @@ import (
 	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
-const (
-	// DefaultEndpointClientAssertionLifespan is the time between the 'iat' Claim and the 'exp' Claim of the client
-	// authentication JWT which an EndpointClient signs.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
-	DefaultEndpointClientAssertionLifespan = time.Minute
-
-	// MaxEndpointClientAssertionLifespan is the longest time between the current time and the 'exp' Claim of a client
-	// authentication JWT which NewEndpointClientAssertion signs and VerifyEndpointClientAssertion accepts.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
-	MaxEndpointClientAssertionLifespan = 5 * time.Minute
-
-	// DefaultMaxListEntries is the default number of the Entity Identifiers of the largest list which an EndpointClient
-	// accepts.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.2
-	DefaultMaxListEntries = 10000
-)
-
 // EndpointClient makes requests to the federation endpoints of other Entities. Every method takes the Entity Identifier
 // of the Entity whose endpoint it is and the URL of the endpoint, which is taken from the 'federation_entity' metadata
 // of that Entity. Without a Signer the request is an HTTP GET request with the parameters in the query component, which
@@ -1102,16 +1082,3 @@ func (t *tokenClaims) clientAssertion(audience string) (issuer, jti string, expi
 
 	return issuer, jti, time.Unix(expiry.ceil(), 0).Add(t.opts.overdue()), nil
 }
-
-var (
-	listParameters    = []string{parameterEntityType, parameterTrustMarked, claimTrustMarkType, parameterIntermediate}
-	resolveParameters = []string{claimSubject, claimTrustAnchor, parameterEntityType}
-	statusParameters  = []string{claimTrustMark}
-	markParameters    = []string{claimTrustMarkType, claimSubject}
-
-	endpointErrors = []*Error{
-		ErrNotFound, ErrInvalidSubject, ErrInvalidIssuer, ErrInvalidTrustAnchor, ErrInvalidTrustChain, ErrInvalidMetadata, ErrUnsupportedParameter,
-	}
-
-	kindClientAssertion = tokenKind{nameClientAssertion, typeClientAssertion, maxClientAssertionLength, ErrInvalidClient}
-)

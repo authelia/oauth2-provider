@@ -28,8 +28,34 @@ import (
 // Flow is the flow of a transaction: FlowSameDevice, FlowCrossDevice or FlowDCAPI.
 type Flow string
 
+const (
+	// FlowSameDevice is the flow where the Wallet runs on the device of the End-User's browser and returns the
+	// End-User to the Verifier. It is the default. OpenID4VP 1.0 Section 13.3, HAIP 1.0 Section 5.1.
+	FlowSameDevice Flow = "same_device"
+
+	// FlowCrossDevice is the flow where the Wallet runs on another device, typically reached through a QR code. The
+	// response cannot be bound to the End-User's browser session, so session fixation is not prevented. OpenID4VP 1.0
+	// Section 14.2.
+	FlowCrossDevice Flow = "cross_device"
+
+	// FlowDCAPI is the flow where the Verifier's page invokes the Wallet through the Digital Credentials API and receives
+	// the response from the browser. OpenID4VP 1.0 Appendix A, HAIP 1.0 Section 5.2.
+	FlowDCAPI Flow = "dc_api"
+)
+
 // Status is the state of a transaction: StatusCreated, StatusRequested or StatusResponded.
 type Status string
+
+const (
+	// StatusCreated is a transaction whose Request Object has not been fetched.
+	StatusCreated Status = "created"
+
+	// StatusRequested is a transaction whose request has been delivered and which awaits the response.
+	StatusRequested Status = "requested"
+
+	// StatusResponded is a transaction whose response has been received and validated.
+	StatusResponded Status = "responded"
+)
 
 // TransactionParams are the parameters of a new transaction.
 type TransactionParams struct {

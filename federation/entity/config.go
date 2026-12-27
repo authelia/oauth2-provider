@@ -19,12 +19,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 )
 
-// DefaultLifespan is the time between the 'iat' Claim and the 'exp' Claim of an Entity Configuration and of a
-// Subordinate Statement when Config.Lifespan is zero.
-//
-// See: https://openid.net/specs/openid-federation-1_0.html#section-3.1.1
-const DefaultLifespan = 24 * time.Hour
-
 // Config is the configuration of one hosted Federation Entity. New refuses a Config which breaks a rule of the
 // publication of an Entity Configuration.
 //

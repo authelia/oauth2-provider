@@ -18,8 +18,6 @@ import (
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
-const storeAttempts = 4
-
 type admission struct {
 	keys             bool
 	chain            *federation.TrustChain

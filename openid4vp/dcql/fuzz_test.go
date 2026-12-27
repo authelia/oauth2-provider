@@ -5,7 +5,6 @@
 package dcql
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -46,7 +45,7 @@ func FuzzParse(f *testing.F) {
 
 		for i := range query.Credentials {
 			for _, bound := range []bool{true, false} {
-				_, _ = query.Credentials[i].Match(context.Background(), &Credential{Format: FormatSDJWTVC, Types: []string{"urn:pid"}, Claims: map[string]any{"n": []any{[]any{json.Number("1")}}}, HolderBound: bound}, nil)
+				_, _ = query.Credentials[i].Match(t.Context(), &Credential{Format: FormatSDJWTVC, Types: []string{"urn:pid"}, Claims: map[string]any{"n": []any{[]any{json.Number("1")}}}, HolderBound: bound}, nil)
 			}
 		}
 

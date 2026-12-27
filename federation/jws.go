@@ -23,8 +23,6 @@ import (
 	"authelia.com/provider/oauth2/internal/strictjson"
 )
 
-const maxJSONDepth = 32
-
 type parsedJWS struct {
 	kid     string
 	alg     jose.SignatureAlgorithm

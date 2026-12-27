@@ -18,30 +18,6 @@ import (
 	"authelia.com/provider/oauth2/internal/httpguard"
 )
 
-const (
-	// DefaultMaxPathLength is the default number of Intermediate Entities which a ChainResolver accepts between the
-	// subject and the Trust Anchor of a Trust Chain.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxPathLength = 5
-
-	// DefaultMaxAuthorityHints is the default number of values of an 'authority_hints' Claim which a ChainResolver
-	// inspects.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxAuthorityHints = 5
-
-	// DefaultMaxFetches is the default number of Entity Statements which a ChainResolver fetches in one resolution.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxFetches = 20
-
-	// DefaultMaxDuration is the default time which one resolution of a ChainResolver takes at most.
-	//
-	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
-	DefaultMaxDuration = 15 * time.Second
-)
-
 // ChainResolverConfig is the configuration of a ChainResolver.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-10

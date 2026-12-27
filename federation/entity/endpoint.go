@@ -19,39 +19,6 @@ import (
 	"authelia.com/provider/oauth2/federation"
 )
 
-const (
-	headerAllow         = "Allow"
-	headerCacheControl  = "Cache-Control"
-	headerContentType   = "Content-Type"
-	headerContentLength = "Content-Length"
-
-	cacheControlNoStore = "no-store"
-	cacheControlMaxAge  = "max-age="
-
-	mediaTypeJSON = "application/json"
-	mediaTypeForm = "application/x-www-form-urlencoded"
-
-	maxFormBytes = 131072
-
-	answerMaxAge = 60 * time.Second
-)
-
-const (
-	parameterSubject       = "sub"
-	parameterEntityType    = "entity_type"
-	parameterIntermediate  = "intermediate"
-	parameterTrustMarked   = "trust_marked"
-	parameterTrustMarkType = "trust_mark_type"
-)
-
-const (
-	nameConfigurationEndpoint = "Entity Configuration"
-	nameFetchEndpoint         = "Subordinate Statement"
-	nameListEndpoint          = "Subordinate listing"
-	nameHistoricalEndpoint    = "historical keys response"
-	nameSignedJWKSEndpoint    = "signed JWK Set"
-)
-
 type exchange struct {
 	entity *Entity
 	rw     http.ResponseWriter

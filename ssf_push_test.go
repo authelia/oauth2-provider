@@ -703,14 +703,6 @@ func TestPushSecurityEventTokenShouldNotCallLogHooks(t *testing.T) {
 	assert.NotNil(t, base.RequestLogHook, "the configured client must not be modified")
 }
 
-type ssfPushConfigWithoutHTTPClient struct {
-	*oauth2.Config
-}
-
-func (ssfPushConfigWithoutHTTPClient) GetHTTPClient(context.Context) (client *resilient.Client) {
-	return nil
-}
-
 func TestPushSecurityEventTokenWithoutAnHTTPClient(t *testing.T) {
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	defer server.Close()
@@ -1094,6 +1086,35 @@ func TestSSFDeliveryShouldRedactAuthorizationHeader(t *testing.T) {
 	assert.Contains(t, fmt.Sprintf("%+v", delivery), "https://example.com/push")
 }
 
+func TestPushSecurityEventTokenShouldReportTheStatusOfAResponseOverTheBodyLimitOfTheClient(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+
+		_, _ = w.Write([]byte("the token is accepted"))
+	}))
+	defer server.Close()
+
+	provider := newSSFPushProvider(server)
+	base := provider.Config.(*oauth2.Config).HTTPClient
+
+	base.MaxResponseBodySize = 4
+
+	result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
+
+	assert.Equal(t, oauth2.SSFPushDelivered, result.Outcome)
+	assert.Equal(t, http.StatusAccepted, result.Status)
+	assert.NoError(t, result.Err)
+	assert.Equal(t, int64(4), base.MaxResponseBodySize, "the configured client must not be modified")
+}
+
+type ssfPushConfigWithoutHTTPClient struct {
+	*oauth2.Config
+}
+
+func (ssfPushConfigWithoutHTTPClient) GetHTTPClient(context.Context) (client *resilient.Client) {
+	return nil
+}
+
 type ssfPushIdleTransport struct {
 	http.RoundTripper
 
@@ -1139,25 +1160,4 @@ func newSSFPushProvider(server *httptest.Server) *oauth2.Fosite {
 	config.HTTPClient = client
 
 	return &oauth2.Fosite{Store: storage.NewMemoryStore(), Config: config}
-}
-
-func TestPushSecurityEventTokenShouldReportTheStatusOfAResponseOverTheBodyLimitOfTheClient(t *testing.T) {
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
-
-		_, _ = w.Write([]byte("the token is accepted"))
-	}))
-	defer server.Close()
-
-	provider := newSSFPushProvider(server)
-	base := provider.Config.(*oauth2.Config).HTTPClient
-
-	base.MaxResponseBodySize = 4
-
-	result := provider.PushSecurityEventToken(t.Context(), ssfPushClient, oauth2.SSFDelivery{EndpointURL: server.URL, AuthorizationHeader: ssfPushSecret}, ssfPushToken)
-
-	assert.Equal(t, oauth2.SSFPushDelivered, result.Outcome)
-	assert.Equal(t, http.StatusAccepted, result.Status)
-	assert.NoError(t, result.Err)
-	assert.Equal(t, int64(4), base.MaxResponseBodySize, "the configured client must not be modified")
 }

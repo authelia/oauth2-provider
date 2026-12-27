@@ -570,8 +570,6 @@ func quoteName(name string) (quoted string) {
 	return strconv.Quote(name[:end] + "...")
 }
 
-var errNullOutput = errors.New("federation: the metadata policy operator output a metadata parameter which is null")
-
 func decodeMetadataPolicy(raw json.RawMessage) (policy MetadataPolicy, err error) {
 	var types, parameters map[string]json.RawMessage
 
@@ -597,5 +595,3 @@ func decodeMetadataPolicy(raw json.RawMessage) (policy MetadataPolicy, err error
 
 	return policy, nil
 }
-
-var standardPolicyOperators = []string{operatorValue, operatorAdd, operatorDefault, operatorOneOf, operatorSubsetOf, operatorSupersetOf, operatorEssential}

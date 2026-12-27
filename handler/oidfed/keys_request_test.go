@@ -37,8 +37,6 @@ func TestRequestObjectOfAnUnknownKey(t *testing.T) {
 	}
 }
 
-var _ oauth2.OpenIDFederationClientKeysResolver = (*Resolver)(nil)
-
 func testRequestObjectOfAnUnknownKey(t *testing.T, store func() oauth2.Storage) {
 	setup := func(t *testing.T) (e *authorizeTestEnv, first *testRotatedKey) {
 		t.Helper()
@@ -246,3 +244,7 @@ func testIdentifier(t *testing.T) (id string) {
 
 	return fmt.Sprintf("%x", random)
 }
+
+var (
+	_ oauth2.OpenIDFederationClientKeysResolver = (*Resolver)(nil)
+)

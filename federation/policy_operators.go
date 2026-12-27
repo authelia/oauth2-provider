@@ -231,177 +231,6 @@ func (e *concealedError) Unwrap() (cause error) {
 	return e.cause
 }
 
-var standardOperatorTable = []*standardOperator{
-	{
-		name:       operatorValue,
-		modifies:   true,
-		configured: kindPresent | kindNull,
-		parameter:  kindPresent,
-		combinations: map[string]policyCondition{
-			operatorAdd:        addWithinValue,
-			operatorDefault:    valueNotNull,
-			operatorOneOf:      valueAmongOneOf,
-			operatorSubsetOf:   valueWithinSubsetOf,
-			operatorSupersetOf: valueContainsSupersetOf,
-			operatorEssential:  valueNotNullAndEssential,
-		},
-		merge: mergeEqual,
-		apply: func(_, configured *policyValue) (out any, present bool, err error) {
-			return configured.value, configured.kind != kindNull, nil
-		},
-	},
-	{
-		name:       operatorAdd,
-		modifies:   true,
-		keyed:      true,
-		configured: kindArray,
-		parameter:  kindArray,
-		combinations: map[string]policyCondition{
-			operatorValue:      addWithinValue,
-			operatorDefault:    nil,
-			operatorSubsetOf:   addWithinSubsetOf,
-			operatorSupersetOf: nil,
-			operatorEssential:  nil,
-		},
-		merge: mergeUnion,
-		apply: func(parameter, configured *policyValue) (out any, present bool, err error) {
-			if parameter == nil {
-				return configured.value, true, nil
-			}
-
-			return union(parameter, configured), true, nil
-		},
-	},
-	{
-		name:       operatorDefault,
-		modifies:   true,
-		configured: kindPresent,
-		parameter:  kindPresent,
-		combinations: map[string]policyCondition{
-			operatorValue:      valueNotNull,
-			operatorAdd:        nil,
-			operatorOneOf:      nil,
-			operatorSubsetOf:   nil,
-			operatorSupersetOf: nil,
-			operatorEssential:  nil,
-		},
-		merge: mergeEqual,
-		apply: func(parameter, configured *policyValue) (out any, present bool, err error) {
-			if parameter == nil {
-				return configured.value, true, nil
-			}
-
-			return parameter.value, true, nil
-		},
-	},
-	{
-		name:       operatorOneOf,
-		keyed:      true,
-		configured: kindArray,
-		parameter:  kindString | kindNumber,
-		combinations: map[string]policyCondition{
-			operatorValue:     valueAmongOneOf,
-			operatorDefault:   nil,
-			operatorEssential: nil,
-		},
-		merge: func(superior, subordinate *policyValue) (merged any, err error) {
-			values := intersection(superior, subordinate, false)
-
-			if len(values) == 0 {
-				return nil, errors.New("has values which have an empty intersection")
-			}
-
-			return values, nil
-		},
-		apply: func(parameter, configured *policyValue) (out any, present bool, err error) {
-			if parameter == nil {
-				return nil, false, nil
-			}
-
-			if !slices.Contains(configured.keys, parameter.keys[0]) {
-				return nil, false, errors.New("does not list the value of the metadata parameter")
-			}
-
-			return parameter.value, true, nil
-		},
-	},
-	{
-		name:       operatorSubsetOf,
-		modifies:   true,
-		keyed:      true,
-		configured: kindArray,
-		parameter:  kindArray,
-		combinations: map[string]policyCondition{
-			operatorValue:      valueWithinSubsetOf,
-			operatorAdd:        addWithinSubsetOf,
-			operatorDefault:    nil,
-			operatorSupersetOf: subsetOfContainsSupersetOf,
-			operatorEssential:  nil,
-		},
-		merge: func(superior, subordinate *policyValue) (merged any, err error) {
-			return intersection(superior, subordinate, false), nil
-		},
-		apply: func(parameter, configured *policyValue) (out any, present bool, err error) {
-			if parameter == nil {
-				return nil, false, nil
-			}
-
-			return intersection(parameter, configured, true), true, nil
-		},
-	},
-	{
-		name:       operatorSupersetOf,
-		keyed:      true,
-		configured: kindArray,
-		parameter:  kindArray,
-		combinations: map[string]policyCondition{
-			operatorValue:     valueContainsSupersetOf,
-			operatorAdd:       nil,
-			operatorDefault:   nil,
-			operatorSubsetOf:  subsetOfContainsSupersetOf,
-			operatorEssential: nil,
-		},
-		merge: mergeUnion,
-		apply: func(parameter, configured *policyValue) (out any, present bool, err error) {
-			if parameter == nil {
-				return nil, false, nil
-			}
-
-			if !within(configured.keys, parameter.keys) {
-				return nil, false, errors.New("has a value which the metadata parameter does not contain")
-			}
-
-			return parameter.value, true, nil
-		},
-	},
-	{
-		name:       operatorEssential,
-		configured: kindBoolean,
-		parameter:  kindPresent,
-		combinations: map[string]policyCondition{
-			operatorValue:      valueNotNullAndEssential,
-			operatorAdd:        nil,
-			operatorDefault:    nil,
-			operatorOneOf:      nil,
-			operatorSubsetOf:   nil,
-			operatorSupersetOf: nil,
-		},
-		merge: func(superior, subordinate *policyValue) (merged any, err error) {
-			return superior.value == true || subordinate.value == true, nil
-		},
-		apply: func(parameter, configured *policyValue) (out any, present bool, err error) {
-			switch {
-			case parameter != nil:
-				return parameter.value, true, nil
-			case configured.value == true:
-				return nil, false, errors.New("requires the metadata parameter, which is absent")
-			default:
-				return nil, false, nil
-			}
-		},
-	},
-}
-
 func addWithinValue(values map[string]*policyValue) (permitted bool) {
 	return values[operatorValue].kind != kindNull && values[operatorValue].comparable() && within(values[operatorAdd].keys, values[operatorValue].keys)
 }
@@ -621,12 +450,6 @@ func scalarKey(value any, keyed bool) (kind valueKind, key string, err error) {
 	}
 }
 
-const (
-	keyString  = "s"
-	keyNumber  = "n"
-	keyBoolean = "b"
-)
-
 func canonicalNumber(literal string) (canonical string, err error) {
 	unsigned, negative := strings.CutPrefix(literal, "-")
 
@@ -702,14 +525,6 @@ func isDigits(s string) (is bool) {
 
 	return s != ""
 }
-
-const numberExponentDigits = 18
-
-var (
-	errNotValue    = errors.New("a value is not a JSON value")
-	errNotNumber   = errors.New("a number is not a JSON number")
-	errNumberRange = errors.New("a number has an exponent which is not within the range of the numbers which are compared")
-)
 
 func within(keys, set []string) (within bool) {
 	if len(keys) == 0 {

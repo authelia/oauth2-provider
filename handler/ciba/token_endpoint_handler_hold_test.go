@@ -336,7 +336,7 @@ func TestLongPollDeadline(t *testing.T) {
 					require.NoError(t, store.CreateCIBASession(t.Context(), signature, newHoldTestRequest(client, signature, oauth2.CIBAStatusPending)))
 
 					decide := func(status oauth2.CIBAStatus) {
-						assert.NoError(t, store.DecideCIBASession(context.Background(), signature, newHoldTestRequest(client, signature, status)))
+						assert.NoError(t, store.DecideCIBASession(t.Context(), signature, newHoldTestRequest(client, signature, status)))
 					}
 
 					if tc.decide != oauth2.CIBAStatusPending {

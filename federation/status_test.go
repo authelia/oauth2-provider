@@ -42,7 +42,7 @@ func TestTrustMarkStatusResponse(t *testing.T) {
 		return claims
 	}
 
-	for _, figure := range []struct {
+	testCases := []struct {
 		name   string
 		text   string
 		issued int64
@@ -50,7 +50,9 @@ func TestTrustMarkStatusResponse(t *testing.T) {
 	}{
 		{"ShouldRoundTripFigure36", testFigure36, 1759897995, StatusActive},
 		{"ShouldRoundTripFigure37", testFigure37, 1759898057, StatusRevoked},
-	} {
+	}
+
+	for _, figure := range testCases {
 		t.Run(figure.name, func(t *testing.T) {
 			claims := testFigureClaims(t, figure.text)
 
@@ -80,7 +82,7 @@ func TestTrustMarkStatusResponse(t *testing.T) {
 		})
 	}
 
-	testCases := []struct {
+	claimsTestCases := []struct {
 		name   string
 		typ    string
 		claims map[string]any
@@ -123,7 +125,7 @@ func TestTrustMarkStatusResponse(t *testing.T) {
 		{"ShouldRefuseAnExpiredResponse", TypeTrustMarkStatusResponse, base(testSet(claimExpiresAt, now)), "", "in the past"},
 	}
 
-	for _, tc := range testCases {
+	for _, tc := range claimsTestCases {
 		t.Run(tc.name, func(t *testing.T) {
 			asked := mark
 

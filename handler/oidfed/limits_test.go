@@ -23,7 +23,7 @@ import (
 
 func TestLimits(t *testing.T) {
 	get := func(e *testEnv, id string, chain ...string) (err error) {
-		_, err = e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(context.Background(), chain, nil), id)
+		_, err = e.resolver.ResolveOpenIDFederationClient(oauth2.WithOpenIDFederationTrustChain(t.Context(), chain, nil), id)
 
 		return err
 	}

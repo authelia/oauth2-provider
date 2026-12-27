@@ -45,6 +45,8 @@ type DefaultSecurityEventTokenStrategy struct {
 
 	// SigningAlg selects the issuer key. Empty means RS256, which is the only value the CAEP Interoperability Profile
 	// permits (Profile Section 2.6), and which the FAPI 2.0 Security Profile does not permit (Section 5.4.1).
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms may be used, which excludes
+	// RSASSA-PKCS1-v1_5. Empty, the default, means RS256 for compatibility. A PS, ES or EdDSA algorithm meets this.
 	SigningAlg string
 }
 
@@ -69,16 +71,21 @@ func (s *DefaultSecurityEventTokenStrategy) GenerateSecurityEventToken(ctx conte
 	}
 
 	opts := append(SecurityProfileEncodeOptions(ctx, nil, client),
+		// ASVS v5.0.0-9.2.2: A token must be identifiable by its type. The secevent+jwt header prevents its use as
+		// another kind of JWT.
 		jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: jwt.JSONWebTokenTypeSecurityEventToken}}),
 	)
 
 	enc := jwt.NewSecurityEventTokenClient(client, s.SigningAlg)
 
 	if enc != nil {
+		// ASVS v5.0.0-11.3.3: Encrypted data must be protected. The encryption algorithm can not be none.
 		if jwt.IsNoneAlg(enc.GetEncryptionAlg()) {
 			return "", errorsx.WithStack(ErrServerError.WithDebug("The Security Event Token encryption algorithm of the client must not be 'none'."))
 		}
 
+		// ASVS v5.0.0-9.1.2: Symmetric and asymmetric algorithms must not be confused. The token is never signed with
+		// the client secret.
 		if jwt.IsSignedJWTClientSecretAlgStr(enc.GetSigningAlg()) {
 			return "", errorsx.WithStack(ErrServerError.WithDebugf("The Security Event Token signing algorithm '%s' is symmetric, which would sign the token with the client secret rather than the issuer key.", enc.GetSigningAlg()))
 		}
@@ -93,6 +100,8 @@ func (s *DefaultSecurityEventTokenStrategy) GenerateSecurityEventToken(ctx conte
 	}
 
 	// RFC 8417 Section 5.1: a client that configures encryption is never given a token that is only signed.
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. A client which configures encryption never gets a token which is
+	// only signed.
 	if enc != nil && !isSecurityEventTokenCompactJWE(token) {
 		return "", errorsx.WithStack(ErrServerError.WithDebug("The JWT strategy returned a Security Event Token that is not a JWE for a client that configures encryption."))
 	}
@@ -154,6 +163,8 @@ func (f *Fosite) GenerateSecurityEventToken(ctx context.Context, stream *SSFStre
 		return "", "", errorsx.WithStack(ErrServerError.WithDebug("Failed to generate the Security Event Token because the Shared Signals Framework token strategy is not configured."))
 	}
 
+	// ASVS v5.0.0-9.2.4: A token must name its audience when one key signs for several. A stream without an audience
+	// gets no token.
 	if stream == nil || len(stream.Audience) == 0 {
 		return "", "", errorsx.WithStack(ErrServerError.WithDebug("Failed to generate the Security Event Token because the stream is missing or its audience is empty."))
 	}
@@ -176,6 +187,8 @@ func (f *Fosite) GenerateSecurityEventToken(ctx context.Context, stream *SSFStre
 		return "", "", errorsx.WithStack(ErrServerError.WithHint("Failed to create the Security Event Token claims.").WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-2.2.3: Combined values must be consistent. An event about the stream must have the stream as its
+	// subject.
 	if isSSFStreamEvent(claims) && !isSSFStreamSubject(claims.SubjectIdentifier, stream) {
 		return "", "", errorsx.WithStack(ErrServerError.WithDebug("Failed to generate the Security Event Token because the subject of a verification or stream updated event must be the opaque identifier of the stream."))
 	}
@@ -193,6 +206,8 @@ func (f *Fosite) GenerateSecurityEventToken(ctx context.Context, stream *SSFStre
 	}
 
 	// RFC 8417 Section 5.1: a client that configures encryption is never given a token that is only signed.
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. A client which configures encryption never gets a token which is
+	// only signed.
 	if isSecurityEventTokenEncryptionClient(client) && !isSecurityEventTokenCompactJWE(token) {
 		return "", "", errorsx.WithStack(ErrServerError.WithDebug("The Security Event Token strategy returned a token that is not a JWE for a client that configures encryption."))
 	}
@@ -252,6 +267,8 @@ func securityEventTokenFault(token string, profile bool) (fault string) {
 	// RFC 7515 Section 7.1, RFC 7516 Section 7.1: every segment is base64url without padding. The decoder ignores
 	// CR and LF, which are not in the alphabet of RFC 4648 Section 5.
 	for _, segment := range segments {
+		// ASVS v5.0.0-1.5.3: Encoded data must be parsed consistently. Each part must be base64url without padding or
+		// line breaks.
 		if _, err := base64.RawURLEncoding.DecodeString(segment); err != nil || strings.ContainsAny(segment, "\r\n") {
 			return "with a segment that is not base64url"
 		}
@@ -286,11 +303,17 @@ func securityEventTokenFault(token string, profile bool) (fault string) {
 
 func securityEventTokenFaultCAEPInteroperabilityProfile(header *securityEventTokenHeader, signature string) (fault string) {
 	// CAEP Interoperability Profile Section 2.6: events are signed using RS256 with a key of at least 2048 bits.
+	// MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms may be used, which excludes RSASSA-PKCS1-v1_5. The
+	// profile requires RS256. This only applies when EnforceCAEPInteroperabilityProfile is set, which is not the
+	// default.
 	if header.Algorithm != string(jose.RS256) {
 		return "that is not signed with RS256 as the CAEP Interoperability Profile requires"
 	}
 
 	// RFC 8017 Section 8.2.1: the signature has the octet length of the RSA modulus.
+	// MISS ASVS v5.0.0-11.2.3: Cryptography must have 128 bits of security, which needs RSA of 3072 bits. The profile
+	// has a minimum of 2048. This only applies when EnforceCAEPInteroperabilityProfile is set, which is not the
+	// default.
 	if data, err := base64.RawURLEncoding.DecodeString(signature); err != nil || len(data) < ssfInteroperabilityProfileSignatureBytes {
 		return "that is signed with an RSA key of less than the 2048 bits the CAEP Interoperability Profile requires"
 	}
@@ -308,6 +331,7 @@ func (f *Fosite) validateSecurityEventToken(ctx context.Context, config *SSFConf
 		return nil
 	}
 
+	// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may sign. One the security profile does not permit is refused.
 	if alg := securityEventTokenAlgorithm(token); !slices.Contains(permitted, alg) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Security Event Token strategy returned a token signed with the 'alg' '%s', which the security profile does not permit.", alg))
 	}
@@ -358,11 +382,13 @@ func isSecurityEventTokenCompact(segments []string) (is bool) {
 
 func securityEventTokenFaultJWS(header *securityEventTokenHeader, signature string) (fault string) {
 	// RFC 8417 Section 5.1: the SET is signed. RFC 7515 Section 4.1.1: 'alg' is required.
+	// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may sign, and never none. A token which is not signed is refused.
 	if header.Algorithm == "" || strings.EqualFold(header.Algorithm, consts.JSONWebTokenAlgNone) || signature == "" {
 		return "that is not signed"
 	}
 
 	// RFC 8417 Section 2.3: the SET is explicitly typed.
+	// ASVS v5.0.0-9.2.2: A token must be identifiable by its type. One without the secevent+jwt header is refused.
 	if !isSecurityEventTokenHeaderType(header.Type, jwt.JSONWebTokenTypeSecurityEventToken) {
 		return "without the 'secevent+jwt' type header"
 	}
@@ -372,6 +398,8 @@ func securityEventTokenFaultJWS(header *securityEventTokenHeader, signature stri
 
 func securityEventTokenFaultJWE(header *securityEventTokenHeader) (fault string) {
 	// RFC 7516 Section 4.1.1, Section 4.1.2: 'alg' and 'enc' are required.
+	// ASVS v5.0.0-11.3.3: Encrypted data must be protected. A token which is not encrypted is refused where encryption
+	// is expected.
 	if header.Algorithm == "" || strings.EqualFold(header.Algorithm, consts.JSONWebTokenAlgNone) || header.Encryption == "" {
 		return "that is not encrypted"
 	}

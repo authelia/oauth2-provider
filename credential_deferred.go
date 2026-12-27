@@ -169,6 +169,8 @@ func (r *DeferredCredentialRequest) GetResponseEncryption() (encryption *Credent
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9.3
 func (f *Fosite) NewDeferredCredentialRequest(ctx context.Context, r *http.Request, session Session) (request *DeferredCredentialRequest, err error) {
 	// OpenID4VCI 1.0 Section 9.1.
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: Only the supported HTTP method may be used, and a safe method must not reach
+	// sensitive functionality.
 	if r.Method != http.MethodPost {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("HTTP method must be 'POST'.").WithDebugf("HTTP method is '%s'.", r.Method).WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodPost))
 	}
@@ -316,6 +318,8 @@ func (f *Fosite) completeDeferredCredentialResponse(ctx context.Context, config 
 	}
 
 	// OpenID4VCI 1.0 Section 10: the response is encrypted before any state changes, so a failure keeps the transaction.
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. The response is encrypted before any state changes, so a failure
+	// leaves the transaction usable.
 	if request.ResponseEncryption != nil {
 		if response.encrypted, err = encryptCredentialResponse(response, request.ResponseEncryption); err != nil {
 			return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The Deferred Credential Response could not be encrypted: %s.", err))
@@ -323,11 +327,15 @@ func (f *Fosite) completeDeferredCredentialResponse(ctx context.Context, config 
 	}
 
 	// OpenID4VCI 1.0 Section 9.2: the record is created before the transaction is deleted, so a failure keeps it.
+	// ASVS v5.0.0-2.3.3: An operation must succeed as a whole or not at all. The notification record exists before the
+	// transaction is consumed.
 	if err = f.createCredentialNotificationRecord(ctx, config, record); err != nil {
 		return err
 	}
 
 	// OpenID4VCI 1.0 Section 9.1: the 'transaction_id' is invalidated once its credentials are obtained.
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: Check and use must be one atomic operation. The deletion consumes the
+	// transaction, and a request which loses the race gets an error and no credential.
 	if err = storage.DeleteDeferredCredentialSession(ctx, transaction.Signature); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return errorsx.WithStack(ErrInvalidTransactionID.WithHint("The 'transaction_id' is unknown, expired, or has already been used.").WithWrap(err))
@@ -376,6 +384,8 @@ func (f *Fosite) deferredCredentialTransaction(ctx context.Context, config *Cred
 	var signature string
 
 	// The handle strategy is shared by Credential Offer handles and transaction IDs.
+	// ASVS v5.0.0-9.1.1: A self-contained value must be authenticated before use. The default strategy verifies the MAC
+	// of the handle, and only its signature is used for the lookup.
 	if signature, err = config.Strategy.CredentialOfferHandleSignature(ctx, value); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, errInvalidTransactionID(err, "The 'transaction_id' was not issued by the Credential Issuer.")
@@ -393,8 +403,11 @@ func (f *Fosite) deferredCredentialTransaction(ctx context.Context, config *Cred
 	}
 
 	switch {
+	// ASVS v5.0.0-8.2.2: Access to data must be limited to its owner. The transaction can only be used with the grant
+	// it was created for.
 	case transaction.RequestID == "" || transaction.RequestID != ar.GetID():
 		return nil, errInvalidTransactionID(nil, "The 'transaction_id' is bound to another grant.")
+	// ASVS v5.0.0-2.3.2: Business limits must be enforced. An expired transaction is refused.
 	case !GetClock(ctx, f.Config).NowUTC().Before(transaction.ExpiresAt):
 		if err = storage.DeleteDeferredCredentialSession(ctx, signature); err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, errInvalidTransactionID(err, fmt.Sprintf("The 'transaction_id' has expired. The deferred transaction could not be deleted: %s.", err))
@@ -415,6 +428,8 @@ func deferredCredentialAccess(config *CredentialIssuerConfig, ar AccessRequester
 		return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' of the deferred transaction is not supported.", transaction.ConfigurationID))
 	}
 
+	// ASVS v5.0.0-8.2.2, v5.0.0-10.3.2: Authorization must follow the access token. The configuration must still be
+	// granted to the token presented.
 	if transaction.CredentialIdentifier == "" {
 		return credentialConfigurationScopeGranted(ar, configuration)
 	}
@@ -424,11 +439,15 @@ func deferredCredentialAccess(config *CredentialIssuerConfig, ar AccessRequester
 			continue
 		}
 
+		// ASVS v5.0.0-8.2.2, v5.0.0-10.3.2: Authorization must follow the access token. The credential identifier must
+		// still be granted to the token presented.
 		if id, _ := detail.Extra[CredentialMemberConfigurationID].(string); id != configuration.ID || !slices.Contains(credentialIdentifiers(detail), transaction.CredentialIdentifier) {
 			continue
 		}
 
 		// RFC 6749 Section 7 and OpenID4VCI 1.0 Section 5.1.2: a detail derived from a scope requires the scope.
+		// ASVS v5.0.0-8.2.2, v5.0.0-10.3.2: Authorization must follow the access token. A detail derived from a scope
+		// is only used while the scope is granted.
 		if scope, ok := detail.Extra[CredentialMemberDerivedFromScope].(string); ok && !ar.GetGrantedScopes().Has(scope) {
 			return errorsx.WithStack(errCredentialDerivedScopeNotGranted(scope, transaction.CredentialIdentifier))
 		}
@@ -460,18 +479,23 @@ func (f *Fosite) deferCredentialRequest(ctx context.Context, config *CredentialI
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The credential dataset provider deferred issuance but does not implement DeferredCredentialDatasetProvider."))
 	case reflection.IsNil(config.Strategy):
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no strategy."))
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. A transaction which can not be bound to a grant is not created.
 	case reflection.IsNil(ar) || ar.GetID() == "":
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The credential dataset provider deferred issuance but the access token has no request ID."))
 	}
 
 	var value, signature string
 
+	// ASVS v5.0.0-11.5.1: A value which must not be guessed needs at least 128 random bits. The handle of the default
+	// strategy has 256 bits, and only its signature is stored.
 	if value, signature, err = config.Strategy.NewCredentialOfferHandle(ctx); err != nil {
 		return nil, credentialStrategyError(err)
 	}
 
 	interval = positiveOr(interval, positiveOr(config.DeferredInterval, defaultDeferredCredentialInterval))
 
+	// ASVS v5.0.0-2.3.2: Business limits must be enforced. A transaction always expires, also when no lifespan is
+	// configured.
 	transaction := &DeferredCredentialTransaction{
 		Signature:            signature,
 		RequestID:            ar.GetID(),
@@ -522,6 +546,8 @@ func deferredCredentialIntervalSeconds(interval, fallback time.Duration) int64 {
 }
 
 func errInvalidTransactionID(cause error, debug string) error {
+	// ASVS v5.0.0-16.5.1: Error messages must be generic. Unknown, expired and foreign transactions get the same
+	// answer.
 	rfc := ErrInvalidTransactionID.WithHint("The 'transaction_id' is unknown, expired, or has already been used.").WithDebug(debug)
 
 	if cause != nil {

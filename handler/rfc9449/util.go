@@ -16,6 +16,8 @@ import (
 )
 
 func singleDPoPHeader(r *http.Request) (header string, err error) {
+	// ASVS v5.0.0-15.3.7: parameter pollution must be prevented, so a request with more than one DPoP header is
+	// refused.
 	if len(r.Header.Values(consts.HeaderDPoP)) > 1 {
 		return "", errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The request contains more than one DPoP proof but only one is allowed."))
 	}
@@ -24,6 +26,8 @@ func singleDPoPHeader(r *http.Request) (header string, err error) {
 }
 
 func validateDPoPJKT(jkt string) (err error) {
+	// ASVS v5.0.0-2.2.1: input must be validated against its expected structure, so 'dpop_jkt' must be a SHA-256
+	// thumbprint.
 	if jkt != "" && !oauth2.IsValidDPoPJWKThumbprint(jkt) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is %d characters long.", oauth2.DPoPJWKThumbprintLength))
 	}

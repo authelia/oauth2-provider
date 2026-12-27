@@ -70,8 +70,11 @@ func (h *PreAuthorizedCodeHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	// OpenID4VCI 1.0 Section 6.1.
 	switch anonymous := isAnonymousClient(client); {
+	// ASVS v5.0.0-10.4.10: a client must be authenticated, so a request without one is refused unless
+	// PreAuthorizedAnonymousAccess is on, which is not the default.
 	case anonymous && !config.PreAuthorizedAnonymousAccess:
 		return errorsx.WithStack(oauth2.ErrInvalidClient.WithHint("The pre-authorized code grant requires client authentication."))
+	// ASVS v5.0.0-10.4.4: a client must only have the grants it needs, so it must be registered for this one.
 	case !anonymous && !client.GetGrantTypes().Has(consts.GrantTypeOAuthPreAuthorizedCode):
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use the pre-authorized code grant."))
 	}
@@ -92,10 +95,13 @@ func (h *PreAuthorizedCodeHandler) HandleTokenEndpointRequest(ctx context.Contex
 	}
 
 	// OpenID4VCI 1.0 Section 4.1.1: the code is short lived.
+	// ASVS v5.0.0-6.5.5, v5.0.0-10.4.3: a code must be short lived, so one of an expired Credential Offer is refused.
 	if !oauth2.GetClock(ctx, h.Config).NowUTC().Before(state.ExpiresAt) {
 		return errorsx.WithStack(errInvalidPreAuthorizedCode.WithDebug("The Credential Offer has expired."))
 	}
 
+	// ASVS v5.0.0-8.2.2: access to data must be restricted to its owner, so a code for one client is refused to
+	// another.
 	if !isOfferClient(state, client) {
 		return errorsx.WithStack(errInvalidPreAuthorizedCode.WithDebug("The Credential Offer is not for this client."))
 	}
@@ -127,6 +133,7 @@ func (h *PreAuthorizedCodeHandler) PopulateTokenEndpointResponse(ctx context.Con
 		return err
 	}
 
+	// ASVS v5.0.0-10.4.2: a code must only be usable once, and its second use must revoke the tokens which were issued.
 	if state.PreAuthorizedCodeConsumed {
 		return h.revoke(ctx, state.RequestID)
 	}
@@ -164,6 +171,8 @@ func (h *PreAuthorizedCodeHandler) PopulateTokenEndpointResponse(ctx context.Con
 	// transaction its caller rolls back.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2
+	// ASVS v5.0.0-2.3.3: an operation must succeed in its entirety or be rolled back, so the tokens and the use of the
+	// code are one transaction.
 	if ctx, err = storage.MaybeBeginTx(ctx, h.CoreStorage); err != nil {
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
@@ -173,6 +182,8 @@ func (h *PreAuthorizedCodeHandler) PopulateTokenEndpointResponse(ctx context.Con
 			if rollbackErr := storage.MaybeRollbackTx(ctx, h.CoreStorage); rollbackErr != nil {
 				err = errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("error: %s; rollback error: %s", err, rollbackErr))
 			} else if replayed || (contended && h.isCodeConsumed(parent, state)) {
+				// ASVS v5.0.0-10.4.2: the second use of a code must revoke the tokens which were issued, also when two
+				// requests race.
 				err = h.revoke(parent, state.RequestID)
 			}
 		}
@@ -189,6 +200,8 @@ func (h *PreAuthorizedCodeHandler) PopulateTokenEndpointResponse(ctx context.Con
 	}
 
 	// OpenID4VCI 1.0 Section 4.1.1: the code is single use.
+	// ASVS v5.0.0-10.4.2, v5.0.0-15.4.2: a code must only be usable once, so it is checked and consumed in one atomic
+	// operation.
 	if err = h.Storage.ConsumeCredentialOfferPreAuthorizedCode(ctx, state.ID); err != nil {
 		if errors.Is(err, oauth2.ErrCredentialOfferConsumed) {
 			replayed = true
@@ -231,6 +244,8 @@ func (h *PreAuthorizedCodeHandler) PopulateTokenEndpointResponse(ctx context.Con
 func (h *PreAuthorizedCodeHandler) CanSkipClientAuth(ctx context.Context, _ oauth2.AccessRequester) (skip bool) {
 	config := h.credentialIssuerConfig(ctx)
 
+	// ASVS v5.0.0-10.4.10: a client must be authenticated, so this is only skipped when anonymous access is on, which
+	// is not the default.
 	return config != nil && config.PreAuthorizedCode && config.PreAuthorizedAnonymousAccess
 }
 
@@ -345,6 +360,8 @@ func (h *PreAuthorizedCodeHandler) replayed(ctx context.Context, config *oauth2.
 
 	if state.TxCodeSignature != "" {
 		// OpenID4VCI 1.0 Section 13.6: the uncapped comparison is bounded by the offer lifetime.
+		// ASVS v5.0.0-6.6.3: an out-of-band code must be protected against brute force, so a used code is only compared
+		// within the lifetime of the offer.
 		if !oauth2.GetClock(ctx, h.Config).NowUTC().Before(state.ExpiresAt) {
 			return errorsx.WithStack(errInvalidPreAuthorizedCode.WithDebug("The pre-authorized code has already been used."))
 		}
@@ -360,6 +377,7 @@ func (h *PreAuthorizedCodeHandler) replayed(ctx context.Context, config *oauth2.
 		}
 	}
 
+	// ASVS v5.0.0-10.4.2: the second use of a code must revoke the tokens which were issued.
 	return h.revoke(ctx, state.RequestID)
 }
 
@@ -393,6 +411,8 @@ func (h *PreAuthorizedCodeHandler) revoke(ctx context.Context, requestID string)
 func (h *PreAuthorizedCodeHandler) validateTxCode(ctx context.Context, config *oauth2.CredentialIssuerConfig, state *oauth2.CredentialOfferState, client oauth2.Client, txCode string) (err error) {
 	// OpenID4VCI 1.0 Section 6.1.
 	switch required := state.TxCodeSignature != ""; {
+	// ASVS v5.0.0-6.6.2: an out-of-band code must be bound to its request, so an offer which has a tx_code is refused
+	// without it.
 	case required && txCode == "":
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'tx_code' parameter is required."))
 	case !required && txCode != "":
@@ -404,6 +424,8 @@ func (h *PreAuthorizedCodeHandler) validateTxCode(ctx context.Context, config *o
 	var attempts int
 
 	// OpenID4VCI 1.0 Section 13.6.
+	// ASVS v5.0.0-6.6.3, v5.0.0-15.4.2: an out-of-band code must be protected against brute force, so an attempt is
+	// reserved atomically before the value is compared.
 	switch attempts, err = h.Storage.ReserveCredentialOfferTxCodeAttempt(ctx, state.ID, config.TxCodeMaxAttempts); {
 	case err == nil:
 	case errors.Is(err, oauth2.ErrCredentialOfferTxCodeExhausted):
@@ -432,6 +454,8 @@ func (h *PreAuthorizedCodeHandler) validateTxCode(ctx context.Context, config *o
 		return nil
 	}
 
+	// ASVS v5.0.0-6.6.3: an out-of-band code must be protected against brute force, so the last wrong attempt ends the
+	// pre-authorized code.
 	if attempts >= config.TxCodeMaxAttempts {
 		return h.burn(ctx, state)
 	}
@@ -461,6 +485,8 @@ func (h *PreAuthorizedCodeHandler) grant(ctx context.Context, config *oauth2.Cre
 	issuer := h.Config.GetIssuer(ctx)
 
 	for _, target := range append(slices.Clone(request.GetRequestedAudience()), request.GetRequestedResource()...) {
+		// ASVS v5.0.0-9.2.4: a token must be restricted to its intended audience, so only the Credential Issuer can be
+		// requested.
 		if target != issuer {
 			return errorsx.WithStack(oauth2.ErrInvalidTarget.WithHint("The pre-authorized code grant only issues access tokens for the Credential Issuer.").WithDebugf("The requested audience or resource '%s' is not the Credential Issuer.", target))
 		}
@@ -470,6 +496,8 @@ func (h *PreAuthorizedCodeHandler) grant(ctx context.Context, config *oauth2.Cre
 
 	// OpenID4VCI 1.0 Section 6.1: the request may narrow the offer, not exceed it.
 	for _, scope := range requested {
+		// ASVS v5.0.0-10.4.11: only the required scopes may be assigned, so the request can not exceed the Credential
+		// Offer.
 		if !slices.Contains(offered, scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHint("The requested scope exceeds the Credential Offer.").WithDebugf("The scope '%s' is not offered.", scope))
 		}
@@ -495,6 +523,8 @@ func (h *PreAuthorizedCodeHandler) grant(ctx context.Context, config *oauth2.Cre
 	}
 
 	for _, id := range named {
+		// ASVS v5.0.0-10.4.11: only the required permissions may be assigned, so the request can not exceed the
+		// Credential Offer.
 		if !slices.Contains(state.ConfigurationIDs, id) {
 			return errorsx.WithStack(oauth2.ErrInvalidAuthorizationDetails.WithHint("The requested authorization details exceed the Credential Offer.").WithDebugf("The credential configuration '%s' is not offered.", id))
 		}
@@ -541,6 +571,7 @@ func (h *PreAuthorizedCodeHandler) grant(ctx context.Context, config *oauth2.Cre
 		strategy := h.Config.GetScopeStrategy(ctx)
 
 		for _, scope := range scopes {
+			// ASVS v5.0.0-10.4.11: only the scopes assigned to a client may be granted.
 			if !strategy(client.GetScopes(), scope) {
 				return errorsx.WithStack(oauth2.ErrInvalidScope.WithHint("The OAuth 2.0 Client is not allowed to request one or more of the offered scopes.").WithDebugf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 			}
@@ -578,6 +609,7 @@ func (h *PreAuthorizedCodeHandler) grant(ctx context.Context, config *oauth2.Cre
 		request.GrantScope(scope)
 	}
 
+	// ASVS v5.0.0-9.2.4: a token must be restricted to its intended audience, which is the Credential Issuer.
 	request.GrantAudience(issuer)
 	request.SetRequestedAuthorizationDetails(assigned)
 	request.SetGrantedAuthorizationDetails(assigned)
@@ -589,6 +621,8 @@ func (h *PreAuthorizedCodeHandler) grant(ctx context.Context, config *oauth2.Cre
 	oauth2.RecordRefreshTokenMode(session, mode)
 
 	if mode != oauth2.RefreshTokenModeNone {
+		// ASVS v5.0.0-10.4.8: a refresh token must have an absolute expiry, whose deadline is recorded here when one is
+		// configured.
 		if err = oauth2.RecordRefreshTokenExpiryDeadline(ctx, h.Config, client, session, now); err != nil {
 			return err
 		}
@@ -638,6 +672,8 @@ func withRequestedClaims(assigned, requested oauth2.AuthorizationDetails) oauth2
 func (h *PreAuthorizedCodeHandler) refreshTokenMode(ctx context.Context, request oauth2.AccessRequester) oauth2.RefreshTokenMode {
 	client := request.GetClient()
 
+	// ASVS v5.0.0-10.4.4, v5.0.0-10.4.5: a refresh token must be bound to its client, so an anonymous client or one
+	// without the grant gets none.
 	if isAnonymousClient(client) || !client.GetGrantTypes().Has(consts.GrantTypeRefreshToken) {
 		return oauth2.RefreshTokenModeNone
 	}
@@ -673,6 +709,7 @@ func isTxCode(ctx context.Context, config *oauth2.CredentialIssuerConfig, state 
 	equal := 0
 
 	for _, signature := range signatures {
+		// ASVS v5.0.0-11.2.4: cryptographic comparisons must be constant time, and every candidate is compared.
 		equal |= subtle.ConstantTimeCompare([]byte(signature), []byte(state.TxCodeSignature))
 	}
 

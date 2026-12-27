@@ -97,6 +97,7 @@ func authorizationHeaderSchemes(r *http.Request) (schemes []string) {
 
 func writeBareAuthorizationChallenge(rw http.ResponseWriter) {
 	rw.Header().Del(consts.HeaderContentType)
+	// ASVS v5.0.0-14.3.2: The challenge is marked no-store.
 	setNoStoreHeaders(rw.Header())
 	rw.WriteHeader(http.StatusUnauthorized)
 }
@@ -303,6 +304,8 @@ func challengeScheme(scheme string, params ...string) (value string) {
 //
 // See: https://www.rfc-editor.org/rfc/rfc9110#section-5.6.4
 func challengeQuotedString(value string) string {
+	// ASVS v5.0.0-1.2.1: Characters which are not permitted in a quoted string are removed so that a value can not
+	// change the header.
 	value = strings.Map(func(c rune) rune {
 		if (c < 0x20 && c != '\t') || c == 0x7f {
 			return -1
@@ -311,6 +314,7 @@ func challengeQuotedString(value string) string {
 		return c
 	}, value)
 
+	// ASVS v5.0.0-1.2.1: Quotes and backslashes are escaped for the context of a header field.
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + `"`
 }
 

@@ -70,6 +70,8 @@ type SSFPollSetError struct {
 // See: https://www.rfc-editor.org/rfc/rfc8936.html#section-2.5.1
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.2.1
 func (f *Fosite) NewSSFPollRequest(ctx context.Context, r *http.Request, session Session, streamID string) (request *SSFPollRequest, err error) {
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: Only the supported HTTP method may be used, and a safe method must not reach
+	// sensitive functionality.
 	if r.Method != http.MethodPost {
 		return nil, &ssfMethodNotAllowedError{
 			error: errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected '%s'.", r.Method, ssfPollAllowedMethods).WithCode(http.StatusMethodNotAllowed)),
@@ -98,6 +100,7 @@ func (f *Fosite) NewSSFPollRequest(ctx context.Context, r *http.Request, session
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.2.3: Combined values must be consistent. Only a stream with poll delivery can be polled.
 	if stream.Delivery.Method != SSFDeliveryMethodPoll {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The stream does not use the poll delivery method."))
 	}
@@ -114,6 +117,7 @@ func (f *Fosite) NewSSFPollRequest(ctx context.Context, r *http.Request, session
 		return request, nil
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must be checked against an allowlist. Only a JSON body is accepted.
 	if !hasJSONContentType(r) {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The Content-Type header must be 'application/json'."))
 	}
@@ -129,6 +133,8 @@ func (f *Fosite) NewSSFPollRequest(ctx context.Context, r *http.Request, session
 func parseSSFPollRequestBody(data []byte, request *SSFPollRequest) (err error) {
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated members and
+	// trailing data are refused.
 	if members, err = ssfjson.ParseObject(data); err != nil {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The request body must be a single JSON object with no repeated member names.").WithWrap(err).WithDebugError(err))
 	}
@@ -136,6 +142,8 @@ func parseSSFPollRequestBody(data []byte, request *SSFPollRequest) (err error) {
 	if raw, ok := ssfjson.Member(members, ssfPollMemberMaxEvents); ok {
 		var maxEvents int
 
+		// ASVS v5.0.0-15.3.5, v5.0.0-2.2.1: Untrusted values must have the expected type and range. The value must be a
+		// number which is not negative.
 		if !ssfjson.IsNumber(raw) || json.Unmarshal(raw, &maxEvents) != nil || maxEvents < 0 {
 			return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'maxEvents' member must be a non-negative integer."))
 		}
@@ -144,6 +152,7 @@ func parseSSFPollRequestBody(data []byte, request *SSFPollRequest) (err error) {
 	}
 
 	if raw, ok := ssfjson.Member(members, ssfPollMemberReturnImmediately); ok {
+		// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. The value must be a boolean.
 		switch string(raw) {
 		case "true":
 			request.ReturnImmediately = true
@@ -165,6 +174,8 @@ func parseSSFPollRequestBody(data []byte, request *SSFPollRequest) (err error) {
 		for _, value := range values {
 			var jti string
 
+			// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. Each acknowledged identifier must be a
+			// string which is not empty.
 			if jti, ok = ssfjson.ParseString(value); !ok || jti == "" {
 				return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'ack' member must be an array of non-empty strings."))
 			}
@@ -185,6 +196,8 @@ func parseSSFPollRequestBody(data []byte, request *SSFPollRequest) (err error) {
 func parseSSFPollSetErrs(data json.RawMessage) (setErrs map[string]SSFPollSetError, err error) {
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated members are
+	// refused.
 	if members, err = ssfjson.ParseObject(data); err != nil {
 		return nil, err
 	}
@@ -198,6 +211,8 @@ func parseSSFPollSetErrs(data json.RawMessage) (setErrs map[string]SSFPollSetErr
 
 		var fields map[string]json.RawMessage
 
+		// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated members are
+		// refused.
 		if fields, err = ssfjson.ParseObject(raw); err != nil {
 			return nil, err
 		}
@@ -207,6 +222,8 @@ func parseSSFPollSetErrs(data json.RawMessage) (setErrs map[string]SSFPollSetErr
 			ok     bool
 		)
 
+		// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. The error code must be a string which is
+		// not empty.
 		if setErr.Err, ok = ssfjson.ParseString(fields[ssfPollMemberErr]); !ok || setErr.Err == "" {
 			return nil, errors.New("the 'err' member is not a non-empty string")
 		}

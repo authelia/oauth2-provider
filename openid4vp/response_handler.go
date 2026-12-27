@@ -48,6 +48,7 @@ import (
 // application to log and wraps ErrResponse for a refused response; the text of a decryption failure is cut at 256
 // bytes.
 func (v *Verifier) HandleResponse(w http.ResponseWriter, r *http.Request) (err error) {
+	// ASVS v5.0.0-14.2.2, v5.0.0-14.3.2: sensitive responses must not be cached.
 	w.Header().Set(headerCacheControl, valueNoStore)
 
 	answer, status, err := v.response(w, r)
@@ -56,12 +57,16 @@ func (v *Verifier) HandleResponse(w http.ResponseWriter, r *http.Request) (err e
 	case err == nil:
 		return writeResponseJSON(w, http.StatusOK, answer)
 	case status == http.StatusBadRequest:
+		// ASVS v5.0.0-16.5.1: the consumer must get a generic message without internal data, so every refusal has the
+		// same error code.
 		if werr := writeResponseJSON(w, status, &responseError{Error: errorCodeInvalidRequest}); werr != nil {
 			return errors.Join(err, werr)
 		}
 
 		return err
 	default:
+		// ASVS v5.0.0-16.5.1: the consumer must get a generic message without internal data, so a failure has an empty
+		// body.
 		w.WriteHeader(status)
 
 		return err
@@ -146,16 +151,20 @@ func (v *Verifier) response(w http.ResponseWriter, r *http.Request) (answer *res
 
 // readResponseForm reads the method, the content type and the form body within limit. OpenID4VP 1.0 Section 8.2.
 func readResponseForm(w http.ResponseWriter, r *http.Request, limit int64) (form url.Values, status int, err error) {
+	// ASVS v5.0.0-3.5.3, v5.0.0-4.1.4: sensitive functions must use an unsafe method and unused methods must be
+	// blocked, so only POST is accepted.
 	if r.Method != http.MethodPost {
 		w.Header().Set(headerAllow, valueAllowPost)
 
 		return nil, http.StatusMethodNotAllowed, fmt.Errorf("%w: the method is not allowed", errResponseRequest)
 	}
 
+	// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, so only a form is accepted.
 	if mediaType, _, perr := mime.ParseMediaType(r.Header.Get(headerContentType)); perr != nil || mediaType != contentTypeForm {
 		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("%w: the content type is not form encoded", errResponseRequest)
 	}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the body is limited to MaxResponseBytes.
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 
 	if err = r.ParseForm(); err != nil {
@@ -170,6 +179,8 @@ func readResponseForm(w http.ResponseWriter, r *http.Request, limit int64) (form
 		values := r.PostForm[name]
 
 		// RFC 6749 Section 3.1, OpenID4VP 1.0 Section 8.2.
+		// ASVS v5.0.0-15.3.7: HTTP parameter pollution must be prevented, so a repeated parameter is refused and only
+		// the body is read.
 		if len(values) > 1 || (len(values) == 1 && !utf8.ValidString(values[0])) {
 			return nil, http.StatusBadRequest, fmt.Errorf("%w: a parameter is repeated or not utf-8", errResponseMalformed)
 		}
@@ -187,6 +198,8 @@ func (v *Verifier) respondingTransaction(ctx context.Context, config *Config, fo
 
 	if form.Has(parameterResponse) {
 		// OpenID4VP 1.0 Section 8.3.1.
+		// ASVS v5.0.0-15.3.7: ambiguous parameters must be refused, so an encrypted response can not have others next
+		// to it.
 		if form.Has(parameterVPToken) || form.Has(parameterError) {
 			return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: an encrypted response carries other response parameters", errResponseMalformed)
 		}
@@ -214,11 +227,15 @@ func (v *Verifier) respondingTransaction(ctx context.Context, config *Config, fo
 
 	// A Digital Credentials API response is returned through the browser, never to the Response URI. OpenID4VP 1.0
 	// Appendix A.4.
+	// ASVS v5.0.0-2.3.1: a flow must complete within its lifetime and in its own way, so an expired or browser API
+	// transaction is not found.
 	if record.Flow == FlowDCAPI || !now.Before(record.ExpiresAt) {
 		return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseNotFound, ErrTransactionNotFound)
 	}
 
 	// The request must have been delivered, and one response is accepted. OpenID4VP 1.0 Section 5.10.
+	// ASVS v5.0.0-2.3.1: a flow must run in its expected order, so one response is accepted and only after the request
+	// was delivered.
 	if record.Status != StatusRequested {
 		return nil, nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseStatus, ErrTransactionState)
 	}
@@ -273,11 +290,14 @@ func protectedKeyID(token string) (kid string, err error) {
 		KeyID string `json:"kid"`
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+	// members are refused.
 	if err = strictjson.Unmarshal(decoded, &header); err != nil {
 		return "", fmt.Errorf("%w: the jwe protected header is not a json object", errResponseMalformed)
 	}
 
 	// OpenID4VP 1.0 Section 8.3.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the key identifier has a length limit.
 	if header.KeyID == "" || len(header.KeyID) > maxKeyIDBytes {
 		return "", fmt.Errorf("%w: the jwe kid is missing or too long", errResponseMalformed)
 	}
@@ -290,11 +310,14 @@ func protectedKeyID(token string) (kid string, err error) {
 // cause.
 func (c *Config) responseParametersOf(ctx context.Context, record *Transaction, form url.Values, plaintext []byte) (params *responseParameters, reason, err error) {
 	if form.Has(parameterResponse) {
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so the response must use the mode of the request.
 		if record.ResponseMode != ResponseModeDirectPostJWT {
 			return nil, errResponseMode, errResponseMode
 		}
 
 		switch {
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so the response must be encrypted to the key of its
+		// request.
 		case plaintext != nil && !record.federated():
 			// OpenID4VP 1.0 Section 8.3: the response is encrypted to the key the request conveyed.
 			return nil, errResponseDecryption, fmt.Errorf("%w: a static key decrypted the response to a request with an ephemeral key", errResponseDecryption)
@@ -313,17 +336,22 @@ func (c *Config) responseParametersOf(ctx context.Context, record *Transaction, 
 		params = parseForm(form)
 
 		// A Wallet unable to encrypt may send only an error response unencrypted. OpenID4VP 1.0 Section 8.3.1.
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so an unencrypted presentation is refused when the
+		// request asked for encryption.
 		if params.hasVPToken && record.ResponseMode != ResponseModeDirectPost {
 			return nil, errResponseMode, errResponseMode
 		}
 	}
 
 	// OpenID4VP 1.0 Section 8.3 and Section 14.3.2.
+	// ASVS v5.0.0-10.1.2, v5.0.0-11.2.4: a response must come from the flow which was started, so the state must match,
+	// which is compared in constant time.
 	if subtle.ConstantTimeCompare([]byte(params.state), []byte(record.State)) != 1 {
 		return nil, errResponseState, errResponseState
 	}
 
 	// OpenID4VP 1.0 Section 8.1 and Section 8.5.
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so a response has either a presentation or an error.
 	if params.hasVPToken == params.hasError {
 		return nil, errResponseMalformed, fmt.Errorf("%w: the response must carry either a vp_token or an error", errResponseMalformed)
 	}
@@ -359,6 +387,8 @@ func (c *Config) decryptStaticResponse(ctx context.Context, token string) (plain
 		return nil, errNoDecryptionKey
 	case key.KeyID != kid || !key.Valid() || key.IsPublic():
 		return nil, errInvalidDecryptionKey
+	// ASVS v5.0.0-11.6.2: only approved algorithms may be used for key exchange, so a key for another use or algorithm
+	// is refused.
 	case (key.Use != "" && key.Use != keyUseEncryption) || (key.Algorithm != "" && !isResponseEncryptionAlgorithm(jose.KeyAlgorithm(key.Algorithm))):
 		// OpenID4VP 1.0 Section 8.3: the JWE alg equals the alg of the key, and only ECDH-ES or an HPKE key encryption algorithm is accepted.
 		return nil, errDecryptionKeyUsage
@@ -378,6 +408,8 @@ func decryptResponse(record *Transaction, token string) (plaintext []byte, err e
 
 func decryptWithKey(key *jose.JSONWebKey, token string) (plaintext []byte, err error) {
 	// OpenID4VP 1.0 Section 8.3, HAIP 1.0 Section 5.
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.6.2: only approved ciphers and key exchange may be used, so the algorithm must be
+	// that of the key and the encryption AES-GCM.
 	_, plaintext, err = jwt.DecryptCompactJSON(token, []jose.JSONWebKey{*key}, []jose.KeyAlgorithm{cmp.Or(jose.KeyAlgorithm(key.Algorithm), jose.ECDH_ES)}, []jose.ContentEncryption{jose.A128GCM, jose.A256GCM})
 
 	return plaintext, err
@@ -392,6 +424,7 @@ type truncatedError struct {
 func (e *truncatedError) Error() string {
 	text := e.err.Error()
 
+	// ASVS v5.0.0-1.3.3: untrusted text must be trimmed, so an error which may quote the Wallet has a length limit.
 	if len(text) <= maxCauseBytes {
 		return text
 	}
@@ -416,6 +449,8 @@ func parsePayload(plaintext []byte) (params *responseParameters, err error) {
 	var members map[string]json.RawMessage
 
 	// RFC 6749 Section 3.1, OpenID4VP 1.0 Section 8.3.
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+	// members are refused.
 	if err = strictjson.Unmarshal(plaintext, &members); err != nil {
 		return nil, fmt.Errorf("%w: the payload is not a json object without repeated members", errResponseMalformed)
 	}
@@ -460,6 +495,7 @@ func parseForm(form url.Values) (params *responseParameters) {
 
 // reject stores a rejected outcome without a response code, which consumes the transaction, and answers 400.
 func (v *Verifier) reject(ctx context.Context, record *Transaction, outcome *Outcome, cause error, now time.Time) (answer *responseAnswer, status int, err error) {
+	// ASVS v5.0.0-16.5.3: a failed validation must not fail open, so the refusal is stored and ends the transaction.
 	if err = v.Store.SetVPTransactionOutcome(ctx, record.IDSignature, outcome, "", now); err != nil && !errors.Is(err, ErrTransactionState) && !errors.Is(err, ErrTransactionNotFound) {
 		return nil, http.StatusInternalServerError, err
 	}
@@ -477,6 +513,8 @@ func (v *Verifier) accept(ctx context.Context, record *Transaction, outcome *Out
 	if record.Flow != FlowCrossDevice {
 		var code string
 
+		// ASVS v5.0.0-10.1.2, v5.0.0-11.5.1: a response must be bound to the session which started the flow, so a code
+		// with 256 bits of entropy must return to it.
 		if code, err = randomValue(); err != nil {
 			return nil, http.StatusInternalServerError, err
 		}
@@ -488,6 +526,8 @@ func (v *Verifier) accept(ctx context.Context, record *Transaction, outcome *Out
 		signature = Signature(code)
 	}
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: only one response may be accepted, so the state is checked and changed in one
+	// atomic operation.
 	if err = v.Store.SetVPTransactionOutcome(ctx, record.IDSignature, outcome, signature, now); err != nil {
 		if errors.Is(err, ErrTransactionState) || errors.Is(err, ErrTransactionNotFound) {
 			return nil, http.StatusBadRequest, fmt.Errorf("%w: %w", errResponseStored, err)
@@ -502,6 +542,7 @@ func (v *Verifier) accept(ctx context.Context, record *Transaction, outcome *Out
 // redirectURIWithCode appends the response_code query parameter to the redirect URI, keeping its query. OpenID4VP
 // 1.0 Section 13.3.
 func redirectURIWithCode(redirectURI, code string) (uri string, err error) {
+	// ASVS v5.0.0-1.2.2: only safe URL schemes are permitted, so the redirect must be an https URL.
 	if !isHTTPSURL(redirectURI) {
 		return "", fmt.Errorf("%w: the transaction redirect uri is not an https url", ErrTransactionState)
 	}
@@ -515,6 +556,7 @@ func redirectURIWithCode(redirectURI, code string) (uri string, err error) {
 		parsed.RawQuery += "&"
 	}
 
+	// ASVS v5.0.0-1.2.2: data in a URL must be encoded for its context, so the code is URL encoded.
 	parsed.RawQuery += url.Values{parameterResponseCode: {code}}.Encode()
 
 	return parsed.String(), nil
@@ -533,6 +575,9 @@ func writeResponseJSON(w http.ResponseWriter, status int, value any) (err error)
 		return err
 	}
 
+	// ASVS v5.0.0-4.1.1: a response must have a Content-Type which matches its content.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	w.Header().Set(headerContentType, contentTypeJSON)
 	w.WriteHeader(status)
 

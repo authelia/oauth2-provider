@@ -56,16 +56,21 @@ func ValidateFAPI2SecurityProfileClientSupport(ctx context.Context, config oauth
 func ValidateFAPI2SecurityProfileClient(client oauth2.Client) (err error) {
 	v := &fapi2Violations{}
 
+	// ASVS v5.0.0-10.4.16: Level 3 requires confidential clients, so a public one is reported.
 	if client.IsPublic() {
 		v.fail(fapi2SectionGeneral, "the client '%s' must be confidential, but it is public", client.GetID())
 	}
 
 	for _, responseType := range client.GetResponseTypes() {
+		// ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: the implicit flow must no longer be used, so a client with another
+		// response type than 'code' is reported.
 		if !oauth2.Arguments(oauth2.RemoveEmpty(strings.Split(responseType, " "))).ExactOne(consts.ResponseTypeAuthorizationCodeFlow) {
 			v.fail(fapi2SectionAuthorizationEndpoint, "the client '%s' must register only the 'code' response type, but it registers '%s'", client.GetID(), responseType)
 		}
 	}
 
+	// ASVS v5.0.0-10.4.6: the 'plain' code challenge method must not be accepted, so a client which requires it is
+	// reported.
 	if pkce, ok := client.(oauth2.ProofKeyCodeExchangeClient); ok && pkce.GetEnforcePKCEChallengeMethod() && pkce.GetPKCEChallengeMethod() != consts.PKCEChallengeMethodSHA256 {
 		v.fail(fapi2SectionAuthorizationEndpoint, "the client '%s' requires the PKCE code challenge method '%s', but only 'S256' is permitted, so no authorization request of it can succeed", client.GetID(), pkce.GetPKCEChallengeMethod())
 	}
@@ -76,6 +81,7 @@ func ValidateFAPI2SecurityProfileClient(client oauth2.Client) (err error) {
 func (v *fapi2Violations) clientSupportAuthorization(ctx context.Context, config oauth2.Configurator) {
 	v.issParameter(ctx, config, fapi2SectionAuthorizationEndpoint, false)
 
+	// ASVS v5.0.0-10.4.13: Level 3 requires pushed authorization requests, so not having their handler is reported.
 	if !registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx)) {
 		v.fail(fapi2SectionAuthorizationEndpoint, "authorization requests must be pushed, but the pushed authorization request handler is not registered")
 	}
@@ -86,6 +92,8 @@ func (v *fapi2Violations) clientSupportAuthorization(ctx context.Context, config
 
 	v.pkce(ctx, config, fapi2SectionAuthorizationEndpoint, "PKCE is required")
 
+	// ASVS v5.0.0-10.4.16: Level 3 requires client authentication with public key cryptography, so not accepting any
+	// such method is reported.
 	if methods := oauth2.SupportedEndpointAuthMethods(ctx, config, oauth2.ClientAuthEndpointToken); !slices.ContainsFunc(methods, func(method string) bool {
 		return slices.Contains(oauth2.FAPI2SecurityProfileClientAuthMethods, method)
 	}) {
@@ -96,6 +104,7 @@ func (v *fapi2Violations) clientSupportAuthorization(ctx context.Context, config
 func (v *fapi2Violations) clientSupportResourceServer(ctx context.Context, config oauth2.Configurator) {
 	stateless, stateful := fapi2Introspection(ctx, config)
 
+	// ASVS v5.0.0-7.4.1: a revoked token must not be usable, so introspection which never looks at storage is reported.
 	switch {
 	case stateless == nil:
 		return

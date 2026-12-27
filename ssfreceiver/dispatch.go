@@ -50,6 +50,8 @@ func (r *Receiver) process(ctx context.Context, event *ReceivedEvent) (handed *R
 // See: https://www.rfc-editor.org/rfc/rfc8936#section-2
 func (r *Receiver) dispatch(ctx context.Context, event *ReceivedEvent) (handed *ReceivedEvent, err error) {
 	// SSF Section 8.1.1: the 'events_delivered' are the event types of the stream.
+	// ASVS v5.0.0-2.2.1: Input is checked against what is expected. An event type the stream does not deliver is not
+	// given to the handler.
 	if !slices.Contains(event.Stream.EventsDelivered, event.Type) {
 		return nil, nil
 	}
@@ -61,6 +63,8 @@ func (r *Receiver) dispatch(ctx context.Context, event *ReceivedEvent) (handed *
 	var discard bool
 
 	// SSF Section 3.6.
+	// ASVS v5.0.0-16.5.3: Failures do not fail open. An event with a critical subject member which is not processed is
+	// discarded, and it is not accepted when the critical members can not be resolved.
 	if discard, err = r.hasUnprocessedCriticalMember(ctx, event); err != nil || discard {
 		return nil, err
 	}
@@ -90,6 +94,7 @@ func (r *Receiver) dispatch(ctx context.Context, event *ReceivedEvent) (handed *
 func (e *ReceivedEvent) handed() (event *ReceivedEvent) {
 	c, claims := *e, *e.Claims
 
+	// ASVS v5.0.0-15.4.1: Data shared between goroutines is not raced on. The handler has its own copy of the record.
 	c.Stream, c.Claims = e.Stream.Clone(), &claims
 
 	return &c

@@ -73,6 +73,7 @@ func (m CredentialConfigurationMetadata) MarshalJSON() (data []byte, err error) 
 	}
 
 	for name := range m.Extra {
+		// ASVS v5.0.0-2.2.3: Combined values must be consistent. An extra parameter can not replace a defined one.
 		if isCredentialConfigurationMetadataParameter(name) {
 			return nil, fmt.Errorf("the credential configuration metadata extra parameter '%s' collides with a defined parameter", name)
 		}
@@ -224,6 +225,7 @@ func (f *Fosite) WriteCredentialIssuerMetadata(ctx context.Context, rw http.Resp
 	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
 
 	if metadata == nil {
+		// ASVS v5.0.0-16.5.1: Unexpected errors must not expose internal data. The response has a status and no detail.
 		rw.WriteHeader(http.StatusInternalServerError)
 
 		return
@@ -246,6 +248,7 @@ func (f *Fosite) WriteCredentialIssuerMetadata(ctx context.Context, rw http.Resp
 	}
 
 	if err != nil {
+		// ASVS v5.0.0-16.5.1: Unexpected errors must not expose internal data. The response has a status and no detail.
 		rw.WriteHeader(http.StatusInternalServerError)
 
 		return
@@ -253,6 +256,9 @@ func (f *Fosite) WriteCredentialIssuerMetadata(ctx context.Context, rw http.Resp
 
 	// OpenID4VCI 1.0 Section 12.2.2.
 	rw.Header().Add(consts.HeaderVary, consts.HeaderAccept)
+	// ASVS v5.0.0-4.1.1: A response with a body must have the matching Content-Type, here JSON or a JWT.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, contentType)
 	rw.WriteHeader(http.StatusOK)
 
@@ -319,6 +325,8 @@ func (f *Fosite) credentialProofTypesMetadata(ctx context.Context, configuration
 			algs[i] = string(alg)
 		}
 
+		// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may be used. Those the security profile does not permit are
+		// not advertised.
 		if algs = FilterSecurityProfileSigningAlgValues(ctx, f.Config, nil, algs); len(algs) == 0 {
 			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has no %sproof signing algorithm the security profile permits.", configuration.ID, proofType.label))
 		}

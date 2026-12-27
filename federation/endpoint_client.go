@@ -367,12 +367,16 @@ func NewEndpointClientAssertion(ctx context.Context, signer Signer, entityID, au
 		return "", kindClientAssertion.unsigned(err)
 	}
 
+	// ASVS v5.0.0-13.2.1: Communication between backend components is authenticated with short-term tokens. An
+	// assertion with a longer lifespan is not signed.
 	if lifespan > MaxEndpointClientAssertionLifespan {
 		return "", kindClientAssertion.unsigned(fmt.Errorf("it has a lifespan which is more than %s", MaxEndpointClientAssertionLifespan))
 	}
 
 	id := make([]byte, assertionIDBytes)
 
+	// ASVS v5.0.0-11.5.1: Values which are not to be guessed come from a cryptographically secure generator with at
+	// least 128 bits of entropy. The 'jti' is 32 bytes of crypto/rand.
 	if _, err = rand.Read(id); err != nil {
 		return "", kindClientAssertion.unsigned(fmt.Errorf("the random bytes of the Claim '%s' could not be read: %w", claimJWTID, err))
 	}
@@ -381,6 +385,8 @@ func NewEndpointClientAssertion(ctx context.Context, signer Signer, entityID, au
 
 	now := opts.now()
 
+	// ASVS v5.0.0-9.2.4: Tokens which one key issues for several audiences name the audience. The assertion is for
+	// the one Entity whose endpoint is requested, which cannot use it at another.
 	claims := map[string]any{
 		claimIssuer:    entityID,
 		claimSubject:   entityID,
@@ -433,6 +439,9 @@ func VerifyEndpointClientAssertion(assertion, audience string, keys *jose.JSONWe
 		return "", "", time.Time{}, err
 	}
 
+	// ASVS v5.0.0-10.4.10, v5.0.0-10.4.16: A confidential client is authenticated with a method which is based on
+	// public-key cryptography. The signature of the private_key_jwt assertion is verified before a Claim is read. The
+	// caller refuses a 'jti' which was used before.
 	if t, err = kindClientAssertion.openTyped(assertion, clientAssertionType, keys, opts); err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -452,6 +461,8 @@ func UnverifiedEndpointClientAssertionIssuer(assertion string) (issuer string, e
 		claims  map[string]json.RawMessage
 	)
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. An assertion which is too
+	// large is refused before it is decoded.
 	if len(assertion) > maxClientAssertionLength {
 		return "", kindClientAssertion.refuse(nil, "The %s is larger than is permitted.", nameClientAssertion)
 	}
@@ -462,6 +473,8 @@ func UnverifiedEndpointClientAssertionIssuer(assertion string) (issuer string, e
 		return "", kindClientAssertion.refuse(nil, "The JWT is not a JWS in the JWS Compact Serialization.")
 	}
 
+	// ASVS v5.0.0-1.5.3: Parsers of one data type behave consistently. Only the strict base64url encoding is accepted,
+	// as it is when the signature is verified.
 	if payload, err = base64.RawURLEncoding.Strict().DecodeString(segments[1]); err != nil {
 		return "", kindClientAssertion.refuse(errors.New("federation: the payload is not base64url encoded"), "The JWT payload is not base64url encoded.")
 	}
@@ -574,6 +587,8 @@ func (c *TrustChain) validatedConfiguration() (configuration *EntityStatement) {
 		return nil
 	}
 
+	// ASVS v5.0.0-9.1.3: Tokens are verified with key material of trusted sources. Keys are taken only from the Entity
+	// Configuration of a Trust Chain which was validated, and not from a registration request.
 	if configuration = c.Statements[0]; !configuration.verified() || !configuration.IsEntityConfiguration() || configuration.Issuer != c.Subject {
 		return nil
 	}
@@ -624,6 +639,8 @@ func (c *EndpointClient) ForEndpoint(ctx context.Context, metadata map[string]an
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: The application fails securely. An endpoint which requires authentication is not requested
+	// without it.
 	if !slices.Contains(methods, EndpointAuthMethodNone) {
 		return nil, ErrServerError.WithCause(errors.New("federation: the federation endpoint requires a client authentication method which the endpoint client does not have: it has no Signer, the endpoint does not accept the algorithm of its signing key, or the method is not private_key_jwt"))
 	}
@@ -699,6 +716,8 @@ type endpointRequest struct {
 }
 
 func (r *endpointRequest) add(name, value string) {
+	// ASVS v5.0.0-1.2.2: Untrusted data is encoded for its context when a URL is built. Every parameter value is URL
+	// encoded.
 	r.parameters = append(r.parameters, name+"="+url.QueryEscape(value))
 }
 
@@ -749,6 +768,8 @@ func (c *EndpointClient) identifiers(body []byte, subject string) (ids []string,
 		limit = DefaultMaxListEntries
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A list with more entries
+	// than the limit is refused.
 	if len(ids) > limit {
 		return nil, ErrInvalidTrustChain.WithDescription("The response of the federation endpoint lists more Entities than is permitted.").WithCause(fmt.Errorf("federation: the list has more than %d elements", limit))
 	}
@@ -758,10 +779,14 @@ func (c *EndpointClient) identifiers(body []byte, subject string) (ids []string,
 	ids = make([]string, 0, len(listed))
 
 	for i, id := range listed {
+		// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. Every entry which another Entity lists
+		// is an Entity Identifier.
 		if err = ValidateEntityIdentifier(id); err != nil {
 			return nil, ErrInvalidTrustChain.WithDescription("The response of the federation endpoint lists a value which is not an Entity Identifier.").WithCause(fmt.Errorf("federation: the element at index %d is not valid: %w", i, withoutCode(err)))
 		}
 
+		// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. A response to a request about one subject
+		// lists no other.
 		if subject != "" && id != subject {
 			return nil, ErrInvalidTrustChain.WithDescription("The response of the federation endpoint lists an Entity which is not the subject of the request.").WithCause(fmt.Errorf("federation: the element at index %d is not the subject", i))
 		}
@@ -796,6 +821,8 @@ func (c *EndpointClient) do(ctx context.Context, r *endpointRequest) (body []byt
 		return nil, ErrInvalidRequest.WithDescription("The Entity whose federation endpoint is requested is not named by an Entity Identifier.").WithCause(withoutCode(err))
 	}
 
+	// ASVS v5.0.0-15.3.7, v5.0.0-1.3.6: HTTP parameter pollution and server-side request forgery are prevented. The
+	// endpoint is a canonical https URL whose query has none of the parameters which the request adds.
 	if u, err = parseEndpoint(r.endpoint, append(slices.Clone(r.defined), parameterClientAssertion, parameterClientAssertionType)); err != nil {
 		return nil, err
 	}
@@ -817,9 +844,13 @@ func (c *EndpointClient) do(ctx context.Context, r *endpointRequest) (body []byt
 			return nil, err
 		}
 
+		// ASVS v5.0.0-14.2.1: Sensitive data is sent in the body and not in the URL. A request with an assertion is an
+		// HTTP POST request whose form has it.
 		parameters, post = append(parameters, parameterClientAssertionType+"="+url.QueryEscape(clientAssertionTypeJWTBearer), parameterClientAssertion+"="+url.QueryEscape(assertion)), true
 
 		// The assertion authenticates the Entity, so neither the logger nor the log hooks of the Client see the request.
+		// ASVS v5.0.0-16.2.5: Credentials are not logged. The logger and the log hooks of the HTTP client do not see a
+		// request with an assertion.
 		client = httpguard.Unlogged(client)
 	}
 
@@ -850,6 +881,8 @@ func (c *EndpointClient) exchange(ctx context.Context, client *resilient.Client,
 		limit = r.limit
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-16.5.2: The application stays available when an external resource is slow or fails.
+	// The request and the reading of its response end after the timeout.
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -881,6 +914,8 @@ func (c *EndpointClient) exchange(ctx context.Context, client *resilient.Client,
 		return nil, endpointFailure(ctx, err)
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A response which is larger
+	// than the limit is refused and is not read further.
 	if !complete {
 		return nil, ErrInvalidTrustChain.WithDescription("The response of the federation endpoint is larger than is permitted.").WithCause(fmt.Errorf("federation: the response body is larger than %d bytes", limit))
 	}
@@ -927,6 +962,8 @@ func (e *EndpointError) read(body []byte, assertion string) {
 		return
 	}
 
+	// ASVS v5.0.0-16.2.5, v5.0.0-16.5.1: Credentials are neither logged nor exposed by an error. A code or description
+	// of the remote Entity which repeats a part of the assertion or its 'jti' is dropped below.
 	secrets := assertionSecrets(assertion)
 
 	if code, err := decodeString(object[errorMemberCode]); err == nil && isErrorCode(code) && !repeats(code, secrets) {
@@ -948,6 +985,8 @@ func (e *EndpointError) read(body []byte, assertion string) {
 		description = description[:end] + "..."
 	}
 
+	// ASVS v5.0.0-16.4.1: Log injection is prevented by encoding. The remote description is truncated and quoted, so
+	// that it adds no line or control character to an error which is logged.
 	e.description = strconv.QuoteToASCII(description)
 }
 
@@ -1017,6 +1056,8 @@ func isErrorCode(code string) (valid bool) {
 	}
 
 	for i := range len(code) {
+		// ASVS v5.0.0-16.4.1: Log injection is prevented. An error code of a remote Entity with a character which is
+		// not printable ASCII, or a quote or backslash, is dropped.
 		if c := code[i]; c < ' ' || c > '~' || c == '"' || c == '\\' {
 			return false
 		}
@@ -1030,6 +1071,8 @@ func clientAssertionType(header map[string]json.RawMessage) (err error) {
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. The 'typ' of an assertion is absent or exactly
+	// 'JWT', which no other JWT of this package has.
 	return exactType(typeClientAssertion)(header)
 }
 
@@ -1048,6 +1091,8 @@ func (t *tokenClaims) clientAssertion(audience string) (issuer, jti string, expi
 		return "", "", time.Time{}, t.fault(err, claimIssuer)
 	}
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be meant for its purpose. A client authentication JWT is about its own
+	// issuer.
 	if err = t.expected(claimSubject, issuer, "the value of the Claim '"+claimIssuer+"'"); err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -1060,6 +1105,8 @@ func (t *tokenClaims) clientAssertion(audience string) (issuer, jti string, expi
 		return "", "", time.Time{}, t.fault(err, claimAudience)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is accepted only by the service which it is intended for. The audience is exactly this
+	// Entity and no other.
 	if len(audiences) != 1 || audiences[0] != audience {
 		return "", "", time.Time{}, t.kind.refuse(nil, "The Claim '%s' of the %s is not the Entity Identifier of the Entity whose federation endpoint it is, and that alone.", claimAudience, t.kind.name)
 	}
@@ -1068,6 +1115,8 @@ func (t *tokenClaims) clientAssertion(audience string) (issuer, jti string, expi
 		return "", "", time.Time{}, err
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The identifier which a
+	// caller remembers against replay is bounded.
 	if len(jti) > maxAssertionIDLength {
 		return "", "", time.Time{}, t.kind.refuse(nil, "The Claim '%s' of the %s is longer than is permitted.", claimJWTID, t.kind.name)
 	}
@@ -1076,6 +1125,8 @@ func (t *tokenClaims) clientAssertion(audience string) (issuer, jti string, expi
 		return "", "", time.Time{}, err
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. The 'exp' is required, is compared by
+	// times, and is refused when it is further away than the maximum lifespan.
 	if expiry.after(t.opts.now().Add(t.opts.skew() + MaxEndpointClientAssertionLifespan)) {
 		return "", "", time.Time{}, t.kind.refuse(nil, "The Claim '%s' of the %s is later than is permitted.", claimExpiresAt, t.kind.name)
 	}

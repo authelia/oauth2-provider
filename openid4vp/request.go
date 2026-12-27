@@ -65,6 +65,7 @@ func (c *Config) clientMetadata(record *Transaction, keys bool) (metadata json.R
 			return nil, fmt.Errorf("%w: the transaction has no decryption key", ErrRequestObject)
 		}
 
+		// ASVS v5.0.0-14.2.3: sensitive data must not be sent to other parties, so only the public key is.
 		public := record.DecryptionKey.Public()
 
 		if !public.Valid() {
@@ -132,6 +133,7 @@ func (c *Config) requestClaims(record *Transaction, walletNonce string, now time
 	claims = jwt.MapClaims(parameters)
 
 	// OpenID4VP 1.0 Section 5.8.
+	// ASVS v5.0.0-9.2.4: a token must be restricted to its intended audience, which is the Wallet.
 	if c.WalletIssuer != "" {
 		claims[jwt.ClaimAudience] = c.WalletIssuer
 	} else {
@@ -219,6 +221,7 @@ func (c *Config) authorizationURI(record *Transaction, signed bool) (uri string,
 		separator = "&"
 	}
 
+	// ASVS v5.0.0-1.2.2: untrusted data in a URL must be encoded for its context, so the parameters are URL encoded.
 	return c.WalletScheme + separator + values.Encode(), nil
 }
 
@@ -237,6 +240,7 @@ func signRequestObject(ctx context.Context, identity *ClientIdentity, claims jwt
 		headers.Extra[headerTrustChain] = slices.Clone(identity.TrustChain)
 	}
 
+	// ASVS v5.0.0-4.1.5: a sensitive message should have a signature in addition to TLS, so the request is signed.
 	if token, _, err = jwt.EncodeCompactSigned(ctx, claims, headers, identity.Key); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrRequestObject, err)
 	}
@@ -303,6 +307,7 @@ func (c *Config) VerifierMetadata(keys *jose.JSONWebKeySet) (metadata map[string
 }
 
 func verifierMetadataKey(key jose.JSONWebKey, kids map[string]struct{}) (public jose.JSONWebKey, err error) {
+	// ASVS v5.0.0-14.2.3: sensitive data must not be sent to other parties, so only the public key is published.
 	public = key.Public()
 
 	if !public.Valid() || public.KeyID == "" {
@@ -327,6 +332,7 @@ func verifierMetadataKey(key jose.JSONWebKey, kids map[string]struct{}) (public 
 		return public, fmt.Errorf("%w: a verifier metadata key has no use of sig or enc", ErrInvalidConfig)
 	case len(public.KeyID) > maxKeyIDBytes:
 		return public, fmt.Errorf("%w: a verifier metadata encryption key has a key id of more than %d bytes", ErrInvalidConfig, maxKeyIDBytes)
+	// ASVS v5.0.0-11.6.2: only approved algorithms may be used for key exchange, so a key for another one is refused.
 	case !isResponseEncryptionAlgorithm(alg):
 		return public, fmt.Errorf("%w: a verifier metadata encryption key has an alg other than ECDH-ES or an HPKE key encryption algorithm", ErrInvalidConfig)
 	case !jwt.IsKeyUsableWithKeyAlgorithm(public.Key, alg):

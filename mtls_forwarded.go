@@ -162,6 +162,7 @@ func parsePEMCertificates(value string) (certs []*x509.Certificate, err error) {
 			begin = len(rest)
 		}
 
+		// ASVS v5.0.0-2.2.1: Unexpected data between certificates is refused.
 		if strings.Trim(rest[:begin], " \t\r\n,") != "" {
 			return nil, errors.New("contained data outside a PEM document")
 		}
@@ -173,6 +174,7 @@ func parsePEMCertificates(value string) (certs []*x509.Certificate, err error) {
 		rest = rest[begin+len(pemArmorBegin):]
 
 		index := strings.Index(rest, pemArmorDelim)
+		// ASVS v5.0.0-2.2.1: Only certificates are accepted.
 		if index < 0 || rest[:index] != pemLabelCert {
 			return nil, errors.New("contained a PEM document that is not a certificate")
 		}
@@ -480,18 +482,21 @@ func parseXFCCText(value string) (leaf *x509.Certificate, chain []*x509.Certific
 
 		switch {
 		case strings.EqualFold(key, "cert"):
+			// ASVS v5.0.0-15.3.7: A repeated key is refused as its value would be ambiguous.
 			if hasCert {
 				return nil, nil, errors.New("contained more than one forwarded client certificate")
 			}
 
 			cert, hasCert = unquoteXFCC(val), true
 		case strings.EqualFold(key, "chain"):
+			// ASVS v5.0.0-15.3.7: A repeated key is refused as its value would be ambiguous.
 			if hasChain {
 				return nil, nil, errors.New("contained more than one forwarded client certificate chain")
 			}
 
 			chainValue, hasChain = unquoteXFCC(val), true
 		case strings.EqualFold(key, "hash"):
+			// ASVS v5.0.0-15.3.7: A repeated key is refused as its value would be ambiguous.
 			if hasHash {
 				return nil, nil, errors.New("contained more than one forwarded client certificate hash")
 			}
@@ -549,6 +554,7 @@ func validateXFCCHash(leaf *x509.Certificate, hash string) (err error) {
 
 	sum := sha256.Sum256(leaf.Raw)
 
+	// ASVS v5.0.0-11.4.3: The SHA-256 hash which the proxy sent must match the certificate.
 	if !strings.EqualFold(hash, hex.EncodeToString(sum[:])) {
 		return errors.New("contained a forwarded client certificate that does not match the forwarded client certificate hash")
 	}
@@ -585,6 +591,7 @@ func xfccCertificates(cert, chainValue string, unescape func(string) (string, er
 		return nil, nil, err
 	}
 
+	// ASVS v5.0.0-15.3.7: The value must have exactly one certificate.
 	if len(certs) != 1 {
 		return nil, nil, errors.New("contained more than one forwarded client certificate")
 	}

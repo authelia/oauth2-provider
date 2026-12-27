@@ -101,6 +101,7 @@ func (r *Receiver) Poll(ctx context.Context, issuer, streamID string, request Po
 
 	sets := response.sets
 
+	// ASVS v5.0.0-15.2.2: Resource use is limited. SETs above MaxPollSets are left for the next poll.
 	if limit := r.maxPollSets(); len(sets) > limit {
 		sets, result.MoreAvailable = sets[:limit], true
 	}
@@ -153,6 +154,7 @@ func (r *Receiver) receivePolled(ctx context.Context, record *StreamRecord, set 
 
 	switch {
 	case event == nil:
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. The 'jti' of a SET must be the name it was sent under.
 	case event.Claims.JTI != set.name:
 		// RFC 8936 Section 2.3: the name of the member is the 'jti' of the SET.
 		serr, err = errPollSetName, nil
@@ -244,6 +246,7 @@ func (r *Receiver) requestPoll(ctx context.Context, record *StreamRecord, reques
 
 	// RFC 8936 Section 2.2: the request is a long poll unless 'returnImmediately' is true.
 	if !request.ReturnImmediately {
+		// ASVS v5.0.0-13.2.6: Outbound connections have a timeout. A long poll has its own limit.
 		outbound.timeout = r.longPollTimeout()
 	}
 
@@ -282,10 +285,13 @@ func (p PollRequest) validate() (err error) {
 //
 // See: https://www.rfc-editor.org/rfc/rfc8936#section-2.3
 func (r *transmitterResponse) poll() (response *pollResponse, err error) {
+	// ASVS v5.0.0-2.2.1: Input is checked against what is expected. A response which is not served as JSON is refused.
 	if !isJSONContentType(r.header) {
 		return nil, pollResponseError("the content type is not '" + consts.MediaTypeApplicationJSON + "'")
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed in one consistent way. A repeated member name, invalid UTF-8 or trailing data
+	// is refused.
 	members, err := ssfjson.ParseObject(r.body)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the body is not a JSON object: %w", ErrPollResponse, err)
@@ -299,6 +305,7 @@ func (r *transmitterResponse) poll() (response *pollResponse, err error) {
 		return nil, pollResponseError("the 'sets' is absent")
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed in one consistent way. A repeated name in 'sets' is refused.
 	names, sets, err := ssfjson.ParseOrderedObject(value)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the 'sets' is not a JSON object: %w", ErrPollResponse, err)
@@ -307,6 +314,7 @@ func (r *transmitterResponse) poll() (response *pollResponse, err error) {
 	response.sets = make([]polledSet, len(names))
 
 	for i, name := range names {
+		// ASVS v5.0.0-15.3.5: Values must have the correct type. A SET which is not a string is refused.
 		token, ok := ssfjson.ParseString(sets[name])
 		if !ok {
 			return nil, pollResponseError("the 'sets' has a member which is not a string")
@@ -316,6 +324,7 @@ func (r *transmitterResponse) poll() (response *pollResponse, err error) {
 	}
 
 	if value, present = ssfjson.Member(members, pollMemberMoreAvailable); present {
+		// ASVS v5.0.0-15.3.5: Values must have the correct type. Only a boolean is accepted.
 		switch string(value) {
 		case "true":
 			response.moreAvailable = true

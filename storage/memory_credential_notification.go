@@ -26,6 +26,8 @@ func (s *MemoryStore) CreateCredentialNotificationSession(_ context.Context, rec
 		s.CredentialNotifications = make(map[string]*oauth2.CredentialNotificationRecord)
 	}
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing record is not
+	// overwritten.
 	if _, ok := s.CredentialNotifications[record.Signature]; ok {
 		return errors.New("the credential notification record already exists")
 	}

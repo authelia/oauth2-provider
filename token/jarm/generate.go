@@ -42,6 +42,8 @@ func Generate(ctx context.Context, config Configurator, client Client, _ any, pa
 
 	alg := client.GetAuthorizationSignedResponseAlg()
 
+	// ASVS v5.0.0-9.1.2: The 'none' algorithm is not permitted. A client which registered it gets an error and not an
+	// unsigned response.
 	if alg == jwt.JSONWebTokenAlgNone {
 		return "", "", errSigningAlgNone(client)
 	}
@@ -59,11 +61,16 @@ func Generate(ctx context.Context, config Configurator, client Client, _ any, pa
 					return "", "", fmt.Errorf("the JARM response for client '%s' must be signed with one of the permitted algorithms '%s', but the first is empty", client.GetID(), strings.Join(permitted, "', '"))
 				}
 
+				// ASVS v5.0.0-9.1.2: The 'none' algorithm is not permitted, also when it is the first of the permitted
+				// algorithms.
 				if alg == jwt.JSONWebTokenAlgNone {
 					return "", "", errSigningAlgNone(client)
 				}
 
 				signer = &signedResponseAlgClient{JARMClient: c, alg: alg}
+			// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist create a token. This applies when
+			// AuthorizationSignedResponseAlgValues is set, which is not the default. The algorithm is otherwise that of
+			// a key of the issuer.
 			case !slices.Contains(permitted, alg):
 				return "", "", fmt.Errorf("the JARM response for client '%s' would be signed with the 'alg' '%s', which is not one of the permitted algorithms '%s'", client.GetID(), alg, strings.Join(permitted, "', '"))
 			}
@@ -84,6 +91,7 @@ func Generate(ctx context.Context, config Configurator, client Client, _ any, pa
 		return "", "", errors.New("the JARM response modes require the configuration to return an issuer but it didn't")
 	}
 
+	// ASVS v5.0.0-9.2.4: A token is restricted to its audience. The response is only for the client which requested it.
 	claims := jwt.NewJARMClaims(issuer, jwt.ClaimStrings{client.GetID()}, config.GetJWTSecuredAuthorizeResponseModeLifespan(ctx))
 
 	for param, values := range parameters {

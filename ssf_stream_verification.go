@@ -26,6 +26,8 @@ type SSFVerificationRequestBody struct {
 // UnmarshalJSON decodes the body. A member is matched by its exact name, and a repeated member name is an error (RFC
 // 8259 Section 4).
 func (b *SSFVerificationRequestBody) UnmarshalJSON(data []byte) (err error) {
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated members are
+	// refused and only the listed ones are read.
 	return ssfjson.UnmarshalMembers(data, map[string]any{
 		ssfStreamQueryStreamID: &b.StreamID,
 		"state":                &b.State,
@@ -53,6 +55,8 @@ func (b *SSFVerificationRequestBody) UnmarshalJSON(data []byte) (err error) {
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.2.1
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4.2
 func (f *Fosite) HandleSSFVerificationRequest(ctx context.Context, r *http.Request, session Session) (err error) {
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: Only the supported HTTP method may be used, and a safe method must not reach
+	// sensitive functionality.
 	if r.Method != http.MethodPost {
 		return &ssfMethodNotAllowedError{
 			error: errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected '%s'.", r.Method, ssfVerificationAllowedMethods).WithCode(http.StatusMethodNotAllowed)),
@@ -99,10 +103,13 @@ func (f *Fosite) HandleSSFVerificationRequest(ctx context.Context, r *http.Reque
 	}
 
 	// SSF Section 8.1.2.1: a disabled stream neither transmits nor holds events, so the event can never be sent.
+	// ASVS v5.0.0-2.3.1: A flow must follow its expected state. A disabled stream can not be verified.
 	if stream.Status == SSFStreamStatusDisabled {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The stream is disabled, so a verification event cannot be transmitted on it."))
 	}
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound destinations must be allowlisted. The stored endpoint is validated
+	// again before an event is sent.
 	if err = f.validateSSFStoredDelivery(ctx, config, client, stream.Delivery); err != nil {
 		return err
 	}
@@ -111,10 +118,14 @@ func (f *Fosite) HandleSSFVerificationRequest(ctx context.Context, r *http.Reque
 
 	now := GetClock(ctx, f.Config).NowUTC()
 
+	// ASVS v5.0.0-2.4.1: Excessive calls must be prevented. Verification events are limited when
+	// MinVerificationInterval is set, which is not the default.
 	if config.isVerificationThrottled(stream, now) {
 		return errorsx.WithStack(ErrSSFVerificationThrottled.WithHintf("A verification event may be requested once every %d seconds.", stream.MinVerificationInterval))
 	}
 
+	// MISS ASVS v5.0.0-15.4.2: Check and use must be one atomic operation. The time was read before this write, and the
+	// storage does not compare it, so concurrent requests can each pass the limit above.
 	if err = storage.UpdateSSFStreamLastVerification(ctx, clientID, body.StreamID, now); err != nil {
 		return ssfStreamStorageError(err)
 	}

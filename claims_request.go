@@ -35,6 +35,8 @@ func ParseRequestedClaims(ctx context.Context, config any, form url.Values) (cla
 	maximum := GetClaimsParameterMaxLength(ctx, config)
 
 	for _, value := range form[consts.FormParameterClaims] {
+		// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; the claims parameter is limited, by default to
+		// 8192 bytes, before it is parsed.
 		if len(value) > maximum {
 			return nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'claims' parameter must not be longer than %d bytes.", maximum))
 		}
@@ -51,6 +53,7 @@ func ParseClaimsRequest(form url.Values) (claims *ClaimsRequest, err error) {
 	values := form[consts.FormParameterClaims]
 
 	switch {
+	// ASVS v5.0.0-15.3.7: defend against parameter pollution; a repeated claims parameter is refused.
 	case len(values) > 1:
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'claims' parameter must not be included more than once."))
 	case len(values) == 0, values[0] == "":
@@ -59,6 +62,8 @@ func ParseClaimsRequest(form url.Values) (claims *ClaimsRequest, err error) {
 
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted JSON is parsed by one strict decoder that refuses duplicate members
+	// and matches names case-sensitively.
 	if err = strictjson.Unmarshal([]byte(values[0]), &members); err != nil {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'claims' parameter must be a JSON object without repeated members.").WithWrap(err).WithDebugError(err))
 	}
@@ -86,6 +91,8 @@ func parseClaimsRequestMember(members map[string]json.RawMessage, name string) (
 		return nil, nil
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted JSON is parsed by one strict decoder that refuses duplicate members
+	// and matches names case-sensitively.
 	if err = strictjson.Unmarshal(raw, &requests); err != nil {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'claims' parameter member '%s' is malformed.", name).WithWrap(err).WithDebugError(err))
 	}
@@ -135,6 +142,8 @@ type ClaimRequest struct {
 func (r *ClaimRequest) UnmarshalJSON(data []byte) (err error) {
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted JSON is parsed by one strict decoder that refuses duplicate members
+	// and matches names case-sensitively.
 	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return err
 	}

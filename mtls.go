@@ -26,6 +26,7 @@ func X509CertificateSHA256Thumbprint(cert *x509.Certificate) (x5t string) {
 		return ""
 	}
 
+	// ASVS v5.0.0-11.4.3: The thumbprint is a SHA-256 hash, which is collision resistant.
 	sum := sha256.Sum256(cert.Raw)
 
 	return base64.RawURLEncoding.EncodeToString(sum[:])
@@ -142,6 +143,7 @@ func forwardedClientCertificate(r *http.Request, header string) (leaf *x509.Cert
 	values := r.Header.Values(header)
 
 	switch {
+	// ASVS v5.0.0-15.3.7: A repeated forwarded certificate header is refused.
 	case len(values) > 1:
 		return nil, nil, errors.New("the client certificate header was present more than once")
 	case len(values) == 0 || values[0] == "":
@@ -205,6 +207,8 @@ func ValidateClientCertificateBinding(r *http.Request, header, boundX5T string) 
 		return nil, errorsx.WithStack(ErrInvalidToken.WithHint("The access token is bound to a client certificate but the request was not made over a mutually authenticated TLS connection."))
 	}
 
+	// ASVS v5.0.0-10.3.5, v5.0.0-11.2.4: The certificate of the request must be the one the token is bound to, and is
+	// compared in constant time.
 	if subtle.ConstantTimeCompare([]byte(boundX5T), []byte(X509CertificateSHA256Thumbprint(cert))) != 1 {
 		return nil, errorsx.WithStack(ErrInvalidToken.WithHint("The client certificate does not match the certificate the access token is bound to."))
 	}

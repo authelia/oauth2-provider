@@ -47,6 +47,8 @@ func NewWithClaims(alg jose.SignatureAlgorithm, claims MapClaims) *Token {
 
 // Parse is an overload for ParseCustom which accepts all normal algs including 'none'.
 func Parse(tokenString string, keyFunc Keyfunc) (*Token, error) {
+	// DEFAULT MISS ASVS v5.0.0-9.1.2: The allowlist must not have 'none', which this one does. A 'none' token is
+	// refused unless the key function returns UnsafeAllowNoneSignatureType. ParseCustom takes the permitted algorithms.
 	return ParseCustom(tokenString, keyFunc, SignatureAlgorithmsNone...)
 }
 
@@ -58,6 +60,9 @@ func ParseCustom(tokenString string, keyFunc Keyfunc, algs ...jose.SignatureAlgo
 
 // ParseWithClaims is an overload for ParseCustomWithClaims which accepts all normal algs including 'none'.
 func ParseWithClaims(tokenString string, claims MapClaims, keyFunc Keyfunc) (token *Token, err error) {
+	// DEFAULT MISS ASVS v5.0.0-9.1.2: The allowlist must not have 'none', which this one does. A 'none' token is
+	// refused unless the key function returns UnsafeAllowNoneSignatureType. ParseCustomWithClaims takes the permitted
+	// algorithms.
 	return ParseCustomWithClaims(tokenString, claims, keyFunc, SignatureAlgorithmsNone...)
 }
 
@@ -76,6 +81,8 @@ func ParseCustomWithClaimsOptions(tokenString string, claims MapClaims, keyFunc 
 		claims = MapClaims{}
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a token. The token is not parsed when its 'alg' is not
+	// one of algs.
 	if parsed, err = jwt.ParseSigned(tokenString, algs); err != nil {
 		return &Token{Claims: MapClaims(nil)}, &ValidationError{Errors: ValidationErrorMalformed, Inner: err}
 	}
@@ -91,12 +98,14 @@ func ParseCustomWithClaimsOptions(tokenString string, claims MapClaims, keyFunc 
 		return &Token{Claims: MapClaims(nil)}, err
 	}
 
+	// ASVS v5.0.0-16.5.3: Fail closed. A token without a key function is not verified and is an error.
 	if keyFunc == nil {
 		return token, &ValidationError{Errors: ValidationErrorUnverifiable, text: "no Keyfunc was provided."}
 	}
 
 	var key any
 
+	// ASVS v5.0.0-16.5.3: Fail closed. An error of the key function means the token is not valid.
 	if key, err = keyFunc(token); err != nil {
 		// keyFunc returned an error.
 		if ve, ok := errors.AsType[*ValidationError](err); ok {
@@ -106,6 +115,7 @@ func ParseCustomWithClaimsOptions(tokenString string, claims MapClaims, keyFunc 
 		return token, &ValidationError{Errors: ValidationErrorUnverifiable, Inner: err}
 	}
 
+	// ASVS v5.0.0-16.5.3: Fail closed. A missing key is an invalid signature, and not a token without one.
 	if key == nil {
 		return token, &ValidationError{Errors: ValidationErrorSignatureInvalid, text: "keyfunc returned a nil verification key"}
 	}
@@ -114,6 +124,8 @@ func ParseCustomWithClaimsOptions(tokenString string, claims MapClaims, keyFunc 
 
 	// verify signature with returned key.
 	_, validNoneKey := key.(*unsafeNoneMagicConstant)
+	// ASVS v5.0.0-9.1.1: The signature is verified before the token is accepted. It is only skipped for 'none' when the
+	// key function returned UnsafeAllowNoneSignatureType.
 	if token.SignatureAlgorithm != SigningMethodNone || !validNoneKey {
 		if err = parsed.Claims(key, &claims); err != nil {
 			return token, &ValidationError{Errors: ValidationErrorSignatureInvalid, text: err.Error()}
@@ -123,6 +135,8 @@ func ParseCustomWithClaimsOptions(tokenString string, claims MapClaims, keyFunc 
 	// Validate claims
 	// This validation is performed to be backwards compatible
 	// with jwt-go library behavior.
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. The 'exp', 'nbf' and 'iat' claims are
+	// checked when they are present.
 	if err = claims.Valid(opts...); err != nil {
 		if _, ok := errors.AsType[*ValidationError](err); !ok {
 			err = &ValidationError{Inner: err, Errors: ValidationErrorClaimsInvalid}
@@ -358,17 +372,20 @@ func (t *Token) Valid(opts ...HeaderValidationOption) (err error) {
 
 	vErr := new(ValidationError)
 
+	// ASVS v5.0.0-9.1.1: A token is accepted by its signature. One which was not verified is never valid.
 	if !t.valid {
 		vErr.Inner = errors.New("token has an invalid or unverified signature")
 		vErr.Errors |= ValidationErrorSignatureInvalid
 	}
 
 	if t.HeaderJWE != nil && (t.KeyAlgorithm != "" || t.ContentEncryption != "") {
+		// ASVS v5.0.0-9.2.2: The type of a token is checked. The 'typ' of the JWE must be one of the expected types.
 		if raw, ok := t.HeaderJWE[JSONWebTokenHeaderType]; ok && !validateTokenTypeValue(raw, append([]string{JSONWebTokenTypeJWT}, vopts.types...)...) {
 			vErr.Inner = errors.New("token was encrypted with invalid typ")
 			vErr.Errors |= ValidationErrorHeaderEncryptionTypeInvalid
 		}
 
+		// ASVS v5.0.0-9.2.2: The type of a token is checked. The content of the JWE must be a JWT.
 		if !validateTokenTypeValue(t.HeaderJWE[JSONWebTokenHeaderContentType], consts.JSONWebTokenTypeJWT) {
 			vErr.Inner = errors.New("token was encrypted with an invalid cty")
 			vErr.Errors |= ValidationErrorHeaderContentTypeInvalid
@@ -376,6 +393,7 @@ func (t *Token) Valid(opts ...HeaderValidationOption) (err error) {
 	}
 
 	if len(vopts.types) != 0 {
+		// ASVS v5.0.0-9.2.2: The type of a token is checked. The 'typ' of the JWS must be one of the expected types.
 		if !validateTokenType(vopts.types, t.Header, vopts.allowEmptyType) {
 			vErr.Inner = errors.New("token was signed with an invalid typ")
 			vErr.Errors |= ValidationErrorHeaderTypeInvalid
@@ -383,6 +401,7 @@ func (t *Token) Valid(opts ...HeaderValidationOption) (err error) {
 	}
 
 	if len(vopts.alg) != 0 {
+		// ASVS v5.0.0-9.1.2: Only the expected algorithm is accepted, with an option which names it.
 		if vopts.alg != string(t.SignatureAlgorithm) {
 			vErr.Inner = errors.New("token was signed with an invalid alg")
 			vErr.Errors |= ValidationErrorHeaderAlgorithmInvalid
@@ -428,6 +447,7 @@ func (t *Token) Valid(opts ...HeaderValidationOption) (err error) {
 func (t *Token) IsJWTProfileAccessToken() (ok bool) {
 	var raw any
 
+	// ASVS v5.0.0-9.2.2: The type of a token is checked. The content of an encrypted access token must be a JWT.
 	if len(t.HeaderJWE) > 0 && !validateTokenTypeValue(t.HeaderJWE[JSONWebTokenHeaderContentType], JSONWebTokenTypeJWT) {
 		return false
 	}
@@ -436,6 +456,7 @@ func (t *Token) IsJWTProfileAccessToken() (ok bool) {
 		return false
 	}
 
+	// ASVS v5.0.0-9.2.2: The type of a token is checked. Only 'at+jwt' is an access token, so an ID Token is not one.
 	return validateTokenTypeValue(raw, JSONWebTokenTypeAccessToken)
 }
 
@@ -536,6 +557,7 @@ func newToken(parsedToken *jwt.JSONWebToken, claims MapClaims) (*Token, error) {
 		token.Claims = MapClaims{}
 	}
 
+	// ASVS v5.0.0-9.1.1: A token is accepted by its signature. More than one is refused, so none is left unverified.
 	if len(parsedToken.Headers) != 1 {
 		return nil, &ValidationError{text: fmt.Sprintf("only one header supported, got %v", len(parsedToken.Headers)), Errors: ValidationErrorMalformed}
 	}
@@ -580,6 +602,8 @@ func validateTokenType(values []string, header map[string]any, allowEmpty bool) 
 	if raw, ok = header[consts.JSONWebTokenHeaderType]; !ok {
 		// Only allow the JWT typ to be empty explicitly. In addition if it's allowed we must assume the media type
 		// is JWT for safety so unless it's allowed we should return a validation error here.
+		// ASVS v5.0.0-9.2.2: The type of a token is checked. A missing 'typ' is only accepted when the caller permits
+		// it and expects a plain JWT.
 		if !allowEmpty || !slicesx.ContainsFold(values, consts.JSONWebTokenTypeJWT) {
 			return false
 		}
@@ -605,6 +629,7 @@ func validateTokenTypeValue(raw any, values ...string) bool {
 		ok  bool
 	)
 
+	// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. A 'typ' which is not a string is refused.
 	if typ, ok = raw.(string); !ok {
 		return false
 	}

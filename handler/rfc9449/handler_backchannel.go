@@ -43,6 +43,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 	}
 
 	if header == "" && jkt == "" {
+		// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so a push request without a key is refused
+		// when one is required.
 		if request.GetDeliveryMode() == consts.CIBAModePush && h.required(ctx, request.GetClient()) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The push mode requires a DPoP proof or a 'dpop_jkt' parameter at the backchannel authentication endpoint because DPoP bound access tokens are required for the client."))
 		}
@@ -56,6 +58,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 	}
 
 	if header == "" {
+		// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so the request is bound to the key named by
+		// 'dpop_jkt'.
 		session.SetDPoPJWKThumbprint(jkt)
 		session.SetRequestedDPoPJWKThumbprint(jkt)
 		session.SetDPoPPublicKeyJWK(nil)
@@ -82,6 +86,7 @@ func (h *Handler) bindBackChannelProof(ctx context.Context, r *http.Request, hea
 	}
 
 	// See: https://www.rfc-editor.org/rfc/rfc9449#section-10
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so the 'dpop_jkt' parameter must name the key of the proof.
 	if jkt != "" && jkt != proof.Thumbprint {
 		return errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The 'dpop_jkt' parameter does not match the thumbprint of the public key in the DPoP proof."))
 	}
@@ -96,6 +101,8 @@ func (h *Handler) bindBackChannelProof(ctx context.Context, r *http.Request, hea
 		return errorsx.WithStack(oauth2.ErrServerError.WithHint("The DPoP proof key could not be recorded.").WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so the request is bound to the key which made the
+	// proof.
 	session.SetDPoPJWKThumbprint(proof.Thumbprint)
 	session.SetRequestedDPoPJWKThumbprint(proof.Thumbprint)
 	session.SetDPoPPublicKeyJWK(raw)

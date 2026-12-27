@@ -35,6 +35,8 @@ func openIDFederationTrustChainHint(ctx context.Context, config any, form url.Va
 
 	object := form.Get(consts.FormParameterRequest)
 
+	// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; an unverified request object over the maximum
+	// length is not inspected for a trust chain.
 	if object == "" || len(object) > openIDFederationHintMaximumObjectBytes || form.Get(consts.FormParameterRequestURI) != "" {
 		return ctx
 	}
@@ -77,6 +79,8 @@ func openIDFederationTrustChainHint(ctx context.Context, config any, form url.Va
 }
 
 func openIDFederationHintMembers(part string) (members map[string]json.RawMessage) {
+	// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; an oversized part of an unverified JWT is not
+	// decoded.
 	if len(part) > base64.RawURLEncoding.EncodedLen(openIDFederationHintMaximumPartBytes) {
 		return nil
 	}
@@ -87,6 +91,8 @@ func openIDFederationHintMembers(part string) (members map[string]json.RawMessag
 	}
 
 	// The decoder is case-sensitive and refuses a duplicate member.
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted JSON is parsed by one strict decoder that refuses duplicate members
+	// and matches names case-sensitively.
 	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return nil
 	}
@@ -99,6 +105,8 @@ func openIDFederationHintStatements(raw json.RawMessage) (statements []string) {
 		return nil
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3, v5.0.0-15.2.2: untrusted JSON is parsed by one strict decoder that refuses
+	// duplicate members and matches names case-sensitively, and the number of trust chain statements is limited.
 	if err := strictjson.Unmarshal(raw, &statements); err != nil || len(statements) == 0 || len(statements) > openIDFederationHintMaximumStatements || slices.Contains(statements, "") {
 		return nil
 	}
@@ -130,18 +138,30 @@ func (f *Fosite) validateOpenIDFederationRequestObject(ctx context.Context, clie
 
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1
 	switch {
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may be used, ideally only asymmetric ones; a request object with a
+	// MAC is refused.
 	case jwt.IsSignedJWTClientSecretAlg(token.SignatureAlgorithm):
 		reason = "its 'alg' header value is not an asymmetric algorithm"
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; the iss claim must be the entity identifier of the
+	// client.
 	case iss != client.GetID():
 		reason = "its 'iss' claim is not the Entity Identifier of the client"
+	// ASVS v5.0.0-9.2.3: a token must be accepted only by its intended audience; the issuer of this server must be the
+	// only aud value.
 	case !isOpenIDFederationSoleAudience(claims[consts.ClaimAudience], issuer):
 		reason = "its 'aud' claim is not the issuer of this authorization server alone"
+	// ASVS v5.0.0-9.2.2: a token must be meant for the purpose it is used for; a sub claim is refused so that a client
+	// assertion is not usable as a request object, or the reverse.
 	case hasSubject:
 		reason = "it has a 'sub' claim"
 	case jti == "":
 		reason = "it has no 'jti' claim which is a string"
+	// ASVS v5.0.0-9.2.1: a token must be accepted only within its validity period; exp is mandatory and must be in the
+	// future.
 	case exp == nil || exp.Unix() <= now:
 		reason = "it has no 'exp' claim which is in the future"
+	// ASVS v5.0.0-2.3.2: documented limits must be enforced; a request object with a longer lifetime than permitted is
+	// refused.
 	case isOpenIDFederationLifetimeExceeded(ctx, f.Config, client, exp.Time):
 		reason = "its 'exp' claim is more than 24 hours in the future"
 	default:
@@ -188,6 +208,8 @@ func parseOpenIDFederationRequestObject(value string) (jti string, exp time.Time
 
 func (f *Fosite) checkOpenIDFederationRequestObject(ctx context.Context, request Requester) (err error) {
 	// NewAuthorizeResponse does not use up a Request Object when automatic registration is not enabled.
+	// ASVS v5.0.0-16.5.3: fail securely; a request of an automatically registered client is refused while automatic
+	// registration, which uses up its request object, is not enabled.
 	if client := request.GetClient(); isOpenIDFederationAutomaticClient(client) && !isOpenIDFederationAutomaticRegistrationEnabled(ctx, f.Config) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The OAuth 2.0 client with id '%s' is a client of OpenID Federation automatic registration, which is not enabled.", client.GetID()))
 	}
@@ -244,6 +266,8 @@ func (f *Fosite) redeemOpenIDFederationRequestObject(ctx context.Context, reques
 		return nil
 	}
 
+	// ASVS v5.0.0-15.4.2: a state check and the action relying on it must be atomic; the storage records the jti and
+	// reports a known one in one operation, so a request object is used once.
 	if err = f.Store.SetClientAssertionJWT(ctx, id, jti, exp); IsOutermostError(err, ErrJTIKnown) {
 		return errOpenIDFederationRequestObjectUsed(id, err)
 	} else if err != nil {
@@ -259,6 +283,8 @@ func (f *Fosite) redeemOpenIDFederationRequestObject(ctx context.Context, reques
 	// use when it was made before: nothing else holds an object which expired to one use.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1
+	// ASVS v5.0.0-9.2.1: a token must be accepted only within its validity period; exp is checked again when the
+	// request object is used up.
 	if !GetClock(ctx, f.Config).Now().Before(exp) {
 		return errorsx.WithStack(ErrInvalidRequestObject.WithHint(hintOpenIDFederationRequestObject).WithDebugf("The OAuth 2.0 client with id '%s' provided a request object which expired before the request was completed.", id))
 	}
@@ -274,6 +300,8 @@ func checkOpenIDFederationPushedRequest(client Client, form url.Values) (err err
 	// The client of a stored request can be the current registration and not the one which pushed the request.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
+	// ASVS v5.0.0-10.4.10: a client must be authenticated for backchannel requests; a pushed request of an
+	// automatically registered client needs a proved request object.
 	if !isOpenIDFederationAutomaticClient(client) || form.Get(openIDFederationRequestObjectParameter) == openIDFederationRequestObjectProved {
 		return nil
 	}
@@ -329,6 +357,8 @@ func (f *Fosite) openIDFederationRequestObjectPushClient(ctx context.Context, r 
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
 	// See: https://www.rfc-editor.org/rfc/rfc9126#section-3
+	// ASVS v5.0.0-10.4.15: request parameters must come from the client backend untampered; a pushed request
+	// authenticated by its request object may have no parameter outside it.
 	for name := range r.Form {
 		if name != consts.FormParameterClientID && name != consts.FormParameterRequest {
 			return nil, false, errorsx.WithStack(ErrInvalidRequest.WithHint("A pushed authorization request without client authentication must have the 'client_id' and 'request' parameters alone.").WithDebugf("The OAuth 2.0 client with id '%s' did not authenticate and sent the parameter '%s' outside of the request object.", id, name))
@@ -373,6 +403,8 @@ func (f *Fosite) isOpenIDFederationRequestObjectPushClient(ctx context.Context, 
 }
 
 func checkOpenIDFederationPushedAuthorizeRequest(authenticated, client Client, form url.Values) (err error) {
+	// ASVS v5.0.0-10.4.10: a client must be authenticated for backchannel requests; the credential of another
+	// registration is not accepted for an automatically registered client.
 	if !isOpenIDFederationAutomaticClient(client) || isOpenIDFederationAutomaticClient(authenticated) || form.Get(consts.FormParameterRequest) != "" {
 		return nil
 	}
@@ -391,6 +423,8 @@ func checkOpenIDFederationClientAuthMethod(client Client, method string) (err er
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
 	switch method {
+	// ASVS v5.0.0-10.4.10, v5.0.0-10.4.16: a client must use strong authentication based on public-key cryptography;
+	// only private_key_jwt and self_signed_tls_client_auth are accepted for an automatically registered client.
 	case consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodSelfSignedTLSClientAuth:
 		return nil
 	default:

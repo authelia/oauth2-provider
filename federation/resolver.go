@@ -150,6 +150,8 @@ func NewChainResolver(config ChainResolverConfig) (resolver *ChainResolver, err 
 
 	resolver.opts = config.Options.clone()
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The path length, the
+	// superiors and the requests of a resolution always have a limit, and none can be turned off.
 	if resolver.maxPath, err = resolverLimit("MaxPathLength", config.MaxPathLength, DefaultMaxPathLength, maxChainIntermediates); err != nil {
 		return nil, err
 	}
@@ -166,6 +168,8 @@ func NewChainResolver(config ChainResolverConfig) (resolver *ChainResolver, err 
 		return nil, ErrServerError.WithCause(errors.New("federation: the chain resolver has a negative MaxDuration"))
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A resolution always has a
+	// maximum duration.
 	if resolver.maxTime = config.MaxDuration; resolver.maxTime == 0 {
 		resolver.maxTime = DefaultMaxDuration
 	}
@@ -183,6 +187,8 @@ func validateFetcher(fetcher Fetcher) (err error) {
 		return ErrServerError.WithCause(errors.New("federation: the HTTP fetcher of the chain resolver is nil"))
 	}
 
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented. A client of an HTTPFetcher which evidently connects
+	// to every address, or uses a proxy, is refused. The client of a Fetcher of another type is not inspected.
 	if err = httpguard.Validate(f.Client); err != nil {
 		return ErrServerError.WithCause(fmt.Errorf("federation: the client of the HTTP fetcher of the chain resolver is refused: %w", err))
 	}
@@ -437,6 +443,8 @@ func (r *ChainResolver) EntityConfiguration(ctx context.Context, id string) (com
 		return "", ErrServerError.WithCause(errors.New("federation: the chain resolver was not made by NewChainResolver"))
 	}
 
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented by validating untrusted URLs. No request is made for
+	// a value which is not an Entity Identifier.
 	if err = ValidateEntityIdentifier(id); err != nil {
 		return "", err
 	}
@@ -486,6 +494,8 @@ func (r *ChainResolver) options(opts []ResolveOption) (o *resolveOptions, anchor
 	anchors = r.anchors
 
 	if o.restricted {
+		// ASVS v5.0.0-9.1.3: Trust comes from preconfigured sources. A call can only narrow the configured Trust
+		// Anchors, and never add one.
 		anchors = slices.DeleteFunc(slices.Clone(anchors), func(anchor TrustAnchor) bool {
 			return !slices.Contains(o.anchors, anchor.EntityID)
 		})
@@ -508,6 +518,8 @@ func (r *ChainResolver) resolve(ctx context.Context, subject string, all bool, o
 		return nil, ErrServerError.WithCause(errors.New("federation: the chain resolver was not made by NewChainResolver"))
 	}
 
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented by validating untrusted URLs. No request is made for
+	// a subject which is not an Entity Identifier.
 	if err = ValidateEntityIdentifier(subject); err != nil {
 		return nil, err
 	}
@@ -528,6 +540,8 @@ func (r *ChainResolver) resolve(ctx context.Context, subject string, all bool, o
 		}
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-16.5.2: The application stays available when external resources are slow or fail. The
+	// whole discovery ends after its maximum duration.
 	within, cancel := context.WithTimeout(ctx, r.maxTime)
 	defer cancel()
 
@@ -547,6 +561,8 @@ func (r *ChainResolver) static(subject string, anchors []TrustAnchor, o *resolve
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. A chain which was handed over begins with the
+	// configuration that was handed over with it.
 	if o.supplied && o.chain[0] != o.configuration {
 		return nil, ErrInvalidTrustChain.WithDescription("The Trust Chain does not begin with the Entity Configuration which was supplied.")
 	}
@@ -563,10 +579,14 @@ func (r *ChainResolver) static(subject string, anchors []TrustAnchor, o *resolve
 }
 
 func (r *ChainResolver) accepts(chain *TrustChain, subject string) (err error) {
+	// ASVS v5.0.0-9.2.2: A token is validated to be meant for its purpose. The Trust Chain of another Entity is
+	// refused.
 	if chain.Subject != subject {
 		return ErrInvalidTrustChain.WithDescription("The Trust Chain is not the Trust Chain of the subject.")
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The configured path length
+	// also applies to a chain which was handed over.
 	if chain.intermediates() > r.maxPath {
 		return ErrInvalidTrustChain.WithDescription("The Trust Chain has more Intermediate Entities than are permitted.")
 	}

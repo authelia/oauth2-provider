@@ -14,6 +14,8 @@ import (
 
 // NewPlainTextClientSecret returns a new PlainTextClientSecret given a value.
 func NewPlainTextClientSecret(value string) *PlainTextClientSecret {
+	// MISS ASVS v5.0.0-11.4.2: Secrets must be stored with a password hashing function. This type keeps the secret in
+	// plaintext, which 'client_secret_jwt' and symmetric algorithms need. Use BCryptClientSecret for any other client.
 	return &PlainTextClientSecret{value: []byte(value)}
 }
 
@@ -35,6 +37,7 @@ func (s *PlainTextClientSecret) GetPlainTextValue() (secret []byte, err error) {
 // Compare returns nil if the given secret matches the plaintext secret using a constant time comparison, otherwise it
 // returns an error.
 func (s *PlainTextClientSecret) Compare(ctx context.Context, secret []byte) (err error) {
+	// ASVS v5.0.0-11.2.4: The secrets are compared in constant time.
 	if subtle.ConstantTimeCompare(s.value, secret) == 0 {
 		return errorsx.WithStack(fmt.Errorf("secrets don't match"))
 	}

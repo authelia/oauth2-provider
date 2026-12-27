@@ -24,6 +24,7 @@ func (p Pointer) Select(root any) ([]any, error) {
 		for _, element := range selected {
 			switch component.kind {
 			case kindKey:
+				// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. A name only selects from an object.
 				object, ok := element.(map[string]any)
 				if !ok {
 					return nil, fmt.Errorf("%w: component %d", ErrNotObject, i)
@@ -33,6 +34,7 @@ func (p Pointer) Select(root any) ([]any, error) {
 					next = append(next, value)
 				}
 			case kindWildcard:
+				// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. A wildcard only selects from an array.
 				array, ok := element.([]any)
 				if !ok {
 					return nil, fmt.Errorf("%w: component %d", ErrNotArray, i)
@@ -40,11 +42,13 @@ func (p Pointer) Select(root any) ([]any, error) {
 
 				next = append(next, array...)
 			default:
+				// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. An index only selects from an array.
 				array, ok := element.([]any)
 				if !ok {
 					return nil, fmt.Errorf("%w: component %d", ErrNotArray, i)
 				}
 
+				// ASVS v5.0.0-1.4.2: Ranges are checked. An index past the end of the array selects nothing.
 				if component.index < len(array) {
 					next = append(next, array[component.index])
 				}

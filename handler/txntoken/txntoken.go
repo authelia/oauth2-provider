@@ -42,7 +42,11 @@ type Config struct {
 
 // DefaultAlgorithms returns the asymmetric signature algorithms accepted when Config.Algorithms is empty.
 func DefaultAlgorithms() []jose.SignatureAlgorithm {
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. The default is asymmetric only and does not
+	// have 'none'.
 	return []jose.SignatureAlgorithm{
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used. RSASSA-PKCS1-v1_5 is not
+		// approved by ASVS but is accepted for interoperability. Set Config.Algorithms to leave it out.
 		jose.RS256, jose.RS384, jose.RS512,
 		jose.PS256, jose.PS384, jose.PS512,
 		jose.ES256, jose.ES384, jose.ES512,
@@ -83,6 +87,8 @@ type Claims struct {
 func FromRequest(r *http.Request) (string, error) {
 	values := r.Header.Values(HeaderName)
 
+	// ASVS v5.0.0-15.3.7: Parameter pollution is prevented. A request with more than one Txn-Token header value is
+	// refused.
 	switch len(values) {
 	case 0:
 		return "", ErrTokenAbsent
@@ -139,11 +145,15 @@ func Validate(token string, config Config) (*Claims, error) {
 	case !resolved || !jwt.IsTimingValidationError(err):
 		return nil, invalid(err)
 	default:
+		// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span. The clock skew applies to 'iat'
+		// and 'nbf' but not to 'exp'.
 		if err = parsed.Claims.Valid(jwt.ValidateTimeFunc(clock.NowUTC), jwt.ValidateClockSkew(config.ClockSkew)); err != nil {
 			return nil, invalid(err)
 		}
 	}
 
+	// ASVS v5.0.0-9.2.2: A token must be of the correct type for its purpose. The 'typ' header must be that of a
+	// Transaction Token.
 	if typ, _ := parsed.Header[consts.JSONWebTokenHeaderType].(string); !oauth2.IsTxnTokenType(typ) {
 		return nil, invalid(fmt.Errorf("the 'typ' header %q is not a transaction token", typ))
 	}
@@ -164,6 +174,8 @@ func extract(mc jwt.MapClaims, trustDomain string, now time.Time) (*Claims, erro
 		return nil, invalid(errors.New("the 'exp' claim is missing or not numeric"))
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span, so 'exp' is required and must be in
+	// the future.
 	if !exp.After(now) {
 		return nil, invalid(errors.New("the token is expired"))
 	}
@@ -171,6 +183,8 @@ func extract(mc jwt.MapClaims, trustDomain string, now time.Time) (*Claims, erro
 	claims.ExpiresAt = exp
 
 	claims.Audience = audience(mc[consts.ClaimAudience])
+	// ASVS v5.0.0-9.2.3: A token must be intended for the service. The 'aud' claim must have the trust domain of the
+	// workload.
 	if !slices.Contains(claims.Audience, trustDomain) {
 		return nil, invalid(errors.New("the 'aud' claim does not contain the trust domain"))
 	}

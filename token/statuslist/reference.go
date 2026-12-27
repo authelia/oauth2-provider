@@ -31,17 +31,22 @@ func ParseReference(status map[string]any) (reference *Reference, err error) {
 	}
 
 	object, ok := raw.(map[string]any)
+	// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. The reference is an object.
 	if !ok {
 		return nil, fmt.Errorf("%w: status_list is not an object", ErrInvalidReference)
 	}
 
 	reference = &Reference{}
 
+	// ASVS v5.0.0-1.4.2, v5.0.0-15.3.5: Untrusted numbers have their type and range checked. The index is an integer
+	// which is not negative.
 	if reference.Index, ok = nonNegativeInteger(object[claimIndex]); !ok {
 		return nil, fmt.Errorf("%w: idx is not a non-negative integer", ErrInvalidReference)
 	}
 
 	uri, ok := object[claimURI].(string)
+	// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. The location of the list is an absolute
+	// URI.
 	if !ok || !isAbsoluteURI(uri) {
 		return nil, fmt.Errorf("%w: uri is not a URI", ErrInvalidReference)
 	}
@@ -61,12 +66,16 @@ func nonNegativeInteger(raw any) (value uint64, ok bool) {
 	switch v := raw.(type) {
 	case json.Number:
 		parsed, err := strconv.ParseUint(string(v), 10, 64)
+		// ASVS v5.0.0-1.4.2: Integer overflow is prevented. A number out of the range of a uint64, or with leading
+		// zeros, is refused.
 		if err != nil || (len(v) > 1 && v[0] == '0') {
 			return 0, false
 		}
 
 		return parsed, true
 	case float64:
+		// ASVS v5.0.0-1.4.2: Integer overflow is prevented. A float which is negative, fractional or not exact is
+		// refused.
 		if v < 0 || v > maxExactFloat || v != math.Trunc(v) {
 			return 0, false
 		}

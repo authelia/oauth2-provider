@@ -76,12 +76,16 @@ func (f *Fosite) checkEndpointAuthMethod(ctx context.Context, client Client, met
 	// FAPI 2.0 Security Profile Section 5.3.2.1: private_key_jwt or mutual-TLS client authentication. HAIP 1.0
 	// Section 4: Wallet Attestation as well.
 	if IsFAPI2SecurityProfileClient(client) {
+		// ASVS v5.0.0-10.4.10, v5.0.0-10.4.16: A FAPI 2.0 client can only use the strong authentication methods which
+		// the profile permits.
 		if permitted, profile := endpointAuthMethodsForProfile(client); !slices.Contains(permitted, method) {
 			return errorsx.WithStack(ErrInvalidClient.WithHint(fmt.Sprintf("The client authentication method '%s' is not permitted for this client.", method)).WithDebugf("The client with id '%s' is held to %s, which permits only the client authentication methods '%s'.", client.GetID(), profile, strings.Join(permitted, "', '")))
 		}
 	}
 
 	// FAPI 1.0 Baseline Section 5.2.2 and FAPI 1.0 Advanced Section 5.2.2.
+	// ASVS v5.0.0-10.4.10, v5.0.0-10.4.16: A FAPI 1.0 client can only use the authentication methods which the profile
+	// permits.
 	if profile := GetFAPI1SecurityProfile(ctx, f.Config, client); profile != FAPI1SecurityProfileNone && !slices.Contains(fapi1ClientAuthMethods(profile), method) {
 		if profile != FAPI1SecurityProfileBaseline || !client.IsPublic() || method != consts.ClientAuthMethodNone {
 			return fapi1ClientAuthMethodError(client, profile, method)
@@ -93,6 +97,8 @@ func (f *Fosite) checkEndpointAuthMethod(ctx context.Context, client Client, met
 	}
 
 	methods := configuredEndpointAuthMethods(ctx, f.Config, ClientAuthEndpoint(strategy.Name()))
+	// ASVS v5.0.0-10.4.10: The authentication method must be one which the endpoint permits. No method is excluded
+	// unless the methods of the endpoint are configured.
 	if len(methods) == 0 || slices.Contains(methods, method) {
 		return nil
 	}
@@ -147,6 +153,7 @@ func (f *Fosite) clientAuthenticationEndpointError(ctx context.Context, r *http.
 		return err
 	}
 
+	// ASVS v5.0.0-16.5.1: The answer is generic, and the cause is only in the debug information.
 	return withClientAuthenticationChallenge(r, errorsx.WithStack(ErrInvalidClient.WithHint("The request either did not include a known client authentication method, or contained invalid authentication details.").WithWrap(err).WithDebugError(err)), f.Config.GetClientAuthenticationRealm(ctx))
 }
 
@@ -196,6 +203,7 @@ func clientAuthenticationBasicChallenge(realm string) string {
 		realm = defaultClientAuthenticationRealm
 	}
 
+	// ASVS v5.0.0-1.2.1: The realm is escaped for the context of a header field.
 	return "Basic realm=" + challengeQuotedString(realm)
 }
 
@@ -205,6 +213,7 @@ func clientAuthenticationBasicChallenge(realm string) string {
 func CompareClientSecret(ctx context.Context, client Client, rawSecret []byte) (err error) {
 	secret := client.GetClientSecret()
 
+	// ASVS v5.0.0-16.5.3: A client without a usable secret can not authenticate with one.
 	if secret == nil || !secret.Valid() {
 		return ErrClientSecretNotRegistered
 	}
@@ -213,6 +222,7 @@ func CompareClientSecret(ctx context.Context, client Client, rawSecret []byte) (
 	// meaning it does not. A registration response states that time to the client, so the secret must stop
 	// authenticating once it passes.
 	if expiring, ok := client.(ExpiringClientSecretClient); ok {
+		// ASVS v5.0.0-13.3.4: An expired client secret is refused.
 		if expires := expiring.GetClientSecretExpiresAt(); !expires.IsZero() && !expires.After(time.Now()) {
 			return ErrClientSecretExpired
 		}
@@ -231,6 +241,7 @@ func CompareClientSecret(ctx context.Context, client Client, rawSecret []byte) (
 		return err
 	}
 
+	// ASVS v5.0.0-13.3.4: Rotated secrets are accepted too, so a client secret can be replaced without an outage.
 	for _, secret = range rotated.GetRotatedClientSecrets() {
 		if secret == nil {
 			continue
@@ -284,10 +295,12 @@ func getClientCredentialsSecretBasic(r *http.Request) (id, secret string, ok boo
 		return "", "", false, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client secret in the HTTP authorization header could not be decoded from 'application/x-www-form-urlencoded'.").WithWrap(err))
 	}
 
+	// ASVS v5.0.0-2.2.1: The client identifier may only have the characters which the specification permits.
 	if len(id) != 0 && !RegexSpecificationVSCHAR.MatchString(id) {
 		return "", "", false, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client id in the HTTP request had an invalid character."))
 	}
 
+	// ASVS v5.0.0-2.2.1: The client secret may only have the characters which the specification permits.
 	if len(secret) != 0 && !RegexSpecificationVSCHAR.MatchString(secret) {
 		return "", "", false, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client secret in the HTTP request had an invalid character."))
 	}
@@ -302,6 +315,7 @@ func getClientCredentialsClientAssertion(form url.Values) (assertion, assertionT
 }
 
 func getClientCredentialsClientIDValid(post, header string, assertion *ClientAssertion) (id string, err error) {
+	// ASVS v5.0.0-15.3.7, v5.0.0-10.4.10: The body and the header must not identify different clients.
 	if len(post) != 0 && len(header) != 0 && post != header {
 		return "", errorsx.WithStack(ErrInvalidClient.
 			WithHint(hintClientCredentialsInvalid).
@@ -315,6 +329,8 @@ func getClientCredentialsClientIDValid(post, header string, assertion *ClientAss
 	}
 
 	// RFC 7521 Section 4.2: if present, the 'client_id' parameter MUST identify the same client as the client assertion.
+	// ASVS v5.0.0-15.3.7, v5.0.0-10.4.10: The 'client_id' parameter and the client assertion must not identify
+	// different clients.
 	if len(id) != 0 && assertion != nil && len(assertion.ID) != 0 && id != assertion.ID {
 		return "", errorsx.WithStack(ErrInvalidClient.
 			WithHint(hintClientCredentialsInvalid).
@@ -329,6 +345,7 @@ func getClientCredentialsClientIDValid(post, header string, assertion *ClientAss
 		return id, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The Client ID was missing from the request but it is required when there is no client assertion."))
 	}
 
+	// ASVS v5.0.0-2.2.1: The client identifier may only have the characters which the specification permits.
 	if !RegexSpecificationVSCHAR.MatchString(id) {
 		return id, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client id in the request had an invalid character."))
 	}
@@ -553,6 +570,7 @@ func (s *BackChannelAuthenticationEndpointClientAuthStrategy) Name() string {
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
 func (s *BackChannelAuthenticationEndpointClientAuthStrategy) AllowMethodNone() bool {
+	// ASVS v5.0.0-10.4.10: The backchannel authentication endpoint does not accept a client without credentials.
 	return false
 }
 
@@ -642,6 +660,7 @@ func (s *IntrospectionEndpointClientAuthStrategy) AllowAuthMethodAny() bool {
 // AllowMethodNone returns false as the introspection endpoint does not permit clients to authenticate using
 // the 'none' method.
 func (s *IntrospectionEndpointClientAuthStrategy) AllowMethodNone() bool {
+	// ASVS v5.0.0-10.4.10: The introspection endpoint does not accept a client without credentials.
 	return false
 }
 
@@ -720,6 +739,7 @@ type PrivateKey interface {
 func withoutClientCredentials(form url.Values) url.Values {
 	form = maps.Clone(form)
 
+	// ASVS v5.0.0-14.2.4: The client secret is removed from the form so that it is not stored with the request.
 	delete(form, consts.FormParameterClientSecret)
 	delete(form, consts.FormParameterClientAssertion)
 	delete(form, consts.FormParameterClientAssertionType)

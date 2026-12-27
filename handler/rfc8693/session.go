@@ -205,6 +205,8 @@ func (s *DefaultSession) GetJWTClaims() jwt.JWTClaimsContainer {
 func (s *DefaultSession) GetJWTHeader() *jwt.Headers {
 	return &jwt.Headers{
 		Extra: map[string]any{
+			// ASVS v5.0.0-9.2.2: The type of a token must be identifiable. An access token has the 'typ' header
+			// 'at+jwt', so it is not mistaken for an ID Token.
 			consts.JSONWebTokenHeaderType: consts.JSONWebTokenTypeAccessToken,
 		},
 	}

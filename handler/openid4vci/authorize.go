@@ -70,6 +70,8 @@ func (h *AuthorizeHandler) HandleAuthorizeEndpointRequest(ctx context.Context, r
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.4: a token must be restricted to its intended audience, so the Credential Issuer is only an
+	// audience when a credential was granted.
 	request.GrantAudience(issuer)
 
 	if len(granted) == 0 {
@@ -91,6 +93,8 @@ func (h *AuthorizeHandler) HandleAuthorizeEndpointRequest(ctx context.Context, r
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
 func withCredentialIdentifiers(config *oauth2.CredentialIssuerConfig, details oauth2.AuthorizationDetails, granted, scoped []string) oauth2.AuthorizationDetails {
 	// OpenID4VCI 1.0 Section 5.1.2: only a detail derived from a scope records the scope.
+	// ASVS v5.0.0-15.3.3: only permitted fields may be set, so the member which this server derives from a scope is
+	// removed from a client value.
 	for _, detail := range details {
 		if detail.Type == oauth2.AuthorizationDetailsTypeOpenIDCredential {
 			delete(detail.Extra, oauth2.CredentialMemberDerivedFromScope)
@@ -106,6 +110,8 @@ func withCredentialIdentifiers(config *oauth2.CredentialIssuerConfig, details oa
 	}
 
 	// OpenID4VCI 1.0 Section 6.2: the identifiers are assigned by the library, not the client.
+	// ASVS v5.0.0-15.3.3: only permitted fields may be set, so the identifiers a client supplied are replaced by those
+	// of this server.
 	for i, detail := range details {
 		if id, ok := detail.Extra[oauth2.CredentialMemberConfigurationID].(string); ok && detail.Type == oauth2.AuthorizationDetailsTypeOpenIDCredential {
 			details[i].Extra[oauth2.CredentialMemberIdentifiers] = []any{id}

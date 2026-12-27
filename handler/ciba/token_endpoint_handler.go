@@ -49,12 +49,15 @@ func (c *TokenHandler) ValidateGrantTypes(ctx context.Context, request oauth2.Ac
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so one registered for push delivery cannot poll
+	// the token endpoint.
 	switch oauth2.GetCIBADeliveryMode(request.GetClient()) {
 	case consts.CIBAModePoll, consts.CIBAModePing:
 	default:
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not registered for the 'poll' or 'ping' token delivery mode."))
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the CIBA grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeOpenIDCIBA) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use authorization grant 'urn:openid:params:grant-type:ciba'."))
 	}
@@ -138,6 +141,8 @@ func (c *TokenHandler) GetCodeAndSession(ctx context.Context, request oauth2.Acc
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.3
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.11
+	// ASVS v5.0.0-2.4.1: excessive calls must be limited, so a client polling faster than the interval is answered with
+	// 'slow_down'.
 	if last := stored.GetLastPolled(); !last.IsZero() && now.Before(last.Add(interval)) {
 		return code, signature, nil, c.slowDown(ctx, signature, stored, now, interval, hold.nonce)
 	}
@@ -178,6 +183,8 @@ func (c *TokenHandler) evaluate(ctx context.Context, request oauth2.AccessReques
 		return nil, false, errorsx.WithStack(oauth2.ServerFailureError(getErr))
 	}
 
+	// ASVS v5.0.0-6.6.2, v5.0.0-8.2.2: an out-of-band request must only be usable by the party it was made for, so only
+	// the client which started it can redeem it.
 	if stored.GetClient().GetID() != request.GetClient().GetID() {
 		return nil, false, errorsx.WithStack(oauth2.ErrInvalidGrant.
 			WithHint("The OAuth 2.0 Client ID from this request does not match the one from the authentication request."))
@@ -190,10 +197,14 @@ func (c *TokenHandler) evaluate(ctx context.Context, request oauth2.AccessReques
 		return nil, false, errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The authentication request uses the 'push' token delivery mode and cannot be redeemed at the token endpoint."))
 	}
 
+	// ASVS v5.0.0-6.5.5: an out-of-band request must have a defined lifetime, so an expired authentication request ID
+	// is refused.
 	if verr := c.Strategy.ValidateCIBAAuthRequestID(ctx, stored, code); oauth2.IsOutermostError(verr, oauth2.ErrDeviceExpiredToken) {
 		return nil, false, verr
 	}
 
+	// ASVS v5.0.0-2.3.1: steps must be completed in order, so tokens are only issued once the user has approved the
+	// request.
 	switch stored.GetStatus() {
 	case oauth2.CIBAStatusApproved:
 		return stored, false, nil
@@ -224,6 +235,8 @@ func (c *TokenHandler) slowDown(ctx context.Context, signature string, stored oa
 	stored.SetPollingInterval(interval + slowDownIncrement)
 	stored.SetSlowDownCount(count)
 
+	// ASVS v5.0.0-2.4.1: excessive calls must be limited, so a client which keeps polling too fast loses the request
+	// when CIBASlowDownLimit is set, which is not the default.
 	if limit := c.Config.GetCIBASlowDownLimit(ctx); limit > 0 && count > limit {
 		if err = c.Storage.InvalidateCIBASession(ctx, signature); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrInvalidatedCIBASession) {
 			return errorsx.WithStack(oauth2.ServerFailureError(err))
@@ -300,6 +313,8 @@ func (c *TokenHandler) longPollingTimeout(ctx context.Context, client oauth2.Cli
 
 	// The margin leaves time for the binding handlers to validate the proof after the last read.
 	hold.deadline = expires.Add(-longPollingInterval)
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a long poll is held for no longer than the configured
+	// timeout or the life of the request.
 	hold.timeout = max(min(hold.timeout, hold.deadline.Sub(now)), 0)
 
 	return hold
@@ -394,6 +409,8 @@ func unverifiedDPoPProofClaims(proof string) (claims dpopProofClaims, ok bool) {
 		return claims, false
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON must be parsed consistently, so duplicate member names are refused here as they are
+	// everywhere else.
 	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return claims, false
 	}
@@ -492,6 +509,7 @@ func (c *TokenHandler) UpdateLastChecked(ctx context.Context, request oauth2.Acc
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1.1
 func (c *TokenHandler) InvalidateSession(ctx context.Context, signature string, _ oauth2.Requester) (err error) {
+	// ASVS v5.0.0-6.5.1, v5.0.0-2.3.4: an out-of-band request must only be usable once, so redeeming it invalidates it.
 	return c.Storage.InvalidateCIBASession(ctx, signature)
 }
 
@@ -510,6 +528,8 @@ func (c *TokenHandler) CanOverlapRedemption(ctx context.Context, _ oauth2.Access
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.10.1
 func (c *TokenHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) (skip bool) {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

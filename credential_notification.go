@@ -105,6 +105,8 @@ type CredentialNotificationHandler interface {
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-11.3
 func (f *Fosite) NewCredentialNotificationRequest(ctx context.Context, r *http.Request, session Session) (notification *CredentialNotification, err error) {
 	// OpenID4VCI 1.0 Section 11.1.
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: Only the supported HTTP method may be used, and a safe method must not reach
+	// sensitive functionality.
 	if r.Method != http.MethodPost {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("HTTP method must be 'POST'.").WithDebugf("HTTP method is '%s'.", r.Method).WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodPost))
 	}
@@ -137,6 +139,8 @@ func (f *Fosite) NewCredentialNotificationRequest(ctx context.Context, r *http.R
 
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated members are
+	// refused.
 	if members, err = decodeCredentialRequestObject(body); err != nil {
 		return nil, errorsx.WithStack(ErrInvalidNotificationRequest.WithHint("The Notification Request must be a JSON object without repeated parameters.").WithWrap(err).WithDebugError(err))
 	}
@@ -175,6 +179,7 @@ func credentialNotificationParameters(members map[string]json.RawMessage) (id, e
 		return "", "", "", errorsx.WithStack(ErrInvalidNotificationRequest.WithHintf("The '%s' parameter is required.", vciParameterEvent))
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must be checked against an allowlist. Only the defined events are accepted.
 	switch event {
 	case CredentialNotificationEventAccepted, CredentialNotificationEventFailure, CredentialNotificationEventDeleted:
 	default:
@@ -186,6 +191,8 @@ func credentialNotificationParameters(members map[string]json.RawMessage) (id, e
 	}
 
 	// OpenID4VCI 1.0 Section 11.1.
+	// ASVS v5.0.0-2.2.1: Input must match the expected characters. The description can not have control characters,
+	// quotes or backslashes.
 	if !isCredentialNotificationDescription(description) {
 		return "", "", "", errorsx.WithStack(ErrInvalidNotificationRequest.WithHintf("The '%s' parameter contains characters which are not permitted.", vciParameterEventDescription))
 	}
@@ -200,6 +207,7 @@ func credentialNotificationString(members map[string]json.RawMessage, name strin
 		return "", false, nil
 	}
 
+	// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. The member must be a string.
 	if !isJSONKind(raw, '"') || json.Unmarshal(raw, &value) != nil {
 		return "", true, errorsx.WithStack(ErrInvalidNotificationRequest.WithHintf("The '%s' parameter must be a string.", name))
 	}
@@ -233,6 +241,8 @@ func (f *Fosite) credentialNotificationRecord(ctx context.Context, config *Crede
 	var signature string
 
 	// The handle strategy is shared by Credential Offer handles, transaction IDs and notification IDs.
+	// ASVS v5.0.0-9.1.1: A self-contained value must be authenticated before use. The default strategy verifies the MAC
+	// of the handle, and only its signature is used for the lookup.
 	if signature, err = config.Strategy.CredentialOfferHandleSignature(ctx, value); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, errInvalidNotificationID(err, "The 'notification_id' was not issued by the Credential Issuer.")
@@ -250,8 +260,11 @@ func (f *Fosite) credentialNotificationRecord(ctx context.Context, config *Crede
 	}
 
 	switch {
+	// ASVS v5.0.0-8.2.2: Access to data must be limited to its owner. The notification can only be sent with the grant
+	// the credential was issued for.
 	case record.RequestID == "" || record.RequestID != ar.GetID():
 		return nil, errInvalidNotificationID(nil, "The 'notification_id' is bound to another grant.")
+	// ASVS v5.0.0-2.3.2: Business limits must be enforced. An expired notification identifier is refused.
 	case !GetClock(ctx, f.Config).NowUTC().Before(record.ExpiresAt):
 		return nil, errInvalidNotificationID(nil, "The 'notification_id' has expired.")
 	}
@@ -307,10 +320,14 @@ func (f *Fosite) newCredentialNotificationRecord(ctx context.Context, config *Cr
 
 	var signature string
 
+	// ASVS v5.0.0-11.5.1: A value which must not be guessed needs at least 128 random bits. The handle of the default
+	// strategy has 256 bits, and only its signature is stored.
 	if value, signature, err = config.Strategy.NewCredentialOfferHandle(ctx); err != nil {
 		return "", nil, credentialStrategyError(err)
 	}
 
+	// ASVS v5.0.0-2.3.2: Business limits must be enforced. A record always expires, also when no lifespan is
+	// configured.
 	record = &CredentialNotificationRecord{
 		Signature:       signature,
 		RequestID:       requestID,
@@ -337,6 +354,8 @@ func (f *Fosite) createCredentialNotificationRecord(ctx context.Context, config 
 }
 
 func errInvalidNotificationID(cause error, debug string) error {
+	// ASVS v5.0.0-16.5.1: Error messages must be generic. Unknown, expired and foreign notifications get the same
+	// answer.
 	rfc := ErrInvalidNotificationID.WithHint("The 'notification_id' is unknown, expired, or bound to another grant.").WithDebug(debug)
 
 	if cause != nil {

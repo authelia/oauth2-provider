@@ -29,6 +29,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 	}
 
 	// Section 3.1: the scope parameter MUST contain both 'openid' and 'bound_key'.
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so a key bound ID Token can only be requested with the
+	// 'openid' scope.
 	if !request.GetRequestedScopes().Has(consts.ScopeOpenID) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The scope 'bound_key' must not be requested without the scope 'openid' because no ID Token would be issued to bind."))
 	}
@@ -38,6 +40,7 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 		return errorsx.WithStack(oauth2.ErrServerError.WithHint("The session does not support DPoP key binding."))
 	}
 
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so key binding requires a key to have been presented.
 	if session.GetDPoPJWKThumbprint() == "" || len(session.GetDPoPPublicKeyJWK()) == 0 {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("A DPoP proof is required at the backchannel authentication endpoint when the 'bound_key' scope is requested."))
 	}

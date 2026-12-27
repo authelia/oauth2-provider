@@ -42,12 +42,15 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 	switch {
 	case alg == "":
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The OAuth 2.0 Client must register the 'backchannel_authentication_request_signing_alg' client metadata to send a signed authentication request.").WithDebugf("The client with id '%s' sent a signed authentication request without a registered signing algorithm.", client.GetID()))
+	// ASVS v5.0.0-4.1.5: A client registered to sign its authentication requests can not send an unsigned one.
 	case assertion == "":
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The OAuth 2.0 Client registered the 'backchannel_authentication_request_signing_alg' client metadata and must send a signed authentication request.").WithDebugf("The client with id '%s' registered the signing algorithm '%s' but did not include the 'request' parameter.", client.GetID(), alg))
 	}
 
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1.1
 	for key := range form {
+		// ASVS v5.0.0-4.1.5, v5.0.0-15.3.7: No authentication request parameter is accepted outside of the signed
+		// request.
 		if slices.Contains(cibaAuthenticationRequestParameters, key) {
 			return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("The '%s' parameter must not be included outside of the signed authentication request.", key))
 		}
@@ -57,10 +60,12 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The signed authentication request must be signed and not encrypted."))
 	}
 
+	// ASVS v5.0.0-9.1.2: The 'none' and symmetric algorithms are refused.
 	if alg == consts.JSONWebTokenAlgNone || jwt.IsSignedJWTClientSecretAlgStr(alg) {
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The signed authentication request must use an asymmetric signature algorithm.").WithDebugf("The client with id '%s' registered the signing algorithm '%s'.", client.GetID(), alg))
 	}
 
+	// ASVS v5.0.0-9.1.2: The algorithm must be on the configured allowlist, which a security profile narrows further.
 	if !slices.Contains(FilterSecurityProfileSigningAlgValues(ctx, f.Config, client, f.Config.GetCIBARequestSigningAlgValues(ctx)), alg) {
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'backchannel_authentication_request_signing_alg' registered for the OAuth 2.0 Client is not supported.").WithDebugf("The client with id '%s' registered the signing algorithm '%s'.", client.GetID(), alg))
 	}
@@ -76,6 +81,8 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 			keys = current
 		}
 
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: The signature is verified with the registered keys of the client and only
+		// its registered algorithm.
 		return f.Config.GetJWTStrategy(ctx).Decode(ctx, assertion, jwt.WithSigAlgorithm(jose.SignatureAlgorithm(alg)), jwt.WithClient(&cibaRequestJWTClient{BaseClient: keys, alg: alg}))
 	})
 
@@ -99,6 +106,7 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The signed authentication request could not be verified.").WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-9.2.2, v5.0.0-9.1.2: The type and the algorithm of the signed request are validated.
 	if err = token.Valid(jwt.ValidateTypes(jwt.JSONWebTokenTypeJWT), jwt.ValidateAllowEmptyType(true), jwt.ValidateAlgorithm(alg)); err != nil {
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The signed authentication request could not be verified.").WithWrap(err).WithDebugError(err))
 	}
@@ -111,6 +119,8 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 
 	claims := token.Claims.ToMapClaims()
 
+	// ASVS v5.0.0-9.2.1, v5.0.0-9.2.3: The request must be within its validity period and be intended for this issuer.
+	// Each of the time claims is required.
 	if err = claims.Valid(
 		jwt.ValidateTimeFunc(GetClock(ctx, f.Config).NowUTC),
 		jwt.ValidateClockSkew(GetJWTClockSkew(ctx, f.Config, client)),
@@ -124,6 +134,7 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 	}
 
 	// See: https://openid.github.io/fapi/fapi-ciba.html#section-4.1.1
+	// ASVS v5.0.0-9.2.1: The lifetime of the signed request is limited.
 	if maximum := f.Config.GetCIBASignedRequestMaximumLifetime(ctx); maximum > 0 {
 		exp, _ := claims.GetExpirationTime()
 		nbf, _ := claims.GetNotBefore()
@@ -135,6 +146,7 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 
 	jti, _ := claims[consts.ClaimJWTID].(string)
 
+	// ASVS v5.0.0-4.1.5: A unique identifier is required so that a replay is detected.
 	if jti == "" {
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The signed authentication request must include the 'jti' claim."))
 	}
@@ -155,6 +167,7 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 	// is not answered as a replay.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.13
+	// ASVS v5.0.0-4.1.5: A signed request can only be used once.
 	if err = f.Store.ClientAssertionJWTValid(ctx, client.GetID(), jti); err != nil {
 		if failure, ok := IntrospectionServerFailure(err); ok {
 			return nil, nil, errorsx.WithStack(failure)
@@ -165,6 +178,7 @@ func (f *Fosite) decodeBackChannelSignedRequest(ctx context.Context, client Clie
 
 	exp, _ := claims.GetExpirationTime()
 
+	// ASVS v5.0.0-4.1.5, v5.0.0-15.4.2: Recording the identifier fails when a concurrent request already used it.
 	if err = f.Store.SetClientAssertionJWT(ctx, client.GetID(), jti, time.Unix(exp.Unix(), 0)); IsOutermostError(err, ErrJTIKnown) {
 		return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'jti' claim of the signed authentication request must only be used once.").WithWrap(err).WithDebugError(err))
 	} else if err != nil {
@@ -194,9 +208,11 @@ func cibaSignedRequestParameters(client Client, claims jwt.MapClaims, raw map[st
 		switch k {
 		case consts.ClaimIssuer, consts.ClaimAudience, consts.ClaimExpirationTime, consts.ClaimIssuedAt, consts.ClaimNotBefore, consts.ClaimJWTID, consts.ClaimSubject:
 			continue
+		// ASVS v5.0.0-2.2.1: Claims which would nest another request or have credentials are refused.
 		case consts.FormParameterRequest, consts.FormParameterRequestURI, consts.FormParameterClientAssertion, consts.FormParameterClientAssertionType, consts.FormParameterClientSecret:
 			return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("The signed authentication request must not include the '%s' claim.", k))
 		case consts.FormParameterClientID:
+			// ASVS v5.0.0-8.2.2: The signed request must be of the authenticated client.
 			if value, _ = v.(string); value != client.GetID() {
 				return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'client_id' claim of the signed authentication request must match the authenticated OAuth 2.0 Client.").WithDebugf("The client with id '%s' sent a signed authentication request with the 'client_id' claim '%v'.", client.GetID(), v))
 			}
@@ -207,6 +223,7 @@ func cibaSignedRequestParameters(client Client, claims jwt.MapClaims, raw map[st
 
 			var object map[string]json.RawMessage
 
+			// ASVS v5.0.0-1.5.3: Duplicate members are refused so that every parser reads the same value.
 			if err = strictjson.Unmarshal(raw[k], &object); err != nil || object == nil {
 				return nil, nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'request_context' claim must be a JSON object."))
 			}
@@ -256,6 +273,7 @@ func cibaRequestedExpiryFormValue(raw json.RawMessage) (value string, err error)
 		return "", nil
 	}
 
+	// ASVS v5.0.0-1.5.3: The value is parsed strictly.
 	if err = strictjson.Unmarshal(raw, &value); err == nil {
 		return value, nil
 	}
@@ -273,6 +291,7 @@ func cibaRequestedExpiryFormValue(raw json.RawMessage) (value string, err error)
 	switch {
 	case err != nil, seconds <= 0, seconds != math.Trunc(seconds):
 		return "", errorsx.WithStack(ErrInvalidRequest.WithHint("The 'requested_expiry' parameter must be a positive integer."))
+	// ASVS v5.0.0-1.4.2: The requested expiry is limited so that converting it does not overflow.
 	case seconds >= float64(maximum):
 		return strconv.FormatInt(maximum, 10), nil
 	default:

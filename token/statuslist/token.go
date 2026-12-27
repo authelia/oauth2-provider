@@ -154,6 +154,7 @@ func checkSigningKey(key any, alg jose.SignatureAlgorithm, chain []*x509.Certifi
 			return nil, fmt.Errorf("%w: nil certificate in chain", ErrSigningKey)
 		}
 
+		// ASVS v5.0.0-9.1.3: Trust comes from a configured anchor. A self-signed certificate is not part of the chain.
 		if x5c.IsSelfSigned(certificate) {
 			return nil, fmt.Errorf("%w: self-signed certificate in chain", ErrSigningKey)
 		}
@@ -163,12 +164,15 @@ func checkSigningKey(key any, alg jose.SignatureAlgorithm, chain []*x509.Certifi
 
 	leaf := chain[0]
 
+	// ASVS v5.0.0-9.1.3: Only a trusted key is used. The certificate must be within its validity period when the token
+	// is issued.
 	if at.Before(leaf.NotBefore) || at.After(leaf.NotAfter) {
 		return nil, fmt.Errorf("%w: signing certificate is not valid at the issued at time", ErrSigningKey)
 	}
 
 	public := signingPublicKey(key)
 
+	// ASVS v5.0.0-9.1.3: Keys belong to the issuer. The signing key must match the certificate.
 	if equal, ok := leaf.PublicKey.(interface{ Equal(crypto.PublicKey) bool }); public == nil || !ok || !equal.Equal(public) {
 		return nil, fmt.Errorf("%w: key does not match the signing certificate", ErrSigningKey)
 	}

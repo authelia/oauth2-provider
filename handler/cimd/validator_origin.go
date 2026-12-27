@@ -46,6 +46,8 @@ func (RedirectURISameOriginValidator) ValidateClientRegistrationMetadata(ctx con
 			continue
 		}
 
+		// ASVS v5.0.0-10.4.7: The registered URIs of an unauthenticated client are validated. When this validator is in
+		// Config.Validators, which is not the default, each redirect URI must have the origin of the client identifier.
 		if other, ok := urls.Origin(parsed); !ok || other != origin {
 			return errorsx.WithStack(oauth2.ErrInvalidRedirectURI.WithHintf("The 'redirect_uris' value '%s' does not have the same origin as the 'client_id'.", raw))
 		}

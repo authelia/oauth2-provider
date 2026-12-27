@@ -52,6 +52,8 @@ type Transactional interface {
 func MaybeBeginTx(ctx context.Context, storage any) (context.Context, error) {
 	// the type assertion checks whether the dynamic type of `storage` implements `Transactional`.
 	txnStorage, transactional := storage.(Transactional)
+	// ASVS v5.0.0-2.3.3: An operation succeeds as a whole or is rolled back. A transaction is started when the storage
+	// implements Transactional. Without it each write stands alone.
 	if transactional {
 		return txnStorage.BeginTX(ctx)
 	} else {
@@ -71,6 +73,8 @@ func MaybeBeginTx(ctx context.Context, storage any) (context.Context, error) {
 // handlers; a request received at the token endpoint begins its own transaction with MaybeBeginTx, which documents the
 // consequence for the revocation of a replayed code.
 func JoinOrBeginTx(ctx context.Context, storage any) (txCtx context.Context, owned bool, err error) {
+	// ASVS v5.0.0-2.3.3: An operation succeeds as a whole or is rolled back. The writes join a running transaction or
+	// start one, when the storage implements Transactional.
 	return transaction.JoinOrBegin(ctx, storage)
 }
 
@@ -78,6 +82,7 @@ func JoinOrBeginTx(ctx context.Context, storage any) (txCtx context.Context, own
 // implements the `Transactional` interface.
 func MaybeCommitTx(ctx context.Context, storage any) error {
 	txnStorage, transactional := storage.(Transactional)
+	// ASVS v5.0.0-2.3.3: An operation succeeds as a whole or is rolled back. The writes are committed together.
 	if transactional {
 		return txnStorage.Commit(ctx)
 	} else {
@@ -89,6 +94,7 @@ func MaybeCommitTx(ctx context.Context, storage any) error {
 // implements the `Transactional` interface.
 func MaybeRollbackTx(ctx context.Context, storage any) error {
 	txnStorage, transactional := storage.(Transactional)
+	// ASVS v5.0.0-2.3.3: An operation succeeds as a whole or is rolled back. The writes are undone after a failure.
 	if transactional {
 		return txnStorage.Rollback(ctx)
 	} else {

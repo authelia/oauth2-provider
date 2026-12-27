@@ -248,10 +248,15 @@ func (f *Fosite) newOpenIDConnectProviderMetadata(ctx context.Context) (metadata
 		return nil, errors.New("the openid provider metadata requires 'id_token_signing_alg_values_supported' but the id token issuer has no signing keys")
 	}
 
+	// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may be used. Those the security profile does not permit are not
+	// advertised.
 	if algs = permittedSigningAlgValues(ctx, config, algs); len(algs) == 0 {
 		return nil, errors.New("the openid provider metadata requires 'id_token_signing_alg_values_supported' but the id token issuer has no signing key with an algorithm the security profile permits")
 	}
 
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms may be used, which excludes
+	// RSASSA-PKCS1-v1_5. OpenID Connect Discovery requires RS256, so a key for it is required unless a security profile
+	// restricts the algorithms.
 	if !slices.Contains(algs, string(jose.RS256)) && !IsSecurityProfileRestrictingSigningAlgValues(ctx, config) {
 		return nil, errors.New("the openid provider metadata requires 'id_token_signing_alg_values_supported' to include 'RS256' but the id token issuer has no 'RS256' signing key")
 	}
@@ -309,6 +314,8 @@ func (f *Fosite) finalizeDiscoveryMetadata(ctx context.Context, metadata *OpenID
 	}
 
 	if len(hooks) != 0 {
+		// ASVS v5.0.0-2.2.3: Combined values must be consistent. The metadata is validated again after the hooks have
+		// changed it.
 		if err = validateDiscoveryMetadataRequired(f.Config.GetIssuer(ctx), metadata, openid, IsSecurityProfileRestrictingSigningAlgValues(ctx, f.Config)); err != nil {
 			return fmt.Errorf("the discovery metadata hooks produced invalid metadata: %w", err)
 		}
@@ -348,6 +355,7 @@ func signMetadataDocument(ctx context.Context, strategy jwt.Strategy, document a
 
 	algs := strategy.SigningAlgValues(ctx)
 
+	// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may sign. Those the security profile does not permit are removed.
 	if permitted != nil {
 		algs = slices.DeleteFunc(slices.Clone(algs), func(alg string) bool { return !slices.Contains(permitted, alg) })
 	}
@@ -359,6 +367,9 @@ func signMetadataDocument(ctx context.Context, strategy jwt.Strategy, document a
 		return "", fmt.Errorf("unable to sign the %s: the signing strategy has no signing algorithm the security profile permits", name)
 	case len(algs) == 0:
 		return "", fmt.Errorf("unable to sign the %s: the signing strategy has no signing algorithms", name)
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms may be used, which excludes
+	// RSASSA-PKCS1-v1_5. RS256 is preferred for compatibility when there is a key for it. A security profile which does
+	// not permit it prevents this.
 	case slices.Contains(algs, string(jose.RS256)):
 		alg = string(jose.RS256)
 	default:
@@ -388,6 +399,7 @@ func sessionManagementMetadata(urls EndpointURLs) (metadata *OpenIDConnectSessio
 		return nil, nil
 	}
 
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The endpoint must be an https URL.
 	if uri, perr := url.Parse(urls.CheckSessionIFrame); perr != nil || uri.Scheme != consts.SchemeHTTPS || uri.Hostname() == "" {
 		return nil, fmt.Errorf("the openid provider metadata requires the 'check_session_iframe' value '%s' to be an absolute 'https' URL", urls.CheckSessionIFrame)
 	}
@@ -896,6 +908,8 @@ func validateOpenIDFederationConfig(ctx context.Context, config Configurator, pr
 	}
 
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests must be protected against SSRF. A client which evidently
+	// connects to every address is refused.
 	if err = httpguard.Validate(hc); err != nil {
 		return fmt.Errorf("the authorization server metadata lists an OpenID Federation client registration type, but the OpenIDFederationHTTPClient is refused: %w", err)
 	}
@@ -936,6 +950,7 @@ func isOpenIDFederationJWKSURI(uri string) (valid bool) {
 
 	u, err := url.Parse(uri)
 
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The URL must use https.
 	return err == nil && u.Scheme == consts.SchemeHTTPS && u.Hostname() != ""
 }
 
@@ -961,6 +976,8 @@ func validateOpenIDFederationRegistrationEndpoint(types []string, endpoint strin
 func isOpenIDFederationEndpoint(endpoint string) (valid bool) {
 	u, err := url.Parse(endpoint)
 
+	// ASVS v5.0.0-12.2.1, v5.0.0-1.2.2: External services must use TLS and only safe URL schemes. The URL must use
+	// https, without user information.
 	return err == nil && u.Scheme == consts.SchemeHTTPS && u.Hostname() != "" && u.User == nil &&
 		isOpenIDFederationPlainHost(u.Host) && isOpenIDFederationPort(u) && !strings.Contains(endpoint, "#") && u.String() == endpoint &&
 		!strings.ContainsFunc(u.RawQuery, func(c rune) bool { return c <= ' ' || c >= utf8.RuneSelf-1 })
@@ -987,6 +1004,7 @@ func cloneOpenIDFederationJWKS(jwks *jose.JSONWebKeySet) (cloned *jose.JSONWebKe
 	cloned = &jose.JSONWebKeySet{Keys: make([]jose.JSONWebKey, len(jwks.Keys))}
 
 	for i := range jwks.Keys {
+		// ASVS v5.0.0-15.3.1: Only the required data may be returned. A private or invalid key is never published.
 		if !jwks.Keys[i].IsPublic() || !jwks.Keys[i].Valid() {
 			return nil, fmt.Errorf("the key at index %d of the '%s' of the OpenIDFederationMetadata is not a valid public key", i, consts.DiscoveryJWKS)
 		}
@@ -1032,6 +1050,7 @@ func validateDiscoveryIssuer(issuer string) (err error) {
 		return fmt.Errorf("the authorization server metadata requires a valid issuer: %w", err)
 	}
 
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The issuer must be an https URL.
 	if u.Scheme != consts.SchemeHTTPS {
 		return fmt.Errorf("the authorization server metadata requires an issuer using the 'https' scheme but the issuer '%s' uses the '%s' scheme", issuer, u.Scheme)
 	}
@@ -1040,6 +1059,8 @@ func validateDiscoveryIssuer(issuer string) (err error) {
 }
 
 func validateDiscoveryMetadataRequired(issuer string, metadata *OpenIDConnectProviderMetadata, openid, restricted bool) (err error) {
+	// ASVS v5.0.0-2.2.3: Combined values must be consistent. The metadata must name the configured issuer, which
+	// prevents mix-up attacks.
 	if metadata.Issuer != issuer {
 		return fmt.Errorf("the 'issuer' must be '%s' but it is '%s'", issuer, metadata.Issuer)
 	}
@@ -1057,6 +1078,9 @@ func validateDiscoveryMetadataRequired(issuer string, metadata *OpenIDConnectPro
 		return errors.New("the openid provider metadata requires a 'jwks_uri'")
 	case len(metadata.IDTokenSigningAlgValuesSupported) == 0:
 		return errors.New("the openid provider metadata requires 'id_token_signing_alg_values_supported'")
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms may be used, which excludes
+	// RSASSA-PKCS1-v1_5. OpenID Connect Discovery requires that RS256 is advertised unless a security profile restricts
+	// the algorithms.
 	case !restricted && !slices.Contains(metadata.IDTokenSigningAlgValuesSupported, string(jose.RS256)):
 		return errors.New("the openid provider metadata requires 'id_token_signing_alg_values_supported' to include 'RS256'")
 	case len(metadata.SubjectTypesSupported) == 0:
@@ -1176,6 +1200,7 @@ func permittedSigningAlgValues(ctx context.Context, config any, algs []string) [
 
 func withoutNone(algs []string) (out []string) {
 	for _, alg := range algs {
+		// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may be used, and never none. It is removed from the list.
 		if alg != consts.JSONWebTokenAlgNone {
 			out = append(out, alg)
 		}

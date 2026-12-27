@@ -163,6 +163,8 @@ func (c *Config) Validate() (err error) {
 	switch {
 	case c.Identity == nil:
 		return fmt.Errorf("%w: the identity provider is missing", ErrInvalidConfig)
+	// ASVS v5.0.0-9.1.3: key material must come from a pre-configured trusted source, so nothing is verified without a
+	// provider of trust anchors.
 	case c.Anchors == nil:
 		return fmt.Errorf("%w: the trust anchor provider is missing", ErrInvalidConfig)
 	case c.Policy == nil:
@@ -171,6 +173,7 @@ func (c *Config) Validate() (err error) {
 		return fmt.Errorf("%w: a lifespan or limit is negative", ErrInvalidConfig)
 	}
 
+	// ASVS v5.0.0-11.6.2: only approved algorithms may be used for key exchange, which are ECDH-ES and those of HPKE.
 	if c.ResponseEncryptionAlg != "" && !isResponseEncryptionAlgorithm(c.ResponseEncryptionAlg) {
 		return fmt.Errorf("%w: the response encryption algorithm is not ecdh-es or an hpke key encryption algorithm", ErrInvalidConfig)
 	}
@@ -179,6 +182,8 @@ func (c *Config) Validate() (err error) {
 		c.WalletScheme = WalletSchemeOpenID4VP
 	}
 
+	// ASVS v5.0.0-1.2.2: only safe URL schemes are permitted, so those which a browser executes or reads locally are
+	// refused.
 	if parsed, perr := url.Parse(c.WalletScheme); perr != nil || parsed.Scheme == "" || slices.Contains(forbiddenWalletSchemes, strings.ToLower(parsed.Scheme)) {
 		return fmt.Errorf("%w: the wallet scheme must be an absolute uri of a scheme a wallet can handle", ErrInvalidConfig)
 	}
@@ -196,8 +201,12 @@ func (c *Config) Validate() (err error) {
 // validateRedirect checks the endpoints of the redirect flows. OpenID4VP 1.0 Section 5.10 and Section 8.2.
 func (c *Config) validateRedirect() (err error) {
 	switch {
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only safe URL schemes are permitted and TLS must be used, so the endpoint must
+	// be an https URL.
 	case !isHTTPSURL(c.RequestURI):
 		return fmt.Errorf("%w: the request uri must be an absolute https url without userinfo or a fragment", ErrInvalidConfig)
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only safe URL schemes are permitted and TLS must be used, so the endpoint must
+	// be an https URL.
 	case !isHTTPSURL(c.ResponseURI):
 		return fmt.Errorf("%w: the response uri must be an absolute https url without userinfo or a fragment", ErrInvalidConfig)
 	}
@@ -212,6 +221,8 @@ func (c *Config) validateDCAPI() (err error) {
 	}
 
 	for _, origin := range c.Origins {
+		// ASVS v5.0.0-2.2.1, v5.0.0-12.2.1: input must be validated against the expected structure, so an origin must
+		// be the exact form of an https origin.
 		if !isSerializedOrigin(origin) {
 			return fmt.Errorf("%w: an origin is not the serialized form of an https origin", ErrInvalidConfig)
 		}

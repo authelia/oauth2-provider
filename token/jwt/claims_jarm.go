@@ -68,6 +68,8 @@ func (c *JARMClaims) GetAudience() (aud ClaimStrings, err error) {
 
 // Valid performs no validation and always returns nil.
 func (c *JARMClaims) Valid(opts ...ClaimValidationOption) (err error) {
+	// MISS ASVS v5.0.0-9.2.1: A token must only be accepted within its validity period. These claims check nothing, not
+	// even 'exp'. The library only issues JARM responses, and a client which verifies one must check the claims itself.
 	return nil
 }
 

@@ -37,6 +37,8 @@ func (c *OpenIDConnectRefreshHandler) HandleTokenEndpointRequest(ctx context.Con
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the refresh token
+	// grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeRefreshToken) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use the authorization grant 'refresh_token'."))
 	}
@@ -68,6 +70,8 @@ func (c *OpenIDConnectRefreshHandler) PopulateTokenEndpointResponse(ctx context.
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the refresh token
+	// grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeRefreshToken) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client is not allowed to use the authorization grant 'refresh_token'."))
 	}
@@ -100,6 +104,8 @@ func (c *OpenIDConnectRefreshHandler) PopulateTokenEndpointResponse(ctx context.
 
 // CanSkipClientAuth always returns false, client authentication is never skipped by this handler.
 func (c *OpenIDConnectRefreshHandler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) (skip bool) {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

@@ -138,6 +138,8 @@ func validateAuthorizeEndpointHandlerOrder(config *oauth2.Config) (err error) {
 func validateTokenEndpointHandlerOrder(config *oauth2.Config) (err error) {
 	handlers := config.TokenEndpointHandlers
 
+	// ASVS v5.0.0-2.3.1: a flow must be processed in its expected order, so the PKCE session is only removed after the
+	// code is used.
 	if handlerPrecedes[*pkce.Handler, *hoauth2.AuthorizeExplicitGrantHandler](handlers) {
 		err = errors.Join(err, errHandlerOrder("the pkce.Handler (OAuth2PKCEFactory) must be registered after the hoauth2.AuthorizeExplicitGrantHandler (OAuth2AuthorizeExplicitFactory), as it removes the PKCE request session which must outlive the authorization code"))
 	}
@@ -231,8 +233,12 @@ func validateRFC8693HandlerOrder(config *oauth2.Config) (err error) {
 	}
 
 	switch {
+	// ASVS v5.0.0-8.2.1, v5.0.0-16.5.3: a control which can not work must not fail open, so a token exchange which
+	// would not enforce 'may_act' is an error.
 	case !validator:
 		err = errors.Join(err, errHandlerOrder("the rfc8693.ActorTokenValidationHandler (RFC8693ActorTokenValidationFactory) must be registered with the other RFC 8693 handlers, as it requires a validated subject token and enforces the 'may_act' claim"))
+	// ASVS v5.0.0-8.2.1, v5.0.0-16.5.3: a control which can not work must not fail open, so enforcing 'may_act' before
+	// the token which has it is validated is an error.
 	case validatorUnordered:
 		err = errors.Join(err, errHandlerOrder("the rfc8693.ActorTokenValidationHandler (RFC8693ActorTokenValidationFactory) must be registered after every RFC 8693 token type handler, as it enforces the 'may_act' claim on the tokens they validate"))
 	}
@@ -290,6 +296,8 @@ func validatePKCEHandlerRegistration(config *oauth2.Config) (err error) {
 	authorize := registered[*pkce.Handler](config.AuthorizeEndpointHandlers)
 	token := registered[*pkce.Handler](config.TokenEndpointHandlers)
 
+	// ASVS v5.0.0-10.4.6, v5.0.0-16.5.3: PKCE must be verified, so having its handler at only one of the two endpoints
+	// is an error.
 	switch {
 	case authorize && !token:
 		return errHandlerOrder("the pkce.Handler (OAuth2PKCEFactory) must also be registered in the token endpoint handlers, as it checks the 'code_verifier' there")
@@ -301,6 +309,8 @@ func validatePKCEHandlerRegistration(config *oauth2.Config) (err error) {
 }
 
 func validateIDJAGRedeemHandlerBinding(config *oauth2.Config) (err error) {
+	// ASVS v5.0.0-10.4.14, v5.0.0-16.5.3: a control which can not work must not fail open, so a redemption handler
+	// which would not check the key the grant is bound to is an error.
 	if registered[*idjag.RedeemHandler](config.TokenEndpointHandlers) && !registered[*idjag.RedeemHandler](config.TokenEndpointBindingHandlers) {
 		return errHandlerOrder("the idjag.RedeemHandler (IDJAGRedeemFactory) must also be registered in the token endpoint binding handlers, as it enforces the ID-JAG 'cnf' claim there")
 	}

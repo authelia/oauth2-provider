@@ -229,10 +229,14 @@ func New(config Config) (client *Client, err error) {
 		return nil, errConfig("the ProtocolKeys are required")
 	}
 
+	// ASVS v5.0.0-9.1.3: the keys which validate a token must come from trusted sources, so no client is made without
+	// pre-configured Trust Anchors.
 	if len(config.Chains.TrustAnchors()) == 0 {
 		return nil, errConfig("the Chains are required and must be made by federation.NewChainResolver")
 	}
 
+	// ASVS v5.0.0-1.3.6: outbound requests need protection against SSRF, so an HTTP client which evidently connects to
+	// every address is refused.
 	if err = httpguard.Validate(config.HTTPClient); err != nil {
 		return nil, errConfig("the HTTPClient is refused: %w", err)
 	}

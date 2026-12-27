@@ -21,6 +21,8 @@ func Slice[T any](value any) (values []T, ok bool) {
 		for _, item := range v {
 			var t T
 
+			// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. An array with one element of another type
+			// is refused as a whole.
 			if t, ok = item.(T); !ok {
 				return nil, false
 			}
@@ -41,6 +43,9 @@ func Slice[T any](value any) (values []T, ok bool) {
 //
 //nolint:gocyclo
 func Number[T int64 | float64](value any) (number T, ok bool) {
+	// MISS ASVS v5.0.0-1.4.2: Range checks must prevent integer overflow. A float or uint64 beyond an int64 is
+	// converted without one, and the result then differs between platforms. The callers convert claims of tokens which
+	// are already verified.
 	switch n := value.(type) {
 	case float64:
 		return T(n), true

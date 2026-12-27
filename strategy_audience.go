@@ -55,6 +55,8 @@ func ExactAudienceStrategy(haystack, needle []string) (err error) {
 	}
 
 	for _, n := range needle {
+		// ASVS v5.0.0-9.2.4: a token must be restricted to a validated audience; the requested audience must equal one
+		// registered for the client.
 		if !slices.Contains(haystack, n) {
 			return errorsx.WithStack(ErrInvalidTarget.WithDebugf("Requested audience '%s' has not been whitelisted by the OAuth 2.0 Client.", n))
 		}
@@ -70,6 +72,8 @@ func ExactAudienceStrategy(haystack, needle []string) (err error) {
 // a URI, is compared exactly. It applies only when configured as the AudienceStrategy.
 func WildcardAudienceStrategy(haystack, needle []string) (err error) {
 	for _, n := range needle {
+		// ASVS v5.0.0-9.2.4: a token must be restricted to a validated audience; the requested audience must equal or
+		// be below one registered for the client. This is only used when configured.
 		if !isMatchingWildcardTarget(haystack, n) {
 			return errorsx.WithStack(ErrInvalidTarget.WithDebugf("Requested audience '%s' has not been whitelisted by the OAuth 2.0 Client.", n))
 		}

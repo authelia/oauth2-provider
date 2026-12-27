@@ -35,6 +35,7 @@ import (
 func (f *Fosite) NewRPInitiatedLogoutRequest(ctx context.Context, r *http.Request) (requester RPInitiatedLogoutRequester, err error) {
 	request := NewRPInitiatedLogoutRequest()
 
+	// ASVS v5.0.0-4.1.4: Only the GET and POST methods, which the specification requires, are accepted.
 	switch r.Method {
 	case http.MethodGet, http.MethodPost:
 		break
@@ -44,10 +45,12 @@ func (f *Fosite) NewRPInitiatedLogoutRequest(ctx context.Context, r *http.Reques
 
 	ctx = context.WithValue(ctx, RequestContextKey, r)
 
+	// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, RPInitiatedLogoutRequestMaxLengthProvider.GetRPInitiatedLogoutRequestMaxLength, defaultRPInitiatedLogoutRequestMaxLength), http.StatusBadRequest); err != nil {
 		return request, err
 	}
 
+	// ASVS v5.0.0-15.3.7: A repeated parameter is refused as its value would be ambiguous.
 	if err = validateRequestQueryAndBodyParametersNotRepeated(r); err != nil {
 		return request, err
 	}
@@ -62,6 +65,8 @@ func (f *Fosite) NewRPInitiatedLogoutRequest(ctx context.Context, r *http.Reques
 		return NewRPInitiatedLogoutRequest(), err
 	}
 
+	// ASVS v5.0.0-10.6.2: The 'id_token_hint' is validated so that a forged logout request can be told apart. The
+	// application must ask for confirmation when there is none.
 	if err = f.validateRPInitiatedLogoutIDTokenHint(ctx, request); err != nil {
 		return NewRPInitiatedLogoutRequest(), err
 	}
@@ -174,6 +179,8 @@ func (f *Fosite) validateIDTokenHintForClient(ctx context.Context, client Client
 
 	opts := IDTokenValidationClientOpts(ctx, f.Config, client)
 
+	// ASVS v5.0.0-9.1.1: The signature of the hint is verified with the keys for the client before its claims are
+	// trusted.
 	if claims, err = strategy.ValidateIDToken(ctx, &Request{Client: client}, hint, append([]IDTokenValidationOpt{WithAllowExpired(), WithIDTokenHint()}, opts...)...); err != nil {
 		if failure, ok := IssuerKeySourceFailure(err); ok {
 			return nil, errorsx.WithStack(failure)
@@ -186,8 +193,12 @@ func (f *Fosite) validateIDTokenHintForClient(ctx context.Context, client Client
 
 	clock := GetClock(ctx, f.Config)
 
+	// ASVS v5.0.0-9.2.3: The hint must have been issued by this issuer to the client.
 	if err = claims.Valid(
 		jwt.ValidateTimeFunc(clock.NowUTC),
+		// MISS ASVS v5.0.0-9.2.1: A token must only be accepted within its validity period. An expired hint is
+		// accepted, as the specification recommends, because the session can outlive the ID Token. The time since it
+		// expired can be limited.
 		jwt.ValidateIgnoreExpiration(),
 		jwt.ValidateClockSkew(NewIDTokenValidationOpts(opts...).ClockSkew),
 		jwt.ValidateIssuer(issuer),
@@ -196,6 +207,7 @@ func (f *Fosite) validateIDTokenHintForClient(ctx context.Context, client Client
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'id_token_hint' claims could not be validated.").WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-9.2.3: A hint which was issued to another client is refused.
 	if azp, present := claims[consts.ClaimAuthorizedParty]; present && azp != clientID {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'id_token_hint' was not issued to the requesting client."))
 	}
@@ -204,6 +216,7 @@ func (f *Fosite) validateIDTokenHintForClient(ctx context.Context, client Client
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'id_token_hint' is missing the 'sub' claim."))
 	}
 
+	// ASVS v5.0.0-9.2.1: The time since the hint expired is limited when a maximum is set.
 	if maxAgeAfterExp > 0 {
 		exp, errExp := claims.GetExpirationTime()
 
@@ -231,6 +244,8 @@ func (f *Fosite) validateRPInitiatedLogoutRedirectURI(ctx context.Context, reque
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The OAuth 2.0 Client does not have any registered post logout redirect URIs."))
 	}
 
+	// ASVS v5.0.0-3.7.2: The End-User is only redirected to a URI which is registered for the client, using an exact
+	// comparison.
 	if !slices.Contains(client.GetPostLogoutRedirectURIs(), raw) {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'post_logout_redirect_uri' parameter does not match any registered post logout redirect URI."))
 	}
@@ -241,6 +256,7 @@ func (f *Fosite) validateRPInitiatedLogoutRedirectURI(ctx context.Context, reque
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'post_logout_redirect_uri' parameter is not a valid URI.").WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-1.2.2: A URI scheme which a browser executes is refused.
 	if IsExecutableURIScheme(uri.Scheme) {
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'post_logout_redirect_uri' parameter uses the '%s' scheme which is not permitted.", uri.Scheme))
 	}
@@ -249,6 +265,8 @@ func (f *Fosite) validateRPInitiatedLogoutRedirectURI(ctx context.Context, reque
 	// confirming the legitimacy of the post-logout redirection target.
 	//
 	// See: https://openid.net/specs/openid-connect-rpinitiated-1_0.html#RedirectionAfterLogout
+	// ASVS v5.0.0-10.6.2, v5.0.0-3.7.2: The End-User is not redirected without a valid hint, unless
+	// AllowPostLogoutRedirectWithoutIDTokenHint is set, which is not the default.
 	if request.IDTokenHintClaims == nil && !f.allowPostLogoutRedirectWithoutIDTokenHint(ctx) {
 		return nil
 	}

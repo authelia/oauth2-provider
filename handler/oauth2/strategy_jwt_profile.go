@@ -227,6 +227,8 @@ func requiresEncryptedAccessToken(client oauth2.Client) bool {
 }
 
 func encryptedAccessTokenSignature(tokenString string) string {
+	// ASVS v5.0.0-11.4.3: a hash which binds data must be collision resistant with at least 256 bits, and this is
+	// SHA-256.
 	digest := sha256.Sum256([]byte(tokenString))
 
 	return base64.RawURLEncoding.EncodeToString(digest[:])
@@ -239,6 +241,8 @@ func (s *JWTProfileCoreStrategy) VerifyAccessTokenSignature(ctx context.Context,
 		return s.ValidateAccessToken(ctx, request, tokenString)
 	}
 
+	// ASVS v5.0.0-11.2.4, v5.0.0-9.1.1: a token must be verified before use without leaking timing, so its digest is
+	// compared in constant time.
 	if subtle.ConstantTimeCompare([]byte(signature), []byte(encryptedAccessTokenSignature(tokenString))) != 1 {
 		return errorsx.WithStack(oauth2.ErrTokenSignatureMismatch.WithDebug("The encrypted access token is not the one stored under the signature."))
 	}
@@ -250,6 +254,8 @@ func (s *JWTProfileCoreStrategy) validateEncryptedAccessToken(ctx context.Contex
 	session := request.GetSession()
 
 	recorder, ok := session.(EncryptedAccessTokenSession)
+	// ASVS v5.0.0-11.2.4, v5.0.0-9.1.1: a token must be verified before use without leaking timing, so it is compared
+	// in constant time with the digest recorded at issuance.
 	if !ok || subtle.ConstantTimeCompare([]byte(recorder.GetAccessTokenDigest()), []byte(encryptedAccessTokenSignature(tokenString))) != 1 {
 		return errorsx.WithStack(oauth2.ErrTokenSignatureMismatch.WithDebug("The encrypted access token is not the one issued with the session."))
 	}
@@ -262,6 +268,7 @@ func (s *JWTProfileCoreStrategy) validateEncryptedAccessToken(ctx context.Contex
 
 	clock := oauth2.GetClock(ctx, s.Config)
 
+	// ASVS v5.0.0-9.2.1: a token is only valid within its validity period, so an expired one is refused.
 	if exp.Before(clock.NowUTC()) {
 		return errorsx.WithStack(oauth2.ErrTokenExpired.WithHintf("Access Token expired at '%s'.", exp))
 	}
@@ -307,6 +314,8 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 
 	header = session.GetJWTHeader()
 
+	// ASVS v5.0.0-9.2.4: tokens signed with one key for several audiences must name theirs, so a token without an
+	// audience gets the configured default.
 	if err = s.applyDefaultAudience(ctx, request); err != nil {
 		return "", "", err
 	}
@@ -333,6 +342,7 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 		return "", "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("A JWT profile access token requires an 'iss' claim, but neither the session nor the configured access token issuer provides one."))
 	}
 
+	// ASVS v5.0.0-9.2.1: a token needs a validity period which can be verified, so none is issued without an expiry.
 	if session.GetExpiresAt(tokenType).Unix() <= 0 {
 		return "", "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("A JWT profile access token requires an 'exp' claim, but the session has no expiry for it."))
 	}
@@ -353,6 +363,8 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-9.1
 	audience, _ := mapClaims.GetAudience()
 
+	// ASVS v5.0.0-14.2.6: only the minimum sensitive data may be returned, so authorization details can be reduced to
+	// what the audience needs by their type handler.
 	details, err := oauth2.DiscloseAuthorizationDetails(ctx, s.Config, request, oauth2.AuthorizationDetailsRecipient{Audience: audience})
 	if err != nil {
 		return "", "", err
@@ -369,6 +381,8 @@ func (s *JWTProfileCoreStrategy) GenerateJWT(ctx context.Context, tokenType oaut
 	// The claims above include the session's extra claims, which may carry a 'cnf' of their own. This rebuilds the
 	// claim from the session so the token asserts only the bindings the server actually established, and only for
 	// binding methods that are currently enabled.
+	// ASVS v5.0.0-10.4.14: an access token must be sender-constrained, so 'cnf' states the key the server verified and
+	// never one supplied by the session. Binding is only required when configured, which is not the default.
 	oauth2.ApplyConfirmation(ctx, s.Config, mapClaims, request.GetSession())
 
 	if tokenString, signature, err = s.Encode(ctx, mapClaims, slices.Concat(oauth2.SecurityProfileEncodeOptions(ctx, s.Config, request.GetClient()), oauth2.ResponseEncryptionEncodeOptions(ctx, s.Config, oauth2.ResponseEncryptionTargetAccessToken), []jwt.StrategyOpt{jwt.WithHeaders(header), jwt.WithJWTProfileAccessTokenClient(client)})...); err != nil {
@@ -436,10 +450,12 @@ func applyDefaultSubject(claims jwt.MapClaims, request oauth2.Requester, session
 }
 
 func validateJWT(ctx context.Context, clock oauth2.Clock, strategy jwt.Strategy, client jwt.Client, tokenString string) (token *jwt.Token, err error) {
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before its contents are accepted, so its signature is verified.
 	if token, err = strategy.Decode(ctx, tokenString, jwt.WithClient(client)); err != nil {
 		return nil, fmtValidateJWTError(token, client, err)
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only valid within its validity period, so its time claims are verified.
 	if err = token.Claims.Valid(jwt.ValidateTimeFunc(clock.NowUTC)); err != nil {
 		return token, fmtValidateJWTError(token, client, err)
 	}

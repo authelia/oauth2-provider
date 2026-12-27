@@ -109,6 +109,8 @@ func (i *ClientIdentity) ClientID(responseURI string) (clientID string, err erro
 		}
 
 		// OpenID4VP 1.0 Section 5.9.3.
+		// ASVS v5.0.0-11.4.3: a hash used for data authentication must be collision resistant with at least 256 bits of
+		// output, which SHA-256 is.
 		digest := sha256.Sum256(leaf.Raw)
 
 		return string(i.Prefix) + clientIDSeparator + base64.RawURLEncoding.EncodeToString(digest[:]), nil

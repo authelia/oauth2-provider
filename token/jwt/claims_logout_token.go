@@ -79,12 +79,18 @@ func (c LogoutTokenClaims) Valid(opts ...ClaimValidationOption) (err error) {
 
 	vErr := new(ValidationError)
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An expired one is refused.
 	vopts.validateExpirationTime(vErr, now, c.ExpirationTime, nil)
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'iat' in the future is refused.
 	vopts.validateIssuedAt(vErr, now, vopts.iatRequired, c.IssuedAt, nil)
 	vopts.validateIssuer(vErr, c.Issuer)
 	vopts.validateSubject(vErr, c.Subject)
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience, with ValidateAudienceAny or ValidateAudienceAll.
 	vopts.validateAudience(vErr, c.Audience)
 
+	// MISS ASVS v5.0.0-10.5.5: A relying party must verify the 'events' claim of a logout token. These claims do not
+	// check it, nor is it required when they are decoded. The library only issues logout tokens, and a relying party
+	// which uses these claims must check it.
 	return vErr.result()
 }
 
@@ -123,6 +129,8 @@ func (c *LogoutTokenClaims) UnmarshalJSON(data []byte) error {
 			c.ExpirationTime, ok = decodeClaimNumericDate(value)
 		case ClaimIssuedAt:
 			c.IssuedAt, ok = decodeClaimNumericDate(value)
+		// ASVS v5.0.0-9.2.2, v5.0.0-10.5.5: Token types are not confused. A logout token with a 'nonce' is refused, as
+		// it could be an ID Token.
 		case ClaimNonce:
 			return fmt.Errorf("nonce is not a valid logout token claim")
 		case ClaimExtra:
@@ -133,6 +141,7 @@ func (c *LogoutTokenClaims) UnmarshalJSON(data []byte) error {
 			continue
 		}
 
+		// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. A claim of the wrong type is an error.
 		if !ok {
 			return fmt.Errorf("claim %s with value %v could not be decoded", claim, value)
 		}
@@ -145,6 +154,8 @@ func (c *LogoutTokenClaims) UnmarshalJSON(data []byte) error {
 func (c *LogoutTokenClaims) ToMap() map[string]any {
 	var ret = Copy(c.Extra)
 
+	// ASVS v5.0.0-9.2.2: Token types are not confused. A logout token never has a 'nonce', so it cannot be used as an
+	// ID Token.
 	delete(ret, ClaimNonce)
 
 	setClaimJTI(ret, c.JTI)
@@ -155,6 +166,7 @@ func (c *LogoutTokenClaims) ToMap() map[string]any {
 	setClaimNumericDate(ret, ClaimExpirationTime, c.ExpirationTime)
 	setClaimNumericDate(ret, ClaimIssuedAt, c.IssuedAt)
 
+	// ASVS v5.0.0-9.2.2: Token types are not confused. The 'events' claim names the token a back-channel logout token.
 	ret[ClaimEvents] = map[string]any{
 		ClaimEventBackChannelLogout: map[string]any{},
 	}

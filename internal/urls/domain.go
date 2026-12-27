@@ -16,6 +16,8 @@ import (
 // domain, the host itself when it has none, an IPv4 address itself, and the /48 prefix of an IPv6 address. It is empty
 // for a value which is not a URL.
 func RegistrableDomain(raw string) (domain string) {
+	// ASVS v5.0.0-2.4.1: Anti-automation limits are hard to evade. Usage counts by registrable domain, or by IPv6 /48
+	// prefix, and not by the names or addresses an attacker makes up.
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return ""

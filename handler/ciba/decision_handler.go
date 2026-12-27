@@ -38,6 +38,8 @@ func (h *DecisionHandler) HandleBackChannelAuthenticationDecision(ctx context.Co
 		return err
 	}
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: a decision must be checked and recorded as one atomic operation, so the store
+	// only accepts it while the request is still pending and a second one is refused.
 	err = h.Storage.DecideCIBASession(ctx, request.GetAuthRequestIDSignature(), stored)
 
 	switch {

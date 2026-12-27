@@ -50,10 +50,13 @@ func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Validate(ctx context.C
 		return err
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must be checked against an allowlist. Only a configured credential configuration can be
+	// requested.
 	if h.Config.GetCredentialIssuerConfig(ctx).Configuration(id) == nil {
 		return fmt.Errorf("the credential configuration '%s' is not supported", id)
 	}
 
+	// ASVS v5.0.0-2.2.1: The locations of the detail, when present, must name this Credential Issuer.
 	if issuer := h.Config.GetIssuer(ctx); detail.Locations != nil && !slices.Contains(detail.Locations, issuer) {
 		return fmt.Errorf("the 'locations' member must contain the Credential Issuer Identifier '%s'", issuer)
 	}
@@ -76,6 +79,8 @@ func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Validate(ctx context.C
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2
 func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Assign(_ context.Context, request AccessRequester, granted, requested AuthorizationDetails) (assigned AuthorizationDetails, err error) {
 	// RFC 6749 Section 7 and OpenID4VCI 1.0 Section 5.1.2: a detail derived from a scope lapses with the scope.
+	// ASVS v5.0.0-8.2.2: Access to data must be limited to what was granted. A detail derived from a scope is dropped
+	// on refresh with that scope.
 	if request != nil && request.GetGrantTypes().ExactOne(string(GrantTypeRefreshToken)) {
 		scopes := request.GetGrantedScopes()
 
@@ -94,6 +99,7 @@ func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Assign(_ context.Conte
 		}
 
 		// OpenID4VCI 1.0 Section 6.2.
+		// ASVS v5.0.0-2.2.3: Combined values must be consistent. A credential identifier can not be repeated.
 		if slices.Contains(ids[:i], ids[i]) {
 			return nil, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The credential configuration '%s' is granted by more than one authorization details object.", ids[i]))
 		}
@@ -108,6 +114,8 @@ func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Assign(_ context.Conte
 			return nil, err
 		}
 
+		// ASVS v5.0.0-8.2.2: Access to data must be limited to what was granted. Only an identifier which was assigned
+		// to the grant can be requested.
 		if !slices.Contains(ids, id) {
 			return nil, fmt.Errorf("the credential configuration '%s' was not granted", id)
 		}
@@ -127,6 +135,8 @@ func (h *OpenIDCredentialAuthorizationDetailsTypeHandler) Assign(_ context.Conte
 			detail.Extra = map[string]any{}
 		}
 
+		// ASVS v5.0.0-15.3.3: A client must not set fields it does not own. The credential identifiers are always those
+		// of the server.
 		detail.Extra[CredentialMemberIdentifiers] = []any{ids[i]}
 
 		assigned = append(assigned, detail)
@@ -157,6 +167,7 @@ func openIDCredentialConfigurationID(detail AuthorizationDetail) (id string, err
 		return "", errors.New("the 'credential_configuration_id' member is required")
 	}
 
+	// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. Each identifier must be a string.
 	if id, ok = value.(string); !ok {
 		return "", errors.New("the 'credential_configuration_id' member must be a string")
 	}
@@ -166,6 +177,7 @@ func openIDCredentialConfigurationID(detail AuthorizationDetail) (id string, err
 
 // validateOpenIDCredentialClaims applies OpenID4VCI 1.0 Section 5.1.1 and Appendix B.1 and B.3.
 func validateOpenIDCredentialClaims(value any) (err error) {
+	// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. The claims must be an array.
 	claims, ok := value.([]any)
 	if !ok || len(claims) == 0 {
 		return errors.New("the 'claims' member must be a non-empty array")
@@ -180,6 +192,7 @@ func validateOpenIDCredentialClaims(value any) (err error) {
 		}
 
 		if mandatory, ok := claim[vciParameterClaimMandatory]; ok {
+			// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. The mandatory member must be a boolean.
 			if _, ok = mandatory.(bool); !ok {
 				return fmt.Errorf("the 'claims' member element at index %d has a 'mandatory' member which is not a boolean", i)
 			}

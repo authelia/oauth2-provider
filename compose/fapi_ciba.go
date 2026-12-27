@@ -48,13 +48,20 @@ func ApplyFAPICIBAProfile(config *oauth2.Config) {
 	}
 
 	config.CIBATokenDeliveryModes = modes
+	// ASVS v5.0.0-6.6.4: push based requests need a defence against push bombing, such as a message the user can match
+	// on both devices.
 	config.CIBADisableBindingMessageRequirement = false
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so a client assertion must have the issuer as its sole
+	// audience.
 	config.CIBARequireSingleAudienceAssertion = true
 
 	if config.CIBASignedRequestMaximumLifetime <= 0 || config.CIBASignedRequestMaximumLifetime > fapiCIBAMaximumSignedRequestLifetime {
+		// ASVS v5.0.0-9.2.1: the validity time span of a token must be verified, so a longer limit is reduced to that
+		// of the profile.
 		config.CIBASignedRequestMaximumLifetime = fapiCIBAMaximumSignedRequestLifetime
 	}
 
+	// ASVS v5.0.0-11.3.1: PKCS#1 v1.5 encryption padding must not be used.
 	config.EnableRSA15KeyManagement = false
 
 	applyFAPIWithoutRSA15(config)
@@ -83,10 +90,13 @@ func ValidateFAPICIBAProfile(ctx context.Context, config oauth2.Configurator, st
 }
 
 func (v *fapi2Violations) cibaAuthorizationServer(ctx context.Context, config oauth2.Configurator) {
+	// ASVS v5.0.0-10.4.16: Level 3 requires confidential clients, so accepting public ones is reported.
 	if methods := oauth2.SupportedEndpointAuthMethods(ctx, config, oauth2.ClientAuthEndpointBackChannelAuthentication); slices.Contains(methods, consts.ClientAuthMethodNone) {
 		v.fail(fapiCIBASectionAuthorizationServer, "only confidential clients may be supported, but the %s endpoint accepts the client authentication method '%s'", oauth2.ClientAuthEndpointBackChannelAuthentication, consts.ClientAuthMethodNone)
 	}
 
+	// ASVS v5.0.0-6.6.4: push based requests need a defence against push bombing, so not requiring a message to match
+	// is reported.
 	if !config.GetCIBARequireBindingMessage(ctx) {
 		v.fail(fapiCIBASectionAuthorizationServer, "a unique authorization context or a 'binding_message' must be required, but CIBADisableBindingMessageRequirement is set")
 	}
@@ -105,21 +115,29 @@ func (v *fapi2Violations) cibaAuthorizationServer(ctx context.Context, config oa
 		v.fail(fapiCIBASectionAuthorizationServer, "the 'acr' claim must be returned in the ID Token when requested, but the OpenID Connect CIBA handler is not registered")
 	}
 
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so accepting other client assertion audiences is
+	// reported.
 	if config.GetDisableClientAssertionIssuerAudience(ctx) {
 		v.fail(fapiCIBASectionAuthorizationServer, "the issuer must be the sole client assertion audience, but DisableClientAssertionIssuerAudience is set")
 	}
 }
 
 func (v *fapi2Violations) withoutRSA15(ctx context.Context, config oauth2.Configurator, section string) {
+	// ASVS v5.0.0-11.3.1: PKCS#1 v1.5 encryption padding must not be used, so accepting it for a client assertion is
+	// reported.
 	if algs := config.GetClientAssertionEncryptionAlgValues(ctx); slices.Contains(algs, string(jose.RSA1_5)) {
 		v.fail(section, "the RSA1_5 algorithm must not be used, but the client assertion encryption algorithms are '%s'", strings.Join(algs, "', '"))
 	}
 
+	// ASVS v5.0.0-11.3.1: PKCS#1 v1.5 encryption padding must not be used, so accepting it for a Request Object is
+	// reported.
 	if algs := config.GetRequestObjectEncryptionAlgValues(ctx); slices.Contains(algs, string(jose.RSA1_5)) {
 		v.fail(section, "the RSA1_5 algorithm must not be used, but the request object encryption algorithms are '%s'", strings.Join(algs, "', '"))
 	}
 
 	for _, target := range fapiCIBAResponseEncryptionTargets {
+		// ASVS v5.0.0-11.3.1: PKCS#1 v1.5 encryption padding must not be used, so encrypting a response with it is
+		// reported.
 		if algs := config.GetResponseEncryptionAlgValues(ctx, target); slices.Contains(algs, string(jose.RSA1_5)) {
 			v.fail(section, "the RSA1_5 algorithm must not be used, but the %s response encryption algorithms are '%s'", target, strings.Join(algs, "', '"))
 		}
@@ -137,6 +155,7 @@ func applyFAPIWithoutRSA15(config *oauth2.Config) {
 
 // fapiCIBAWithoutRSA15 removes RSA1_5 from a configured list, returning nil so the defaults apply when nothing remains.
 func fapiCIBAWithoutRSA15(algs []string) []string {
+	// ASVS v5.0.0-11.3.1: PKCS#1 v1.5 encryption padding must not be used, so it is removed.
 	if algs = slices.DeleteFunc(slices.Clone(algs), func(alg string) bool { return alg == string(jose.RSA1_5) }); len(algs) == 0 {
 		return nil
 	}

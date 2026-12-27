@@ -45,6 +45,8 @@ func exactType(typ string) (check func(header map[string]json.RawMessage) (err e
 			return err
 		}
 
+		// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type before its contents are used. The 'typ' is
+		// exactly the one of the token which is expected, and is never absent.
 		if typ == "" || value != typ {
 			return ErrInvalidRequest.WithDescription("The JWT header parameter 'typ' is not '%s'.", typ)
 		}
@@ -70,6 +72,8 @@ func parseTypedJWS(compact string, checkType func(header map[string]json.RawMess
 		return nil, ErrInvalidRequest.WithDescription("The JWT is not a JWS in the JWS Compact Serialization.").WithCause(err)
 	}
 
+	// ASVS v5.0.0-1.5.3: Parsers of one data type behave consistently. A header which the JOSE library read with
+	// another 'kid' or 'alg' is refused.
 	if len(parsed.jws.Signatures) != 1 || parsed.jws.Signatures[0].Protected.KeyID != parsed.kid || parsed.jws.Signatures[0].Protected.Algorithm != string(parsed.alg) {
 		return nil, ErrInvalidRequest.WithDescription("The JWT is not a JWS in the JWS Compact Serialization.")
 	}
@@ -86,6 +90,7 @@ func parseTypedJWS(compact string, checkType func(header map[string]json.RawMess
 func parseJWSHeader(segment string, checkType func(header map[string]json.RawMessage) (err error), algorithms []jose.SignatureAlgorithm) (parsed *parsedJWS, err error) {
 	var raw []byte
 
+	// ASVS v5.0.0-1.5.3: Parsers of one data type behave consistently. Only the strict base64url encoding is accepted.
 	if raw, err = base64.RawURLEncoding.Strict().DecodeString(segment); err != nil {
 		return nil, ErrInvalidRequest.WithDescription("The JWT header is not base64url encoded.").WithCause(err)
 	}
@@ -97,6 +102,8 @@ func parseJWSHeader(segment string, checkType func(header map[string]json.RawMes
 	}
 
 	for _, name := range []string{headerJWK, headerCritical, headerBase64} {
+		// ASVS v5.0.0-9.1.3: Tokens do not specify the keys which verify them. A 'jwk' header parameter is refused, and
+		// 'jku' and 'x5u' are never read: a key comes from the keys of the caller.
 		if _, ok := parsed.header[name]; ok {
 			return nil, ErrInvalidRequest.WithDescription("The JWT has the header parameter '%s' which is not permitted.", name)
 		}
@@ -108,6 +115,8 @@ func parseJWSHeader(segment string, checkType func(header map[string]json.RawMes
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify self-contained tokens. The 'alg' is compared with it
+	// before the signature is checked.
 	if parsed.alg = jose.SignatureAlgorithm(value); !slices.Contains(algorithms, parsed.alg) {
 		return nil, ErrInvalidRequest.WithDescription("The JWT header parameter 'alg' is not an accepted signature algorithm.")
 	}
@@ -130,6 +139,8 @@ func (p *parsedJWS) verify(keys *jose.JSONWebKeySet) (err error) {
 
 	var matches []jose.JSONWebKey
 
+	// ASVS v5.0.0-9.1.3: Tokens are verified with key material of trusted sources. The 'kid' selects exactly one of the
+	// keys which the caller trusts for the issuer, and no match or several are refused.
 	if keys != nil && p.kid != "" {
 		matches = keys.Key(p.kid)
 	}
@@ -149,16 +160,22 @@ func (p *parsedJWS) verify(keys *jose.JSONWebKeySet) (err error) {
 		return ErrInvalidRequest.WithDescription("The JWT is signed with a key which is not usable.").WithCause(fmt.Errorf("federation: the key with the 'kid' value '%s' has no public key", p.kid))
 	}
 
+	// MISS ASVS v5.0.0-11.2.3: Cryptographic primitives have at least 128 bits of security. A signature of an RSA key
+	// from 2048 bits is accepted, which is about 112 bits: 3072 bits are needed. No option raises the minimum.
 	if err = jwkset.ValidateRSAKeySize(&key); err != nil {
 		return ErrInvalidRequest.WithDescription("The JWT is signed with a key which is not usable.").WithCause(err)
 	}
 
 	var payload []byte
 
+	// ASVS v5.0.0-9.1.1: Self-contained tokens are validated by their digital signature before their contents are
+	// accepted. A statement counts as verified only after this succeeded.
 	if payload, err = p.jws.Verify(&key); err != nil {
 		return ErrInvalidRequest.WithDescription("The JWT signature is not valid.").WithCause(fmt.Errorf("federation: the signature could not be verified: %w", err))
 	}
 
+	// ASVS v5.0.0-9.1.1: Self-contained tokens are validated by their digital signature. The Claims which were parsed
+	// are the bytes which were signed.
 	if !bytes.Equal(payload, p.payload) {
 		return ErrInvalidRequest.WithDescription("The JWT signature is not valid.").WithCause(errors.New("federation: the signature is not over the parsed payload"))
 	}
@@ -177,6 +194,8 @@ func headerString(header map[string]json.RawMessage, name string) (value string,
 		}
 	}
 
+	// ASVS v5.0.0-15.3.5: Variables are of the correct type. A header parameter which is not a string is refused and is
+	// not converted.
 	if value, _ = v.(string); value == "" {
 		return "", ErrInvalidRequest.WithDescription("The JWT header parameter '%s' is not a string with a value.", name)
 	}
@@ -207,6 +226,8 @@ func decodeString(data []byte) (value string, err error) {
 		return "", err
 	}
 
+	// ASVS v5.0.0-15.3.5: Variables are of the correct type. A JSON value which is not a string is refused and is not
+	// converted.
 	value, ok := v.(string)
 	if !ok {
 		return "", errors.New("federation: the JSON value is not a string")
@@ -222,6 +243,8 @@ func decodeStrings(data []byte) (values []string, err error) {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.3.5: Variables are of the correct type. A JSON value which is not an array of strings is refused
+	// and is not converted.
 	elements, ok := v.([]any)
 	if !ok {
 		return nil, errors.New("federation: the JSON value is not an array")
@@ -248,6 +271,8 @@ func decodeNumber(data []byte) (value json.Number, err error) {
 		return "", err
 	}
 
+	// ASVS v5.0.0-15.3.5: Variables are of the correct type. A JSON value which is not a number is refused, also a
+	// string which has one.
 	value, ok := v.(json.Number)
 	if !ok {
 		return "", errors.New("federation: the JSON value is not a number")
@@ -271,6 +296,8 @@ func decodeArray(data []byte) (elements []json.RawMessage, err error) {
 func decodeStrict(data []byte, v any) (err error) {
 	target := reflect.ValueOf(v)
 
+	// ASVS v5.0.0-1.5.3: JSON parsers behave consistently. No untrusted object is decoded into a struct, for which the
+	// decoder would match member names without regard to case.
 	if decodesIntoStruct(reflect.TypeOf(v), map[reflect.Type]struct{}{}) {
 		return fmt.Errorf("federation: the type %T is decoded into a struct, which matches member names without regard to case", v)
 	}
@@ -285,6 +312,8 @@ func decodeStrict(data []byte, v any) (err error) {
 
 	decoded := reflect.New(target.Type().Elem())
 
+	// ASVS v5.0.0-1.5.2: Deserialization of untrusted data is safe. JSON is decoded to plain values only, and duplicate
+	// names and invalid UTF-8 are refused.
 	if err = strictjson.UnmarshalUseNumber(data, decoded.Interface()); err != nil {
 		return fmt.Errorf("federation: the JSON value could not be decoded: %w", err)
 	}
@@ -323,10 +352,14 @@ func checkJSON(data []byte) (err error) {
 	decoder := jsontext.NewDecoder(bytes.NewBuffer(data))
 
 	for first := true; first || decoder.StackDepth() != 0; first = false {
+		// ASVS v5.0.0-1.5.3: JSON parsers behave consistently. This decoder refuses duplicate member names and invalid
+		// UTF-8, which parsers resolve in different ways.
 		if token, err = decoder.ReadToken(); err != nil {
 			return jsonError(err)
 		}
 
+		// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. JSON which is nested
+		// too deeply is refused.
 		if decoder.StackDepth() > maxJSONDepth {
 			return fmt.Errorf("federation: the JSON text is nested more than %d levels", maxJSONDepth)
 		}
@@ -336,6 +369,7 @@ func checkJSON(data []byte) (err error) {
 		return errors.New("federation: the JSON value is null")
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON parsers behave consistently. Data after the JSON value is refused.
 	if _, err = decoder.ReadToken(); !errors.Is(err, io.EOF) {
 		return errors.New("federation: the JSON text has more than one JSON value")
 	}

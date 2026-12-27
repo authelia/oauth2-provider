@@ -89,6 +89,7 @@ func equalCertificateSubjectDistinguishedName(dn string, cert *x509.Certificate)
 func parseCertificateSubject(cert *x509.Certificate) (rdns [][]distinguishedNameAttribute, ok bool) {
 	var sequence []distinguishedNameRelativeSET
 
+	// ASVS v5.0.0-2.2.1: A subject with trailing data is refused.
 	if rest, err := asn1.Unmarshal(cert.RawSubject, &sequence); err != nil || len(rest) != 0 {
 		return nil, false
 	}
@@ -185,6 +186,7 @@ func parseDistinguishedNameAttribute(kind, value string) (attribute distinguishe
 func newDistinguishedNameAttribute(kind string, der []byte) (attribute distinguishedNameAttribute, ok bool) {
 	var raw asn1.RawValue
 
+	// ASVS v5.0.0-2.2.1: A value with trailing data is refused.
 	if rest, err := asn1.Unmarshal(der, &raw); err != nil || len(rest) != 0 {
 		return attribute, false
 	}
@@ -204,6 +206,7 @@ func newDistinguishedNameAttribute(kind string, der []byte) (attribute distingui
 
 //nolint:gocyclo
 func normalizeBER(ber []byte, depth int) (der, rest []byte, ok bool) {
+	// ASVS v5.0.0-15.2.2: The recursion depth is limited.
 	if depth > 16 || len(ber) < 2 {
 		return nil, nil, false
 	}
@@ -263,6 +266,7 @@ func normalizeBER(ber []byte, depth int) (der, rest []byte, ok bool) {
 		if length&0x80 != 0 {
 			n := length & 0x7f
 
+			// ASVS v5.0.0-1.4.2: The length is checked against the input before it is used.
 			if n == 0x7f || i+n > len(ber) {
 				return nil, nil, false
 			}
@@ -270,6 +274,7 @@ func normalizeBER(ber []byte, depth int) (der, rest []byte, ok bool) {
 			length = 0
 
 			for _, b := range ber[i : i+n] {
+				// ASVS v5.0.0-1.4.2: The length can not grow beyond the input, so it does not overflow.
 				if length = length<<8 | int(b); length > len(ber) {
 					return nil, nil, false
 				}
@@ -278,6 +283,7 @@ func normalizeBER(ber []byte, depth int) (der, rest []byte, ok bool) {
 			i += n
 		}
 
+		// ASVS v5.0.0-1.4.2: The length must be within the input.
 		if length < 0 || i+length > len(ber) {
 			return nil, nil, false
 		}
@@ -531,12 +537,15 @@ func matchTLSClientAuthSubject(client TLSClientAuthClient, cert *x509.Certificat
 			WithDebugf("The registered client with id '%s' is configured with the '%s_endpoint_auth_method' method '%s' but the request did not include a client certificate.", client.GetID(), endpoint, consts.ClientAuthMethodTLSClientAuth))
 	}
 
+	// ASVS v5.0.0-12.1.3, v5.0.0-16.5.3: A certificate which was presented without a way to validate its chain does not
+	// authenticate the client.
 	if verify == nil {
 		return errorsx.WithStack(ErrInvalidClient.
 			WithHint(hintClientCredentialsInvalid).
 			WithDebugf("The registered client with id '%s' is configured with the '%s_endpoint_auth_method' method '%s' but the client certificate was not presented with a validated certificate chain.", client.GetID(), endpoint, consts.ClientAuthMethodTLSClientAuth))
 	}
 
+	// ASVS v5.0.0-12.1.3: The certificate chain must be validated before the subject is used.
 	if err = verify(); err != nil {
 		return errorsx.WithStack(ErrInvalidClient.
 			WithHint(hintClientCredentialsInvalid).
@@ -582,6 +591,7 @@ func matchTLSClientAuthSubject(client TLSClientAuthClient, cert *x509.Certificat
 		match = func() bool { return slices.Contains(cert.EmailAddresses, email) }
 	}
 
+	// ASVS v5.0.0-2.2.3: The client must register exactly one subject to match.
 	if count != 1 {
 		return errorsx.WithStack(ErrInvalidClient.
 			WithHint(hintClientCredentialsInvalid).
@@ -605,6 +615,7 @@ func matchTLSClientAuthSubject(client TLSClientAuthClient, cert *x509.Certificat
 			WithDebugf("The registered client with id '%s' has a 'tls_client_auth_san_ip' value of '%s' which is not a valid IP address.", client.GetID(), client.GetTLSClientAuthSANIP()))
 	}
 
+	// ASVS v5.0.0-10.4.16: The certificate must have the subject registered for the client.
 	if !match() {
 		return errorsx.WithStack(ErrInvalidClient.
 			WithHint(hintClientCredentialsInvalid).
@@ -674,6 +685,7 @@ func matchSelfSignedCertificate(ctx context.Context, client AuthenticationMethod
 		}
 	}
 
+	// ASVS v5.0.0-10.4.16, v5.0.0-12.1.3: A self-signed certificate is only trusted when the client registered it.
 	if matchSelfSignedCertificateJWKS(jwks, cert) {
 		return nil
 	}
@@ -743,6 +755,7 @@ func matchSelfSignedCertificateJWKS(jwks *jose.JSONWebKeySet, cert *x509.Certifi
 			continue
 		}
 
+		// ASVS v5.0.0-11.2.4: The thumbprints are compared in constant time.
 		if subtle.ConstantTimeCompare(presented, []byte(thumbprint)) == 1 {
 			return true
 		}

@@ -62,10 +62,13 @@ func (h *Handler) validateRequest(ctx context.Context, client oauth2.Client, for
 		return "", nil, err
 	}
 
+	// ASVS v5.0.0-10.4.10: back-channel requests need an authenticated client, so public clients cannot manage grants.
 	if client == nil || client.IsPublic() {
 		return "", nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Grant management is only available to confidential clients."))
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so grant management is not available to a response
+	// type which issues a token from the authorization endpoint.
 	if responseTypes != nil && (!responseTypes.Has(consts.ResponseTypeAuthorizationCodeFlow) || responseTypes.Has(consts.ResponseTypeImplicitFlowToken)) {
 		return "", nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Grant management requires a response type which includes 'code' and does not include 'token'."))
 	}
@@ -94,10 +97,13 @@ func (h *Handler) getGrant(ctx context.Context, client oauth2.Client, id string)
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-8.2.2: access to a specific object must be authorized, so a client can only name its own grants and
+	// one of another client looks the same as one which does not exist.
 	if grant == nil || grant.ClientID != client.GetID() {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidGrantID.WithDebug("The grant was not issued to this client."))
 	}
 
+	// ASVS v5.0.0-8.3.2: authorization changes must apply at once, so a revoked or expired grant cannot be used.
 	if !grant.IsActive(oauth2.GetClock(ctx, h.Config).NowUTC()) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidGrantID.WithDebug("The grant has expired or is revoked."))
 	}
@@ -107,6 +113,8 @@ func (h *Handler) getGrant(ctx context.Context, client oauth2.Client, id string)
 
 func validateParameters(config *oauth2.GrantManagementConfig, form url.Values) (action oauth2.GrantManagementAction, id string, err error) {
 	for _, parameter := range []string{consts.FormParameterGrantManagementAction, consts.FormParameterGrantID} {
+		// ASVS v5.0.0-15.3.7: parameter pollution must be prevented, so a repeated grant management parameter is
+		// refused.
 		if len(form[parameter]) > 1 {
 			return "", "", errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' parameter must not be included more than once.", parameter))
 		}
@@ -127,6 +135,8 @@ func validateParameters(config *oauth2.GrantManagementConfig, form url.Values) (
 	case "":
 		return "", "", errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'grant_id' parameter must not be included without the 'grant_management_action' parameter."))
 	case oauth2.GrantManagementActionCreate, oauth2.GrantManagementActionMerge, oauth2.GrantManagementActionReplace:
+		// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, so only the actions the server supports are
+		// accepted.
 		if !config.Supports(action) {
 			return "", "", errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'grant_management_action' parameter value '%s' is not supported.", action))
 		}
@@ -134,6 +144,8 @@ func validateParameters(config *oauth2.GrantManagementConfig, form url.Values) (
 		return "", "", errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'grant_management_action' parameter value '%s' is not supported.", action))
 	}
 
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so a grant ID is required for merge and replace and refused
+	// for create.
 	switch {
 	case action == oauth2.GrantManagementActionCreate && id != "":
 		return "", "", errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'grant_id' parameter must not be included when the 'grant_management_action' parameter is 'create'."))

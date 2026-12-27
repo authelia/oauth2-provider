@@ -284,6 +284,8 @@ func (c *TxnTokenType) trustDomain(request oauth2.Requester) (name string, domai
 }
 
 func allowsTxnTokenReplacement(client oauth2.Client, domain *TxnTokenTrustDomain) bool {
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A Transaction Token can not be replaced unless
+	// the Trust Domain and the client permit it.
 	if domain.Replacement == nil {
 		return false
 	}
@@ -313,6 +315,8 @@ func (c *TxnTokenTrustDomain) expiry() time.Duration {
 
 func (c *TxnTokenTrustDomain) signingAlg() string {
 	if c.SigningAlg == "" {
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used. RSASSA-PKCS1-v1_5 is not
+		// approved by ASVS but is the default for interoperability. Set TxnTokenTrustDomain.SigningAlg to use another.
 		return string(jose.RS256)
 	}
 
@@ -376,6 +380,8 @@ func validateTxnTokenRequest(ctx context.Context, request oauth2.AccessRequester
 	}
 
 	// The type is identified only by this URN (section 11.1), so it cannot be registered under another identifier.
+	// ASVS v5.0.0-2.2.1: Input is validated against the values which are permitted. A Transaction Token is only issued
+	// under its own identifier.
 	if form.Get(consts.FormParameterRequestedTokenType) != consts.TokenTypeRFC8693TxnToken {
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The '%s' token type is registered as '%s' but must be registered as '%s'.", tokenType.Name, form.Get(consts.FormParameterRequestedTokenType), consts.TokenTypeRFC8693TxnToken))
 	}
@@ -383,10 +389,14 @@ func validateTxnTokenRequest(ctx context.Context, request oauth2.AccessRequester
 	// A refresh token must not be exchanged for a Txn-Token (section 11.2, section 13.3).
 	subjectTokenType := form.Get(consts.FormParameterSubjectTokenType)
 
+	// ASVS v5.0.0-9.2.2: A token must be meant for the purpose it is used for. A refresh token can not be the actor
+	// token of a Transaction Token.
 	if form.Get(consts.FormParameterActorTokenType) == consts.TokenTypeRFC8693RefreshToken {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' token type is not supported as a '%s' when the '%s' is '%s'.", consts.TokenTypeRFC8693RefreshToken, consts.FormParameterActorTokenType, consts.FormParameterRequestedTokenType, consts.TokenTypeRFC8693TxnToken))
 	}
 
+	// ASVS v5.0.0-9.2.2: A token must be meant for the purpose it is used for. A refresh token can not be exchanged for
+	// a Transaction Token.
 	if subjectTokenType == consts.TokenTypeRFC8693RefreshToken {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' token type is not supported as a '%s' when the '%s' is '%s'.", subjectTokenType, consts.FormParameterSubjectTokenType, consts.FormParameterRequestedTokenType, consts.TokenTypeRFC8693TxnToken))
 	}
@@ -406,6 +416,8 @@ func validateTxnTokenRequest(ctx context.Context, request oauth2.AccessRequester
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11#section-11.5
+	// ASVS v5.0.0-10.4.10, v5.0.0-10.4.16: Clients must use a strong authentication method. This applies when
+	// TxnTokenTrustDomain.ClientAuthenticationMethods is set, which is not the default.
 	if len(domain.ClientAuthenticationMethods) != 0 {
 		if method := oauth2.GetClientAuthenticationMethod(request); method == "" || !slices.Contains(domain.ClientAuthenticationMethods, method) {
 			return errorsx.WithStack(oauth2.ErrInvalidClient.WithHintf("The OAuth 2.0 Client authenticated with the method '%s' which is not permitted when the '%s' is '%s'.", method, consts.FormParameterRequestedTokenType, consts.TokenTypeRFC8693TxnToken))
@@ -444,6 +456,8 @@ func parseTxnTokenParameter(form url.Values, name string) (value map[string]any,
 		return nil, nil
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON is decoded strictly. A value which is not an object, or which
+	// repeats a member, is refused.
 	if err = strictjson.UnmarshalUseNumber([]byte(form.Get(name)), &value); err != nil || value == nil {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' parameter must be a JSON object without repeated members.", name))
 	}

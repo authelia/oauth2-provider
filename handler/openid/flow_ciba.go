@@ -71,6 +71,8 @@ func (c *OpenIDConnectCIBAHandler) ValidateBackChannelAuthenticationApproval(ctx
 		return nil
 	}
 
+	// ASVS v5.0.0-7.6.1: re-authentication must happen when required, so the login of the user must satisfy what the
+	// client requested.
 	_, err = c.OpenIDConnectRequestValidator.ValidateSession(ctx, request.Sanitize(cibaIDTokenParameters))
 
 	return err
@@ -171,6 +173,7 @@ func (c *OpenIDConnectCIBAHandler) PopulateTokenEndpointResponse(ctx context.Con
 		return errorsx.WithStack(oauth2.ErrMisconfiguration.WithDebug("An OpenID Connect session was found but the openid scope is missing, probably due to a broken code configuration."))
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the CIBA grant.
 	if !push && !request.GetClient().GetGrantTypes().Has(consts.GrantTypeOpenIDCIBA) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use the authorization grant 'urn:openid:params:grant-type:ciba'."))
 	}
@@ -242,6 +245,8 @@ func (c *OpenIDConnectCIBAHandler) setPushClaims(ctx context.Context, push bool,
 
 // CanSkipClientAuth always returns false, client authentication is never skipped by this handler.
 func (c *OpenIDConnectCIBAHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) (skip bool) {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

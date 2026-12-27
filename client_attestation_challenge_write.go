@@ -28,6 +28,7 @@ func (f *Fosite) WriteClientAttestationChallengeResponse(ctx context.Context, rw
 		return
 	}
 
+	// ASVS v5.0.0-4.1.4: The challenge endpoint accepts only the POST method.
 	if r.Method != http.MethodPost {
 		f.writeErrorJSONRFC(ctx, rw, ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method).WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodPost))
 
@@ -59,7 +60,11 @@ func (f *Fosite) WriteClientAttestationChallengeResponse(ctx context.Context, rw
 		}
 	}
 
+	// ASVS v5.0.0-14.3.2: A challenge must be fresh, so it is returned with no-store.
 	setNoStoreHeaders(rw.Header())
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	if nonce != "" {

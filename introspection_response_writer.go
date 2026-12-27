@@ -44,6 +44,7 @@ func (f *Fosite) WriteIntrospectionError(ctx context.Context, rw http.ResponseWr
 	}
 
 	// RFC 9701 Section 5: an inactive token is answered in the format the authenticated caller is due.
+	// ASVS v5.0.0-16.5.1: An inactive token is answered without the reason.
 	if inactive, ok := stderrors.AsType[*inactiveIntrospectionError](err); ok {
 		f.WriteIntrospectionResponse(ctx, rw, inactive.responder)
 
@@ -73,7 +74,11 @@ func (f *Fosite) WriteIntrospectionError(ctx context.Context, rw http.ResponseWr
 
 		f.writeErrorJSONRFC(ctx, rw, rfc)
 	case isIntrospectionTokenConditionError(outer):
+		// ASVS v5.0.0-14.3.2: The response is marked no-store.
 		setNoStoreHeaders(rw.Header())
+		// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+		// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+		// guessed, and this one does not unless the application adds it.
 		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 		_ = json.NewEncoder(rw).Encode(struct {
 			Active bool `json:"active"`
@@ -174,6 +179,8 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 		for name, value := range extraClaims {
 			switch name {
 			// We do not allow these to be set through extra claims.
+			// ASVS v5.0.0-15.3.3: The additional claims of the session can not replace the claims which this server
+			// sets.
 			case jwt.ClaimActive, jwt.ClaimExpirationTime, jwt.ClaimClientIdentifier, jwt.ClaimScope, jwt.ClaimIssuedAt, jwt.ClaimSubject, jwt.ClaimAudience, jwt.ClaimUsername, jwt.ClaimConfirmation, jwt.ClaimAuthorizationDetails, consts.AccessResponseRefreshTokenTimeout, consts.AccessResponseAuthorizationExpiresIn, policyClaim:
 				continue
 			default:
@@ -224,6 +231,7 @@ func (f *Fosite) WriteIntrospectionResponse(ctx context.Context, rw http.Respons
 	}
 
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-9.2
+	// ASVS v5.0.0-8.2.3: Only the authorization details which the caller may see are returned.
 	details, err := DiscloseAuthorizationDetails(ctx, f.Config, r.GetAccessRequester(), AuthorizationDetailsRecipient{Client: caller})
 	if err != nil {
 		f.WriteIntrospectionError(ctx, rw, nil, err)
@@ -265,6 +273,7 @@ func (f *Fosite) writeIntrospectionResponse(ctx context.Context, rw http.Respons
 
 		header := &jwt.Headers{
 			Extra: map[string]any{
+				// ASVS v5.0.0-9.2.2: The response has its own type so that it is not accepted as an access token.
 				jwt.JSONWebTokenHeaderType: jwt.JSONWebTokenTypeTokenIntrospection,
 			},
 		}
@@ -314,13 +323,21 @@ func (f *Fosite) writeIntrospectionResponse(ctx context.Context, rw http.Respons
 			return
 		}
 
+		// ASVS v5.0.0-14.3.2, v5.0.0-14.2.2: The response is marked no-store.
 		setNoStoreHeaders(rw.Header())
+		// ASVS v5.0.0-4.1.1: The content type matches the JWT body.
+		// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+		// guessed, and this one does not unless the application adds it.
 		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationTokenIntrospectionJWT)
 		rw.WriteHeader(http.StatusOK)
 
 		_, _ = rw.Write([]byte(token))
 	default:
+		// ASVS v5.0.0-14.3.2, v5.0.0-14.2.2: The response is marked no-store.
 		setNoStoreHeaders(rw.Header())
+		// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+		// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+		// guessed, and this one does not unless the application adds it.
 		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 		rw.WriteHeader(http.StatusOK)
 
@@ -376,6 +393,8 @@ func (c *introspectionSignedResponseAlgClient) GetClientSecretExpiresAt() (expir
 // See: https://www.rfc-editor.org/rfc/rfc9701#section-6
 func IntrospectionSignedResponseAlgDefault(ctx context.Context, strategy jwt.Strategy, permitted []string) (alg string) {
 	if len(permitted) == 0 {
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature schemes may be used. RSASSA-PKCS1-v1_5 is chosen
+		// when no algorithm is configured, which the ASVS disallows but RFC 9701 defines as the default.
 		return string(jose.RS256)
 	}
 
@@ -389,6 +408,8 @@ func IntrospectionSignedResponseAlgDefault(ctx context.Context, strategy jwt.Str
 		return alg != "" && slices.Contains(permitted, alg) && (strategy == nil || slices.Contains(supported, alg))
 	}
 
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature schemes may be used. RSASSA-PKCS1-v1_5 is preferred when
+	// it is available, which the ASVS disallows but RFC 9701 defines as the default.
 	if isSupported(string(jose.RS256)) {
 		return string(jose.RS256)
 	}

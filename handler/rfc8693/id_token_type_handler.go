@@ -149,6 +149,8 @@ func (c *IDTokenTypeHandler) PopulateTokenEndpointResponse(ctx context.Context, 
 
 // CanSkipClientAuth indicates if client auth can be skipped, which is not possible for RFC8693.
 func (c *IDTokenTypeHandler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A token exchange is never made without client
+	// authentication.
 	return false
 }
 
@@ -197,10 +199,14 @@ func (c *IDTokenTypeHandler) validate(ctx context.Context, request oauth2.Access
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#IDToken
 	mapped, clientID := jwt.MapClaims(claims), request.GetClient().GetID()
 
+	// ASVS v5.0.0-9.2.3: A token must be intended for the service. The 'aud' claim must have the client which presents
+	// it.
 	if !mapped.VerifyAudience(clientID, true) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'aud' from the id_token must include the OAuth 2.0 Client '%s'.", clientID))
 	}
 
+	// ASVS v5.0.0-9.2.3: A token must be intended for the service. The 'azp' claim must be the client which presents
+	// it, when it is present.
 	if !mapped.VerifyAuthorizedParty(clientID, false) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'azp' from the id_token must be the OAuth 2.0 Client '%s' when it is present.", clientID))
 	}
@@ -214,6 +220,8 @@ func (c *IDTokenTypeHandler) validateSubjectPolicy(ctx context.Context, request 
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.2.2
+	// ASVS v5.0.0-8.2.1, v5.0.0-9.2.2: A token must be meant for the purpose it is used for. An ID Token can not be
+	// exchanged for access unless the client is configured to permit it.
 	if authorizationGrantType(ctx, request, c.Config) == nil && !allowsOwnIDTokenExchange(request.GetClient()) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Clients are not allowed to perform a token exchange on their own ID Tokens."))
 	}
@@ -249,6 +257,8 @@ func (c *IDTokenTypeHandler) validateIssuable(ctx context.Context, request oauth
 	//
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#IDToken
 	if requestedTokenType == consts.TokenTypeRFC8693IDToken {
+		// ASVS v5.0.0-9.2.2: A token must be meant for the purpose it is used for. An ID Token is only issued from a
+		// token which records an authentication.
 		switch form.Get(consts.FormParameterSubjectTokenType) {
 		case consts.TokenTypeRFC8693IDToken, consts.TokenTypeRFC8693RefreshToken:
 		default:

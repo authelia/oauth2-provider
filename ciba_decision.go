@@ -74,6 +74,7 @@ func (f *Fosite) NewBackChannelAuthenticationDecisionRequest(ctx context.Context
 		return nil, errorsx.WithStack(ErrNotFound)
 	}
 
+	// ASVS v5.0.0-2.3.1: A decision is only accepted for a request which is still pending and has not expired.
 	if err = f.validateBackChannelAuthenticationDecision(ctx, request); err != nil {
 		if errors.Is(err, ErrDeviceExpiredToken) {
 			return request, err
@@ -138,14 +139,17 @@ func (f *Fosite) ApproveBackChannelAuthentication(ctx context.Context, request B
 
 	restored := request.GetSession()
 
+	// ASVS v5.0.0-10.7.1, v5.0.0-8.2.2: Only the End-User who was asked for approval can approve the request.
 	if subject := session.GetSubject(); subject != restored.GetSubject() {
 		return nil, errorsx.WithStack(ErrAccessDenied.WithDebugf("The subject '%s' of the approval session is not the subject of the backchannel authentication request.", subject))
 	}
 
+	// ASVS v5.0.0-10.7.1, v5.0.0-8.2.2: The ID Token must also identify the End-User who was asked for approval.
 	if err = validateBackChannelAuthenticationIDTokenSubject(request, restored, session); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-10.7.1, v5.0.0-8.2.1: The approval can narrow what was requested but not widen it.
 	if err = validateBackChannelAuthenticationGrant(request); err != nil {
 		return nil, err
 	}
@@ -181,6 +185,7 @@ func (f *Fosite) ApproveBackChannelAuthentication(ctx context.Context, request B
 
 	RecordAuthenticationContextRequirements(request, session)
 
+	// ASVS v5.0.0-2.3.1: The approval is validated before it is recorded.
 	if err = f.validateBackChannelAuthenticationApproval(ctx, request); err != nil {
 		request.SetSession(restored)
 
@@ -259,6 +264,7 @@ func (f *Fosite) validateBackChannelAuthenticationDecision(ctx context.Context, 
 		return errorsx.WithStack(ErrServerError.WithDebug("The backchannel authentication request and its session must not be nil."))
 	}
 
+	// ASVS v5.0.0-6.5.1, v5.0.0-2.3.1: A request is decided only once.
 	if request.GetStatus() != CIBAStatusPending {
 		return errorsx.WithStack(errBackChannelAuthenticationDecided)
 	}
@@ -269,6 +275,7 @@ func (f *Fosite) validateBackChannelAuthenticationDecision(ctx context.Context, 
 		exp = request.GetRequestedAt().Add(f.Config.GetCIBAAuthRequestLifespan(ctx))
 	}
 
+	// ASVS v5.0.0-6.5.5: An expired request can not be approved.
 	if exp.Before(GetClock(ctx, f.Config).NowUTC()) {
 		return errorsx.WithStack(ErrDeviceExpiredToken.WithHintf("The backchannel authentication request expired at '%s'.", exp))
 	}
@@ -281,6 +288,8 @@ func (f *Fosite) validateBackChannelAuthenticationDecision(ctx context.Context, 
 // the request stays pending and the decision can be retried. A transaction joined from ctx is left for its owner to
 // finish, and so is delivering the notification set on the result. Without storage.Transactional the writes of the handlers before the failure are not rolled back.
 func (f *Fosite) decideBackChannelAuthentication(ctx context.Context, request BackChannelAuthenticationRequester, status CIBAStatus, cause string) (result *BackChannelAuthenticationDecisionResult, err error) {
+	// ASVS v5.0.0-2.3.3: The decision and the writes of its handlers are one transaction when the store supports
+	// transactions.
 	txCtx, owned, err := transaction.JoinOrBegin(ctx, f.Store)
 	if err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
@@ -288,6 +297,7 @@ func (f *Fosite) decideBackChannelAuthentication(ctx context.Context, request Ba
 
 	if result, err = f.runBackChannelAuthenticationDecisionHandlers(txCtx, request, status, cause); err != nil {
 		if owned {
+			// ASVS v5.0.0-2.3.3: A failed decision is rolled back.
 			if rollbackErr := transaction.Rollback(txCtx, f.Store); rollbackErr != nil {
 				err = errors.Join(err, rollbackErr)
 			}
@@ -329,6 +339,7 @@ func (f *Fosite) runBackChannelAuthenticationDecisionHandlers(ctx context.Contex
 	result = &BackChannelAuthenticationDecisionResult{Status: status}
 
 	for _, h := range handlers {
+		// ASVS v5.0.0-16.5.3: An error of any handler fails the decision.
 		if err = h.HandleBackChannelAuthenticationDecision(ctx, request, result); err != nil {
 			request.SetStatus(previous)
 			request.SetFailureCause(previousCause)
@@ -404,12 +415,14 @@ func validateBackChannelAuthenticationGrant(request BackChannelAuthenticationReq
 		{"resource", request.GetGrantedResource(), request.GetRequestedResource()},
 	} {
 		for _, value := range check.granted {
+			// ASVS v5.0.0-8.2.1, v5.0.0-10.7.1: A granted scope, audience or resource must be one which was requested.
 			if !check.requested.Has(value) {
 				return errorsx.WithStack(ErrAccessDenied.WithDebugf("The %s '%s' was granted but not requested.", check.name, value))
 			}
 		}
 	}
 
+	// ASVS v5.0.0-8.2.1, v5.0.0-10.7.1: The granted authorization details must not exceed those requested.
 	if !narrowsAuthorizationDetails(request.GetGrantedAuthorizationDetails(), request.GetRequestedAuthorizationDetails()) {
 		return errorsx.WithStack(ErrAccessDenied.WithDebug("The granted authorization details are not a narrowing of the requested authorization details."))
 	}

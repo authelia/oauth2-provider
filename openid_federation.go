@@ -40,14 +40,20 @@ func IsOpenIDFederationEntityIdentifier(id string) (ok bool) {
 	}
 
 	switch {
+	// ASVS v5.0.0-12.2.1, v5.0.0-1.2.2: External services must use TLS and only safe URL schemes. An Entity Identifier
+	// must use https, without user information.
 	case u.Scheme != consts.SchemeHTTPS, u.Hostname() == "", u.User != nil:
 		return false
+	// ASVS v5.0.0-1.3.6: A URL which is requested must be validated for dangerous characters. The host must be plain
+	// ASCII and the port a valid number.
 	case !isOpenIDFederationPlainHost(u.Host), !isOpenIDFederationPort(u):
 		return false
 	case u.RawQuery != "", u.ForceQuery, strings.Contains(id, "#"):
 		return false
 	}
 
+	// ASVS v5.0.0-1.5.3: URL parsers must agree. The identifier must be exactly what the parser serializes, so that two
+	// readings of it are not possible.
 	return u.String() == id
 }
 
@@ -435,6 +441,7 @@ func getOpenIDFederationClient(ctx context.Context, config any, id string, missi
 
 	resolver := provider.GetOpenIDFederationClientResolver(ctx)
 
+	// ASVS v5.0.0-2.2.1: Input must have the expected structure. Only a valid Entity Identifier is resolved.
 	if reflection.IsNil(resolver) || !IsOpenIDFederationEntityIdentifier(id) {
 		return nil, false, missing
 	}
@@ -455,10 +462,14 @@ func getOpenIDFederationClient(ctx context.Context, config any, id string, missi
 		return nil, true, openIDFederationLookupFailure(err)
 	}
 
+	// ASVS v5.0.0-8.2.1: The identity of a client must be certain. A resolver can not return another client than the
+	// one requested.
 	if err = checkOpenIDFederationClient(client, id); err != nil {
 		return nil, true, err
 	}
 
+	// ASVS v5.0.0-8.2.1: Functions must be restricted to those permitted. A client of a registration type which is not
+	// configured is refused.
 	if !slices.Contains(types, jwt.OpenIDFederationRegistrationType(client)) {
 		return nil, true, missing
 	}
@@ -475,10 +486,15 @@ func getOpenIDFederationClient(ctx context.Context, config any, id string, missi
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 func ValidateOpenIDFederationClientIdentifier(ctx context.Context, config any, resolver OpenIDFederationClientResolver, id string) (err error) {
 	switch {
+	// ASVS v5.0.0-2.2.1: Input must have the expected structure. The identifier must be a valid Entity Identifier.
 	case !IsOpenIDFederationEntityIdentifier(id):
 		return errorsx.WithStack(ErrInvalidClient.WithHint("The client identifier is not the Entity Identifier of a client.").WithDebugf("The client identifier '%s' is not an Entity Identifier.", id))
+	// ASVS v5.0.0-8.2.1: The identity of a client must be certain. The identifiers of this server and of the parties it
+	// trusts can not be those of a client.
 	case isOpenIDFederationReservedIdentifier(ctx, config, resolver, id):
 		return errorsx.WithStack(ErrInvalidClient.WithHint("The client identifier is not the Entity Identifier of a client.").WithDebugf("The client identifier '%s' is the identifier of this authorization server or of a party it trusts.", id))
+	// ASVS v5.0.0-1.3.6: A URL which is requested must be validated. A host in an unusual numeric form, which some
+	// resolvers read as an IP address, is refused.
 	case isOpenIDFederationNumericHost(id):
 		return errorsx.WithStack(ErrInvalidClient.WithHint("The client identifier is not the Entity Identifier of a client.").WithDebugf("The host of the client identifier '%s' is not a domain name or an IP address in its usual form.", id))
 	default:
@@ -487,10 +503,13 @@ func ValidateOpenIDFederationClientIdentifier(ctx context.Context, config any, r
 }
 
 func checkOpenIDFederationClient(client Client, id string) (err error) {
+	// ASVS v5.0.0-8.2.1: The identity of a client must be certain. The identifier of the client must be the one
+	// requested.
 	if reflection.IsNil(client) || client.GetID() != id {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The OpenID Federation resolver did not return a client with the identifier '%s'.", id))
 	}
 
+	// ASVS v5.0.0-2.2.3: Combined values must be consistent. A client can not be registered in two ways at once.
 	if jwt.IsClientIDMetadataDocumentClient(client) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The OpenID Federation resolver returned a client with the identifier '%s' which reports that it was resolved from a Client ID Metadata Document.", id))
 	}
@@ -504,6 +523,8 @@ func checkOpenIDFederationClient(client Client, id string) (err error) {
 }
 
 func isOpenIDFederationFetchClient(ctx context.Context, config any, client any) (is bool) {
+	// ASVS v5.0.0-1.3.6: Outbound requests must be protected against SSRF. The URLs of a client of the federation are
+	// fetched with the guarded client.
 	if jwt.OpenIDFederationRegistrationType(client) != "" {
 		return true
 	}
@@ -516,6 +537,8 @@ func isOpenIDFederationFetchClient(ctx context.Context, config any, client any) 
 
 	c, ok := client.(interface{ GetID() string })
 
+	// ASVS v5.0.0-1.3.6: A client which is stored without its registration type is recognized by its identifier, so
+	// that the guarded client is used for it as well.
 	return ok && !reflection.IsNil(client) && IsOpenIDFederationEntityIdentifier(c.GetID())
 }
 
@@ -543,6 +566,8 @@ func openIDFederationHTTPClient(ctx context.Context, config any) (hc *resilient.
 		// The resilient.Client uses one which is not guarded when it has no http.Client.
 		if hc = provider.GetOpenIDFederationHTTPClient(ctx); hc != nil && hc.HTTPClient != nil {
 			// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+			// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests must be protected against SSRF. A client which
+			// evidently connects to every address is refused.
 			if err = httpguard.Validate(hc); err != nil {
 				return nil, errorsx.WithStack(ErrServerError.WithDebugf("The OpenID Federation HTTP client is refused: %s.", err))
 			}
@@ -551,6 +576,7 @@ func openIDFederationHTTPClient(ctx context.Context, config any) (hc *resilient.
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. There is no fallback to a client which is not guarded.
 	return nil, errorsx.WithStack(ErrServerError.WithDebug("The client is registered through OpenID Federation, or its identifier is an Entity Identifier, but no OpenID Federation HTTP client is configured to fetch the URLs of such a client."))
 }
 
@@ -618,6 +644,8 @@ func isOpenIDFederationReservedIdentifier(ctx context.Context, config any, resol
 	key := openIDFederationIdentifierKey(id)
 
 	for _, identifier := range identifiers {
+		// ASVS v5.0.0-1.5.3: URLs must be compared consistently. A reserved identifier is found in any equivalent
+		// spelling.
 		if identifier != "" && (identifier == id || openIDFederationIdentifierKey(identifier) == key) {
 			return true
 		}

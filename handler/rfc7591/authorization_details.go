@@ -31,6 +31,8 @@ func CheckAuthorizationDetailsTypes(ctx context.Context, config any, metadata *o
 	handlers := oauth2.GetAuthorizationDetailsTypeHandlers(ctx, config)
 
 	for _, value := range metadata.AuthorizationDetailsTypes {
+		// ASVS v5.0.0-10.4.7: Client metadata is validated at registration. An authorization details type which this
+		// server has no handler for is refused.
 		if _, ok := handlers[value]; !ok {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The 'authorization_details_types' value '%s' is not supported by this authorization server.", value))
 		}

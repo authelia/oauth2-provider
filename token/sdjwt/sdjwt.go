@@ -29,12 +29,14 @@ func Parse(compact string) (sdjwt *SDJWT, err error) {
 		return nil, fmt.Errorf("%w: missing '~' separator", ErrMalformed)
 	}
 
+	// ASVS v5.0.0-1.5.3: Input is parsed consistently. The issuer-signed JWT has exactly three base64url segments.
 	if !isCompactJWT(parts[0]) {
 		return nil, fmt.Errorf("%w: issuer-signed JWT is not a compact JWS", ErrMalformed)
 	}
 
 	sdjwt = &SDJWT{IssuerSignedJWT: parts[0], KeyBindingJWT: parts[len(parts)-1]}
 
+	// ASVS v5.0.0-1.5.3: Input is parsed consistently. The key binding JWT has exactly three base64url segments.
 	if sdjwt.KeyBindingJWT != "" && !isCompactJWT(sdjwt.KeyBindingJWT) {
 		return nil, fmt.Errorf("%w: key binding JWT is not a compact JWS", ErrMalformed)
 	}

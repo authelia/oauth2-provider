@@ -113,6 +113,7 @@ func newRecent[T cloner[T]](limit int) (r *recent[T]) {
 }
 
 func (r *recent[T]) get(key string) (value T, ok bool) {
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -129,6 +130,7 @@ func (r *recent[T]) get(key string) (value T, ok bool) {
 func (r *recent[T]) set(key string, value T) {
 	entry := &recentEntry[T]{key: key, value: value.clone()}
 
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -140,6 +142,7 @@ func (r *recent[T]) set(key string, value T) {
 		return
 	}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the least recently used entry is evicted at the limit.
 	if r.order.Len() >= r.limit {
 		delete(r.entries, r.order.Remove(r.order.Back()).(*recentEntry[T]).key)
 	}

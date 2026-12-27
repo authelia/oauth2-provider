@@ -62,6 +62,8 @@ type SpecialUseAddressGuardOption func(*specialUseAddressGuard)
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
 func WithSpecialUseAddressGuardAllowLoopback(server netip.Addr) SpecialUseAddressGuardOption {
 	return func(guard *specialUseAddressGuard) {
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound destinations must be allowlisted. Only the one exact loopback
+		// address given is opened, and any other address is ignored.
 		if server = server.Unmap().WithZone(""); server.IsLoopback() {
 			guard.loopback = server
 		}
@@ -84,6 +86,8 @@ func WithSpecialUseAddressGuardAllowedNetworks(networks ...*net.IPNet) SpecialUs
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
 func NewSpecialUseAddressGuardedHTTPClient(opts ...SpecialUseAddressGuardOption) (client *resilient.Client) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4, v5.0.0-15.3.2: Outbound requests must be protected against SSRF and not follow
+	// redirects. The client refuses special-use addresses and does not follow redirects.
 	return newSpecialUseAddressGuard(opts...).NewHTTPClient(nil)
 }
 
@@ -103,6 +107,8 @@ func NewSpecialUseAddressGuardedHTTPClient(opts ...SpecialUseAddressGuardOption)
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
 func GuardHTTPClient(base *resilient.Client, opts ...SpecialUseAddressGuardOption) (client *resilient.Client, err error) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests must be protected against SSRF. The address is checked when
+	// it is dialed, so a name which resolves to a special-use address is refused as well.
 	return newSpecialUseAddressGuard(opts...).GuardHTTPClient(base)
 }
 
@@ -124,6 +130,8 @@ type SpecialUseAddressGuardProvider interface {
 func SpecialUseAddressGuardEnabled(ctx context.Context, config any) (enabled bool) {
 	provider, ok := config.(SpecialUseAddressGuardProvider)
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: The SSRF guard applies unless DisableSpecialUseAddressGuard is set, which is
+	// not the default.
 	return !ok || !provider.GetDisableSpecialUseAddressGuard(ctx)
 }
 
@@ -175,6 +183,8 @@ func guardedHTTPClient(base *resilient.Client, allowed []netip.Prefix) (client *
 
 	key := guardedHTTPClientKey{base: weak.Make(base), allowed: allowedNetworksKey(allowed)}
 
+	// ASVS v5.0.0-15.4.1: Objects shared between goroutines must be accessed safely. The guarded clients are kept in a
+	// sync.Map.
 	if value, ok := guardedHTTPClients.Load(key); ok {
 		return value.(*resilient.Client), nil
 	}
@@ -183,6 +193,8 @@ func guardedHTTPClient(base *resilient.Client, allowed []netip.Prefix) (client *
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.4.1: Concurrent callers agree on one guarded client, as the load and the store are one atomic
+	// operation.
 	value, loaded := guardedHTTPClients.LoadOrStore(key, client)
 
 	if !loaded {

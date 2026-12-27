@@ -58,6 +58,10 @@ func (r *Receiver) RequestStreamVerification(ctx context.Context, issuer, stream
 	now := r.time()
 
 	// SSF Section 8.1.1: the minimum time between verification requests, which is of the record.
+	// ASVS v5.0.0-2.4.1: Excessive calls are prevented. No verification is requested within the interval of the
+	// Transmitter.
+	// MISS ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. The time is stored only
+	// later, so two requests at once can both pass. The Transmitter then refuses the second one.
 	if isInsideVerificationInterval(record, now) {
 		return ErrVerificationInterval
 	}
@@ -69,6 +73,7 @@ func (r *Receiver) RequestStreamVerification(ctx context.Context, issuer, stream
 	}
 
 	// The transport refuses the endpoint too, which here would be after the state is stored.
+	// ASVS v5.0.0-12.2.1: TLS is used without a fallback. An endpoint which is not an https URL is refused.
 	if _, err = transmitterLocation(configuration.VerificationEndpoint, nil); err != nil {
 		return err
 	}
@@ -127,6 +132,7 @@ func isInsideVerificationInterval(record *StreamRecord, now time.Time) (inside b
 	}
 
 	// The seconds are compared, as the interval may be longer than a time.Duration.
+	// ASVS v5.0.0-1.4.2: Integer overflow is prevented. The interval is compared in seconds rather than multiplied.
 	return int64(now.Sub(last)/time.Second) < int64(record.MinVerificationInterval)
 }
 
@@ -134,6 +140,7 @@ func isInsideVerificationInterval(record *StreamRecord, now time.Time) (inside b
 func newVerificationState() (state string, err error) {
 	data := make([]byte, verificationStateBytes)
 
+	// ASVS v5.0.0-11.5.1: Values which must not be guessed are from a CSPRNG and have at least 128 bits of entropy.
 	if _, err = rand.Read(data); err != nil {
 		return "", fmt.Errorf("ssfreceiver: the verification state could not be generated: %w", err)
 	}

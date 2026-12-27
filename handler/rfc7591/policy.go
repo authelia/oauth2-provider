@@ -96,6 +96,8 @@ func ParseRegistrationPolicy(claim any, custom []string, patterns bool) (policy 
 			return nil, err
 		}
 
+		// ASVS v5.0.0-8.2.1: Functions are restricted to those with permission. A pattern rule is only accepted from an
+		// issuer which is permitted to use them.
 		if rule.kind == policyRulePattern && !patterns {
 			return nil, policyErrorf("The registration policy member '%s' rule '%s' is not permitted from the issuer of the presented Client Registration Token.", member, policyRulePattern)
 		}
@@ -140,11 +142,15 @@ func (p *RegistrationPolicy) Check(metadata *oauth2.ClientRegistrationMetadata) 
 		if omitted, ok := policyOmittedMembers[member]; ok && len(values) == 0 {
 			var required bool
 
+			// ASVS v5.0.0-16.5.3: Failures do not fail open. A member which the policy constrains is refused when it is
+			// omitted and its default is not known to comply.
 			if values, required = omitted(metadata); required {
 				return policyErrorf("The '%s' value is required by the registration policy.", member)
 			}
 		}
 
+		// ASVS v5.0.0-8.2.3: Access to fields is restricted. The registrant may only set a member to the values the
+		// policy permits.
 		if err = rule.check(member, values); err != nil {
 			return err
 		}
@@ -154,6 +160,8 @@ func (p *RegistrationPolicy) Check(metadata *oauth2.ClientRegistrationMetadata) 
 				return policyErrorf("The '%s' value is not a type the registration policy can evaluate.", tagged)
 			}
 
+			// ASVS v5.0.0-8.2.3: Access to fields is restricted. The language tagged variants of a member are held to
+			// its rule.
 			if err = rule.check(tagged, values); err != nil {
 				return err
 			}
@@ -327,6 +335,7 @@ func parsePolicyMaxRegistrations(value any) (max int64, err error) {
 		max, err = strconv.ParseInt(number.String(), 10, 64)
 	}
 
+	// ASVS v5.0.0-1.4.2: The range of a number is checked. A limit which is not a positive integer is refused.
 	if !ok || err != nil || max < 1 {
 		return 0, policyErrorf("The registration policy member '%s' must be a positive integer.", policyMemberMaxRegistrations)
 	}
@@ -363,6 +372,8 @@ func parsePolicyRule(member string, value any) (rule policyRule, err error) {
 		}
 
 		if _, err = regexp.Compile(pattern); err == nil {
+			// ASVS v5.0.0-1.3.12: Regular expressions must not backtrack exponentially. The Go engine runs in linear
+			// time, and the pattern must match the whole value.
 			rule.re, err = regexp.Compile("^(?:" + pattern + ")$")
 		}
 

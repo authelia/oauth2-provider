@@ -41,6 +41,7 @@ import (
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1
 func (f *Fosite) NewAuthorizeRequest(ctx context.Context, r *http.Request) (AuthorizeRequester, error) {
+	// ASVS v5.0.0-4.1.4: only supported HTTP methods may be used; anything but GET and POST is refused.
 	switch r.Method {
 	case http.MethodGet, http.MethodPost:
 		return f.newAuthorizeRequest(ctx, r, nil)
@@ -72,18 +73,26 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, authe
 	ctx = context.WithValue(ctx, AuthorizeRequestContextKey, request)
 
 	if !isPARRequest {
+		// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; the query and body of an authorization request
+		// are limited, by default to 10 KiB.
 		if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, AuthorizeRequestMaxLengthProvider.GetAuthorizeRequestMaxLength, defaultAuthorizeRequestMaxLength), http.StatusBadRequest); err != nil {
 			return request, err
 		}
 	}
 
+	// ASVS v5.0.0-15.3.7: defend against parameter pollution; a repeated parameter that decides where the response is
+	// sent is refused before it is used.
 	if err = validateRequestParametersNotRepeated(r.Form, authorizeRedirectRequestParameters); err != nil {
 		return request, err
 	}
 
+	// ASVS v5.0.0-15.3.7: defend against parameter pollution; any other repeated single-valued parameter is recorded
+	// here and refused once the error can be delivered.
 	errRepeated := ValidateRequestParametersNotRepeated(r.Form)
 
 	request.Form = r.Form
+	// ASVS v5.0.0-15.3.3: a request must not set fields it does not own; the internal parameter marking a proved
+	// request object is removed from the client input.
 	request.Form.Del(openIDFederationRequestObjectParameter)
 
 	request.State = request.Form.Get(consts.FormParameterState)
@@ -107,6 +116,9 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, authe
 			return request, nil
 		}
 
+		// ASVS v5.0.0-10.4.13, v5.0.0-10.4.15: the code grant must always use PAR, which also keeps
+		// authorization_details from being tampered with by the user; an unpushed request is refused when
+		// RequirePushedAuthorizationRequests is set, which is not the default.
 		if f.Config.GetRequirePushedAuthorizationRequests(ctx) {
 			return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Pushed Authorization Requests are required but this Authorization Request was not made as a Pushed Authorization Request.").WithDebug("The Authorization Server policy requires Pushed Authorization Requests be used for all clients."))
 		}
@@ -200,6 +212,8 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, authe
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-4.1.1
 	// See: https://www.rfc-editor.org/rfc/rfc6819#section-4.4.1.8
+	// ASVS v5.0.0-2.2.1: input must be validated against logical limits; a state shorter than the minimum length is
+	// refused.
 	if minimum := f.GetMinParameterEntropy(ctx); len(request.State) != 0 && len(request.State) < minimum {
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("Request parameter 'state' is set but does not satisfy the minimum entropy of %d characters.", minimum))
 	}
@@ -267,6 +281,8 @@ func (f *Fosite) validateAuthorizeRequest(ctx context.Context, request Authorize
 }
 
 func (f *Fosite) validateNonceEntropy(ctx context.Context, form url.Values) (err error) {
+	// ASVS v5.0.0-2.2.1: input must be validated against logical limits; a nonce shorter than the minimum length is
+	// refused.
 	if nonce := form.Get(consts.FormParameterNonce); len(nonce) > 0 && len(nonce) < f.GetMinParameterEntropy(ctx) {
 		return errorsx.WithStack(ErrInsufficientEntropy.WithHintf("Parameter 'nonce' is set but does not satisfy the minimum entropy of %d characters.", f.GetMinParameterEntropy(ctx)))
 	}
@@ -355,6 +371,8 @@ func setAuthorizeErrorDefaultResponseMode(request *AuthorizeRequest) {
 //
 // See: https://www.rfc-editor.org/rfc/rfc9126#section-6
 func checkPushedAuthorizationRequestRequired(client Client) (err error) {
+	// ASVS v5.0.0-10.4.13: the code grant must always use PAR; an unpushed request is refused for a client registered
+	// to require it or held to the FAPI 2.0 Security Profile.
 	if parc, ok := client.(PushedAuthorizationRequestClient); (ok && parc.GetRequirePushedAuthorizationRequests()) || IsFAPI2SecurityProfileClient(client) {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("Pushed Authorization Requests are required but this Authorization Request was not made as a Pushed Authorization Request.").WithDebugf("The registered OAuth 2.0 client with id '%s' is registered with a policy which requires Pushed Authorization Requests be used.", client.GetID()))
 	}
@@ -382,6 +400,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 
 	switch nrequest, nrequestURI = len(request.Form.Get(consts.FormParameterRequest)), len(request.Form.Get(consts.FormParameterRequestURI)); {
 	case nrequest+nrequestURI == 0:
+		// ASVS v5.0.0-10.4.15: request parameters must come from the client backend untampered; a request without a
+		// request object is refused when a signed one is required, which is not the default.
 		if required {
 			return errorsx.WithStack(ErrInvalidRequest.WithHintf(hintRequestObjectRequired, hintRequestObjectPrefix(openid)).WithDebugf("The OAuth 2.0 client with id '%s' is subject to a policy which requires a signed request object but neither the 'request' nor 'request_uri' parameter was included in the request.", request.GetClient().GetID()))
 		}
@@ -421,6 +441,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 		// A client explicitly registered with a 'request_object_signing_alg' of 'none' can only ever produce an
 		// unsigned request object as the registered value is strictly enforced by the header validation below, so this
 		// requirement can never be satisfied by such a client.
+		// ASVS v5.0.0-9.1.2: the none algorithm must not be used; a client registered for it is refused when a signed
+		// request object is required, which is not the default.
 		if required {
 			return errorsx.WithStack(ErrInvalidRequest.WithHintf(hintRequestObjectRequiredSigned, hintRequestObjectPrefix(openid)).WithDebugf("The OAuth 2.0 client with id '%s' is subject to a policy which requires a signed request object but the client is registered with a 'request_object_signing_alg' value of 'none'.", request.GetClient().GetID()))
 		}
@@ -450,6 +472,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 
 		requestURI := request.Form.Get(consts.FormParameterRequestURI)
 
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: outbound requests must be limited to an allowlist; only a request_uri
+		// registered by the client, compared as an exact string, is fetched.
 		if !slices.Contains(client.GetRequestURIs(), requestURI) {
 			return errorsx.WithStack(ErrInvalidRequestURI.WithHintf(hintRequestObjectFetchRequestURI, hintRequestObjectPrefix(openid)).WithDebugf("The OAuth 2.0 client with id '%s' provided the 'request_uri' parameter with value '%s' which is not whitelisted.", request.GetClient().GetID(), requestURI))
 		}
@@ -459,13 +483,18 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 		// deliberately not checked as request objects are commonly served as 'text/plain'.
 		//
 		// See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
+		// ASVS v5.0.0-1.3.6: protect against SSRF; the client used for the fetch refuses special-use addresses unless
+		// DisableSpecialUseAddressGuard is set, which is not the default.
 		base, err := httpClientForClient(ctx, f.Config, f.Config.GetHTTPClient(ctx), client)
 		if err != nil {
 			return err
 		}
 
+		// ASVS v5.0.0-15.3.2: backend calls to external URLs must not follow redirects; they are refused for the
+		// request_uri fetch.
 		hc := HTTPClientWithoutRedirects(base)
 
+		// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; the request_uri fetch has a timeout.
 		fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
 		defer cancel()
 
@@ -484,6 +513,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 			return errorsx.WithStack(ErrInvalidRequestURI.WithHintf(hintRequestObjectFetchRequestURI, hintRequestObjectPrefix(openid)).WithDebugf("The OAuth 2.0 client with id '%s' failed to fetch the request object as the response code was %d %s but a 200 OK is expected.", request.GetClient().GetID(), response.StatusCode, http.StatusText(response.StatusCode)))
 		}
 
+		// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; the fetched request object is read up to the
+		// maximum length only.
 		body, large, err := iox.ReadLimited(response.Body, int64(maximum))
 		if err != nil {
 			return errorsx.WithStack(ErrInvalidRequestURI.WithHintf(hintRequestObjectFetchRequestURI, hintRequestObjectPrefix(openid)).WithWrap(err).WithDebugf("The OAuth 2.0 client with id '%s' provided a response body that could not be read with error: %+v.", request.GetClient().GetID(), err))
@@ -497,6 +528,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 	} else {
 		assertion = request.Form.Get(consts.FormParameterRequest)
 
+		// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; a request object over the maximum length is
+		// refused before it is decoded.
 		if len(assertion) > maximum {
 			return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectTooLong, hintRequestObjectPrefix(openid), maximum).WithDebugf("The OAuth 2.0 client with id '%s' provided a request object with a length of %d bytes.", request.GetClient().GetID(), len(assertion)))
 		}
@@ -510,6 +543,9 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 	token, client, replaced, err := decodeOpenIDFederationClientJWT(openIDFederationTrustChainHint(ctx, f.Config, request.Form), f.Config, client, func(client JARClient) (*jwt.Token, error) {
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.2, v5.0.0-9.1.3: a token must be verified by its signature, with an allowlisted
+		// algorithm and a key from a trusted source; the request object is verified with the configured algorithms and
+		// the keys or secret registered for the client.
 		return strategy.Decode(ctx, assertion, jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterSecurityProfileSigningAlgValues(ctx, f.Config, client, f.Config.GetRequestObjectSigningAlgValues(ctx)))...), jwt.WithKeyAlgorithm(jwt.ToKeyAlgorithms(f.Config.GetRequestObjectEncryptionAlgValues(ctx))...), jwt.WithContentEncryption(jwt.ToContentEncryptions(f.Config.GetRequestObjectEncryptionEncValues(ctx))...), jwt.WithJARClient(client))
 	})
 
@@ -557,6 +593,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf(hintRequestObjectRequiredRequestSyntaxParameter, hintRequestObjectPrefix(openid), parameter, consts.FormParameterResponseType).WithDebugf("The OAuth 2.0 client with id '%s' provided the '%s' with value but did not include the 'response_type' parameter.", request.GetClient().GetID(), parameter))
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.2: the none algorithm must not be accepted; an unsigned request object is refused
+	// unless it is an OpenID Connect one merged with the request.
 	if !merge && token.SignatureAlgorithm == consts.JSONWebTokenAlgNone {
 		return errorsx.WithStack(
 			ErrInvalidRequestObject.
@@ -582,9 +620,13 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 	}
 
 	optsHeader := []jwt.HeaderValidationOption{
+		// ASVS v5.0.0-9.2.2: a token must be of the type meant for the purpose; the typ header must be one of a request
+		// object, being oauth-authz-req+jwt or the generic JWT unless the client is registered with others.
 		jwt.ValidateTypes(types...),
 		jwt.ValidateAllowEmptyType(allowEmptyType),
 		jwt.ValidateKeyID(client.GetRequestObjectSigningKeyID()),
+		// ASVS v5.0.0-9.1.2: only allowlisted algorithms may be used; the alg header must be the one registered for the
+		// client.
 		jwt.ValidateAlgorithm(client.GetRequestObjectSigningAlg()),
 		jwt.ValidateEncryptionKeyID(client.GetRequestObjectEncryptionKeyID()),
 		jwt.ValidateKeyAlgorithm(client.GetRequestObjectEncryptionAlg()),
@@ -594,6 +636,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 	// This check precedes token.Valid so a client that did not explicitly register 'none' receives the specific
 	// reason its unsigned request object was refused. An unsigned token is never marked as having a verified
 	// signature, so token.Valid would otherwise reject it first with a generic signature error.
+	// ASVS v5.0.0-9.1.2: the none algorithm must not be accepted; a client that did not explicitly register it is
+	// refused an unsigned request object.
 	if algAny && token.SignatureAlgorithm == consts.JSONWebTokenAlgNone {
 		return errorsx.WithStack(
 			ErrInvalidRequestObject.
@@ -601,12 +645,16 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 				WithDebugf("%s client with id '%s' was not explicitly registered with a 'request_object_signing_alg' value of 'none' but the request object had the 'alg' value 'none' in the header.", hintRequestObjectPrefix(openid), client.GetID()))
 	}
 
+	// ASVS v5.0.0-9.1.1: the signature must be validated before the contents are accepted; the header and signature
+	// result are checked before any claim is used.
 	if err = token.Valid(optsHeader...); err != nil {
 		return errorsx.WithStack(fmtRequestObjectDecodeError(token, client, issuer, openid, err))
 	}
 
 	claims := token.Claims
 
+	// ASVS v5.0.0-10.4.15, v5.0.0-15.3.3: request parameters must not be tampered with by the user; parameters outside
+	// the signed request object are dropped.
 	if !merge {
 		request.Form = requestObjectSyntaxForm(request.Form)
 	}
@@ -643,10 +691,14 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 			// See: https://www.rfc-editor.org/rfc/rfc9101#section-5
 			rsyntax := request.Form.Get(consts.FormParameterClientID)
 
+			// ASVS v5.0.0-15.3.5: a value must be of the correct type; a client_id claim that is not a string is
+			// refused.
 			if value, ok = v.(string); !ok {
 				return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectInvalidAuthorizationClaim, hintRequestObjectPrefix(openid)).WithDebugf(debugRequestObjectValueTypeNotString, request.GetClient().GetID(), consts.FormParameterClientID, v, rsyntax, v))
 			}
 
+			// ASVS v5.0.0-2.2.3: related data items must be consistent; the client_id claim must equal the client_id
+			// parameter.
 			if rsyntax != value {
 				return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectInvalidAuthorizationClaim, hintRequestObjectPrefix(openid)).WithDebugf(debugRequestObjectValueMismatch, request.GetClient().GetID(), consts.FormParameterClientID, value, rsyntax))
 			}
@@ -658,6 +710,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 			// See: https://openid.net/specs/openid-connect-core-1_0.html#RequestObject
 			rsyntax := request.Form.Get(consts.FormParameterResponseType)
 
+			// ASVS v5.0.0-15.3.5: a value must be of the correct type; a response_type claim that is not a string is
+			// refused.
 			if value, ok = v.(string); !ok {
 				return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectInvalidAuthorizationClaim, hintRequestObjectPrefix(openid)).WithDebugf(debugRequestObjectValueTypeNotString, request.GetClient().GetID(), consts.FormParameterResponseType, v, rsyntax, v))
 			}
@@ -665,6 +719,8 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 			if rsyntax == "" {
 				request.Form.Set(consts.FormParameterResponseType, value)
 			} else if rsyntax != value {
+				// ASVS v5.0.0-2.2.3: related data items must be consistent; the response_type claim must equal the
+				// response_type parameter when both are present.
 				return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectInvalidAuthorizationClaim, hintRequestObjectPrefix(openid)).WithDebugf(debugRequestObjectValueMismatch, request.GetClient().GetID(), consts.FormParameterResponseType, value, rsyntax))
 			}
 
@@ -716,10 +772,15 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 		jwt.ValidateClockSkew(GetJWTClockSkew(ctx, f.Config, client)),
 		jwt.ValidateIssuer(client.GetID()),
 		jwt.ValidateDoNotRequireIssuer(),
+		// ASVS v5.0.0-9.2.3: a token must be accepted only by its intended audience; the aud claim, when present, must
+		// include the issuer of this server.
 		jwt.ValidateAudienceAny(issuer),
 	}
 
 	// FAPI 2.0 Message Signing Section 5.3.1. RFC 9101 requires none of these claims, so they are opt-in.
+	// ASVS v5.0.0-9.2.1, v5.0.0-9.2.3: a token must be limited to its validity period and audience; aud, nbf and exp
+	// are mandatory and the lifetime is capped when RequireRequestObjectAudienceAndLifetime is set, which is not the
+	// default.
 	if require, lifetime := f.RequestObjectAudienceAndLifetime(ctx, client); require {
 		optsValidClaims = append(optsValidClaims,
 			jwt.ValidateRequireNotBefore(),
@@ -730,10 +791,14 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 		optsValidClaims = append(optsValidClaims, jwt.ValidateDoNotRequireAudience())
 	}
 
+	// ASVS v5.0.0-9.2.1: a token must be accepted only within its validity period; exp and nbf are verified when
+	// present.
 	if err = claims.Valid(optsValidClaims...); err != nil {
 		return errorsx.WithStack(fmtRequestObjectDecodeError(token, client, issuer, openid, err))
 	}
 
+	// ASVS v5.0.0-15.3.3: a request must not set fields it does not own; a claim named as the internal parameter is
+	// removed from the request.
 	request.Form.Del(openIDFederationRequestObjectParameter)
 
 	if isOpenIDFederationAutomaticClient(client) {
@@ -916,6 +981,8 @@ func (f *Fosite) requireSignedRequestObject(ctx context.Context, client Client, 
 		return false
 	}
 
+	// ASVS v5.0.0-10.4.15: request parameters must come from the client backend untampered; a signed request object is
+	// required of every client when RequireSignedRequestObject is set, which is not the default.
 	if f.Config.GetRequireSignedRequestObject(ctx) {
 		return true
 	}
@@ -993,6 +1060,8 @@ func (f *Fosite) validateScope(ctx context.Context, _ *http.Request, request Req
 	strategy := GetScopeStrategy(ctx, f.Config, client)
 	scopes := client.GetScopes()
 
+	// ASVS v5.0.0-10.4.11: a client must only be assigned the scopes it requires; a scope not registered for the client
+	// is refused.
 	for _, scope := range requested {
 		if !strategy(scopes, scope) {
 			return errorsx.WithStack(ErrInvalidScope.WithHint("The OAuth 2.0 Client is not allowed to request one or more of the values of the 'scope' parameter.").WithDebugf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
@@ -1019,6 +1088,8 @@ func (f *Fosite) validateResponseTypes(_ context.Context, _ *http.Request, reque
 
 	var found bool
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs; the response_type must be one registered for the
+	// client.
 	for _, t := range request.GetClient().GetResponseTypes() {
 		if responseTypes.Matches(splitSpaceDelimited(t)...) {
 			found = true
@@ -1049,6 +1120,8 @@ func (f *Fosite) ParseResponseMode(ctx context.Context, _ *http.Request, request
 	for _, handler := range f.Config.GetResponseModeHandlers(ctx) {
 		mode := ResponseModeType(m)
 
+		// ASVS v5.0.0-10.4.12: only expected response_mode values may be used; a mode no configured handler supports is
+		// refused.
 		if handler.ResponseModesSupported(ctx).Has(mode) {
 			request.ResponseMode = mode
 
@@ -1098,10 +1171,14 @@ func (f *Fosite) validateResponseMode(_ context.Context, _ *http.Request, reques
 
 	// FAPI 2.0 Message Signing Section 5.3.3: a client which registered no response modes may use any the server
 	// supports, which ParseResponseMode has already checked.
+	// DEFAULT MISS ASVS v5.0.0-10.4.12: a client may only use the response_mode it needs (Level 3); a client registered
+	// with no response modes may use any the server supports, which is the default registration.
 	if len(client.GetResponseModes()) == 0 {
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.12: a client may only use the response_mode it needs; the requested mode must be registered for
+	// the client.
 	if !slices.Contains(client.GetResponseModes(), request.ResponseMode) {
 		request.responseModeRefused = true
 
@@ -1127,6 +1204,8 @@ func validateDefaultResponseMode(request *AuthorizeRequest) error {
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.12: a client may only use the response_mode it needs; the default mode must also be registered
+	// when the parameter is omitted.
 	if mode := defaultResponseModeForResponseTypes(request.ResponseTypes); !slices.Contains(modes, mode) {
 		request.responseModeRefused = true
 
@@ -1172,12 +1251,16 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 		return false, errorsx.WithStack(ErrServerError.WithHint("OAuth 2.0 request could not be processed due to an authorization server configuration issue.").WithDebug("The Pushed Authorization Request is nil."))
 	}
 
+	// ASVS v5.0.0-8.2.2: data may only be used by the consumer it belongs to; a pushed request is only usable with the
+	// client_id that pushed it.
 	if client := par.GetClient(); client == nil || clientID != client.GetID() {
 		return false, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'client_id' must match the one sent in the pushed authorization request."))
 	}
 
 	var client Client
 
+	// ASVS v5.0.0-8.3.2: authorization changes must apply immediately; the client is loaded again rather than taken
+	// from the pushed request unless DisablePushedAuthorizationRequestClientRefetch is set, which is not the default.
 	if !f.Config.GetDisablePushedAuthorizationRequestClientRefetch(ctx) {
 		if client, err = GetClient(ctx, f.Config, f.Store, clientID); err != nil {
 			if failure, ok := IntrospectionServerFailure(err); ok {
@@ -1233,6 +1316,8 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 			raw = request.getRawRedirectURI()
 		}
 
+		// ASVS v5.0.0-8.3.2, v5.0.0-10.4.1: redirect URIs must be matched to the client allowlist, and changes to it
+		// apply immediately; the pushed redirect URI is matched again with the current registration.
 		if _, mismatch = MatchRedirectURIWithClientRedirectURIs(raw, client); mismatch != nil {
 			request.RedirectURI = nil
 		}
@@ -1248,6 +1333,8 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 		request.SetClaims(claims)
 	}
 
+	// ASVS v5.0.0-15.4.2: a state check and the action relying on it must be atomic; deleting the pushed request uses
+	// it up, so of two concurrent requests the one that finds it deleted is refused.
 	if err = storage.DeletePARSession(ctx, requestURI); IsOutermostError(err, ErrNotFound) {
 		return false, errorsx.WithStack(ErrInvalidRequestURI.WithHint("The 'request_uri' provided is invalid, expired, or otherwise incorrect.").WithWrap(err).WithDebug("The Pushed Authorization Request session has already been redeemed."))
 	} else if err != nil {
@@ -1258,6 +1345,7 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 		return false, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-2.3.2: documented limits must be enforced; an expired pushed request is refused.
 	if session := par.GetSession(); session == nil || session.GetExpiresAt(PushedAuthorizeRequestContext).Before(GetClock(ctx, f.Config).NowUTC()) {
 		return false, errorsx.WithStack(ErrInvalidRequestURI.WithHint("The 'request_uri' provided is invalid, expired, or otherwise incorrect.").WithDebug("The Pushed Authorization Request session is expired."))
 	}
@@ -1280,12 +1368,16 @@ func (f *Fosite) validateAuthorizeRequestFromPARClient(ctx context.Context, r *h
 
 	strategy := GetScopeStrategy(ctx, f.Config, client)
 
+	// ASVS v5.0.0-8.3.2, v5.0.0-10.4.11: a client must only be assigned the scopes it requires; the pushed scopes are
+	// checked again with the current registration.
 	for _, scope := range request.GetRequestedScopes() {
 		if !strategy(client.GetScopes(), scope) {
 			return errorsx.WithStack(ErrInvalidScope.WithHint("The OAuth 2.0 Client is not allowed to request one or more of the values of the 'scope' parameter.").WithDebugf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 		}
 	}
 
+	// ASVS v5.0.0-8.3.2, v5.0.0-9.2.4: an audience must be validated before a token is issued for it; the pushed
+	// audience is checked again with the current registration.
 	if err = GetAudienceStrategy(ctx, f.Config, client)(client.GetAudience(), request.GetRequestedAudience()); err != nil {
 		return err
 	}
@@ -1300,6 +1392,8 @@ func (f *Fosite) validateAuthorizeRequestFromPARClient(ctx context.Context, r *h
 
 	var found bool
 
+	// ASVS v5.0.0-8.3.2, v5.0.0-10.4.4: a client may only use the grants it needs; the pushed response_type is checked
+	// again with the current registration.
 	for _, t := range client.GetResponseTypes() {
 		if request.ResponseTypes.Matches(splitSpaceDelimited(t)...) {
 			found = true

@@ -84,5 +84,6 @@ type IDJAGTrustedIssuer struct {
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-3.1
 func IsIDJAGTokenType(typ string) bool {
+	// ASVS v5.0.0-9.2.2: Only the type of an Identity Assertion JWT Authorization Grant matches.
 	return strings.EqualFold(typ, consts.JSONWebTokenTypeIDJAG) || strings.EqualFold(typ, "application/"+consts.JSONWebTokenTypeIDJAG)
 }

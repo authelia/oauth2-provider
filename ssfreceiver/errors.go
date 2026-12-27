@@ -54,6 +54,8 @@ type TransmitterError struct {
 
 // Error implements error.
 func (e *TransmitterError) Error() string {
+	// ASVS v5.0.0-16.5.1: Error text does not expose internal data. Only the status code of the Transmitter is given,
+	// not its body.
 	return "ssfreceiver: the transmitter responded with the status code " + strconv.Itoa(e.Status)
 }
 
@@ -298,6 +300,8 @@ var errPollSetUnnamed = errors.New("ssfreceiver: the name of the SET in the 'set
 //
 // See: https://www.rfc-editor.org/rfc/rfc8935#section-2.4
 var (
+	// ASVS v5.0.0-16.5.1: The sender receives a generic message. The descriptions are fixed and do not tell why the
+	// authorization was refused.
 	errPushUnauthorized = &SetError{Code: SetErrorAuthenticationFailed, Description: "The request is not authorized to deliver on the stream."}
 	errPushContentType  = &SetError{Code: SetErrorInvalidRequest, Description: "The Content-Type of the request is not 'application/secevent+jwt'."}
 	errPushBody         = &SetError{Code: SetErrorInvalidRequest, Description: "The body of the request could not be read."}
@@ -326,6 +330,8 @@ var errStreamRecordGone = errors.New("ssfreceiver: the stream record is not foun
 //
 // See: https://www.rfc-editor.org/rfc/rfc8935#section-2.4
 var (
+	// ASVS v5.0.0-16.5.1: The sender receives a generic message. The descriptions are fixed and carry no value of the
+	// SET, a key or an internal error.
 	errSetNotCompact       = &SetError{Code: SetErrorInvalidRequest, Description: "The SET is not a compact serialized JWS or JWE."}
 	errSetMalformed        = &SetError{Code: SetErrorInvalidRequest, Description: "The SET could not be parsed."}
 	errSetNotDecrypted     = &SetError{Code: SetErrorInvalidRequest, Description: "The SET could not be decrypted, or does not nest a compact serialized JWS."}

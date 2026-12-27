@@ -38,6 +38,8 @@ func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequ
 		granted := newGrantedValues(request)
 
 		defer func() {
+			// ASVS v5.0.0-2.3.3: an operation must succeed entirely or be rolled back; the granted values are restored
+			// when the approval fails.
 			if err != nil {
 				granted.restore(request)
 			}
@@ -48,6 +50,8 @@ func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequ
 
 	RecordAuthenticationContextRequirements(request, session)
 
+	// ASVS v5.0.0-7.6.1: the user must be authenticated again when required; a login that does not meet the requested
+	// acr or max_age is refused when EnforceAuthenticationRequirements is set, which is not the default.
 	if f.isAuthenticationRequirementsEnforced(ctx) {
 		if err = validateAuthenticationRequirements(request, session); err != nil {
 			return nil, err
@@ -62,6 +66,8 @@ func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequ
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.4.2: a state check and the action relying on it must be atomic; the request object is used up
+	// before anything is issued for it.
 	if err = f.useOpenIDFederationRequestObjectOfAuthorizeRequest(ctx, request); err != nil {
 		return nil, err
 	}
@@ -72,14 +78,19 @@ func (f *Fosite) NewAuthorizeResponse(ctx context.Context, request AuthorizeRequ
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: fail securely; a response type no handler processed is an error.
 	if !request.DidHandleAllResponseTypes() {
 		return nil, errorsx.WithStack(ErrUnsupportedResponseType)
 	}
 
 	if request.GetDefaultResponseMode() == ResponseModeFragment {
 		switch mode := request.GetResponseMode(); {
+		// ASVS v5.0.0-14.2.1: sensitive data must not be in the query string; the query mode is refused for a response
+		// that has tokens.
 		case mode == ResponseModeQuery:
 			return nil, ErrInvalidRequest.WithHintf("Insecure response_mode '%s' for the response_type '%s'.", mode, request.GetResponseTypes())
+		// ASVS v5.0.0-14.2.1: sensitive data must not be in the query string; query.jwt is refused for a response that
+		// has tokens unless it is encrypted.
 		case mode == ResponseModeQueryJWT && !isEncryptedJARMClient(request.GetClient()):
 			// JWT Secured Authorization Response Mode for OAuth 2.0 (JARM) Section 2.3.1: 'query.jwt' MUST NOT be used
 			// with response types containing 'token' or 'id_token' unless the response JWT is encrypted.

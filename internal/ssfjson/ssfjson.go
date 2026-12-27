@@ -32,6 +32,8 @@ func ParseObject(data []byte) (members map[string]json.RawMessage, err error) {
 // ParseOrderedObject returns the members of a single JSON object by their exact names, and the names in the order of
 // the object. A repeated name at any depth and invalid UTF-8 are errors.
 func ParseOrderedObject(data []byte) (names []string, members map[string]json.RawMessage, err error) {
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. This decoder refuses repeated names and invalid UTF-8, which
+	// other parsers may read differently.
 	decoder := jsontext.NewDecoder(bytes.NewBuffer(data))
 
 	var token jsontext.Token
@@ -67,6 +69,7 @@ func ParseOrderedObject(data []byte) (names []string, members map[string]json.Ra
 		return nil, nil, err
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. Data after the object is refused and not ignored.
 	if _, err = decoder.ReadToken(); !errors.Is(err, io.EOF) {
 		return nil, nil, errors.New("the value is followed by more data")
 	}
@@ -152,6 +155,8 @@ func RetryAfter(value string, now time.Time) (d time.Duration) {
 		seconds, err := strconv.ParseUint(value, 10, 64)
 
 		// A value out of range is still bounded rather than dropped.
+		// ASVS v5.0.0-1.4.2, v5.0.0-15.2.2: Untrusted numbers have a range. A Retry-After which is out of range, or
+		// beyond the maximum, is the maximum.
 		if err != nil || seconds > uint64(MaxRetryAfter/time.Second) {
 			return MaxRetryAfter
 		}
@@ -167,6 +172,8 @@ func RetryAfter(value string, now time.Time) (d time.Duration) {
 	switch d = at.Sub(now); {
 	case d <= 0:
 		return 0
+	// ASVS v5.0.0-15.2.2: A peer cannot stop delivery without limit. A Retry-After date beyond the maximum is the
+	// maximum.
 	case d > MaxRetryAfter:
 		return MaxRetryAfter
 	default:

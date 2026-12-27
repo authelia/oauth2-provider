@@ -58,6 +58,8 @@ func (c *configuration) current(now time.Time) (current bool) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-10.1
 func (c *configuration) served(now time.Time) (served bool) {
+	// ASVS v5.0.0-9.2.1: A token is used only within its validity time span. An Entity Configuration is not served
+	// before its 'iat', when it is stale or after it expired.
 	return c != nil && !now.Before(c.issued) && now.Before(c.stale)
 }
 
@@ -66,12 +68,16 @@ func (c *configuration) permitted(now time.Time, failed *outcome) (permitted boo
 		return false
 	}
 
+	// ASVS v5.0.0-9.1.3: Tokens are verified with trusted key material. An Entity Configuration with a key which the
+	// Signer has withdrawn is no longer served, also when a new one could not be built.
 	return failed.keys == nil || !slices.ContainsFunc(c.keys, func(key string) bool { return !slices.Contains(failed.keys, key) })
 }
 
 func (e *Entity) configuration(ctx context.Context) (c *configuration, age time.Duration, err error) {
 	now := e.now(ctx)
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The state of the builds is only
+	// touched while this lock is held.
 	e.cache.mu.Lock()
 
 	c, failed := e.cache.current, e.cache.failed
@@ -82,6 +88,8 @@ func (e *Entity) configuration(ctx context.Context) (c *configuration, age time.
 		return c, c.fresh.Sub(now), nil
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-16.5.2: The application stays available when a resource which it needs fails. One
+	// build runs at a time, and none is started for a while after one failed.
 	if e.cache.flight == nil && (failed == nil || !time.Now().Before(e.cache.retry)) {
 		e.start(now)
 	}
@@ -91,6 +99,8 @@ func (e *Entity) configuration(ctx context.Context) (c *configuration, age time.
 	e.cache.mu.Unlock()
 
 	switch {
+	// ASVS v5.0.0-16.5.2: The application continues to operate securely when a resource fails. The last Entity
+	// Configuration is served for a limited time while a build fails.
 	case c.permitted(now, failed):
 		return c, 0, nil
 	case f == nil:
@@ -118,10 +128,14 @@ func (e *Entity) configuration(ctx context.Context) (c *configuration, age time.
 }
 
 func (e *Entity) refresh(ctx context.Context) (err error) {
+	// ASVS v5.0.0-15.4.3: Locking does not leave threads waiting on each other. A function which a build calls cannot
+	// wait for that same build.
 	if ctx.Value(building{}) == any(e) {
 		return fault("the Entity Configuration is not built again for a function of the Config, which the build that called it waits for")
 	}
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The state of the builds is only
+	// touched while this lock is held.
 	e.cache.mu.Lock()
 
 	running := e.cache.flight
@@ -141,6 +155,8 @@ func (e *Entity) refresh(ctx context.Context) (err error) {
 			return fault("the request ended before the Entity Configuration was built: %w", context.Cause(ctx))
 		}
 
+		// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The state of the builds is only
+		// touched while this lock is held.
 		e.cache.mu.Lock()
 
 		if e.cache.latest == running {
@@ -171,6 +187,8 @@ func (e *Entity) publishes(ctx context.Context, key *jose.JSONWebKey) {
 	}
 
 	for own := false; !own; {
+		// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The state of the builds is only
+		// touched while this lock is held.
 		e.cache.mu.Lock()
 
 		switch c := e.cache.current; {
@@ -212,6 +230,8 @@ func (e *Entity) publishes(ctx context.Context, key *jose.JSONWebKey) {
 }
 
 func (e *Entity) unpublished(ctx context.Context, key *jose.JSONWebKey, identity string) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The state of the builds is only
+	// touched while this lock is held.
 	e.cache.mu.Lock()
 
 	c := e.cache.current
@@ -256,6 +276,8 @@ func (e *Entity) start(now time.Time) {
 
 	e.cache.flight, e.cache.latest = f, f
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. While a build does not
+	// return no other is started, so that blocked goroutines do not accumulate.
 	if e.cache.busy {
 		go e.finish(f, nil, unavailable("no build is started as a build which did not return after %s has not returned", buildTimeout), false)
 
@@ -264,9 +286,13 @@ func (e *Entity) start(now time.Time) {
 
 	e.cache.busy = true
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A build ends after ten
+	// seconds for those who wait for it.
 	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), building{}, e), buildTimeout)
 
 	stop := context.AfterFunc(ctx, func() {
+		// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The state of the builds is only
+		// touched while this lock is held.
 		e.cache.mu.Lock()
 
 		awaited := f.awaited
@@ -293,6 +319,8 @@ func (e *Entity) start(now time.Time) {
 
 func (e *Entity) attempt(ctx context.Context, f *flight, now time.Time) (built *configuration, err error) {
 	defer func() {
+		// ASVS v5.0.0-16.5.4: A last resort handler catches an unhandled exception. A panic of a function of the Config
+		// fails the build and does not end the process.
 		if cause := recover(); cause != nil {
 			built, err = nil, unavailable("a function of the Config panicked: %v", cause)
 		}
@@ -302,6 +330,8 @@ func (e *Entity) attempt(ctx context.Context, f *flight, now time.Time) (built *
 }
 
 func (e *Entity) learn(f *flight, keys []string) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The state of the builds is only
+	// touched while this lock is held.
 	e.cache.mu.Lock()
 	defer e.cache.mu.Unlock()
 
@@ -309,6 +339,8 @@ func (e *Entity) learn(f *flight, keys []string) {
 }
 
 func (e *Entity) finish(f *flight, built *configuration, err error, returned bool) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The state of the builds is only
+	// touched while this lock is held.
 	e.cache.mu.Lock()
 
 	if returned {
@@ -378,6 +410,8 @@ func (e *Entity) report(ctx context.Context, err error) {
 		return
 	}
 
+	// ASVS v5.0.0-16.5.4: A last resort handler catches an unhandled exception. A panic of the OnError callback does
+	// not end the process.
 	defer func() { _ = recover() }()
 
 	e.config.OnError(ctx, err)

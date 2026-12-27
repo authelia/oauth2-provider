@@ -13,6 +13,8 @@ import (
 // Signature returns the unpadded base64url SHA-256 digest of a secret value, the form in which the transaction ID and
 // the response code are stored.
 func Signature(value string) (signature string) {
+	// ASVS v5.0.0-11.4.3: a hash used for integrity must be collision resistant with at least 256 bits of output, which
+	// SHA-256 is. The value has 256 bits of entropy, so it needs no password hash.
 	digest := sha256.Sum256([]byte(value))
 
 	return base64.RawURLEncoding.EncodeToString(digest[:])
@@ -23,6 +25,8 @@ func Signature(value string) (signature string) {
 func randomValue() (value string, err error) {
 	data := make([]byte, randomBytes)
 
+	// ASVS v5.0.0-11.5.1: a value which must not be guessed needs at least 128 bits of entropy from a CSPRNG; this has
+	// 256.
 	if _, err = rand.Read(data); err != nil {
 		return "", err
 	}

@@ -182,6 +182,8 @@ func (e *Error) WithCause(err error) (caused *Error) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.9
 func WriteError(rw http.ResponseWriter, err error) {
+	// ASVS v5.0.0-16.5.1: A generic message is returned for an unexpected error. An error without a code of its own is
+	// written as 'server_error', and the cause of an Error is never written.
 	e, ok := errors.AsType[*Error](err)
 	if !ok || e == nil || e.Status == 0 {
 		e = ErrServerError
@@ -193,11 +195,17 @@ func WriteError(rw http.ResponseWriter, err error) {
 		description = "The request could not be processed."
 	}
 
+	// ASVS v5.0.0-1.2.3: Output is encoded when JSON is built. The code and the description are encoded and cannot
+	// change the structure of the response.
 	body, _ := json.Marshal(struct {
 		Error       string `json:"error"`
 		Description string `json:"error_description"`
 	}{e.Code, description})
 
+	// ASVS v5.0.0-4.1.1: A response has the Content-Type of its content. The error is JSON, whose encoding is always
+	// UTF-8.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set("Content-Type", "application/json")
 	rw.WriteHeader(e.Status)
 

@@ -29,6 +29,7 @@ import (
 // body over 64 KiB 413, and a signing, identity or storage failure 500. Every error response has an empty body
 // (OpenID4VP 1.0 Section 5.10.2); the returned error is the cause for the application to log.
 func (v *Verifier) HandleRequestObject(w http.ResponseWriter, r *http.Request) (err error) {
+	// ASVS v5.0.0-14.2.2, v5.0.0-14.3.2: sensitive responses must not be cached.
 	w.Header().Set(headerCacheControl, valueNoStore)
 
 	var (
@@ -37,12 +38,17 @@ func (v *Verifier) HandleRequestObject(w http.ResponseWriter, r *http.Request) (
 	)
 
 	if token, status, err = v.requestObject(w, r); err != nil {
+		// ASVS v5.0.0-16.5.1: the consumer must get a generic message without internal data, so an error has an empty
+		// body.
 		w.WriteHeader(status)
 
 		return err
 	}
 
 	// OpenID4VP 1.0 Section 5.10.1.
+	// ASVS v5.0.0-4.1.1: a response must have a Content-Type which matches its content.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	w.Header().Set(headerContentType, ContentTypeRequestObject)
 	w.WriteHeader(http.StatusOK)
 
@@ -125,16 +131,19 @@ func readRequestObjectForm(w http.ResponseWriter, r *http.Request) (form *reques
 		return form, http.StatusOK, nil
 	case http.MethodPost:
 		break
+	// ASVS v5.0.0-4.1.4: unused HTTP methods must be blocked, so only GET and POST are accepted.
 	default:
 		w.Header().Set(headerAllow, valueAllow)
 
 		return nil, http.StatusMethodNotAllowed, fmt.Errorf("%w: the method is not allowed", ErrRequestObject)
 	}
 
+	// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, so only a form is accepted.
 	if mediaType, _, perr := mime.ParseMediaType(r.Header.Get(headerContentType)); perr != nil || mediaType != contentTypeForm {
 		return nil, http.StatusBadRequest, fmt.Errorf("%w: the content type is not form encoded", ErrRequestObject)
 	}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the body is limited to 64 KiB.
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 
 	if err = r.ParseForm(); err != nil {
@@ -149,6 +158,8 @@ func readRequestObjectForm(w http.ResponseWriter, r *http.Request) (form *reques
 		values := r.PostForm[name]
 
 		// RFC 6749 Section 3.1, OpenID4VP 1.0 Section 5.10.
+		// ASVS v5.0.0-15.3.7: HTTP parameter pollution must be prevented, so a repeated parameter is refused and only
+		// the body is read.
 		if len(values) > 1 || (len(values) == 1 && !utf8.ValidString(values[0])) {
 			return nil, http.StatusBadRequest, fmt.Errorf("%w: a parameter is repeated or not utf-8", ErrRequestObject)
 		}
@@ -157,6 +168,7 @@ func readRequestObjectForm(w http.ResponseWriter, r *http.Request) (form *reques
 	form.walletNonce = r.PostForm.Get(parameterWalletNonce)
 
 	// The wallet_nonce is echoed in the Request Object and stored. OpenID4VP 1.0 Section 5.10.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a value which is echoed and stored has a length limit.
 	if len(form.walletNonce) > maxWalletNonceBytes {
 		return nil, http.StatusBadRequest, fmt.Errorf("%w: the wallet_nonce is too long", ErrRequestObject)
 	}
@@ -197,10 +209,13 @@ func (v *Verifier) requestableTransaction(ctx context.Context, config *Config, p
 		return nil, http.StatusNotFound, fmt.Errorf("%w: an unsigned request has no request object", ErrRequestObject)
 	}
 
+	// ASVS v5.0.0-2.3.1: a flow must complete within its lifetime, so an expired transaction is not found.
 	if !now.Before(record.ExpiresAt) {
 		return nil, http.StatusNotFound, ErrTransactionNotFound
 	}
 
+	// ASVS v5.0.0-2.3.1: a flow must run in its expected order, so a request is served once unless
+	// AllowRequestObjectRefetch is on, which is not the default.
 	switch {
 	case record.Status == StatusCreated:
 		return record, http.StatusOK, nil
@@ -234,6 +249,7 @@ func (c *Config) requestIdentity(ctx context.Context, record *Transaction, now t
 	}
 
 	// HAIP 1.0 Section 7.
+	// ASVS v5.0.0-9.1.2: only algorithms of an allowlist may sign a token.
 	if !slices.Contains(c.RequestObjectSigningAlgs, jose.SignatureAlgorithm(identity.Key.Algorithm)) {
 		return nil, fmt.Errorf("%w: the signing key algorithm is not a request object signing algorithm", ErrClientIdentity)
 	}
@@ -262,6 +278,8 @@ func (v *Verifier) setRequested(ctx context.Context, config *Config, record *Tra
 		return http.StatusOK, nil
 	}
 
+	// ASVS v5.0.0-15.4.2: a check and the action which depends on it must be atomic, so the state is checked and
+	// changed in one operation.
 	if err = v.Store.SetVPTransactionRequested(ctx, record.IDSignature, walletNonce, now); err == nil {
 		return http.StatusOK, nil
 	}

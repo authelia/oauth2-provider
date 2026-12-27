@@ -80,12 +80,15 @@ func decodeMetadata(chain *federation.TrustChain, registrationType string, scope
 	for name, value := range parameters {
 		// A case variant of a known name is refused rather than ignored.
 		for _, known := range knownMembers {
+			// ASVS v5.0.0-1.5.3, v5.0.0-15.3.3: parsers must read the same data in the same way, so a case variant of a
+			// known parameter is refused.
 			if name != known && strings.EqualFold(name, known) {
 				return nil, errMetadata(nil, "The metadata parameter %q is a case variant of %q.", name, known)
 			}
 		}
 
 		switch {
+		// ASVS v5.0.0-15.3.3: only permitted fields may be set, so parameters which this server assigns are ignored.
 		case slices.Contains(responseMembers, name):
 			continue
 		case name == consts.ClientMetadataJSONWebKeys:
@@ -104,6 +107,8 @@ func decodeMetadata(chain *federation.TrustChain, registrationType string, scope
 			// An automatic client has no secret, and only the digest of the secret of an explicit one is stored.
 			//
 			// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1
+			// ASVS v5.0.0-9.1.2: only algorithms of an allowlist may be used, so those keyed with a client secret,
+			// which is not stored, are refused.
 			if alg, isString := value.(string); isString && isSecretAlgorithm(alg) {
 				return nil, errMetadata(nil, "The %q metadata parameter has the value %q which requires a client secret.", name, alg)
 			}
@@ -134,6 +139,7 @@ func decodeMetadata(chain *federation.TrustChain, registrationType string, scope
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.1.2: the algorithm none must not be permitted for a self-contained token.
 	if registrationType == oauth2.OpenIDFederationRegistrationTypeAutomatic && metadata.client.RequestObjectSigningAlg == consts.JSONWebTokenAlgNone {
 		return nil, errMetadata(nil, "The %q metadata parameter has the value %q which automatic registration does not permit.", consts.ClientMetadataRequestObjectSigningAlg, consts.JSONWebTokenAlgNone)
 	}
@@ -219,6 +225,8 @@ func validateURIs(metadata *oauth2.ClientRegistrationMetadata) (err error) {
 
 			parsed, perr := url.Parse(value)
 
+			// ASVS v5.0.0-1.2.2, v5.0.0-10.4.7: only safe URL schemes may be registered, so a URI such as javascript:
+			// or data: is refused.
 			if perr != nil || parsed.Hostname() == "" || (parsed.Scheme != consts.SchemeHTTPS && (!uri.plain || parsed.Scheme != consts.SchemeHTTP)) {
 				return errMetadata(nil, "The %q metadata parameter has the value %q which is not a URL with a permitted scheme.", uri.name, value)
 			}
@@ -259,12 +267,16 @@ func (r *Resolver) resolveKeys(ctx context.Context, chain *federation.TrustChain
 //nolint:gocyclo
 func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustChain, location string) (jwks *jose.JSONWebKeySet, expires time.Time, err error) {
 	// The resilient.Client uses one which is not guarded when it has no http.Client.
+	// ASVS v5.0.0-1.3.6: outbound requests need protection against SSRF, so nothing is fetched without a guarded HTTP
+	// client.
 	if r.config.HTTPClient == nil || r.config.HTTPClient.HTTPClient == nil {
 		return nil, time.Time{}, errServer("The signed JWK Set %q was not fetched as no HTTP client is configured.", location)
 	}
 
 	parsed, perr := url.Parse(location)
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.3.1: only safe URL schemes are permitted and outbound connections must use TLS, so
+	// the location must be an https URL.
 	if perr != nil || parsed.Scheme != consts.SchemeHTTPS || parsed.Hostname() == "" || parsed.User != nil || strings.Contains(location, "#") {
 		return nil, time.Time{}, errMetadata(nil, "The %q metadata parameter has the value %q which is not an 'https' URL without a fragment.", consts.DiscoverySignedJWKSURI, location)
 	}
@@ -280,6 +292,7 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 
 	request.Header.Set(consts.HeaderAccept, federation.MediaTypeJWKSet)
 
+	// ASVS v5.0.0-15.3.2: a backend call must not follow redirects unless that is intended, so none is followed.
 	client := oauth2.HTTPClientWithoutRedirects(r.config.HTTPClient)
 
 	client.HTTPClient.Jar = nil
@@ -299,10 +312,12 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 	case status == http.StatusOK:
 	case status == http.StatusRequestTimeout, status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
 		return nil, time.Time{}, errTemporary("The signed JWK Set %q was served with the status code %d but 200 is required.", location, status)
+	// ASVS v5.0.0-16.5.1: internal details must not reach the consumer, so the status code is only in the debug text.
 	default:
 		return nil, time.Time{}, errMetadata(errSignedJWKS, "The signed JWK Set %q was served with the status code %d but 200 is required.", location, status)
 	}
 
+	// ASVS v5.0.0-2.2.1: input must be validated against the expected structure, so another media type is refused.
 	if mediaType, _, merr := mime.ParseMediaType(response.Header.Get(consts.HeaderContentType)); merr != nil || mediaType != federation.MediaTypeJWKSet {
 		return nil, time.Time{}, errMetadata(errSignedJWKS, "The signed JWK Set %q was served with the media type %q but %q is required.", location, mediaType, federation.MediaTypeJWKSet)
 	}
@@ -313,6 +328,7 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 	)
 
 	// A body which ends after the context may have ended with the request.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most 256 KiB of the response are read.
 	if body, large, err = iox.ReadLimited(response.Body, maxSignedJWKSBytes); err == nil {
 		err = ctx.Err()
 	}
@@ -329,6 +345,8 @@ func (r *Resolver) fetchSignedJWKS(ctx context.Context, chain *federation.TrustC
 		return nil, time.Time{}, errMetadata(errors.New("the response body is too large"), "The signed JWK Set %q is larger than %d bytes.", location, maxSignedJWKSBytes)
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, which are those of the entity
+	// in its validated Trust Chain.
 	if jwks, expires, err = federation.VerifySignedJWKS(string(body), chain.Subject, chain.Statements[0].JWKS, r.options(ctx)); err != nil {
 		return nil, time.Time{}, toRFC6749(err)
 	}

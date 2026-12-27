@@ -297,6 +297,8 @@ func ParseEntityStatement(compact string, kind StatementKind, opts *Options) (st
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A statement which is too
+	// large is refused before it is parsed.
 	if int64(len(compact)) > opts.statementLimit(kind) {
 		return nil, statementError(nil, "The Entity Statement is larger than is permitted.")
 	}
@@ -387,6 +389,8 @@ func (s *EntityStatement) PeerTrustChainHeader() (chain []string) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
 func (s *EntityStatement) RawClaim(name string) (raw json.RawMessage, ok bool) {
+	// ASVS v5.0.0-9.1.1: Self-contained tokens are validated by their digital signature before their contents are
+	// accepted. A raw Claim is not returned before the signature was verified.
 	if !s.verified() {
 		return nil, false
 	}
@@ -503,6 +507,8 @@ func (p *statementParser) headers() (err error) {
 			continue
 		}
 
+		// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. A statement with a header parameter of a
+		// registration request is not an ordinary statement.
 		if p.kind == KindEntityStatement {
 			return statementError(nil, "The JWT has the header parameter '%s' which is not permitted in an Entity Configuration or a Subordinate Statement.", name)
 		}
@@ -511,6 +517,8 @@ func (p *statementParser) headers() (err error) {
 			return statementError(err, "The JWT header parameter '%s' is not an array of Entity Statements.", name)
 		}
 
+		// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The statements of a
+		// chain in the header are bounded.
 		if len(*chain) > maxChainStatements {
 			return statementError(nil, "The JWT header parameter '%s' has more Entity Statements than a Trust Chain is permitted.", name)
 		}
@@ -564,6 +572,8 @@ func (p *statementParser) required() (err error) {
 		required = append(required, claimJWKS)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. Every Claim which the kind of the statement
+	// requires is present, among them 'iss', 'sub', 'iat' and 'exp'.
 	for _, name := range required {
 		if !p.has(name) {
 			return statementError(nil, "The Claim '%s' is absent.", name)
@@ -574,10 +584,14 @@ func (p *statementParser) required() (err error) {
 }
 
 func (p *statementParser) times() (err error) {
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A statement which is issued in the
+	// future is refused.
 	if p.opts.issuedInFuture(p.issued) {
 		return statementError(nil, "The Claim 'iat' is in the future.")
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. The 'exp' is required and a statement
+	// which has expired is refused.
 	if p.opts.expired(p.expires) {
 		return statementError(nil, "The Claim 'exp' is in the past.")
 	}
@@ -592,6 +606,8 @@ func (p *statementParser) registration() (err error) {
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is accepted only by the service which it is intended for. A registration names one
+	// audience, which the caller compares with itself.
 	if len(s.Audience) != 1 || !IsEntityIdentifier(s.Audience[0]) {
 		return statementError(nil, "The Claim 'aud' is not a single Entity Identifier.")
 	}
@@ -608,6 +624,8 @@ func (p *statementParser) registration() (err error) {
 		// The response has a verbatim copy of the keys.
 		//
 		// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
+		// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. A registration request whose keys have
+		// private or symmetric material, or cannot verify a signature, is refused.
 		if err = s.signedKeys(); err != nil {
 			return statementError(err, "The Claim '%s' has a private or symmetric key, or no key which verifies a signature.", claimJWKS)
 		}
@@ -615,6 +633,8 @@ func (p *statementParser) registration() (err error) {
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is accepted only by the service which it is intended for. A registration response is
+	// for the Entity which it registers.
 	if s.Audience[0] != s.Subject {
 		return statementError(nil, "The Claim 'aud' is not the same as the Claim 'sub' in an Explicit Registration response.")
 	}
@@ -630,21 +650,29 @@ func (p *statementParser) placement() (err error) {
 	configuration, response := p.statement.IsEntityConfiguration(), p.kind == KindExplicitRegistrationResponse
 
 	for _, name := range entityConfigurationClaims {
+		// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. A Claim which only an Entity Configuration
+		// has is refused in any other statement.
 		if p.has(name) && (response || !configuration) && (name != claimAuthorityHints || !response) {
 			return statementError(nil, "The Claim '%s' is present in an Entity Statement which is not an Entity Configuration.", name)
 		}
 	}
 
 	for _, name := range subordinateStatementClaims {
+		// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. A Claim which only a Subordinate Statement
+		// has is refused in any other statement.
 		if p.has(name) && (response || configuration) {
 			return statementError(nil, "The Claim '%s' is present in an Entity Statement which is not a Subordinate Statement.", name)
 		}
 	}
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. A statement of a registration, which has an
+	// audience, is not accepted as an ordinary statement.
 	if p.has(claimAudience) && p.kind == KindEntityStatement {
 		return statementError(nil, "The Claim 'aud' is present in an Entity Statement which is not an Explicit Registration request or response.")
 	}
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. The Claim of a registration response is
+	// refused in any other statement.
 	if p.has(claimTrustAnchor) && p.kind != KindExplicitRegistrationResponse {
 		return statementError(nil, "The Claim 'trust_anchor' is present in an Entity Statement which is not an Explicit Registration response.")
 	}
@@ -654,6 +682,8 @@ func (p *statementParser) placement() (err error) {
 
 func (p *statementParser) critical() (err error) {
 	for _, name := range p.statement.Crit {
+		// ASVS v5.0.0-16.5.3: Validation fails closed. A critical Claim which is not understood is refused and is not
+		// ignored.
 		switch {
 		case slices.Contains(statementClaimNames, name):
 			return statementError(nil, "The Claim 'crit' names a Claim which is defined by the specification.")
@@ -794,6 +824,7 @@ func decodeIssuedAt(raw json.RawMessage) (issued numericDate, err error) {
 		return issued, err
 	}
 
+	// ASVS v5.0.0-1.4.2: Range validation is used on numbers. A time which is not after the epoch is refused.
 	if issued.floor() <= 0 {
 		return issued, &claimError{reasonNotAfterEpoch, nil}
 	}
@@ -818,6 +849,8 @@ func parseNumericDate(literal string) (date numericDate, err error) {
 		return date, err
 	}
 
+	// ASVS v5.0.0-1.4.2: Range validation prevents integer overflows. A number of seconds beyond the maximum is
+	// refused.
 	if date.seconds, err = strconv.ParseInt(integer, 10, 64); err != nil || date.seconds > numericDateMaximum {
 		return numericDate{}, errNumericDateRange
 	}
@@ -850,6 +883,8 @@ func shiftDecimal(digits string, point int, exponent string) (integer, fraction 
 	if exponent != "" {
 		shift, err := strconv.Atoi(exponent)
 
+		// ASVS v5.0.0-1.4.2, v5.0.0-15.2.2: Range validation prevents integer overflows and excessive work. An exponent
+		// beyond the limit is clamped, so that a short number such as 1e999999999 is not expanded.
 		switch {
 		case err == nil && shift >= -limit && shift <= limit:
 			point += shift
@@ -950,6 +985,8 @@ func decodeTrustMarks(raw json.RawMessage) (marks []TrustMarkEntry, err error) {
 			return nil, &claimError{"has an element with a 'trust_mark' which is not a signed JWT with a 'trust_mark_type' Claim", err}
 		}
 
+		// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. The type of an element is the type which its
+		// Trust Mark was signed with.
 		if embedded != mark.Type {
 			return nil, &claimError{"has an element with a 'trust_mark_type' which is not the 'trust_mark_type' Claim of its 'trust_mark'", nil}
 		}
@@ -997,6 +1034,8 @@ func checkTrustMarkJWS(compact string) (err error) {
 		return errors.New("federation: the header of the Trust Mark is not a JSON object")
 	}
 
+	// ASVS v5.0.0-9.1.2: The 'none' algorithm is not accepted for a self-contained token. A Trust Mark without a
+	// signature algorithm or with 'none' is refused, before its signature is verified elsewhere.
 	if alg, err := decodeString(members[headerAlgorithm]); err != nil || alg == "" || alg == algorithmNone {
 		return errors.New("federation: the header of the Trust Mark has no 'alg' of a signature")
 	}
@@ -1095,6 +1134,8 @@ func decodeSourceEndpoint(raw json.RawMessage) (endpoint string, err error) {
 		return "", &claimError{reasonNotString, err}
 	}
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.3.1: Only safe URL schemes are permitted and connections are encrypted. A
+	// 'source_endpoint' uses https.
 	if u, err := url.Parse(endpoint); err != nil || u.Scheme != schemeHTTPS || u.Hostname() == "" {
 		return "", &claimError{"is not a URL which uses the https scheme and has a host component", err}
 	}

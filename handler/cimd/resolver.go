@@ -259,10 +259,14 @@ func NewResolver(config Config) (resolver *Resolver, err error) {
 	}
 
 	if len(config.GrantTypes) == 0 {
+		// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. The implicit and password grants are not in
+		// the default.
 		config.GrantTypes = []string{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken}
 	}
 
 	if len(config.ResponseTypes) == 0 {
+		// ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: The default response type is 'code', and never one which returns a token
+		// from the authorization endpoint.
 		config.ResponseTypes = []string{consts.ResponseTypeAuthorizationCodeFlow}
 	}
 
@@ -281,6 +285,8 @@ func applyClientDefaults(config *Config) (err error) {
 	}
 
 	for _, method := range config.TokenEndpointAuthMethods {
+		// ASVS v5.0.0-10.4.16: Client authentication must be based on public key cryptography, so a configured method
+		// which uses a shared secret is refused.
 		if slicesx.ContainsFold(secretAuthMethods, method) {
 			return fmt.Errorf("cimd: the token endpoint authentication method '%s' requires a client secret", method)
 		}
@@ -339,10 +345,15 @@ func applyFetchDefaults(config *Config) {
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.1
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6.2
 func (r *Resolver) ResolveClientIDMetadataDocumentClient(ctx context.Context, id string) (client oauth2.Client, err error) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-10.4.7: Untrusted data is validated before it is used to call another service. The
+	// identifier must be a valid Client Identifier URL before it is fetched.
 	if err = oauth2.ValidateClientIdentifierURL(id); err != nil {
 		return nil, err
 	}
 
+	// DEFAULT MISS ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: An allowlist should define the external systems which may be
+	// contacted. Without a Policy, or allowed domain suffixes in the server configuration, any public host which the
+	// special-use address guard permits is fetched from.
 	if r.config.Policy != nil {
 		var parsed *url.URL
 
@@ -367,6 +378,8 @@ func (r *Resolver) ResolveClientIDMetadataDocumentClient(ctx context.Context, id
 			return r.newClient(ctx, record)
 		}
 	case !errors.Is(err, oauth2.ErrNotFound):
+		// ASVS v5.0.0-16.5.3: Failures are handled securely. A storage error refuses the request rather than treating
+		// the client as unknown and fetching it.
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("The Client ID Metadata Document '%s' could not be read from storage: %v.", id, err))
 	}
 
@@ -379,6 +392,8 @@ func (r *Resolver) ResolveClientIDMetadataDocumentClient(ctx context.Context, id
 	var fresh *oauth2.ClientIDMetadataDocumentRecord
 
 	if fresh, err = r.refresh(ctx, id, record != nil); err != nil {
+		// ASVS v5.0.0-16.5.2: The application keeps operating when an external resource fails. A stored document is
+		// served within the grace period, but only after a transient failure and unless its response forbade it.
 		if r.isGraceRecord(record, id) && errors.Is(err, oauth2.ErrTemporarilyUnavailable) {
 			return r.newClient(ctx, record)
 		}
@@ -402,6 +417,8 @@ func (r *Resolver) checkDomainLimit(ctx context.Context, id string) (err error) 
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("The Client ID Metadata Documents of the domain '%s' could not be counted: %v.", domain, err))
 	}
 
+	// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: Excessive calls and garbage data are limited. A domain may only have a limited
+	// number of stored documents.
 	if count >= r.config.MaxDocumentsPerDomain {
 		return errResolve(nil, "The Client ID Metadata Document '%s' was not fetched as the limit of %d documents stored for its domain is reached.", id, r.config.MaxDocumentsPerDomain)
 	}
@@ -416,12 +433,16 @@ func (r *Resolver) isGraceRecord(record *oauth2.ClientIDMetadataDocumentRecord, 
 func (r *Resolver) refresh(ctx context.Context, id string, stale bool) (record *oauth2.ClientIDMetadataDocumentRecord, err error) {
 	domain := fetchDomain(id)
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely. The state of the fetches in progress is only changed
+	// while holding the lock.
 	r.mu.Lock()
 
 	call, ok := r.inflight[id]
 	if !ok {
 		concurrent, reserved := r.fetchLimits(stale)
 
+		// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: Resource demanding functionality is limited. A domain may only have a
+		// limited number of fetches in progress.
 		if r.domains[domain] >= concurrent && concurrent < cap(r.fetches) {
 			r.mu.Unlock()
 
@@ -430,12 +451,16 @@ func (r *Resolver) refresh(ctx context.Context, id string, stale bool) (record *
 
 		bucket := r.bucket(domain, time.Now())
 
+		// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: Excessive calls are limited. The rate of fetches from a domain is limited
+		// by a token bucket.
 		if bucket.tokens < float64(1+reserved) {
 			r.mu.Unlock()
 
 			return nil, errTransient(nil, "The Client ID Metadata Document '%s' was not fetched as the limit of %g fetches per second from its domain is reached.", id, r.config.FetchRatePerDomain)
 		}
 
+		// ASVS v5.0.0-15.2.2, v5.0.0-15.4.4: Resource demanding functionality is limited. The number of fetches in
+		// progress over all domains is limited, and a request over it fails rather than waits.
 		select {
 		case r.fetches <- struct{}{}:
 		default:
@@ -453,6 +478,8 @@ func (r *Resolver) refresh(ctx context.Context, id string, stale bool) (record *
 
 		go func() {
 			defer func() {
+				// ASVS v5.0.0-16.5.4: A last resort handler catches a panic during the fetch, so it neither ends the
+				// process nor leaves the waiting requests blocked.
 				if recovered := recover(); recovered != nil {
 					call.record = nil
 					call.err = errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The Client ID Metadata Document %q could not be fetched as a panic occurred: %v.", id, recovered))
@@ -473,6 +500,8 @@ func (r *Resolver) refresh(ctx context.Context, id string, stale bool) (record *
 				close(call.done)
 			}()
 
+			// ASVS v5.0.0-15.2.2: Resource demanding functionality is limited. The fetch, validation and storage of a
+			// document have a time limit.
 			fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*r.config.FetchTimeout)
 			defer cancel()
 
@@ -509,6 +538,7 @@ func (r *Resolver) fetchLimits(stored bool) (concurrent, reserved int) {
 
 //nolint:gocyclo
 func (r *Resolver) fetch(ctx context.Context, id string) (record *oauth2.ClientIDMetadataDocumentRecord, err error) {
+	// ASVS v5.0.0-15.2.2: Resource demanding functionality is limited. The request has a short time limit.
 	requestCtx, cancel := context.WithTimeout(ctx, r.config.FetchTimeout)
 	defer cancel()
 
@@ -523,6 +553,8 @@ func (r *Resolver) fetch(ctx context.Context, id string) (record *oauth2.ClientI
 	var response *http.Response
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
+	// ASVS v5.0.0-1.3.6, v5.0.0-15.3.2: Calls to external URLs do not follow redirects, so a permitted host can not
+	// direct the request to another.
 	if response, err = oauth2.HTTPClientWithoutRedirects(r.config.HTTPClient).Do(request); err != nil {
 		// The client has a limit of its own, which a document can exceed before the one of the resolver is checked.
 		if errors.Is(err, resilient.ErrBodyTooLarge) {
@@ -555,6 +587,8 @@ func (r *Resolver) fetch(ctx context.Context, id string) (record *oauth2.ClientI
 	)
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.11
+	// ASVS v5.0.0-15.2.2: Resource demanding functionality is limited. No more of the response is read than the maximum
+	// document size.
 	if body, large, err = iox.ReadLimited(response.Body, r.config.MaxBodyBytes); err != nil {
 		if errors.Is(err, resilient.ErrBodyTooLarge) {
 			return nil, errResolve(err, "The Client ID Metadata Document '%s' is larger than the HTTP client permits: %v.", id, err)
@@ -636,6 +670,8 @@ func (r *Resolver) revokeOnMismatch(ctx context.Context, id string, err error) e
 		return err
 	}
 
+	// ASVS v5.0.0-7.4.1, v5.0.0-10.4.7: The refresh tokens of a client are revoked when its URL no longer describes it,
+	// so they can not be used by whoever now controls the URL.
 	if rerr := r.config.Storage.RevokeClientIDMetadataDocumentRefreshTokens(ctx, id); rerr != nil {
 		return errResolve(rerr, "The Client ID Metadata Document '%s' has a 'client_id' which does not match the URL it was fetched from, and the refresh tokens issued to the client could not be revoked: %v.", id, rerr)
 	}
@@ -676,6 +712,8 @@ func (r *Resolver) bucket(domain string, now time.Time) (bucket *fetchBucket) {
 		return bucket
 	}
 
+	// ASVS v5.0.0-2.4.1: Excessive calls are limited. The bucket is refilled at the configured rate and never above the
+	// burst.
 	if elapsed := now.Sub(bucket.at); elapsed > 0 {
 		bucket.tokens = min(burst, bucket.tokens+elapsed.Seconds()*r.config.FetchRatePerDomain)
 		bucket.at = now
@@ -697,6 +735,8 @@ func (r *Resolver) prune() {
 		ctx, cancel := context.WithTimeout(context.Background(), pruneInterval)
 		defer cancel()
 
+		// ASVS v5.0.0-14.2.7: Outdated data is deleted automatically. The records whose grace period ended are deleted
+		// from storage.
 		_ = r.config.Storage.DeleteExpiredClientIDMetadataDocuments(ctx, now.Add(-max(pruneInterval, r.config.StaleGracePeriod)))
 	}()
 }
@@ -747,6 +787,8 @@ func (r *Resolver) newClient(ctx context.Context, record *oauth2.ClientIDMetadat
 	// A stored document is held to the scopes, grant types, response types and response modes permitted and supported
 	// now, not when it was stored. Its token endpoint authentication method is the one selected when it was fetched.
 	if cloned.Metadata != nil {
+		// ASVS v5.0.0-8.3.2: Changes to the values authorization decisions are based on apply immediately. A stored
+		// document is reduced to what is permitted now, not to what was when it was stored.
 		if err = r.applyBounds(ctx, cloned.Metadata); err != nil {
 			return nil, err
 		}

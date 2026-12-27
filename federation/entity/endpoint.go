@@ -38,6 +38,8 @@ func (e *Entity) receive(rw http.ResponseWriter, r *http.Request, name, endpoint
 		methods = append(slices.Clone(methods), http.MethodPost)
 	}
 
+	// ASVS v5.0.0-4.1.4: Only the HTTP methods which are supported can be used. Every other method is answered with the
+	// status code 405.
 	if slices.Contains(methods, r.Method) || (r.Method == http.MethodHead && slices.Contains(methods, http.MethodGet)) {
 		if endpoint == "" || x.authenticate(accepted, posts) {
 			return x
@@ -65,14 +67,20 @@ func (e *Entity) receive(rw http.ResponseWriter, r *http.Request, name, endpoint
 }
 
 func (x *exchange) form() (encoded string, err error) {
+	// ASVS v5.0.0-15.3.7: HTTP parameter pollution is prevented. The parameters of a POST request come from its body
+	// alone and those of any other request from its query alone.
 	if x.r.Method != http.MethodPost {
 		return x.r.URL.RawQuery, nil
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. A body with another content type than a
+	// form is refused and is not guessed.
 	if mediaType, _, failed := mime.ParseMediaType(x.r.Header.Get(headerContentType)); failed != nil || mediaType != mediaTypeForm {
 		return "", federation.ErrInvalidRequest.WithDescription("The content type of the request is not %s.", mediaTypeForm)
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. No more than one byte
+	// beyond the limit is read, and a larger body is refused.
 	body, err := io.ReadAll(io.LimitReader(x.r.Body, maxFormBytes+1))
 
 	switch {
@@ -120,6 +128,8 @@ func (x *exchange) parameter(name string) (value string, present bool, err error
 		return "", false, nil
 	case 1:
 		return values[0], true, nil
+	// ASVS v5.0.0-15.3.7: HTTP parameter pollution is prevented. A parameter which is in the request more than once is
+	// refused.
 	default:
 		return "", false, federation.ErrInvalidRequest.WithDescription("The parameter '%s' is in the request more than once.", name)
 	}
@@ -132,6 +142,8 @@ func (x *exchange) boolean(name string) (value, present bool, err error) {
 		return false, false, err
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is validated against an allowlist of values. A boolean is 'true' or 'false' and nothing
+	// else.
 	switch literal {
 	case "true":
 		return true, true, nil
@@ -144,6 +156,8 @@ func (x *exchange) boolean(name string) (value, present bool, err error) {
 
 func (x *exchange) refuse(err error) {
 	refused, ok := errors.AsType[*federation.Error](err)
+	// ASVS v5.0.0-16.5.1: A generic message is returned for an unexpected error. The cause is given to Config.OnError
+	// alone, and the client receives a fixed error.
 	if !ok || refused == nil || refused.Status == 0 || refused.Status >= http.StatusInternalServerError {
 		if _, ended := errors.AsType[*endedError](err); !ended {
 			x.entity.report(x.r.Context(), err)
@@ -156,6 +170,7 @@ func (x *exchange) refuse(err error) {
 		}
 	}
 
+	// ASVS v5.0.0-14.3.2: Sensitive data is not cached. Every error response has 'no-store'.
 	x.rw.Header().Set(headerCacheControl, cacheControlNoStore)
 
 	federation.WriteError(x.rw, refused)
@@ -164,10 +179,16 @@ func (x *exchange) refuse(err error) {
 func (x *exchange) answer(mediaType, cacheControl, body string) {
 	header := x.rw.Header()
 
+	// ASVS v5.0.0-14.3.2, v5.0.0-14.2.2: Sensitive data is cached neither in browsers nor in server components. A
+	// response to an authenticated client always has 'no-store'.
 	if x.caller != "" {
 		cacheControl = cacheControlNoStore
 	}
 
+	// ASVS v5.0.0-4.1.1: A response has the Content-Type of its content. Each endpoint sets the media type of its JWT,
+	// or application/json.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	header.Set(headerContentType, mediaType)
 	header.Set(headerContentLength, strconv.Itoa(len(body)))
 	header.Set(headerCacheControl, cacheControl)

@@ -46,6 +46,8 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 		// See: https://www.rfc-editor.org/rfc/rfc7523#section-3.1
 		// See: https://www.rfc-editor.org/rfc/rfc7521#section-4.1
 		// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+		// ASVS v5.0.0-10.4.10, v5.0.0-16.5.3: A failed client authentication ends the request unless the grant handler
+		// explicitly does not need the client to be authenticated.
 		if isClientAuthenticationErrorReturned(clientErr, identified, func() bool { return loader.CanSkipClientAuth(ctx, requester) }) {
 			return requester, clientErr
 		}
@@ -62,9 +64,12 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 	}
 
 	if !found {
+		// ASVS v5.0.0-10.4.4: A grant type which no handler accepts for this client is refused.
 		return nil, errorsx.WithStack(ErrUnsupportedGrantType.WithDebugf("The client with id '%s' requested grant type '%s' which is invalid, unknown, not supported, or not configured to be handled.", accessRequestClientID(requester), strings.Join(requester.GetGrantTypes(), " ")))
 	}
 
+	// ASVS v5.0.0-16.5.3: A grant bound to a sender constraint method which is now disabled is refused rather than
+	// downgraded to a bearer token, unless AcceptBoundTokensWhenBindingDisabled is set, which is not the default.
 	if method := disabledBinding(ctx, f.Config, requester.GetSession()); method != nil {
 		return requester, errorsx.WithStack(ErrInvalidGrant.WithHintf("The grant is bound to %s but %s is not enabled.", method.binding, method.method))
 	}
@@ -89,6 +94,8 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 		return requester, err
 	}
 
+	// ASVS v5.0.0-10.4.14: Access tokens must be sender-constrained when EnforceSenderConstrainedAccessTokens is set or
+	// the client requires it, which is not the default.
 	if err = f.enforceSenderConstraint(ctx, r, requester); err != nil {
 		return requester, err
 	}
@@ -97,6 +104,8 @@ func (f *Fosite) handleAccessRequest(ctx context.Context, r *http.Request, reque
 }
 
 func commitAccessRequest(ctx context.Context, handlers TokenEndpointBindingHandlers, requester AccessRequester) (err error) {
+	// ASVS v5.0.0-15.4.2: Single use values are consumed only after every check has passed, and a value consumed by a
+	// concurrent request fails this one.
 	for _, binding := range handlers {
 		if commit, ok := binding.(TokenEndpointBindingCommitHandler); ok {
 			if err = commit.CommitAccessRequest(ctx, requester); err != nil {
@@ -112,6 +121,7 @@ func commitAccessRequest(ctx context.Context, handlers TokenEndpointBindingHandl
 // is a synthetic access request built from the stored grant; it runs through the same grant handlers, binding handlers
 // and sender-constraint check as a token endpoint request, then NewAccessResponse.
 func (f *Fosite) issueInternalAccessResponse(ctx context.Context, requester *AccessRequest) (AccessResponder, error) {
+	// ASVS v5.0.0-16.5.3: A request without a session is refused rather than issued a token.
 	if requester == nil || requester.GetSession() == nil {
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The internally issued access request has no session."))
 	}
@@ -177,6 +187,8 @@ func (f *Fosite) enforceSenderConstraint(ctx context.Context, r *http.Request, r
 
 func (f *Fosite) isSenderConstrainedByRequest(ctx context.Context, r *http.Request, client Client, session Session) bool {
 	if s, ok := session.(DPoPBoundSession); ok && s.GetDPoPJWKThumbprint() != "" && f.Config.GetDPoPEnabled(ctx) {
+		// ASVS v5.0.0-11.2.4, v5.0.0-10.4.14: The key of the DPoP proof is compared in constant time with the key the
+		// token is bound to.
 		if proof := GetDPoPProof(ctx); proof != nil && subtle.ConstantTimeCompare([]byte(proof.Thumbprint), []byte(s.GetDPoPJWKThumbprint())) == 1 {
 			return true
 		}
@@ -188,6 +200,8 @@ func (f *Fosite) isSenderConstrainedByRequest(ctx context.Context, r *http.Reque
 	}
 
 	if s, ok := session.(MTLSBoundSession); ok && s.GetClientCertificateSHA256Thumbprint() != "" && f.Config.GetMTLSEnabled(ctx) {
+		// ASVS v5.0.0-10.4.14: A certificate-bound token requires that the request presents the same client
+		// certificate.
 		if _, err := ValidateClientCertificateBinding(r, f.Config.GetMTLSClientCertificateHeader(ctx), s.GetClientCertificateSHA256Thumbprint()); err == nil {
 			return true
 		}
@@ -258,8 +272,12 @@ func bindClientAttestation(ctx context.Context, requester AccessRequester) (err 
 		session.SetClientAttestationJWKThumbprint(attestation.Thumbprint)
 
 		return nil
+	// ASVS v5.0.0-10.4.5: A grant bound to a client instance key can not be redeemed without an attestation for that
+	// key.
 	case attestation == nil:
 		return errorsx.WithStack(ErrInvalidGrant.WithHint("The grant is bound to a client instance key but the request was not authenticated with a client attestation for it."))
+	// ASVS v5.0.0-10.4.5, v5.0.0-11.2.4: The grant is bound to the client instance key, which is compared in constant
+	// time.
 	case subtle.ConstantTimeCompare([]byte(bound), []byte(attestation.Thumbprint)) != 1:
 		return errorsx.WithStack(ErrInvalidGrant.WithHint("The grant is bound to a different client instance key than the client attestation presented."))
 	default:

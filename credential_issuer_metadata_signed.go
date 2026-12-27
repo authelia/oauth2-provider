@@ -160,6 +160,8 @@ func checkCredentialIssuerMetadataSignerArguments(clock clock.Clock, key any, al
 func checkCredentialIssuerMetadataSigning(key any, alg jose.SignatureAlgorithm, lifespan time.Duration) (err error) {
 	// OpenID4VCI 1.0 Section 12.2.3.
 	switch alg {
+	// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may sign, and never none. Symmetric algorithms are refused as
+	// well.
 	case "", consts.JSONWebTokenAlgNone, jose.HS256, jose.HS384, jose.HS512:
 		return errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata algorithm '%s' is not a digital signature algorithm.", alg))
 	}
@@ -193,10 +195,13 @@ func validateCredentialIssuerSignedMetadata(config *CredentialIssuerConfig) erro
 // checkCredentialIssuerMetadataChain refuses a self-signed leaf and any self-signed certificate in the chain. HAIP 1.0
 // Section 4.1.
 func checkCredentialIssuerMetadataChain(chain []*x509.Certificate) error {
+	// ASVS v5.0.0-9.1.3: Keys must come from a trusted source. A self-signed certificate can not be the signer.
 	if x5c.IsSelfSigned(chain[0]) {
 		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata leaf certificate is self-signed."))
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys must come from a trusted source. The trust anchor is not conveyed, as the verifier must
+	// already have it.
 	if slices.ContainsFunc(chain[1:], x5c.IsSelfSigned) {
 		return errorsx.WithStack(ErrServerError.WithDebug("The signed metadata certificate chain has a self-signed certificate."))
 	}
@@ -212,6 +217,8 @@ func (s *CredentialIssuerMetadataSigner) checkKey(leaf *x509.Certificate) error 
 		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The signed metadata key cannot sign with the algorithm '%s'.", s.alg))
 	}
 
+	// ASVS v5.0.0-9.1.2: A token must be signed with the expected algorithm. The result is parsed with only the
+	// configured algorithm and verified with the published key.
 	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{s.alg})
 	if err == nil {
 		_, err = jws.Verify(leaf.PublicKey)
@@ -231,6 +238,8 @@ func (s *CredentialIssuerMetadataSigner) checkKey(leaf *x509.Certificate) error 
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.3
 func (s *CredentialIssuerMetadataSigner) sign(ctx context.Context, now time.Time, metadata *CredentialIssuerMetadata) (token string, err error) {
 	// HAIP 1.0 Section 4.1.
+	// ASVS v5.0.0-9.2.1: A token must only be valid in its time span. Nothing is signed outside the validity of the
+	// certificate.
 	if len(s.x5c) != 0 && (now.Before(s.notBefore) || now.After(s.notAfter)) {
 		return "", errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata certificate chain is not valid at '%s'; it is valid from '%s' to '%s'.", now.Format(time.RFC3339), s.notBefore.Format(time.RFC3339), s.notAfter.Format(time.RFC3339)))
 	}
@@ -261,6 +270,8 @@ func (s *CredentialIssuerMetadataSigner) sign(ctx context.Context, now time.Time
 	claims[consts.ClaimIssuedAt] = now.Unix()
 
 	if !expiresAt.IsZero() {
+		// ASVS v5.0.0-9.2.1: A token must carry its validity time span. The expiration is set when a lifespan is
+		// configured or the chain has one.
 		claims[consts.ClaimExpirationTime] = expiresAt.Unix()
 	}
 
@@ -299,6 +310,7 @@ func (s *CredentialIssuerMetadataSigner) getTrustChain(ctx context.Context, now 
 		expiresAt = chainExpiresAt
 	}
 
+	// ASVS v5.0.0-9.2.1: A token must only be valid in its time span. One which would already be expired is not issued.
 	if !expiresAt.Truncate(time.Second).After(now) {
 		return nil, time.Time{}, errorsx.WithStack(ErrServerError.WithDebugf("The signed metadata trust chain expires at '%s', which is not after '%s'.", chainExpiresAt.Format(time.RFC3339), now.Format(time.RFC3339)))
 	}
@@ -309,6 +321,8 @@ func (s *CredentialIssuerMetadataSigner) getTrustChain(ctx context.Context, now 
 // signPayload signs the payload with the 'typ' header, and the 'x5c' header or the 'kid' and 'trust_chain' headers.
 // OpenID4VCI 1.0 Section 12.2.3, HAIP 1.0 Section 4.1, OpenID Federation 1.0 Section 4.3.
 func (s *CredentialIssuerMetadataSigner) signPayload(payload []byte, trustChain []string) (token string, err error) {
+	// ASVS v5.0.0-9.2.2: A token must be identifiable by its type. The explicit typ header prevents its use as another
+	// kind of JWT.
 	opts := (&jose.SignerOptions{}).WithType(CredentialIssuerMetadataJWTType)
 
 	if len(s.x5c) != 0 {
@@ -341,6 +355,7 @@ func (s *CredentialIssuerMetadataSigner) signPayload(payload []byte, trustChain 
 // checkCredentialIssuerMetadataClaims refuses a metadata member which collides with a registered JWT claim.
 func checkCredentialIssuerMetadataClaims(claims map[string]any) error {
 	for _, name := range credentialIssuerMetadataReservedClaims {
+		// ASVS v5.0.0-2.2.3: Combined values must be consistent. The metadata can not set a claim the signer owns.
 		if _, ok := claims[name]; ok {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer metadata member '%s' collides with a JWT claim.", name))
 		}

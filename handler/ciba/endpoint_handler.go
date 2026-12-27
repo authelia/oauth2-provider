@@ -55,6 +55,8 @@ func (h *EndpointHandler) HandleBackChannelAuthenticationEndpointRequest(ctx con
 		}
 	}
 
+	// ASVS v5.0.0-6.5.5: an out-of-band request must have a defined lifetime, so every authentication request ID
+	// expires. The default is 5 minutes, but a client's 'requested_expiry' can raise it to CIBARequestedExpiryMaximum.
 	request.GetSession().SetExpiresAt(oauth2.CIBAAuthRequestID, oauth2.GetClock(ctx, h.Config).NowUTC().Add(lifespan).Truncate(jwt.TimePrecision))
 
 	var stored oauth2.BackChannelAuthenticationRequester
@@ -95,6 +97,8 @@ func withoutUserCode(request oauth2.BackChannelAuthenticationRequester) (stored 
 	}
 
 	clone := *req
+	// ASVS v5.0.0-14.2.7: sensitive data must not be kept needlessly, and the user code is removed from the
+	// request before it is stored.
 	clone.UserCode = ""
 
 	return &clone, nil

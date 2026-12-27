@@ -81,6 +81,7 @@ func (p *FederationIssuerTrustChain) GetCredentialIssuerTrustChain(ctx context.C
 	}
 
 	// OpenID Federation for Wallet Architectures 1.0 Section 6.3.1.
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the Trust Chain must be that of the Credential Issuer.
 	if chain.Subject != credentialIssuer {
 		return nil, time.Time{}, fmt.Errorf("the trust chain subject '%s' is not the credential issuer '%s'", chain.Subject, credentialIssuer)
 	}
@@ -92,6 +93,7 @@ func (p *FederationIssuerTrustChain) GetCredentialIssuerTrustChain(ctx context.C
 
 	raw = chain.Raw()
 
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	p.mu.Lock()
 	p.cached = &federationIssuerChain{credentialIssuer: credentialIssuer, kid: kid, raw: raw, expiresAt: chain.ExpiresAt, refreshAt: chain.ExpiresAt.Add(-federationIssuerChainRefreshMargin)}
 	p.mu.Unlock()
@@ -100,9 +102,12 @@ func (p *FederationIssuerTrustChain) GetCredentialIssuerTrustChain(ctx context.C
 }
 
 func (p *FederationIssuerTrustChain) kept(credentialIssuer, kid string, now time.Time) (cached *federationIssuerChain) {
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	// ASVS v5.0.0-9.2.1: a token is only used within its validity period, so a kept chain is replaced before it
+	// expires.
 	if cached = p.cached; cached != nil && cached.credentialIssuer == credentialIssuer && cached.kid == kid && now.Before(cached.refreshAt) {
 		return cached
 	}

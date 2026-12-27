@@ -47,6 +47,7 @@ type HTTPFetcher struct {
 // returns the body of a 2xx response whose Content-Type is that media type. It follows 301, 302, 303, 307 and 308
 // redirects to https URIs, up to MaxRedirects. Section 8.1, Section 8.2 and Section 11.4.
 func (f *HTTPFetcher) FetchStatusListToken(ctx context.Context, uri string) (compact string, err error) {
+	// ASVS v5.0.0-16.5.3: Fail closed. A fetcher without a client is an error, and no default client replaces it.
 	if f == nil || f.Client == nil {
 		return "", fmt.Errorf("%w: no client", ErrFetch)
 	}
@@ -66,10 +67,13 @@ func (f *HTTPFetcher) FetchStatusListToken(ctx context.Context, uri string) (com
 			return body, nil
 		}
 
+		// ASVS v5.0.0-15.3.2: Redirects are only followed as intended. Their number is limited.
 		if redirects >= f.maxRedirects() {
 			return "", fmt.Errorf("%w: too many redirects", ErrFetch)
 		}
 
+		// ASVS v5.0.0-1.3.6, v5.0.0-15.3.2: Redirects are only followed as intended. Each location must be an https
+		// URL. The client is what refuses internal addresses, as that of NewStatusListHTTPFetcher does.
 		if target, err = httpsURL(target.ResolveReference(location).String()); err != nil {
 			return "", err
 		}
@@ -93,6 +97,8 @@ func (f *HTTPFetcher) get(ctx context.Context, target *url.URL) (location *url.U
 	defer response.Body.Close()
 
 	// A client that followed a redirect itself bypassed the https and redirect checks. Section 11.4.
+	// ASVS v5.0.0-15.3.2: Redirects are only followed as intended. A client which followed one itself skipped the
+	// checks, and its response is refused.
 	if response.Request != nil && response.Request.URL.String() != target.String() {
 		return nil, "", fmt.Errorf("%w: the client followed a redirect", ErrFetch)
 	}
@@ -114,12 +120,14 @@ func (f *HTTPFetcher) get(ctx context.Context, target *url.URL) (location *url.U
 	}
 
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get(headerContentType))
+	// ASVS v5.0.0-2.2.1: Input has the expected type. A response with another media type is refused.
 	if err != nil || !strings.EqualFold(mediaType, MediaType) {
 		return nil, "", fmt.Errorf("%w: content type is not %s", ErrFetch, MediaType)
 	}
 
 	limit := f.maxBytes()
 
+	// ASVS v5.0.0-15.2.2: Resource use is bounded. No more than the limit plus one byte is read.
 	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %w", ErrFetch, err)
@@ -167,6 +175,8 @@ func httpsURL(raw string) (target *url.URL, err error) {
 		return nil, fmt.Errorf("%w: uri is not a URI", ErrFetch)
 	}
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-12.3.1: Outbound requests are limited to an allowlist of schemes. Only https is used,
+	// so the connection has TLS.
 	if target.Scheme != schemeHTTPS || target.Host == "" {
 		return nil, fmt.Errorf("%w: uri is not an https URL", ErrFetch)
 	}

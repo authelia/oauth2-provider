@@ -42,6 +42,8 @@ type SSFStreamStatusRequestBody struct {
 // UnmarshalJSON decodes the body. A member is matched by its exact name, and a repeated member name is an error (RFC
 // 8259 Section 4).
 func (b *SSFStreamStatusRequestBody) UnmarshalJSON(data []byte) (err error) {
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated members are
+	// refused and only the listed ones are read.
 	return ssfjson.UnmarshalMembers(data, map[string]any{
 		ssfStreamQueryStreamID: &b.StreamID,
 		"status":               &b.Status,
@@ -86,6 +88,7 @@ func (r *SSFStreamStatusRequest) GetBody() (body *SSFStreamStatusRequestBody) {
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.2
 func (f *Fosite) NewSSFStreamStatusRequest(ctx context.Context, r *http.Request, session Session) (requester SSFStreamStatusRequester, err error) {
+	// ASVS v5.0.0-4.1.4: Only the supported HTTP methods may be used.
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		return nil, &ssfMethodNotAllowedError{
 			error: errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected one of '%s'.", r.Method, ssfStatusAllowedMethods).WithCode(http.StatusMethodNotAllowed)),
@@ -161,6 +164,7 @@ func (f *Fosite) NewSSFStreamStatusResponse(ctx context.Context, requester SSFSt
 			return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'stream_id' is required in the request body."))
 		}
 
+		// ASVS v5.0.0-2.2.1: Input must be checked against an allowlist. Only the defined statuses are accepted.
 		if !slices.Contains([]string{SSFStreamStatusEnabled, SSFStreamStatusPaused, SSFStreamStatusDisabled}, body.Status) {
 			return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'status' must be one of 'enabled', 'paused' or 'disabled'."))
 		}
@@ -177,6 +181,7 @@ func (f *Fosite) NewSSFStreamStatusResponse(ctx context.Context, requester SSFSt
 
 	var stream *SSFStream
 
+	// ASVS v5.0.0-8.2.2: Access to data must be limited to its owner. The stream must be one of the client.
 	if stream, err = ownedSSFStream(ctx, storage, clientID, streamID); err != nil {
 		return nil, ssfStreamStorageError(err)
 	}
@@ -193,6 +198,8 @@ func (f *Fosite) NewSSFStreamStatusResponse(ctx context.Context, requester SSFSt
 		body := requester.GetBody()
 
 		if body.Status == SSFStreamStatusEnabled {
+			// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound destinations must be allowlisted. The stored endpoint is
+			// validated again before the stream is enabled.
 			if err = f.validateSSFStoredDelivery(ctx, config, requester.GetClient(), stream.Delivery); err != nil {
 				return nil, err
 			}

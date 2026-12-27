@@ -28,8 +28,12 @@ func ValidateEntityIdentifier(id string) (err error) {
 	}
 
 	switch {
+	// ASVS v5.0.0-12.3.1, v5.0.0-1.2.2: Connections are encrypted, and only safe URL schemes are permitted. An Entity
+	// Identifier, from which URLs are requested, uses https.
 	case u.Scheme != schemeHTTPS:
 		return ErrInvalidRequest.WithDescription("The Entity Identifier does not use the https scheme.")
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented by validating untrusted URLs. An Entity Identifier
+	// has a plain ASCII host and a port in range, and has no userinfo, query or fragment.
 	case u.Hostname() == "":
 		return ErrInvalidRequest.WithDescription("The Entity Identifier has no host component.")
 	case u.User != nil:
@@ -42,6 +46,8 @@ func ValidateEntityIdentifier(id string) (err error) {
 		return ErrInvalidRequest.WithDescription("The Entity Identifier has a query component.")
 	case strings.Contains(id, "#"):
 		return ErrInvalidRequest.WithDescription("The Entity Identifier has a fragment component.")
+	// ASVS v5.0.0-1.5.3: URL parsers behave consistently. An identifier which is not in its serialized form is refused,
+	// so that comparing strings compares Entities.
 	case u.String() != id:
 		return ErrInvalidRequest.WithDescription("The Entity Identifier is not written in its serialized form '%s': the scheme must be lower case and the path percent-encoded.", u.String())
 	}
@@ -51,6 +57,8 @@ func ValidateEntityIdentifier(id string) (err error) {
 
 func isPlainHost(host string) (plain bool) {
 	for i := range len(host) {
+		// ASVS v5.0.0-1.3.6, v5.0.0-1.5.3: Dangerous characters are refused before a URL is used, and parsers agree on
+		// it. A host has no space, control character, percent-encoding or character beyond ASCII.
 		if c := host[i]; c <= ' ' || c >= utf8.RuneSelf || c == '%' {
 			return false
 		}
@@ -66,6 +74,7 @@ func hasValidPort(u *url.URL) (valid bool) {
 		return !strings.HasSuffix(u.Host, ":")
 	}
 
+	// ASVS v5.0.0-1.4.2: Range validation prevents integer overflows. A port fits 16 bits and is not 0.
 	number, err := strconv.ParseUint(port, 10, 16)
 
 	return err == nil && number != 0

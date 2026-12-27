@@ -18,6 +18,8 @@ type FormPostResponseWriter func(wr io.Writer, template *template.Template, redi
 // the result to rw. It is the default FormPostResponseWriter used when none is configured on the provider, and produces
 // an auto-submitting HTML form per the OAuth 2.0 Form Post Response Mode specification.
 func DefaultFormPostResponseWriter(rw io.Writer, template *template.Template, redirectURL string, parameters url.Values) {
+	// ASVS v5.0.0-1.1.2, v5.0.0-1.2.1: output must be encoded for its context as the final step; html/template escapes
+	// the redirect URL and parameters where they are placed in the HTML.
 	_ = template.Execute(rw, struct {
 		RedirURL   string
 		Parameters url.Values

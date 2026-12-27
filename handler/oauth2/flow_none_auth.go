@@ -39,22 +39,30 @@ func (c *NoneResponseTypeHandler) HandleAuthorizeEndpointRequest(ctx context.Con
 
 	client := request.GetClient()
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only safe URL protocols may be used and connections must use TLS, so an
+	// insecure redirect URI is refused.
 	if err = oauth2.ValidateRedirectURISecurity(ctx, c.Config, client, request.GetRedirectURI()); err != nil {
 		return err
 	}
 
 	strategy := oauth2.GetScopeStrategy(ctx, c.Config, client)
 
+	// ASVS v5.0.0-10.4.11: a client must only be given the scopes it needs, so a scope it is not registered for is
+	// refused.
 	for _, scope := range request.GetRequestedScopes() {
 		if !strategy(client.GetScopes(), scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHint("The OAuth 2.0 Client is not allowed to request one or more of the values of the 'scope' parameter.").WithDebugf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 		}
 	}
 
+	// ASVS v5.0.0-9.2.4: tokens must identify their audience, so only an audience the client is registered for can be
+	// requested.
 	if err = oauth2.GetAudienceStrategy(ctx, c.Config, client)(client.GetAudience(), request.GetRequestedAudience()); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.4: tokens must identify their audience, so only a resource the client is registered for can be
+	// requested.
 	if err = oauth2.GetResourceStrategy(ctx, c.Config, client)(client.GetResource(), request.GetRequestedResource()); err != nil {
 		return err
 	}

@@ -91,6 +91,8 @@ type EnableRSA15KeyManagementProvider interface {
 // IsKeyAlgorithmPermitted returns false for the 'RSA1_5' JWE key management algorithm unless the config implements
 // EnableRSA15KeyManagementProvider and enables it, and true for every other value.
 func IsKeyAlgorithmPermitted(ctx context.Context, config any, alg string) (permitted bool) {
+	// ASVS v5.0.0-11.3.1: Weak encryption padding is not used. RSA1_5 is refused unless EnableRSA15KeyManagement is
+	// set, which is not the default.
 	if alg != string(jose.RSA1_5) {
 		return true
 	}
@@ -112,6 +114,8 @@ func GetEncryptionKeyAlgorithms(ctx context.Context, config any) (algs []jose.Ke
 // FilterKeyAlgorithms returns the values of algs that IsKeyAlgorithmPermitted permits.
 func FilterKeyAlgorithms[T ~string](ctx context.Context, config any, algs []T) (out []T) {
 	for _, alg := range algs {
+		// ASVS v5.0.0-11.3.1: Weak encryption padding is not used. RSA1_5 is removed from the algorithms unless
+		// EnableRSA15KeyManagement is set, which is not the default.
 		if IsKeyAlgorithmPermitted(ctx, config, string(alg)) {
 			out = append(out, alg)
 		}
@@ -280,6 +284,8 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 		alg = o.issuerSigningAlg
 
 		if alg == "" {
+			// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is
+			// not one. RS256 signs a token when neither a client nor an option names an algorithm.
 			alg = string(jose.RS256)
 		}
 
@@ -298,6 +304,8 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 		switch {
 		case alg == JSONWebTokenAlgNone:
 			// See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
+			// ASVS v5.0.0-9.1.2: The 'none' algorithm is not permitted. A JWT is only left unsigned when the caller
+			// permits it and the JWT is encrypted.
 			if !o.allowUnsignedEncrypted {
 				return "", "", errorsx.WithStack(fmt.Errorf("failed to sign the JWT using the client configuration: the signing algorithm '%s' is not permitted", JSONWebTokenAlgNone))
 			}
@@ -305,6 +313,8 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 			if IsNoneAlg(o.client.GetEncryptionAlg()) {
 				return "", "", errorsx.WithStack(fmt.Errorf("failed to sign the JWT using the client configuration: the signing algorithm '%s' is only permitted when the JWT is encrypted", JSONWebTokenAlgNone))
 			}
+		// ASVS v5.0.0-9.1.2: Symmetric and asymmetric keys are not confused. An HMAC algorithm only uses the secret of
+		// the client, never a key of the issuer.
 		case len(kid) == 0 && IsSignedJWTClientSecretAlgStr(alg):
 			if keySig, err = NewClientSecretJWKFromClient(ctx, o.client, kid, alg, "", JSONWebTokenUseSignature); err != nil {
 				return "", "", errorsx.WithStack(fmt.Errorf("failed to sign the JWT using the client secret: %w", err))
@@ -316,11 +326,14 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 		}
 	}
 
+	// ASVS v5.0.0-9.1.2: The 'none' algorithm is not permitted. A JWT without a signing key is refused when the caller
+	// requires a signature.
 	if keySig == nil && (o.refuseUnsigned || len(o.sigAlgorithm) != 0) {
 		return "", "", errorsx.WithStack(errors.New("failed to sign the JWT: an unsigned JWT is not permitted"))
 	}
 
 	if len(o.sigAlgorithm) != 0 {
+		// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist create a token, when the caller has set one.
 		if !slices.Contains(o.sigAlgorithm, jose.SignatureAlgorithm(keySig.Algorithm)) {
 			return "", "", errorsx.WithStack(fmt.Errorf("failed to sign the JWT: the signing algorithm '%s' is not permitted", keySig.Algorithm))
 		}
@@ -338,12 +351,15 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 	}
 
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#Encryption
+	// ASVS v5.0.0-9.1.2: Symmetric keys are only for a client which can keep them. A public client has no usable
+	// secret.
 	if o.client.IsPublic() && IsEncryptedJWTClientSecretAlgStr(alg) {
 		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT using the client configuration: %w", &JWKLookupError{Description: descriptionPublicClientSymmetric}))
 	}
 
 	switch {
 	case len(enc) == 0:
+		// ASVS v5.0.0-11.3.3: Encrypted data is authenticated, also when the client registered no content encryption.
 		enc = string(DefaultContentEncryption(alg))
 	case IsIntegratedEncryptionAlgStr(alg):
 		// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22#section-5
@@ -360,10 +376,13 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT using the client configuration: %w", err))
 	}
 
+	// ASVS v5.0.0-11.3.1, v5.0.0-11.3.2: Only approved encryption is used. RSA1_5 is refused unless it is enabled, and
+	// so is an algorithm which is not permitted.
 	if !IsKeyAlgorithmPermitted(ctx, j.Config, alg) || !IsKeyAlgorithmPermitted(ctx, j.Config, keyEnc.Algorithm) || (o.keyAlgorithm != nil && !slices.Contains(o.keyAlgorithm, jose.KeyAlgorithm(alg))) {
 		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT: the JWE key management algorithm '%s' is not permitted", alg))
 	}
 
+	// ASVS v5.0.0-11.3.2: Only approved ciphers are used. A content encryption which is not permitted is refused.
 	if o.contentEncryption != nil && !IsIntegratedEncryptionAlgStr(alg) && !slices.Contains(o.contentEncryption, jose.ContentEncryption(enc)) {
 		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT: the JWE content encryption algorithm '%s' is not permitted", enc))
 	}
@@ -372,6 +391,8 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 		return EncodeCompactEncrypted(ctx, claims, o.headersJWE, keyEnc, jose.ContentEncryption(enc))
 	}
 
+	// ASVS v5.0.0-11.3.3: Encrypted data is protected against modification. The JWT is signed and then encrypted with
+	// authenticated encryption.
 	return EncodeNestedCompactEncrypted(ctx, claims, o.headers, o.headersJWE, keySig, keyEnc, jose.ContentEncryption(enc))
 }
 
@@ -401,6 +422,8 @@ func (j *DefaultStrategy) Decrypt(ctx context.Context, tokenStringEnc string, op
 		key *jose.JSONWebKey
 	)
 
+	// ASVS v5.0.0-11.3.1, v5.0.0-11.3.2: Only approved encryption is accepted. A JWE whose 'alg' or 'enc' is not on the
+	// allowlist is refused, and RSA1_5 is not on it by default.
 	if jwe, err = jose.ParseEncryptedCompact(tokenStringEnc, FilterKeyAlgorithms(ctx, j.Config, o.keyAlgorithm), o.contentEncryption); err != nil {
 		return "", "", nil, errorsx.WithStack(&ValidationError{Errors: ValidationErrorMalformed, Inner: err})
 	}
@@ -411,6 +434,8 @@ func (j *DefaultStrategy) Decrypt(ctx context.Context, tokenStringEnc string, op
 
 	minimum, maximum := pbes2CountBounds(ctx, j.Config)
 
+	// ASVS v5.0.0-15.2.2: Expensive work is bounded. The sender chooses the PBKDF2 iterations, which are checked
+	// against the configured range before the key is derived.
 	if kid, alg, enc, _, err = headerValidateJWE(jwe.Header, minimum, maximum); err != nil {
 		return "", "", nil, errorsx.WithStack(&ValidationError{Errors: ValidationErrorMalformed, Inner: err})
 	}
@@ -429,6 +454,8 @@ func (j *DefaultStrategy) Decrypt(ctx context.Context, tokenStringEnc string, op
 
 	var tokenRaw []byte
 
+	// ASVS v5.0.0-11.2.5: Cryptographic failures reveal nothing. A JWE which fails in the primitive has the same error
+	// for any reason, so it is not a padding oracle.
 	if tokenRaw, err = jwe.Decrypt(key); err != nil {
 		return "", "", nil, errorsx.WithStack(&ValidationError{Errors: ValidationErrorMalformed, Inner: err})
 	}
@@ -478,6 +505,8 @@ func (j *DefaultStrategy) Decode(ctx context.Context, tokenString string, opts .
 		return token, err
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a token. The default of this strategy does not have
+	// 'none'.
 	if t, err = jwt.ParseSigned(tokenString, o.sigAlgorithm); err != nil {
 		return token, errorsx.WithStack(&ValidationError{Errors: ValidationErrorMalformed, Inner: err})
 	}
@@ -505,9 +534,13 @@ func (j *DefaultStrategy) Decode(ctx context.Context, tokenString string, opts .
 	validate := o.client != nil || !o.allowUnverified
 
 	if validate {
+		// ASVS v5.0.0-9.1.2: The 'none' algorithm is not permitted by default. An unsigned token is only accepted when
+		// the caller lists 'none' and the client registered it as its algorithm.
 		if alg == JSONWebTokenAlgNone {
 			validate = o.client != nil && o.client.GetSigningAlg() == JSONWebTokenAlgNone
 		} else if err = j.validate(ctx, t, &claims, o); err != nil {
+			// ASVS v5.0.0-9.1.1, v5.0.0-16.5.3: Fail closed. A token whose signature is not verified by the check above
+			// is refused.
 			return token, errorsx.WithStack(err)
 		}
 	}
@@ -538,6 +571,8 @@ func decryptClientSecretJWK(ctx context.Context, client Client, kid, alg, enc st
 		return nil, &JWKLookupError{Description: "failed to link client to the request"}
 	}
 
+	// ASVS v5.0.0-15.2.2: Expensive work is limited. Password-based encryption is costly to decrypt, and is refused for
+	// a client which did not register it.
 	if IsEncryptedJWTPasswordBasedAlg(jose.KeyAlgorithm(alg)) && client.GetEncryptionAlg() != alg {
 		return nil, &JWKLookupError{Description: fmt.Sprintf("jwe header 'alg' value '%s' is a password based algorithm the client has not registered", alg)}
 	}
@@ -573,6 +608,7 @@ func (j *DefaultStrategy) Validate(ctx context.Context, token *Token, opts ...St
 		}
 	}
 
+	// ASVS v5.0.0-9.1.1: The signature is verified before the token is marked as valid.
 	if err = j.validate(ctx, token.parsedToken, &MapClaims{}, o); err != nil {
 		return err
 	}
@@ -655,6 +691,8 @@ func (j *DefaultStrategy) validate(ctx context.Context, t *jwt.JSONWebToken, des
 			return errorsx.WithStack(&ValidationError{Errors: ValidationErrorUnverifiable, Inner: err})
 		}
 	} else if o.client != nil && o.client.IsClientSigned() {
+		// ASVS v5.0.0-9.1.2: Symmetric and asymmetric keys are not confused. An HMAC algorithm only uses the secret of
+		// the client, and every other algorithm only its public keys.
 		if IsSignedJWTClientSecretAlgStr(alg) {
 			if kid != "" {
 				return errorsx.WithStack(&ValidationError{Errors: ValidationErrorHeaderKeyIDInvalid, Inner: fmt.Errorf("error validating the jws header: alg '%s' does not support tokens with a kid but the token has kid '%s'", alg, kid)})
@@ -669,13 +707,18 @@ func (j *DefaultStrategy) validate(ctx context.Context, t *jwt.JSONWebToken, des
 			}
 		}
 	} else if o.idTokenHint && o.client != nil && kid == "" && o.client.GetSigningKeyID() == "" && IsSignedJWTClientSecretAlgStr(alg) && alg == o.client.GetSigningAlg() {
+		// ASVS v5.0.0-9.1.2: Symmetric and asymmetric keys are not confused. An ID Token hint is only verified with the
+		// client secret when the client registered that HMAC algorithm.
 		if key, err = NewClientSecretJWKFromClient(ctx, o.client, "", alg, "", JSONWebTokenUseSignature); err != nil {
 			return errorsx.WithStack(&ValidationError{Errors: ValidationErrorUnverifiable, Inner: err})
 		}
 	} else if key, err = j.issuerVerificationJWK(ctx, kid, alg, JSONWebTokenUseSignature); err != nil {
+		// ASVS v5.0.0-9.1.3, v5.0.0-16.5.3: Keys come from a configured source. A token of the server is only verified
+		// with a key of the server, and is refused without one.
 		return errorsx.WithStack(&ValidationError{Errors: ValidationErrorUnverifiable, Inner: err})
 	}
 
+	// ASVS v5.0.0-9.1.1: The signature or MAC is verified before the claims are accepted.
 	if err = t.Claims(getPublicJWK(key), &dest); err != nil {
 		return errorsx.WithStack(&ValidationError{Errors: ValidationErrorSignatureInvalid, Inner: err})
 	}

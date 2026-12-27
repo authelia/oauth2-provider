@@ -118,11 +118,16 @@ func ParseRequestForm(r *http.Request, maximum, code int, opts ...ParseRequestFo
 		remaining -= len(r.URL.RawQuery)
 	}
 
+	// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; a query over the limit is refused before the body
+	// is read.
 	if remaining < 0 {
 		return errRequestTooLong(r, maximum, code)
 	}
 
 	if r.URL != nil {
+		// ASVS v5.0.0-1.1.1, v5.0.0-2.2.1: input must be decoded once and match its expected structure; the encoding of
+		// the raw query is validated before it is parsed unless DisableRequestQueryEncodingValidation is set, which is
+		// not the default.
 		if err = options.validateQuery(r.URL.RawQuery); err != nil {
 			return err
 		}
@@ -131,6 +136,8 @@ func ParseRequestForm(r *http.Request, maximum, code int, opts ...ParseRequestFo
 	if r.PostForm == nil && r.Body != nil {
 		switch r.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch:
+			// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; no more of the body is read than the query
+			// left of the limit.
 			r.Body = http.MaxBytesReader(nil, r.Body, int64(remaining))
 		default:
 			r.PostForm = url.Values{}
@@ -151,6 +158,8 @@ func ParseRequestForm(r *http.Request, maximum, code int, opts ...ParseRequestFo
 		}
 	}
 
+	// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; the limit also applies to a form that was parsed
+	// before this function was called.
 	if remaining < 0 {
 		return errRequestTooLong(r, maximum, code)
 	}
@@ -184,6 +193,8 @@ func validateQueryFormEncoding(query string) (err error) {
 		return err
 	}
 
+	// ASVS v5.0.0-1.5.3: input must be parsed with a consistent character encoding; a query that is not UTF-8 is
+	// refused when EnforceStrictRequestQueryEncodingValidation is set, which is not the default.
 	if decoded, uerr := url.QueryUnescape(query); uerr != nil || !utf8.ValidString(decoded) {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint(hintQueryFormEncoding).WithDebug("The query has a name or a value which is not UTF-8."))
 	}
@@ -197,6 +208,8 @@ func validateQueryFormEncoding(query string) (err error) {
 //
 // See: https://www.rfc-editor.org/rfc/rfc3986#section-3.4
 func validateQueryEncoding(query, characters, hint string) (err error) {
+	// ASVS v5.0.0-2.2.1: input must be validated against an allowlist; a query byte that is neither a permitted
+	// character nor a valid percent-encoded octet is refused.
 	for i := 0; i < len(query); i++ {
 		switch c := query[i]; {
 		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', strings.IndexByte(characters, c) >= 0:

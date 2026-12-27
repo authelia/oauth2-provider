@@ -43,6 +43,9 @@ func WriteJSONErrorCode(w http.ResponseWriter, r *http.Request, code int, err er
 		code = 499
 	}
 
+	// ASVS v5.0.0-4.1.1: A response has a Content-Type which matches its content, with the charset.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	w.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 	w.WriteHeader(code)
 
@@ -107,6 +110,7 @@ func (f Fields) EncodeRFC6750() string {
 	items := make([]string, 0, len(f))
 
 	for _, key := range slices.Sorted(maps.Keys(f)) {
+		// ASVS v5.0.0-1.2.1: Output is encoded for its context. Each value is a quoted string of the header.
 		items = append(items, fmt.Sprintf(`%s="%s"`, key, challengeValue(key, f[key])))
 	}
 
@@ -116,8 +120,12 @@ func (f Fields) EncodeRFC6750() string {
 func challengeValue(key, value string) string {
 	switch key {
 	case fieldScope, fieldError, fieldErrorDescription, fieldErrorURI:
+		// ASVS v5.0.0-1.2.1: Output is encoded for its context. A character which RFC 6750 does not permit is replaced,
+		// so a value cannot end its string or add a header.
 		return strings.Map(challengeCharacter, value)
 	default:
+		// ASVS v5.0.0-1.2.1: Output is encoded for its context. Quotes and backslashes are escaped and control
+		// characters are removed.
 		return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(strings.Map(quotedCharacter, value))
 	}
 }
@@ -170,6 +178,8 @@ func WriteRFC6750Error(w http.ResponseWriter, e any, extra Fields) {
 
 			code = rfc.StatusCode()
 		} else {
+			// MISS ASVS v5.0.0-16.5.1: A generic message must be returned for an unexpected error. The text of an error
+			// which is not an RFCError is sent in the header, so the caller must not pass an internal error.
 			fields[fieldError] = et.Error()
 		}
 	case map[string]any:
@@ -225,6 +235,9 @@ func WriteRFC6750Error(w http.ResponseWriter, e any, extra Fields) {
 	}
 
 	w.Header().Set(consts.HeaderWWWAuthenticate, fields.EncodeRFC6750())
+	// ASVS v5.0.0-4.1.1: A response has a Content-Type which matches its content, with the charset.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	w.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 	w.WriteHeader(code)
 

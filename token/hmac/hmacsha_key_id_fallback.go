@@ -56,6 +56,8 @@ func (c *HMACKeyIDFallbackStrategy) GenerateFallbackHMACForString(ctx context.Co
 func (c *HMACKeyIDFallbackStrategy) Validate(ctx context.Context, token string) (err error) {
 	err = c.strategy().Validate(ctx, token)
 
+	// ASVS v5.0.0-11.2.2: Keys and token formats can be replaced. A token of the previous strategy is still verified
+	// while the new one signs. Any other error is returned and not retried.
 	if errors.Is(err, oauth2.ErrInvalidTokenFormat) || errors.Is(err, oauth2.ErrTokenSignatureMismatch) {
 		return c.fallback().Validate(ctx, token)
 	}

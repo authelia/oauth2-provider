@@ -66,6 +66,8 @@ type CredentialStatusConfig struct {
 	// has not expired. Section 13.7. Nil signs a token for every request; NewCredentialStatusTokenCache is recommended in production. Entries are
 	// keyed on the list URI and version only, so a change of the signing key, its chain or TokenLifespan shows in
 	// served tokens after up to TokenTTL.
+	// DEFAULT MISS ASVS v5.0.0-15.2.2, v5.0.0-2.4.1: Costly work must be bounded. Without a cache every unauthenticated
+	// request signs a Status List Token. NewCredentialStatusTokenCache meets this.
 	Cache *CredentialStatusTokenCache
 }
 
@@ -94,10 +96,13 @@ func (c *CredentialStatusTokenCache) get(uri string, version uint64, now time.Ti
 		return "", false
 	}
 
+	// ASVS v5.0.0-15.4.1: Objects shared between goroutines must be accessed safely. The cache is read under its lock.
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
 	token, ok := c.tokens[uri]
+	// ASVS v5.0.0-9.2.1: A token must only be used in its time span. A cached token which is stale or expired is not
+	// served.
 	if !ok || token.version != version || now.Before(token.issuedAt) || !now.Before(token.issuedAt.Add(ttl)) ||
 		!now.Before(token.expiresAt) {
 		return "", false
@@ -112,6 +117,8 @@ func (c *CredentialStatusTokenCache) put(uri string, version uint64, issuedAt, e
 		return
 	}
 
+	// ASVS v5.0.0-15.4.1: Objects shared between goroutines must be accessed safely. The cache is written under its
+	// lock.
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
@@ -119,6 +126,8 @@ func (c *CredentialStatusTokenCache) put(uri string, version uint64, issuedAt, e
 		return
 	}
 
+	// ASVS v5.0.0-15.4.2: Check and use must be one atomic operation. An older version of the list never replaces a
+	// newer one, so a revocation is not undone.
 	if token, ok := c.tokens[uri]; ok && token.version > version {
 		return
 	}
@@ -167,6 +176,7 @@ func (f *Fosite) credentialStatus(ctx context.Context) (status *CredentialStatus
 
 	// Status serving outlives issuance, so the credential configurations are not required. Token Status List Section
 	// 13.1.
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The status list URI is built from an https issuer only.
 	if issuer := f.Config.GetIssuer(ctx); !isCredentialIssuerURL(issuer, false) {
 		return nil, nil, errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer identifier '%s' must be an absolute 'https' URL without a query or fragment component.", issuer))
 	}
@@ -207,6 +217,8 @@ func (f *Fosite) credentialStatusStorage(config *CredentialIssuerConfig, dataset
 			continue
 		}
 
+		// ASVS v5.0.0-2.2.3: Combined values must be consistent. The data can not have a status when the library
+		// assigns it.
 		if _, ok := dataset.Claims[sdjwtvc.ClaimStatus]; ok {
 			return nil, errorsx.WithStack(ErrServerError.WithDebugf("The credential dataset at index %d sets both a status identifier and a 'status' claim.", i))
 		}
@@ -238,6 +250,7 @@ func (f *Fosite) allocateCredentialStatus(ctx context.Context, status *Credentia
 	now := GetClock(ctx, f.Config).NowUTC()
 	exhausted := map[string]struct{}{}
 
+	// ASVS v5.0.0-15.2.2: Costly work must be bounded. The attempts to find a list are limited.
 	for range credentialStatusMaxListAttempts {
 		var list *CredentialStatusList
 
@@ -284,6 +297,8 @@ func openCredentialStatusList(ctx context.Context, status *CredentialStatusConfi
 
 	id := make([]byte, credentialStatusListIDBytes)
 
+	// ASVS v5.0.0-11.5.1: A value which must not be guessed needs at least 128 random bits. The list identifier has
+	// 128.
 	if _, err = rand.Read(id); err != nil {
 		return nil, err
 	}
@@ -320,6 +335,7 @@ func allocateCredentialStatusIndex(ctx context.Context, storage CredentialStatus
 	limit := max(list.Size*uint64(fillPercent)/100, 1) //nolint:gosec // G115: the fill percentage is validated between 1 and 100.
 	bound := new(big.Int).SetUint64(list.Size)
 
+	// ASVS v5.0.0-15.2.2: Costly work must be bounded. The attempts to find a free index are limited.
 	for range credentialStatusMaxDraws {
 		var drawn *big.Int
 
@@ -329,6 +345,8 @@ func allocateCredentialStatusIndex(ctx context.Context, storage CredentialStatus
 
 		index = drawn.Uint64()
 
+		// ASVS v5.0.0-15.4.2, v5.0.0-2.3.4: Check and use must be one atomic operation. The storage takes the index or
+		// reports that it is taken, so none is used twice.
 		if err = storage.AllocateCredentialStatus(ctx, list.ID, index, statusID, limit, now); !errors.Is(err, ErrCredentialStatusIndexTaken) {
 			return index, err
 		}

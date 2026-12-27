@@ -44,6 +44,7 @@ func (c *OpenIDConnectImplicitHandler) HandleAuthorizeEndpointRequest(ctx contex
 
 	request.SetDefaultResponseMode(oauth2.ResponseModeFragment)
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the implicit grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeImplicit) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client is not allowed to use the authorization grant 'implicit'."))
 	}
@@ -52,6 +53,8 @@ func (c *OpenIDConnectImplicitHandler) HandleAuthorizeEndpointRequest(ctx contex
 		return err
 	}
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only safe URL protocols may be used and connections must use TLS, so an
+	// insecure redirect URI is refused.
 	if err = oauth2.ValidateRedirectURISecurity(ctx, c.Config, request.GetClient(), request.GetRedirectURI()); err != nil {
 		return err
 	}
@@ -66,6 +69,8 @@ func (c *OpenIDConnectImplicitHandler) HandleAuthorizeEndpointRequest(ctx contex
 		return err
 	}
 
+	// ASVS v5.0.0-10.1.2: a response must be tied to the transaction of the client by an unguessable value, so a
+	// 'nonce' of a minimum length is required.
 	if nonce := request.GetRequestForm().Get(consts.FormParameterNonce); len(nonce) == 0 {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Parameter 'nonce' must be set when using the OpenID Connect Implicit Flow."))
 	} else if len(nonce) < c.Config.GetMinParameterEntropy(ctx) {
@@ -75,6 +80,8 @@ func (c *OpenIDConnectImplicitHandler) HandleAuthorizeEndpointRequest(ctx contex
 	client := request.GetClient()
 	strategy := oauth2.GetScopeStrategy(ctx, c.Config, client)
 
+	// ASVS v5.0.0-10.4.11: a client must only be given the scopes it needs, so a scope it is not registered for is
+	// refused.
 	for _, scope := range request.GetRequestedScopes() {
 		if !strategy(client.GetScopes(), scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHint("The OAuth 2.0 Client is not allowed to request one or more of the values of the 'scope' parameter.").WithDebugf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
@@ -92,6 +99,9 @@ func (c *OpenIDConnectImplicitHandler) HandleAuthorizeEndpointRequest(ctx contex
 	claims := session.IDTokenClaims()
 
 	if request.GetResponseTypes().Has(consts.ResponseTypeImplicitFlowToken) {
+		// MISS ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: the 'token' response type must not be used, and 'id_token token'
+		// issues an access token from the authorization endpoint. It only works when the implicit factory is composed
+		// explicitly.
 		if err = c.AuthorizeImplicitGrantTypeHandler.IssueImplicitAccessToken(ctx, request, response); err != nil {
 			return errorsx.WithStack(err)
 		}
@@ -131,10 +141,12 @@ func (c *OpenIDConnectImplicitHandler) ValidateAuthorizeRequest(ctx context.Cont
 
 	// OpenID Connect Core 1.0 Section 3.2.2.1: the 'id_token' response type issues an ID Token, which needs the
 	// 'openid' scope.
+	// ASVS v5.0.0-8.2.1: access needs an explicit permission, so an ID Token needs the 'openid' scope.
 	if !request.GetRequestedScopes().Has(consts.ScopeOpenID) {
 		return errorsx.WithStack(oauth2.ErrInvalidScope.WithHint("The 'id_token' response type requires the 'openid' scope."))
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the implicit grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeImplicit) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client is not allowed to use the authorization grant 'implicit'."))
 	}
@@ -147,6 +159,7 @@ func (c *OpenIDConnectImplicitHandler) ValidateAuthorizeRequest(ctx context.Cont
 		return err
 	}
 
+	// ASVS v5.0.0-10.1.2: a response must be tied to the transaction of the client, so a 'nonce' is required.
 	if len(request.GetRequestForm().Get(consts.FormParameterNonce)) == 0 {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Parameter 'nonce' must be set when using the OpenID Connect Implicit Flow."))
 	}

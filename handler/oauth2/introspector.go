@@ -122,6 +122,8 @@ func IntrospectionStorageError(err error) *oauth2.RFC6749Error {
 
 	switch {
 	case !ok, rfc.ErrorField == oauth2.ErrUnknownRequest.ErrorField && rfc.CodeField >= http.StatusInternalServerError:
+		// ASVS v5.0.0-16.5.3: errors must not cause a fail-open, so a storage failure is reported as one and not as an
+		// unknown token.
 		return oauth2.ErrServerError.WithWrap(err).WithDebugError(err)
 	case rfc.CodeField >= http.StatusInternalServerError, rfc.CodeField == http.StatusTooManyRequests:
 		return rfc
@@ -136,6 +138,8 @@ func matchScopes(ss oauth2.ScopeStrategy, granted, scopes []string) error {
 			continue
 		}
 
+		// ASVS v5.0.0-10.3.2: access decisions must follow the claims of the token, so a required scope which was not
+		// granted is refused.
 		if !ss(granted, scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The request scope '%s' has not been granted or is not allowed to be requested.", scope))
 		}
@@ -153,6 +157,8 @@ func (c *CoreValidator) errUnrecognizedToken(ctx context.Context, token string, 
 }
 
 func (c *CoreValidator) errUnresolvedToken(ctx context.Context, token string) error {
+	// ASVS v5.0.0-7.4.1: an ended session must not be usable, so a JWT this server issued but no longer stores is
+	// refused rather than passed to a stateless introspector.
 	if jwt.IsEncryptedJWT(token) || (jwt.IsSignedJWT(token) && len(c.AccessTokenSignature(ctx, token)) != 0) {
 		return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithDebugError(oauth2.ErrNotFound))
 	}
@@ -199,6 +205,8 @@ func (c *CoreValidator) introspectStoredToken(ctx context.Context, signature str
 
 	var original oauth2.Requester
 
+	// ASVS v5.0.0-7.4.1: an ended session must not be usable, so the token is looked up in storage, where a revoked one
+	// is gone.
 	if original, err = get(signature); err != nil {
 		if oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
 			return errorsx.WithStack(oauth2.ErrUnknownRequest)
@@ -207,10 +215,14 @@ func (c *CoreValidator) introspectStoredToken(ctx context.Context, signature str
 		return errorsx.WithStack(IntrospectionStorageError(err))
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.2.1: a token must be authentic and within its validity period, so both are verified
+	// before its session is used.
 	if err = validate(original); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-10.3.2: access decisions must follow the claims of the token, so the granted scopes must cover the
+	// required ones.
 	if err = matchScopes(oauth2.GetScopeStrategy(ctx, c.Config, original.GetClient()), original.GetGrantedScopes(), scopes); err != nil {
 		return err
 	}

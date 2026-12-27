@@ -207,10 +207,13 @@ func (s *HMACCoreStrategy) GenerateAccessToken(ctx context.Context, requester oa
 
 // ValidateAccessToken implements oauth2.AccessTokenStrategy.
 func (s *HMACCoreStrategy) ValidateAccessToken(ctx context.Context, r oauth2.Requester, tokenString string) (err error) {
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so only one with the access token prefix is accepted when
+	// prefixes are in use.
 	if s.usePrefix && !s.IsOpaqueAccessToken(ctx, tokenString) {
 		return errorsx.WithStack(oauth2.ErrInvalidTokenFormat.WithHint("Provided Token does not appear to be an Access Token."))
 	}
 
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before it is accepted, so its MAC is verified.
 	if err = s.Enigma.Validate(ctx, s.trimPrefix(tokenString, tokenPrefixPartAccessToken)); err != nil {
 		return err
 	}
@@ -266,6 +269,8 @@ func (s *HMACCoreStrategy) ValidateClientRegistrationToken(ctx context.Context, 
 		return errHMACCoreStrategyMissingClientRegistrationSecret()
 	}
 
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so only one with the client registration token prefix is
+	// accepted when prefixes are in use.
 	if s.usePrefix && !s.IsOpaqueClientRegistrationToken(ctx, tokenString) {
 		return errorsx.WithStack(oauth2.ErrInvalidTokenFormat.WithHint("Provided Token does not appear to be a Client Registration Token."))
 	}
@@ -278,10 +283,12 @@ func (s *HMACCoreStrategy) ValidateClientRegistrationToken(ctx context.Context, 
 
 	clock := oauth2.GetClock(ctx, s.Config)
 
+	// ASVS v5.0.0-9.2.1: a token is only valid within its validity period, so an expired one is refused.
 	if exp.Before(clock.NowUTC()) {
 		return errorsx.WithStack(oauth2.ErrTokenExpired.WithHintf("Client Registration Token expired at '%s'.", exp))
 	}
 
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before it is accepted, so its MAC is verified.
 	return s.enigmaClientRegistration.Validate(ctx, s.trimPrefix(tokenString, tokenPrefixPartClientRegistrationToken))
 }
 
@@ -310,10 +317,13 @@ func (s *HMACCoreStrategy) GenerateRefreshToken(ctx context.Context, requester o
 
 // ValidateRefreshToken implements oauth2.RefreshTokenStrategy.
 func (s *HMACCoreStrategy) ValidateRefreshToken(ctx context.Context, r oauth2.Requester, tokenString string) (err error) {
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so only one with the refresh token prefix is accepted
+	// when prefixes are in use.
 	if s.usePrefix && !s.IsOpaqueRefreshToken(ctx, tokenString) {
 		return errorsx.WithStack(oauth2.ErrInvalidTokenFormat.WithHint("Provided Token does not appear to be a Refresh Token."))
 	}
 
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before it is accepted, so its MAC is verified.
 	if err = s.Enigma.Validate(ctx, s.trimPrefix(tokenString, tokenPrefixPartRefreshToken)); err != nil {
 		return err
 	}
@@ -325,6 +335,8 @@ func (s *HMACCoreStrategy) ValidateRefreshToken(ctx context.Context, r oauth2.Re
 
 	clock := oauth2.GetClock(ctx, s.Config)
 
+	// ASVS v5.0.0-9.2.1, v5.0.0-10.4.8: a token is only valid within its validity period, so a refresh token past its
+	// own expiry or the deadline of the grant is refused.
 	if exp := oauth2.GetRefreshTokenEffectiveExpiry(session); !exp.IsZero() && exp.Before(clock.NowUTC()) {
 		return errorsx.WithStack(oauth2.ErrTokenExpired.WithHintf("Refresh Token expired at '%s'.", exp))
 	}
@@ -357,10 +369,13 @@ func (s *HMACCoreStrategy) GenerateAuthorizeCode(ctx context.Context, requester 
 
 // ValidateAuthorizeCode implements oauth2.AuthorizeCodeStrategy.
 func (s *HMACCoreStrategy) ValidateAuthorizeCode(ctx context.Context, r oauth2.Requester, tokenString string) (err error) {
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so only one with the authorization code prefix is
+	// accepted when prefixes are in use.
 	if s.usePrefix && !s.IsOpaqueAuthorizeCode(ctx, tokenString) {
 		return errorsx.WithStack(oauth2.ErrInvalidTokenFormat.WithHint("Provided Token does not appear to be an Authorization Code."))
 	}
 
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before it is accepted, so its MAC is verified.
 	if err = s.Enigma.Validate(ctx, s.trimPrefix(tokenString, tokenPrefixPartAuthorizeCode)); err != nil {
 		return err
 	}
@@ -373,6 +388,8 @@ func (s *HMACCoreStrategy) ValidateAuthorizeCode(ctx context.Context, r oauth2.R
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8628#section-6.1
 func (s *HMACCoreStrategy) RFC8628UserCodeSignature(ctx context.Context, tokenString string) (signature string, err error) {
+	// ASVS v5.0.0-11.4.1: only approved hash functions may be used, so the user code is stored as an HMAC, which can
+	// not be guessed offline without the secret key.
 	return s.Enigma.GenerateHMACForString(ctx, normalizeRFC8628UserCode(tokenString))
 }
 
@@ -406,6 +423,8 @@ func (s *HMACCoreStrategy) RFC8628UserCodeFallbackSignatures(ctx context.Context
 
 // GenerateRFC8628UserCode implements rfc8628.UserCodeStrategy.
 func (s *HMACCoreStrategy) GenerateRFC8628UserCode(ctx context.Context) (tokenString string, signature string, err error) {
+	// ASVS v5.0.0-6.5.3, v5.0.0-6.5.4: an out-of-band code must come from a CSPRNG and have at least 20 bits of
+	// entropy, and 8 of 20 characters is about 34.
 	seq, err := randx.RuneSequence(8, []rune(rfc8628UserCodeCharset))
 	if err != nil {
 		return "", "", err
@@ -452,10 +471,13 @@ func (s *HMACCoreStrategy) GenerateRFC8628DeviceCode(ctx context.Context) (token
 
 // ValidateRFC8628DeviceCode implements rfc8628.DeviceCodeStrategy.
 func (s *HMACCoreStrategy) ValidateRFC8628DeviceCode(ctx context.Context, r oauth2.Requester, code string) (err error) {
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so only one with the device code prefix is accepted when
+	// prefixes are in use.
 	if s.usePrefix && !s.IsOpaqueRFC8628DeviceCode(ctx, code) {
 		return errorsx.WithStack(oauth2.ErrInvalidTokenFormat.WithHint("Provided Token does not appear to be a Device Code."))
 	}
 
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before it is accepted, so its MAC is verified.
 	if err = s.Enigma.Validate(ctx, s.trimPrefix(code, tokenPrefixPartDeviceCode)); err != nil {
 		return err
 	}
@@ -503,10 +525,13 @@ func (s *HMACCoreStrategy) GenerateCIBAAuthRequestID(ctx context.Context) (id st
 // ValidateCIBAAuthRequestID implements ciba.AuthRequestIDStrategy. Without an expiry on the session the lifespan from
 // the CIBA configuration applies, or defaultCIBAAuthRequestLifespan when the configuration has none.
 func (s *HMACCoreStrategy) ValidateCIBAAuthRequestID(ctx context.Context, r oauth2.Requester, id string) (err error) {
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so only one with the authentication request ID prefix is
+	// accepted when prefixes are in use.
 	if s.usePrefix && !s.IsOpaqueCIBAAuthRequestID(ctx, id) {
 		return errorsx.WithStack(oauth2.ErrInvalidTokenFormat.WithHint("Provided Token does not appear to be an Authentication Request ID."))
 	}
 
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before it is accepted, so its MAC is verified.
 	if err = s.Enigma.Validate(ctx, s.trimPrefix(id, tokenPrefixPartCIBAAuthRequestID)); err != nil {
 		return err
 	}
@@ -607,6 +632,8 @@ func validateHMACExpiry(r oauth2.Requester, tokenType oauth2.TokenType, lifespan
 		exp = r.GetRequestedAt().Add(lifespan)
 	}
 
+	// ASVS v5.0.0-9.2.1, v5.0.0-6.5.5: a token or code is only valid within its defined lifetime, so an expired one is
+	// refused.
 	if exp.Before(now) {
 		return errorsx.WithStack(expired.WithHintf("%s expired at '%s'.", name, exp))
 	}

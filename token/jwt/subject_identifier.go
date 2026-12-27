@@ -125,6 +125,7 @@ func (s *SubjectIdentifier) decodeNested(data []byte, receiver bool, parent stri
 
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. Repeated names and invalid UTF-8 are refused.
 	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSubjectIdentifier, err)
 	}
@@ -185,6 +186,7 @@ func subjectIdentifierNestedFormat(members map[string]json.RawMessage, parent st
 		}
 	}
 
+	// ASVS v5.0.0-15.2.2: Recursion is bounded. An alias has no aliases, and a nested subject is never a complex one.
 	switch {
 	case parent == SubjectIdentifierFormatAliases && format == SubjectIdentifierFormatAliases:
 		// RFC 9493 Section 3.2.8: aliases are not nested.
@@ -212,6 +214,8 @@ func (s *SubjectIdentifier) decodeUndefinedMember(name string, raw json.RawMessa
 		}
 
 		s.Additional[name] = value
+	// ASVS v5.0.0-1.5.2: Only expected data is deserialized. A member the format does not define is refused, except for
+	// a received token.
 	case known:
 		return fmt.Errorf("%w: format '%s' does not define the '%s' member", ErrInvalidSubjectIdentifier, s.Format, name)
 	case !isSubjectIdentifierNestingMember(name):
@@ -369,6 +373,7 @@ func (s *SubjectIdentifier) validate(receiver bool) (err error) {
 		return fmt.Errorf("%w: the subject is nil", ErrInvalidSubjectIdentifier)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. Each subject format has its own rules.
 	switch s.Format {
 	case SubjectIdentifierFormatEmail:
 		// RFC 9493 Section 3.2.2: an RFC 5322 Section 3.4.1 addr-spec.

@@ -48,7 +48,11 @@ func (f *Fosite) WriteRFC7591ClientRegistrationError(ctx context.Context, rw htt
 func (f *Fosite) writeClientRegistrationResponse(ctx context.Context, rw http.ResponseWriter, responder ClientRegistrationResponder) {
 	setHeaders(rw.Header(), responder.GetHeader())
 
+	// ASVS v5.0.0-14.3.2, v5.0.0-14.2.2: The client credentials are returned with no-store.
 	setNoStoreHeaders(rw.Header())
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	code := responder.GetStatusCode()
@@ -71,9 +75,15 @@ func (f *Fosite) writeClientRegistrationResponse(ctx context.Context, rw http.Re
 // 'resource_metadata' parameter only when r is not nil. When r included no token the 401 carries the challenge alone,
 // without a body (RFC 6750 Section 3.1).
 func (f *Fosite) writeClientRegistrationError(ctx context.Context, rw http.ResponseWriter, r *http.Request, requester Requester, err error, configuration bool) {
+	// ASVS v5.0.0-14.3.2: Error responses are marked no-store.
 	setNoStoreHeaders(rw.Header())
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
+	// ASVS v5.0.0-16.5.1: The internal cause of an error is withheld from the client unless SendDebugMessagesToClients
+	// is set, which is not the default.
 	rfc := ErrorToRFC6749Error(err).WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).
 		WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx)).WithLocalizer(f.Config.GetMessageCatalog(ctx), getLangFromRequester(requester))
 

@@ -115,10 +115,13 @@ func restrictAudienceAndResource(ctx context.Context, config oauth2.AudienceReso
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, which can only be narrowed from what was granted.
 	if err = oauth2.GetAudienceStrategy(ctx, config, request.GetClient())(grant.GetGrantedAudience(), request.GetRequestedAudience()); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so the requested resources can only be narrowed
+	// from those granted.
 	return oauth2.GetResourceStrategy(ctx, config, request.GetClient())(grant.GetGrantedResource(), request.GetRequestedResource())
 }
 
@@ -127,5 +130,7 @@ func restrictAudienceAndResource(ctx context.Context, config oauth2.AudienceReso
 //
 // See: https://www.rfc-editor.org/rfc/rfc8707#section-2
 func grantedScopes(ctx context.Context, config oauth2.AudienceResourceStrategyProvider, request oauth2.AccessRequester, grant oauth2.Requester) (scopes oauth2.Arguments, err error) {
+	// ASVS v5.0.0-8.2.1: access needs an explicit permission, so the scopes are limited to those granted for the
+	// requested audience and resource.
 	return oauth2.RestrictScopesToTargets(ctx, config, request.GetClient(), grant.GetSession(), grant.GetGrantedScopes(), request.GetRequestedAudience(), request.GetRequestedResource())
 }

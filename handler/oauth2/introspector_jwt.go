@@ -74,6 +74,8 @@ func (v *StatelessJWTValidator) IntrospectToken(ctx context.Context, tokenString
 		}
 	}
 
+	// ASVS v5.0.0-7.4.1: an ended session must not be usable, so stateless validation is not used where a security
+	// profile requires revocation to be checked.
 	if oauth2.IsSecurityProfileHeld(ctx, v.Config) || v.IsOpaqueAccessToken(ctx, tokenString) || v.IsOpaqueRefreshToken(ctx, tokenString) {
 		return "", oauth2.ErrUnknownRequest
 	}
@@ -88,6 +90,8 @@ func (v *StatelessJWTValidator) IntrospectToken(ctx context.Context, tokenString
 		return "", err
 	}
 
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so only one with the 'at+jwt' type is accepted as an
+	// access token.
 	if err = token.Valid(jwt.ValidateTypes(jwt.JSONWebTokenTypeAccessToken)); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithDebug("The provided token is not a valid RFC9068 JWT Profile Access Token as it is missing the header 'typ' value of 'at+jwt'."))
 	}
@@ -96,6 +100,9 @@ func (v *StatelessJWTValidator) IntrospectToken(ctx context.Context, tokenString
 		return "", err
 	}
 
+	// MISS ASVS v5.0.0-7.4.1, v5.0.0-8.3.2: an ended session must not be usable and changes must apply at once, but
+	// this validator only reads the token and cannot see that it was revoked. It is opt-in; the default introspector
+	// reads the storage.
 	r := AccessTokenJWTToRequest(token)
 
 	if err = v.validateRegistration(ctx, r, tokenString); err != nil {
@@ -113,6 +120,8 @@ func (v *StatelessJWTValidator) IntrospectToken(ctx context.Context, tokenString
 		r.SetGrantedAuthorizationDetails(details)
 	}
 
+	// ASVS v5.0.0-10.3.2: access decisions must follow the claims of the token, so its scopes must cover the required
+	// ones.
 	if err = matchScopes(oauth2.GetScopeStrategy(ctx, v.Config, r.GetClient()), r.GetGrantedScopes(), scopes); err != nil {
 		return oauth2.AccessToken, err
 	}
@@ -150,6 +159,7 @@ func (v *StatelessJWTValidator) validateIssuerAndExpiry(ctx context.Context, tok
 
 	clock := oauth2.GetClock(ctx, v.Config)
 
+	// ASVS v5.0.0-9.2.1: a token is only valid within its validity period, so 'exp' must be present and in the future.
 	switch {
 	case err != nil || exp == nil:
 		return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithDebug("The provided token is not a valid RFC9068 JWT Profile Access Token as it is missing the 'exp' claim."))
@@ -163,6 +173,7 @@ func (v *StatelessJWTValidator) validateIssuerAndExpiry(ctx context.Context, tok
 	}
 
 	if issuer := p.GetIssuer(ctx); issuer != "" {
+		// ASVS v5.0.0-9.1.3: a token must come from a trusted issuer, so 'iss' must exactly match the configured one.
 		if iss, _ := claims[consts.ClaimIssuer].(string); iss != issuer {
 			return errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithDebugf("The provided token is not a valid RFC9068 JWT Profile Access Token as its 'iss' claim '%s' is not the issuer '%s'.", iss, issuer))
 		}

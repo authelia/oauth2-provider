@@ -109,6 +109,8 @@ func decodeMaxPathLength(raw json.RawMessage) (length int, err error) {
 		return 0, err
 	}
 
+	// ASVS v5.0.0-1.4.2: Range validation prevents integer overflows. A 'max_path_length' which does not fit an int is
+	// refused here, and a negative one below.
 	if length, err = strconv.Atoi(number.String()); err != nil {
 		return 0, errors.New("federation: the number is not an integer within the range")
 	}
@@ -310,6 +312,8 @@ func refuseVariantNames(data []byte, names ...string) (err error) {
 
 	for member := range members {
 		for _, name := range names {
+			// ASVS v5.0.0-1.5.3: Parsers of one data type behave consistently. A member whose name differs from a
+			// constraint only in case or underscores is refused, as another parser would read it as that constraint.
 			if member != name && strings.EqualFold(strings.ReplaceAll(member, "_", ""), strings.ReplaceAll(name, "_", "")) {
 				return fmt.Errorf("federation: the member %s is not the member '%s', which it has the name of in another form", quoteName(member), name)
 			}
@@ -324,6 +328,8 @@ func (c *Constraints) check(intermediatesBelow int, subordinateHosts []string) (
 		return nil
 	}
 
+	// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. A chain with more Intermediate Entities than a
+	// superior permits is refused.
 	if c.MaxPathLength != nil && intermediatesBelow > *c.MaxPathLength {
 		return errors.New("federation: the constraint 'max_path_length' is exceeded by the number of Intermediate Entities between the Entity which sets it and the Trust Chain subject")
 	}
@@ -343,6 +349,9 @@ func (n *NamingConstraints) check(subordinateHosts []string) (err error) {
 	for _, subordinateHost := range subordinateHosts {
 		host, ok := comparableHost(subordinateHost)
 
+		// ASVS v5.0.0-2.2.1, v5.0.0-16.5.3: Input is validated against an allowlist, and the check fails closed. An
+		// excluded name takes precedence, a name which is not permitted is refused, and so is a host which cannot be
+		// compared.
 		switch {
 		case !ok:
 			return errors.New("federation: the constraint 'naming_constraints' is applied to an Entity Identifier whose host is not a host name specified as a fully qualified domain name")
@@ -366,6 +375,8 @@ func (c *Constraints) filterEntityTypes(metadata Metadata) (filtered Metadata, e
 	}
 
 	for entityType := range filtered {
+		// ASVS v5.0.0-2.2.1: Input is validated against an allowlist. The metadata of an Entity Type which a superior
+		// does not permit is removed.
 		if entityType != EntityTypeFederationEntity && !slices.Contains(*c.AllowedEntityTypes, entityType) {
 			delete(filtered, entityType)
 		}

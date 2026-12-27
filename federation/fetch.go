@@ -129,6 +129,7 @@ func (f *HTTPFetcher) SubordinateStatement(ctx context.Context, issuer, endpoint
 		u.RawQuery += "&"
 	}
 
+	// ASVS v5.0.0-1.2.2: Untrusted data is encoded for its context when a URL is built. The subject is URL encoded.
 	u.RawQuery += claimSubject + "=" + url.QueryEscape(subject)
 
 	return f.get(ctx, u.String())
@@ -161,8 +162,12 @@ func parseEndpoint(endpoint string, parameters []string) (u *url.URL, err error)
 	}
 
 	switch {
+	// ASVS v5.0.0-12.3.1, v5.0.0-1.2.2: Outbound connections are encrypted, and only safe URL schemes are permitted. An
+	// endpoint which does not use https is never requested.
 	case u.Scheme != schemeHTTPS:
 		return nil, ErrInvalidRequest.WithDescription("The federation endpoint does not use the https scheme.")
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented by validating untrusted URLs. The host is plain
+	// ASCII, the port is a number in range, and userinfo and a fragment are refused.
 	case u.Hostname() == "":
 		return nil, ErrInvalidRequest.WithDescription("The federation endpoint has no host component.")
 	case u.User != nil:
@@ -175,6 +180,8 @@ func parseEndpoint(endpoint string, parameters []string) (u *url.URL, err error)
 		return nil, ErrInvalidRequest.WithDescription("The federation endpoint has a query component which is not encoded or has a parameter of the request.")
 	case u.Fragment != "" || u.RawFragment != "" || strings.Contains(endpoint, "#"):
 		return nil, ErrInvalidRequest.WithDescription("The federation endpoint has a fragment component.")
+	// ASVS v5.0.0-1.5.3: URL parsers behave consistently. A URL which is not in its serialized form is refused, as
+	// another parser can read it in another way.
 	case u.String() != endpoint:
 		return nil, ErrInvalidRequest.WithDescription("The federation endpoint is not written in its serialized form.")
 	}
@@ -193,6 +200,8 @@ func isEndpointQuery(query string, parameters []string) (valid bool) {
 		name, value, _ := strings.Cut(parameter, "=")
 
 		decoded, err := url.QueryUnescape(name)
+		// ASVS v5.0.0-15.3.7: HTTP parameter pollution is prevented. An endpoint whose query already has a parameter of
+		// the request, in any encoding, is refused.
 		if err != nil || slices.Contains(parameters, decoded) {
 			return false
 		}
@@ -214,10 +223,15 @@ func (f *HTTPFetcher) client() (client *resilient.Client, err error) {
 }
 
 func scopedClient(client *resilient.Client, owner string) (scoped *resilient.Client, err error) {
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented. A client which evidently connects to every address
+	// is refused, as is one with a proxy. The refusal of special-use addresses itself is that of the client which the
+	// application supplies.
 	if err = httpguard.Validate(client); err != nil {
 		return nil, ErrServerError.WithCause(fmt.Errorf("federation: the client of the %s is refused: %w", owner, err))
 	}
 
+	// ASVS v5.0.0-15.3.2: Outbound calls do not follow redirects. A redirect is returned as the response, and the
+	// request is neither repeated nor sent with cookies.
 	return httpguard.SingleAttempt(client), nil
 }
 
@@ -238,6 +252,8 @@ func (f *HTTPFetcher) get(ctx context.Context, location string) (compact string,
 		limit = DefaultMaxBodyBytes
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-16.5.2: The application stays available when an external resource is slow or fails.
+	// The request and the reading of its response end after the timeout.
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -269,6 +285,8 @@ func (f *HTTPFetcher) get(ctx context.Context, location string) (compact string,
 		return "", fetchFailure(ctx, err)
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A statement which is larger
+	// than the limit is refused and is not read further.
 	if !complete {
 		return "", ErrInvalidTrustChain.WithDescription("The Entity Statement is larger than is permitted.").WithCause(fmt.Errorf("federation: the response body is larger than %d bytes", limit))
 	}
@@ -318,10 +336,14 @@ func doRequest(client *resilient.Client, request *http.Request) (response *http.
 func readBody(ctx context.Context, body io.Reader, limit int64) (data []byte, complete bool, err error) {
 	probe := limit
 
+	// ASVS v5.0.0-1.4.2: Range validation prevents integer overflows. The limit is only increased by one when that fits
+	// an int64.
 	if limit < math.MaxInt64 {
 		probe = limit + 1
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. No more than one byte
+	// beyond the limit is read.
 	if data, err = io.ReadAll(io.LimitReader(body, probe)); err == nil {
 		err = ctx.Err()
 	}

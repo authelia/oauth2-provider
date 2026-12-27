@@ -30,16 +30,21 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 	ctx = context.WithValue(ctx, AccessRequestContextKey, requester)
 	ctx = context.WithValue(ctx, ClientAttestationContextKey, &ClientAttestationHolder{})
 
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: The token endpoint accepts only the POST method.
 	if r.Method != http.MethodPost {
 		return requester, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method))
 	} else if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, AccessRequestMaxLengthProvider.GetAccessRequestMaxLength, defaultAccessRequestMaxLength), http.StatusBadRequest); err != nil {
+		// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 		return requester, err
 	} else if len(r.PostForm) == 0 {
 		return requester, errorsx.WithStack(ErrInvalidRequest.WithHint("The POST body can not be empty."))
 	} else if err = ValidateRequestParametersNotRepeated(r.PostForm); err != nil {
+		// ASVS v5.0.0-15.3.7: A repeated parameter is refused as its value would be ambiguous.
 		return requester, err
 	}
 
+	// ASVS v5.0.0-14.2.1, v5.0.0-15.3.7: Parameters are taken only from the body, so credentials in the URL are never
+	// used and the query can not override the body.
 	requester.Form = r.PostForm
 
 	if session == nil {
@@ -57,10 +62,13 @@ func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session 
 	}
 
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6
+	// ASVS v5.0.0-2.2.1: Authorization details are refused for a grant type which does not process them rather than
+	// being ignored.
 	if r.PostForm.Get(consts.FormParameterAuthorizationDetails) != "" && IsAuthorizationDetailsEnabled(ctx, f.Config) && !f.canHandleAuthorizationDetails(ctx, requester) {
 		return requester, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The 'authorization_details' parameter is not supported for grant type '%s'.", strings.Join(requester.GrantTypes, " ")))
 	}
 
+	// ASVS v5.0.0-10.4.10: The client is authenticated with its registered method before the grant is processed.
 	client, method, clientErr := f.AuthenticateClientWithAuthHandler(ctx, r, r.PostForm, f.Config.GetTokenEndpointClientAuthStrategy(ctx))
 	if clientErr == nil {
 		requester.Client = client
@@ -104,12 +112,14 @@ func (f *Fosite) setAccessRequestAuthorizationDetails(ctx context.Context, reque
 }
 
 func (f *Fosite) setAccessRequestTargets(ctx context.Context, requester *AccessRequest) (err error) {
+	// ASVS v5.0.0-2.2.1: Each resource indicator must be an absolute URI without a fragment.
 	if err = ValidateResourceIndicators(requester.Form); err != nil {
 		return err
 	}
 
 	requester.SetRequestedScopes(splitSpaceDelimited(requester.Form.Get(consts.FormParameterScope)))
 
+	// ASVS v5.0.0-2.2.3: The combination of the online and offline access scopes must be consistent.
 	if err = ValidateRefreshTokenModeScopes(ctx, f.Config, requester.GetRequestedScopes()); err != nil {
 		return err
 	}

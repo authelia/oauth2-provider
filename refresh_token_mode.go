@@ -62,6 +62,7 @@ func ValidateRefreshTokenModeScopes(ctx context.Context, config interface {
 		return nil
 	}
 
+	// ASVS v5.0.0-2.2.3: The online and offline access scopes can not be used together.
 	if offline := config.GetRefreshTokenScopes(ctx); scopes.HasOneOf(offline...) {
 		return errorsx.WithStack(ErrInvalidScope.WithHintf("The '%s' scopes cannot be requested together with the '%s' scopes.", strings.Join(online, "' or '"), strings.Join(offline, "' or '")))
 	}

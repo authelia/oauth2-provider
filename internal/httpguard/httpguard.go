@@ -19,6 +19,8 @@ import (
 // DialContext nor a DialTLSContext. It does not say that another client refuses an address, unless it has the guard of
 // package resilient, as a function which dials and a Transport of another type can not be inspected.
 func Validate(client *resilient.Client) (err error) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-16.5.3: SSRF protection fails closed. A client which is missing, or which would connect
+	// to every address, is refused.
 	if client == nil || client.HTTPClient == nil {
 		return errors.New("the HTTP client is required and must have an HTTPClient")
 	}
@@ -27,6 +29,8 @@ func Validate(client *resilient.Client) (err error) {
 		return fmt.Errorf("the HTTP client refuses every request: %w", err)
 	}
 
+	// ASVS v5.0.0-1.3.6: SSRF protection. A client with the guard is accepted, unless a proxy may connect on its
+	// behalf.
 	switch client.SSRFProtection() {
 	case resilient.SSRFProtected:
 		return nil
@@ -42,6 +46,8 @@ func Validate(client *resilient.Client) (err error) {
 
 	transport, ok := base.(*http.Transport)
 
+	// ASVS v5.0.0-1.3.6: SSRF protection. A standard transport must have its own dial function and no proxy. A custom
+	// transport or dial function cannot be inspected, and guarding it is up to the application.
 	switch {
 	case !ok:
 		return nil

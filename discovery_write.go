@@ -22,11 +22,15 @@ import (
 func (f *Fosite) WriteDiscoveryResponse(_ context.Context, rw http.ResponseWriter, metadata any) {
 	body, err := json.Marshal(metadata)
 	if err != nil {
+		// ASVS v5.0.0-16.5.1: Unexpected errors must not expose internal data. The response has a status and no detail.
 		rw.WriteHeader(http.StatusInternalServerError)
 
 		return
 	}
 
+	// ASVS v5.0.0-4.1.1: A response with a body must have the matching Content-Type and charset.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, "application/json;charset=UTF-8")
 	rw.WriteHeader(http.StatusOK)
 
@@ -44,6 +48,7 @@ func WellKnownURLInsert(issuer, suffix string) (location string, err error) {
 		return "", err
 	}
 
+	// ASVS v5.0.0-1.2.2: Data in a URL must be encoded for its context. The path of the issuer stays escaped.
 	return u.Scheme + "://" + u.Host + "/.well-known/" + suffix + u.EscapedPath(), nil
 }
 
@@ -57,6 +62,7 @@ func WellKnownURLAppend(issuer, suffix string) (location string, err error) {
 		return "", err
 	}
 
+	// ASVS v5.0.0-1.2.2: Data in a URL must be encoded for its context. The path of the issuer stays escaped.
 	return u.Scheme + "://" + u.Host + u.EscapedPath() + "/.well-known/" + suffix, nil
 }
 
@@ -69,6 +75,7 @@ func parseWellKnownIssuer(issuer string) (u *url.URL, err error) {
 		return nil, fmt.Errorf("the issuer '%s' must be an absolute URL", issuer)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must have the expected structure. The issuer can not have a query or a fragment.
 	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(issuer, "#") {
 		return nil, fmt.Errorf("the issuer '%s' must not have a query or fragment component", issuer)
 	}

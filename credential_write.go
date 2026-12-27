@@ -50,6 +50,8 @@ func (f *Fosite) WriteCredentialResponse(ctx context.Context, rw http.ResponseWr
 	}
 
 	// OpenID4VCI 1.0 Section 10: fail closed when the requested response encryption cannot be known.
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. The response is refused, never sent in plain text, when the
+	// requested encryption is unknown.
 	if !exposed && f.credentialIssuerEncryptionConfigured(ctx) {
 		f.WriteCredentialError(ctx, rw, r, errorsx.WithStack(ErrServerError.WithDebug("The Credential Request does not expose its response encryption.")))
 
@@ -83,6 +85,8 @@ func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.Resp
 	case response.encrypted != nil:
 		body = response.encrypted
 	default:
+		// ASVS v5.0.0-16.5.3: Errors must fail closed. The credential is never sent in plain text when its encryption
+		// fails.
 		if body, err = encryptCredentialResponse(response, encryption); err != nil {
 			f.WriteCredentialError(ctx, rw, r, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The Credential Response could not be encrypted: %s.", err)))
 
@@ -90,6 +94,7 @@ func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.Resp
 		}
 	}
 
+	// ASVS v5.0.0-14.3.2: Sensitive data must not be cached. The credential is sent with no-store.
 	setNoStoreHeaders(rw.Header())
 
 	if !reflection.IsNil(ar) {
@@ -104,6 +109,9 @@ func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.Resp
 	}
 
 	if encryption == nil {
+		// ASVS v5.0.0-4.1.1: A response with a body must have the matching Content-Type.
+		// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+		// guessed, and this one does not unless the application adds it.
 		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 		f.writeJSON(ctx, rw, status, response)
@@ -111,6 +119,9 @@ func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.Resp
 		return
 	}
 
+	// ASVS v5.0.0-4.1.1: A response with a body must have the matching Content-Type. An encrypted response is a JWT.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJWT)
 	rw.WriteHeader(status)
 	_, _ = rw.Write(body)
@@ -122,6 +133,7 @@ func (f *Fosite) writeCredentialIssuerResponse(ctx context.Context, rw http.Resp
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1
 func (f *Fosite) WriteCredentialError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error) {
+	// ASVS v5.0.0-14.3.2: Sensitive data must not be cached. Errors are sent with no-store as well.
 	setNoStoreHeaders(rw.Header())
 
 	var rfc *RFC6749Error
@@ -137,6 +149,8 @@ func (f *Fosite) WriteCredentialError(ctx context.Context, rw http.ResponseWrite
 		rw.Header().Set(consts.HeaderAllow, http.MethodPost)
 	}
 
+	// ASVS v5.0.0-16.5.1: Error messages must be generic. Debug information is only sent when
+	// SendDebugMessagesToClients is set, which is not the default.
 	rfc = rfc.WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx)).WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx))
 
 	if r != nil {
@@ -145,6 +159,9 @@ func (f *Fosite) WriteCredentialError(ctx context.Context, rw http.ResponseWrite
 		rfc = rfc.WithLocalizer(catalog, i18n.GetLangFromRequest(catalog, r))
 	}
 
+	// ASVS v5.0.0-4.1.1: A response with a body must have the matching Content-Type.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	f.writeJSON(ctx, rw, rfc.CodeField, rfc)

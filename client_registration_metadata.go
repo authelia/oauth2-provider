@@ -180,6 +180,7 @@ type clientRegistrationMetadataAlias ClientRegistrationMetadata
 func (m *ClientRegistrationMetadata) UnmarshalJSON(data []byte) (err error) {
 	alias := &clientRegistrationMetadataAlias{}
 
+	// ASVS v5.0.0-1.5.3, v5.0.0-1.5.2: The metadata is decoded into a fixed type, and duplicate members are refused.
 	if err = strictjson.Unmarshal(data, alias); err != nil {
 		return err
 	}
@@ -229,6 +230,7 @@ func (m *ClientRegistrationMetadata) MarshalJSON() (data []byte, err error) {
 	}
 
 	for key, value := range m.Extra {
+		// ASVS v5.0.0-15.3.3: An additional member can not replace a member which is validated.
 		if _, ok := merged[key]; ok {
 			continue
 		}

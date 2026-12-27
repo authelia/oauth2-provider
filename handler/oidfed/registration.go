@@ -112,6 +112,7 @@ type GeneratedClientSecret struct {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 func (s GeneratedClientSecret) Format(f fmt.State, _ rune) {
+	// ASVS v5.0.0-16.2.5: credentials must not be logged, so formatting the secret redacts it.
 	_, _ = io.WriteString(f, redactedClientSecret)
 }
 
@@ -119,6 +120,7 @@ func (s GeneratedClientSecret) Format(f fmt.State, _ rune) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 func (s GeneratedClientSecret) MarshalJSON() (data []byte, err error) {
+	// ASVS v5.0.0-16.2.5: credentials must not be logged, so encoding the secret as JSON redacts it.
 	return json.Marshal(redactedClientSecret)
 }
 
@@ -126,6 +128,7 @@ func (s GeneratedClientSecret) MarshalJSON() (data []byte, err error) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.2
 func (s GeneratedClientSecret) LogValue() (value slog.Value) {
+	// ASVS v5.0.0-16.2.5: credentials must not be logged, so the structured log value redacts the secret.
 	return slog.StringValue(redactedClientSecret)
 }
 
@@ -241,6 +244,8 @@ func NewRegistrationHandler(config RegistrationConfig) (handler *RegistrationHan
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.4
 func (h *RegistrationHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	// ASVS v5.0.0-3.5.3, v5.0.0-4.1.4: sensitive functions must use an unsafe method and unused methods must be
+	// blocked, so only POST is accepted.
 	if r.Method != http.MethodPost {
 		rw.Header().Set(headerAllow, http.MethodPost)
 
@@ -257,6 +262,7 @@ func (h *RegistrationHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so no more than the limit of the body is read.
 	body, err := io.ReadAll(io.LimitReader(r.Body, h.config.MaxBodyBytes+1))
 	if err != nil {
 		h.refuse(rw, r, errRequest(err, "The body of the request could not be read."))
@@ -280,8 +286,11 @@ func (h *RegistrationHandler) refuse(rw http.ResponseWriter, r *http.Request, er
 		h.config.Resolver.report(context.WithoutCancel(r.Context()), err)
 	}
 
+	// ASVS v5.0.0-14.2.2, v5.0.0-14.3.2: sensitive responses must not be cached.
 	rw.Header().Set(headerCacheControl, cacheControlNoStore)
 
+	// ASVS v5.0.0-16.5.1: the consumer must get a generic message without internal data, so only the code and a safe
+	// description are written.
 	federation.WriteError(rw, err)
 }
 
@@ -317,6 +326,8 @@ func (h *RegistrationHandler) accepts(ctx context.Context, contentType string) (
 		return "", toFederation(errServer("Explicit Registration is supported but the URL of the federation registration endpoint is not configured."))
 	}
 
+	// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, so only the two defined content types are
+	// accepted.
 	if mediaType, _, err = mime.ParseMediaType(contentType); err != nil || (mediaType != federation.MediaTypeEntityStatement && mediaType != federation.MediaTypeTrustChain) {
 		return "", errRequest(nil, "The content type of the request is not '%s' or '%s'.", federation.MediaTypeEntityStatement, federation.MediaTypeTrustChain)
 	}
@@ -334,6 +345,7 @@ func (h *RegistrationHandler) prepare(ctx context.Context, contentType string, b
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a body larger than MaxBodyBytes is refused.
 	if int64(len(body)) > h.config.MaxBodyBytes {
 		return nil, withStatus(http.StatusRequestEntityTooLarge, errRequest(nil, "The body of the request is larger than %d bytes.", h.config.MaxBodyBytes))
 	}
@@ -341,6 +353,8 @@ func (h *RegistrationHandler) prepare(ctx context.Context, contentType string, b
 	compact, chain := string(body), []string(nil)
 
 	if mediaType == federation.MediaTypeTrustChain {
+		// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so the JSON
+		// is decoded strictly as an array of strings.
 		if err = strictjson.Unmarshal(body, &chain); err != nil || len(chain) == 0 {
 			return nil, errRequest(err, "The body of the request is not an array of Entity Statements.")
 		}
@@ -352,7 +366,10 @@ func (h *RegistrationHandler) prepare(ctx context.Context, contentType string, b
 
 	e = &enrollment{}
 
+	// ASVS v5.0.0-9.2.1, v5.0.0-9.2.2: a token must be within its validity period and of the expected type.
 	if e.request, err = federation.ParseEntityStatement(compact, federation.KindExplicitRegistrationRequest, r.options(ctx)); err == nil {
+		// ASVS v5.0.0-9.1.1: the signature must be verified. This proves possession of the key only, whose trust is
+		// established by the Trust Chain.
 		err = e.request.VerifySignature(e.request.JWKS)
 	}
 
@@ -360,11 +377,14 @@ func (h *RegistrationHandler) prepare(ctx context.Context, contentType string, b
 		return nil, errStatement(err)
 	}
 
+	// ASVS v5.0.0-9.2.3: a service must only accept tokens for its own audience, which is this authorization server.
 	if e.request.Audience[0] != r.config.Issuer {
 		return nil, errRequest(nil, "The Claim 'aud' is not the Entity Identifier of this authorization server.")
 	}
 
 	// A registration is kept for this long after it expired, so that no older request is recognized.
+	// ASVS v5.0.0-9.2.1: a token is only accepted within a limited time, so a request issued more than 24 hours ago is
+	// refused.
 	if !r.now(ctx).Before(time.Unix(e.request.IssuedAt, 0).Add(evidenceLifespan)) {
 		return nil, errRequest(nil, "The request was issued more than 24 hours ago.")
 	}
@@ -386,6 +406,8 @@ func (r *Resolver) checkIdentifier(ctx context.Context, id string) (err error) {
 		return errClient("The entity is this authorization server.")
 	}
 
+	// ASVS v5.0.0-13.2.4: outbound communication should be limited by an allowlist, which this enforces when
+	// AllowedDomainSuffixes is set, which is not the default.
 	if !isDomainAllowed(id, r.config.AllowedDomainSuffixes) {
 		return errClient("The host of the Entity Identifier is not permitted.")
 	}
@@ -421,10 +443,14 @@ func (r *Resolver) prepareChains(ctx context.Context, e *enrollment, body []stri
 
 	var own *federation.TrustChain
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, so the peer chain is validated
+	// to a configured Trust Anchor.
 	if own, err = r.config.Chains.ValidateTrustChain(peer, federation.WithClock(r.provided(ctx))); err != nil {
 		return errRefusedChain(toRFC6749(err), "The 'peer_trust_chain' is not valid.")
 	}
 
+	// ASVS v5.0.0-9.2.3: a token must be intended for this service, so the peer chain must begin at this authorization
+	// server.
 	if own.Subject != r.config.Issuer {
 		return errRefusedChain(nil, "The 'peer_trust_chain' does not begin at this authorization server.")
 	}
@@ -449,6 +475,8 @@ func (r *Resolver) prepareChain(ctx context.Context, e *enrollment, chain []stri
 		// Only the path is that of the 'trust_chain', and the metadata is that of the request.
 		raw := append([]string{e.request.Compact()}, chain[1:]...)
 
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, so the chain is validated
+		// to a configured Trust Anchor.
 		if e.chain, err = r.config.Chains.ValidateTrustChain(raw, federation.WithRegistrationRequest(e.request.Compact()), federation.WithClock(r.provided(ctx))); err == nil {
 			e.anchor = e.chain.TrustAnchor
 
@@ -463,6 +491,8 @@ func (r *Resolver) prepareChain(ctx context.Context, e *enrollment, chain []stri
 	// The response must have the Trust Anchor which the entity selected.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
+	// ASVS v5.0.0-9.1.3: key material must come from a pre-configured trusted source, so another Trust Anchor is
+	// refused.
 	if e.anchor = rootOf(chain); e.anchor != "" && !slices.Contains(r.config.Chains.TrustAnchors(), e.anchor) {
 		return errorsx.WithStack(oauth2.ErrInvalidTrustAnchor.WithDebugf("The Trust Chain of the request of the Federation Entity %q ends at %q.", id, e.anchor))
 	}
@@ -486,10 +516,13 @@ func (r *Resolver) checkFirstEntry(ctx context.Context, id, compact string) (err
 		return err
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the first statement must be the Entity Configuration of
+	// the entity.
 	if statement.Issuer != id || statement.Subject != id {
 		return federation.ErrInvalidTrustChain.WithDescription("The first entry of the 'trust_chain' is not an Entity Configuration of the entity.")
 	}
 
+	// ASVS v5.0.0-9.1.1: the signature must be verified before the content of a token is used.
 	return statement.VerifySignature(statement.JWKS)
 }
 
@@ -540,6 +573,8 @@ func (h *RegistrationHandler) enroll(ctx context.Context, e *enrollment) (err er
 
 	limits, domain := r.limiter(t), registrableDomain(id)
 
+	// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: excessive calls to costly functions must be limited, so resolutions are limited
+	// for each domain and in total.
 	if reached := limits.acquire(domain, t, r.now(ctx)); reached != "" {
 		return errLimit(id, reached)
 	}
@@ -568,6 +603,7 @@ func (h *RegistrationHandler) run(ctx context.Context, e *enrollment, current *o
 	r := h.config.Resolver
 
 	defer func() {
+		// ASVS v5.0.0-16.5.4: a last resort handler must catch unhandled errors, so a panic becomes an error.
 		if recovered := recover(); recovered != nil {
 			result.registration, result.err = nil, errServer("The Federation Entity %q could not be registered as a panic occurred: %q.", e.request.Subject, fmt.Sprint(recovered))
 		}
@@ -587,6 +623,7 @@ func (h *RegistrationHandler) run(ctx context.Context, e *enrollment, current *o
 		}
 	}()
 
+	// ASVS v5.0.0-15.2.2: a slow dependency must not exhaust resources, so the resolution has a timeout.
 	within, cancel := context.WithTimeout(ctx, r.config.ResolutionTimeout)
 	defer cancel()
 
@@ -602,6 +639,8 @@ func (h *RegistrationHandler) admit(ctx context.Context, e *enrollment, current 
 		}
 	}
 
+	// ASVS v5.0.0-10.4.7: the risk of a malicious registration must be mitigated, so the key of the request must be
+	// confirmed by what the entity publishes itself.
 	published, err := r.vouch(ctx, e.request, current)
 
 	unconfirmed, ok := errors.AsType[*unconfirmedError](err)
@@ -647,6 +686,8 @@ func (h *RegistrationHandler) admit(ctx context.Context, e *enrollment, current 
 		return err
 	}
 
+	// ASVS v5.0.0-15.4.2: a check and the action which depends on it must be atomic, so the replay check runs again
+	// when the registration is stored.
 	a.check = func(stored *oauth2.OpenIDFederationRegistration) (err error) {
 		if err = checkReplay(e.request, stored); err != nil || published || versionOf(stored) == versionOf(current) {
 			return err
@@ -679,6 +720,8 @@ func (r *Resolver) vouch(ctx context.Context, request *federation.EntityStatemen
 
 	statement, err := r.published(ctx, id)
 	if err == nil {
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, which are those the entity
+		// publishes at its own location.
 		if err = request.VerifySignature(statement.JWKS); err != nil {
 			return false, errUnconfirmed(err, id, "its Entity Configuration does not have the key")
 		}
@@ -739,6 +782,8 @@ func (r *Resolver) hasTrustedSuperiors(chain *federation.TrustChain) (trusted bo
 	anchors := r.config.Chains.TrustAnchors()
 
 	for _, statement := range chain.Statements[1:] {
+		// ASVS v5.0.0-9.1.3: key material must come from a pre-configured trusted source, so each issuer must be a
+		// Trust Anchor or a trusted Intermediate Entity.
 		if !slices.Contains(anchors, statement.Issuer) && !slices.Contains(r.config.TrustedIntermediates, statement.Issuer) {
 			return false
 		}
@@ -786,6 +831,8 @@ func (r *Resolver) obtainRequested(ctx context.Context, e *enrollment, current *
 
 func (h *RegistrationHandler) checkClients(ctx context.Context, id string) (err error) {
 	switch _, err = h.config.Clients.GetClient(ctx, id); {
+	// ASVS v5.0.0-10.4.7: the risk of a malicious registration must be mitigated, so the identifier of an existing
+	// client can not be taken over.
 	case err == nil:
 		return errClient("The Entity Identifier is that of a client which is not registered through OpenID Federation.")
 	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
@@ -808,6 +855,8 @@ func (h *RegistrationHandler) newSecret(ctx context.Context, id string) (secret 
 		return GeneratedClientSecret{}, errServer("The client secret of the Federation Entity %q could not be made: %s.", id, quote(err))
 	}
 
+	// ASVS v5.0.0-11.4.2: a secret must be stored as a digest, so a strategy which returns the plain value as the
+	// digest is refused.
 	if secret.Digest == "" || secret.Plain == "" || secret.Digest == secret.Plain {
 		return GeneratedClientSecret{}, errServer("The secret strategy returned no client secret or no digest for the Federation Entity %q.", id)
 	}
@@ -833,12 +882,15 @@ func (h *RegistrationHandler) bcryptSecret(ctx context.Context) (secret Generate
 
 	var sequence []rune
 
+	// ASVS v5.0.0-11.5.1: a secret needs at least 128 bits of entropy from a CSPRNG; 43 alphanumeric characters have
+	// about 256.
 	if sequence, err = randx.RuneSequence(secretLength, randx.AlphaNum); err != nil {
 		return GeneratedClientSecret{}, err
 	}
 
 	plain := string(sequence)
 
+	// ASVS v5.0.0-11.4.2: a secret must be stored with an approved password hash, which is bcrypt.
 	digest, err := bcrypt.GenerateFromPassword([]byte(plain), cost)
 	if err != nil {
 		return GeneratedClientSecret{}, err
@@ -861,6 +913,8 @@ func checkReplay(request *federation.EntityStatement, current *oauth2.OpenIDFede
 
 	later := current.RegistrationType == oauth2.OpenIDFederationRegistrationTypeAutomatic || current.IssuedAt.Before(issued)
 
+	// ASVS v5.0.0-2.3.1: a flow must run in order and without replay, so a request which is not newer than the last one
+	// is refused.
 	if later && current.RequestedAt.Before(issued) {
 		return nil
 	}
@@ -917,6 +971,8 @@ func reasonOf(err error) (reason string) {
 	}
 
 	for e := err; e != nil; e = errors.Unwrap(e) {
+		// ASVS v5.0.0-16.5.1: internal details must not reach the consumer, so what another server answered is
+		// withheld.
 		if _, withheld := e.(*withheldError); withheld { //nolint:errorlint
 			return ""
 		}
@@ -963,6 +1019,7 @@ func toFederation(err error) error {
 		refusal = federation.ErrServerError
 	}
 
+	// ASVS v5.0.0-16.5.1: internal details must not reach the consumer, so a server error has no detail.
 	if detail, ok := errors.AsType[*detailError](err); ok && refusal.Status < http.StatusInternalServerError {
 		refusal = refusal.WithDescription("%s", detail.text)
 	}
@@ -1023,6 +1080,7 @@ func errRefusedChain(cause error, text string) error {
 
 // errUnconfirmed has one text for every reason, as another party must not learn what is stored or published.
 func errUnconfirmed(cause error, id, reason string) error {
+	// ASVS v5.0.0-16.5.1: a security sensitive error must have a generic message, so every reason has the same text.
 	return errRefusedChain(errChain(id, "The key which signed the request is not confirmed, as %s: %s.", reason, quote(cause)), "The entity does not confirm the key which signed the request.")
 }
 

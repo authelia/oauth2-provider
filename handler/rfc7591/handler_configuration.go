@@ -65,6 +65,8 @@ func (h *ClientConfigurationHandler) HandleRFC7592ClientConfigurationEndpointReq
 	case http.MethodDelete:
 		return h.delete(ctx, id, requester, responder)
 	default:
+		// ASVS v5.0.0-4.1.4: Only HTTP methods which are supported may be used. Any other than GET, PUT and DELETE is
+		// refused.
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The client configuration endpoint does not support the '%s' method.", requester.GetMethod()).WithCode(http.StatusMethodNotAllowed))
 	}
 }
@@ -175,6 +177,7 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 
 	dropUnrecognizedMetadata(ctx, h.Config, metadata)
 
+	// ASVS v5.0.0-10.4.7: Client metadata is validated. An update is held to the same rules as a registration.
 	for _, validator := range validators(ctx, h.Config) {
 		if err = validator.ValidateClientRegistrationMetadata(ctx, client, metadata); err != nil {
 			return err
@@ -191,6 +194,8 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 
 	// A management token minted under a registration policy is bounded by the policy alone, as at registration; a
 	// registration scope stays unobtainable either way. 'max_registrations' is never consulted on update.
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. An update can not exceed what the registration
+	// access token was granted.
 	if err = checkMetadataCeiling(ctx, h.Config, policy, authenticated, metadata); err != nil {
 		return err
 	}
@@ -204,10 +209,15 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 	if metadata.TokenEndpointAuthMethod != consts.ClientAuthMethodNone && client.GetClientSecret() == nil {
 		var secretSeq []rune
 
+		// ASVS v5.0.0-11.5.1: Values which must not be guessable are from a CSPRNG with at least 128 bits of entropy.
+		// The default is 32 alphanumeric characters, which is about 190 bits.
 		if secretSeq, err = randx.RuneSequence(h.Config.GetTokenEntropy(ctx), randx.AlphaNum); err != nil {
 			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 		}
 
+		// DEFAULT MISS ASVS v5.0.0-11.4.2: Client secrets should be stored using a password hash. The strategy is given
+		// the secret in plaintext, and the default strategy stores it as is. A custom ClientRegistrationStrategy can
+		// hash it.
 		secret = oauth2.NewPlainTextClientSecret(string(secretSeq))
 	}
 
@@ -219,6 +229,8 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 
 	if lifespan := h.Config.GetRFC7591ClientSecretLifespan(ctx); lifespan > 0 && secret != nil {
 		if registered, ok := patched.(*oauth2.DefaultRegisteredClient); ok {
+			// ASVS v5.0.0-13.3.4: Secrets are configured to expire. This applies when RFC7591ClientSecretLifespan is
+			// set, which is not the default.
 			registered.ClientSecretExpiresAt = oauth2.GetClock(ctx, h.Config).NowUTC().Add(lifespan)
 		}
 	}
@@ -260,6 +272,8 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 
 		// The registration scope is never carried forward onto the rotated management token, even if the token
 		// authenticating this update somehow held it: see ExcludeRegistrationScope.
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. The scope which permits registration
+		// is never carried to the new token.
 		grantable = ExcludeRegistrationScope(ctx, h.Config, grantable)
 
 		token, err = NewClientManagementToken(ctx, h.Strategy, h.Store, h.Config, patched, grantable, grantableAudience, grantableResource)
@@ -276,6 +290,8 @@ func (h *ClientConfigurationHandler) update(ctx context.Context, id string, clie
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc7592#section-5
 	if oldSignature := requester.GetSignature(); oldSignature != "" {
+		// ASVS v5.0.0-7.4.1: A terminated session can not be used again. The previous registration access token is
+		// deleted once it is replaced.
 		_ = h.Store.DeleteClientRegistrationTokenSession(ctx, oldSignature)
 	}
 
@@ -307,6 +323,8 @@ func (h *ClientConfigurationHandler) checkClientIDAndSecret(ctx context.Context,
 	if raw, ok := metadata.Extra[consts.ClientRegistrationResponseClientID]; ok {
 		value, isString := raw.(string)
 
+		// ASVS v5.0.0-8.2.2: Access to specific data is restricted. The 'client_id' of the body must be the client the
+		// request is for.
 		if !isString || value != id {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHint("The 'client_id' in the request body, if present, must match the client_id in the request path."))
 		}
@@ -345,6 +363,8 @@ func (h *ClientConfigurationHandler) delete(ctx context.Context, id string, requ
 	}
 
 	if signature := requester.GetSignature(); signature != "" {
+		// ASVS v5.0.0-7.4.1: A terminated session can not be used again. The registration access token is deleted with
+		// the client.
 		_ = h.Store.DeleteClientRegistrationTokenSession(ctx, signature)
 	}
 

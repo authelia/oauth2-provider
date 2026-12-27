@@ -94,6 +94,7 @@ type Registration struct {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
 func (r Registration) Format(f fmt.State, _ rune) {
+	// ASVS v5.0.0-16.2.5: credentials must not be logged, so formatting a registration redacts them.
 	_, _ = fmt.Fprintf(f, "federationclient.Registration{Provider:%q ClientID:%q TrustAnchor:%q ExpiresAt:%s [redacted]}", r.Provider, r.ClientID, r.TrustAnchor, r.ExpiresAt.Format(time.RFC3339))
 }
 
@@ -101,6 +102,7 @@ func (r Registration) Format(f fmt.State, _ rune) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
 func (r Registration) LogValue() (value slog.Value) {
+	// ASVS v5.0.0-16.2.5: credentials must not be logged, so the structured log value has none.
 	return slog.GroupValue(
 		slog.String("provider", r.Provider),
 		slog.String("client_id", r.ClientID),
@@ -207,6 +209,7 @@ func (c *Client) standing(ctx context.Context, id string) (s *standing, err erro
 
 // The callers of keep hold the enrollment of the OpenID Provider, so that only release runs at the same time.
 func (c *Client) keep(ctx context.Context, registration *Registration, over string) {
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -271,6 +274,8 @@ func (c *Client) storedRegistration(ctx context.Context, id string) (registratio
 		return nil, errServer(errors.New("federationclient: the storage returned neither a registration nor an error"))
 	}
 
+	// ASVS v5.0.0-9.1.1: the signature must be verified before the content of a token is trusted, so a stored response
+	// is validated again.
 	if registration, _, err = c.read(ctx, id, entry.TrustChain, entry.Response); err != nil {
 		return nil, ErrNotRegistered
 	}
@@ -294,25 +299,33 @@ func (c *Client) read(ctx context.Context, id string, trustChain []string, respo
 	}
 
 	// The expiration time is compared without the ClockSkew below.
+	// ASVS v5.0.0-9.2.1, v5.0.0-9.2.2: a token must be within its validity period and of the expected type.
 	if statement, err = federation.ParseEntityStatement(response, federation.KindExplicitRegistrationResponse, c.options(ctx)); err != nil {
 		return nil, nil, err
 	}
 
 	// Step 1.
+	// ASVS v5.0.0-10.5.3: the client must reject an authorization server which claims to be another, so the issuer must
+	// be the provider.
 	if statement.Issuer != id {
 		return nil, nil, errResponse("The Claim 'iss' of the response is not the Entity Identifier of the provider.")
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with a key from a trusted source, which is the
+	// validated Trust Chain.
 	if err = c.vouched(statement, chain); err != nil {
 		return nil, nil, errResponse("The response is not signed with a key which the superior of the provider published in the Trust Chain of the provider.").WithCause(err)
 	}
 
 	// Step 2. The Claims 'aud' and 'sub' are the same.
+	// ASVS v5.0.0-9.2.3: a service must only accept tokens for its own audience, which is this Relying Party.
 	if statement.Audience[0] != c.config.EntityID {
 		return nil, nil, errResponse("The Claim 'aud' of the response is not the Entity Identifier of the Relying Party.")
 	}
 
 	// Step 3.
+	// ASVS v5.0.0-9.1.3: trust must come from a pre-configured source, so the Trust Anchor must be one of those of the
+	// Relying Party.
 	if !slices.Contains(anchors, statement.TrustAnchor) {
 		return nil, nil, federation.ErrInvalidTrustAnchor.WithDescription("The Claim 'trust_anchor' of the response is not a Trust Anchor of the Relying Party.")
 	}
@@ -330,6 +343,7 @@ func (c *Client) read(ctx context.Context, id string, trustChain []string, respo
 		return nil, nil, err
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period.
 	if c.expired(ctx, registration.ExpiresAt) {
 		return nil, nil, errRegistrationExpired()
 	}
@@ -344,10 +358,14 @@ func (c *Client) read(ctx context.Context, id string, trustChain []string, respo
 // See: https://openid.net/specs/openid-federation-1_0.html#section-4
 // See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.5
 func (c *Client) vouched(statement *federation.EntityStatement, chain *federation.TrustChain) (err error) {
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, which are those the superior
+	// published in the validated chain.
 	if len(chain.Statements) > 1 {
 		return statement.VerifySignature(chain.Statements[1].JWKS)
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, which are those of the
+	// validated chain.
 	if err = statement.VerifySignature(chain.Statements[0].JWKS); err != nil {
 		return err
 	}
@@ -371,6 +389,8 @@ func (r *Registration) credentials() (err error) {
 			continue
 		}
 
+		// ASVS v5.0.0-1.3.3, v5.0.0-15.3.5: an untrusted value must have the expected type and safe characters, so a
+		// credential must be a string of visible ASCII.
 		if *credential.value, ok = raw.(string); !ok || !isVisible(*credential.value) {
 			return federation.ErrInvalidMetadata.WithDescription("The response has no valid '%s' in its '%s' metadata.", credential.name, federation.EntityTypeOpenIDRelyingParty)
 		}
@@ -388,11 +408,14 @@ func (r *Registration) credentials() (err error) {
 	number, _ := raw.(json.Number)
 
 	seconds, err := number.Int64()
+	// ASVS v5.0.0-1.4.2: integer overflow must be prevented by range checks, so a value outside of int64 or a negative
+	// one is refused.
 	if err != nil || seconds < 0 {
 		return federation.ErrInvalidMetadata.WithDescription("The '%s' of the response is not a number of seconds.", consts.ClientRegistrationResponseClientSecretExpiresAt)
 	}
 
 	// The value 0 is a secret which does not expire.
+	// ASVS v5.0.0-13.3.4: secrets must expire, so the registration is not used after its client secret expired.
 	if seconds != 0 {
 		r.ExpiresAt = earliest(r.ExpiresAt, time.Unix(seconds, 0))
 	}
@@ -424,10 +447,14 @@ func (c *Client) accept(ctx context.Context, e *enrollment, response string) (re
 	}
 
 	// Step 3.
+	// ASVS v5.0.0-9.1.3: trust must come from the expected source, so the Trust Anchor must be that of the chain of the
+	// request.
 	if e.chained && statement.TrustAnchor != e.provider.TrustAnchor {
 		return nil, federation.ErrInvalidTrustAnchor.WithDescription("The Claim 'trust_anchor' of the response is not the Trust Anchor of the Trust Chain of the request.")
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the response of an earlier registration is refused for a
+	// new request.
 	if e.former != nil && response == e.former.Response {
 		return nil, errResponse("The response is that of an earlier registration.")
 	}
@@ -440,6 +467,7 @@ func (c *Client) accept(ctx context.Context, e *enrollment, response string) (re
 	// Step 4.
 	hint := statement.AuthorityHints[0]
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the response must name a superior which the request named.
 	if !slices.Contains(e.request.AuthorityHints, hint) {
 		return nil, errResponse("The Claim 'authority_hints' of the response is not one of the request.")
 	}
@@ -459,6 +487,7 @@ func (c *Client) accept(ctx context.Context, e *enrollment, response string) (re
 	}
 
 	// Step 5.
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the response must have the Entity Types of the request.
 	if !slices.Equal(slices.Sorted(maps.Keys(statement.Metadata)), slices.Sorted(maps.Keys(e.request.Metadata))) {
 		return nil, federation.ErrInvalidMetadata.WithDescription("The response does not have the Entity Types of the request.")
 	}
@@ -518,6 +547,8 @@ func (c *Client) comply(ctx context.Context, registered map[string]any, chain *f
 
 		applied, err := federation.ApplyMetadataPolicy(federation.Metadata{entityType: {name: value}}, federation.MetadataPolicy{entityType: {name: policy[entityType][name]}}, opts)
 
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so the metadata must comply with the policies of the
+		// superiors.
 		if err != nil || !isWithin(name, value, applied[entityType][name]) {
 			return federation.ErrInvalidMetadata.WithDescription("The metadata parameter '%s' of the response does not comply with the metadata policies of the superiors of the Relying Party.", name).WithCause(err)
 		}

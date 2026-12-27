@@ -23,6 +23,8 @@ import (
 //
 // See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2
 func revokeCodeGrant(ctx context.Context, store TokenRevocationStorage, requestID string) error {
+	// ASVS v5.0.0-10.4.2: using an authorization code twice must revoke the tokens issued from it, so its access and
+	// refresh tokens are all revoked.
 	if err := RevokeRequestTokens(ctx, store, requestID); err != nil {
 		return err
 	}
@@ -66,6 +68,8 @@ func validateReplayedAuthorizeCode(authorizeRequest oauth2.Requester, request oa
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.6: the code verifier must match the challenge, and a replay without it is not treated as proof
+	// that the client reused the code.
 	if !oauth2.IsPKCECodeVerifierMatch(form.Get(consts.FormParameterCodeChallengeMethod), challenge, request.GetRequestForm().Get(consts.FormParameterCodeVerifier)) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The PKCE code challenge did not match the code verifier."))
 	}
@@ -77,6 +81,8 @@ func validateAuthorizeCodeBinding(authorizeRequest oauth2.Requester, request oau
 	// The code must have been issued to this client.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.3
+	// ASVS v5.0.0-8.2.2: access to a specific object must be authorized, so a code can only be redeemed by the client
+	// it was issued to.
 	if authorizeRequest.GetClient().GetID() != request.GetClient().GetID() {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client ID from this request does not match the one from the authorize request."))
 	}
@@ -87,6 +93,8 @@ func validateAuthorizeCodeBinding(authorizeRequest oauth2.Requester, request oau
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-10.2
 	redirectURI := authorizeRequest.GetRequestForm().Get(consts.FormParameterRedirectURI)
 
+	// ASVS v5.0.0-10.4.1: redirect URIs must be compared as exact strings, so the one in the token request must equal
+	// the one in the authorization request.
 	switch redirectURI {
 	case "":
 		if authorizeRequest.GetRequestedScopes().Has(consts.ScopeOpenID) {
@@ -115,6 +123,8 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		return errorsx.WithStack(errorsx.WithStack(oauth2.ErrUnknownRequest))
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the authorization
+	// code grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeAuthorizationCode) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use authorization grant 'authorization_code'."))
 	}
@@ -131,6 +141,8 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 				WithDebug("GetAuthorizeCodeSession must return a value for 'oauth2.Requester' when returning 'ErrInvalidatedAuthorizeCode'.")
 		}
 
+		// ASVS v5.0.0-9.1.1: a token must be authenticated before it is acted on, so a forged code which only shares a
+		// signature cannot revoke anything.
 		if verr := c.AuthorizeCodeStrategy.ValidateAuthorizeCode(ctx, authorizeRequest, code); !IsIntactToken(verr) {
 			// A replayed code which is not intact, or which could not be validated, does not revoke the grant.
 			//
@@ -146,6 +158,8 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 			return err
 		}
 
+		// ASVS v5.0.0-10.4.2: an authorization code can only be used once, so a replay is refused and revokes the
+		// tokens already issued.
 		return revokeCodeGrant(ctx, c.TokenRevocationStorage, authorizeRequest.GetID())
 	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugf("The authorization code session for the given authorization code was not found."))
@@ -155,6 +169,8 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 
 	// The authorization server MUST verify that the authorization code is valid
 	// This needs to happen after store retrieval for the session to be hydrated properly.
+	// ASVS v5.0.0-10.4.3, v5.0.0-9.1.1: an authorization code must be short-lived and authentic, so its MAC and expiry
+	// are both verified.
 	if err = c.AuthorizeCodeStrategy.ValidateAuthorizeCode(ctx, request, code); err != nil {
 		return errorsx.WithStack(errCodeValidation(err, oauth2.ErrInvalidGrant))
 	}
@@ -167,6 +183,7 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8707#section-2
 	// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, which can only be one the user authorized.
 	if err = restrictAudienceAndResource(ctx, c.Config, request, authorizeRequest); err != nil {
 		return err
 	}
@@ -175,6 +192,7 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		return err
 	}
 
+	// ASVS v5.0.0-8.2.1: access needs an explicit permission, so only scopes which were granted are issued.
 	if _, err = grantedScopes(ctx, c.Config, request, authorizeRequest); err != nil {
 		return err
 	}
@@ -182,6 +200,8 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6
 	var details oauth2.AuthorizationDetails
 
+	// ASVS v5.0.0-8.2.2: access to specific data needs an explicit permission, so only authorization details which were
+	// granted are issued.
 	if details, err = oauth2.AssignAuthorizationDetails(ctx, c.Config, request, authorizeRequest.GetGrantedAuthorizationDetails()); err != nil {
 		return err
 	}
@@ -207,6 +227,8 @@ func (c *AuthorizeExplicitGrantHandler) HandleTokenEndpointRequest(ctx context.C
 
 	oauth2.RecordRefreshTokenMode(request.GetSession(), mode)
 
+	// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration, which is recorded for the grant when
+	// RefreshTokenMaximumLifespan is set, which is not the default.
 	if mode != oauth2.RefreshTokenModeNone {
 		if err = oauth2.RecordRefreshTokenExpiryDeadline(ctx, c.Config, request.GetClient(), request.GetSession(), now); err != nil {
 			return err
@@ -300,6 +322,8 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 					WithDebug("GetAuthorizeCodeSession must return a value for 'oauth2.Requester' when returning 'ErrInvalidatedAuthorizeCode'."))
 			}
 
+			// ASVS v5.0.0-10.4.2: an authorization code can only be used once, so one invalidated since it was
+			// validated is refused and its tokens revoked.
 			return revokeCodeGrant(ctx, c.TokenRevocationStorage, ar.GetID())
 		case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithWrap(err).WithDebugf("The authorization code session for the given authorization code was not found."))
@@ -357,6 +381,8 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 		return errorsx.WithStack(oauth2.ServerFailureError(e))
 	}
 
+	// ASVS v5.0.0-2.3.3: a business operation must succeed or fail as a whole, so the code is invalidated and the
+	// tokens stored in one transaction when the storage supports it.
 	if ctx, err = storage.MaybeBeginTx(ctx, c.CoreStorage); err != nil {
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
@@ -366,11 +392,15 @@ func (c *AuthorizeExplicitGrantHandler) PopulateTokenEndpointResponse(ctx contex
 			if rollBackTxnErr := storage.MaybeRollbackTx(ctx, c.CoreStorage); rollBackTxnErr != nil {
 				err = errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("error: %s; rollback error: %s", err, rollBackTxnErr))
 			} else if replayed || (contended && c.isCodeInvalidated(parent, signature, request)) {
+				// ASVS v5.0.0-10.4.2: a replay must revoke the issued tokens, which happens outside the failed
+				// transaction so that the rollback does not undo it.
 				err = revokeCodeGrant(parent, c.TokenRevocationStorage, ar.GetID())
 			}
 		}
 	}()
 
+	// ASVS v5.0.0-10.4.2, v5.0.0-15.4.2: an authorization code can only be used once, so invalidating it is atomic and
+	// only one of two concurrent requests succeeds.
 	if err = c.CoreStorage.InvalidateAuthorizeCodeSession(ctx, signature); oauth2.IsOutermostError(err, oauth2.ErrInvalidatedAuthorizeCode) {
 		replayed = true
 
@@ -430,6 +460,8 @@ func (c *AuthorizeExplicitGrantHandler) CanHandleAuthorizationDetails(_ context.
 
 // CanSkipClientAuth always returns false, client authentication is never skipped for the authorization code grant.
 func (c *AuthorizeExplicitGrantHandler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) (skip bool) {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

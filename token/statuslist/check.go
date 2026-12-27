@@ -28,6 +28,8 @@ func Check(ctx context.Context, checker Checker, status map[string]any, allowUnc
 	case reference == nil:
 		return 0, false, nil
 	case reflection.IsNil(checker):
+		// ASVS v5.0.0-16.5.3: Fail closed. A status which is not checked is an error, unless AllowUncheckedStatus is
+		// set, which is not the default.
 		if allowUnchecked {
 			return 0, false, nil
 		}
@@ -37,6 +39,8 @@ func Check(ctx context.Context, checker Checker, status map[string]any, allowUnc
 
 	if value, err = checker.CheckStatus(ctx, reference); err != nil {
 		// Section 8.3 step 6.
+		// ASVS v5.0.0-16.5.3: Fail closed. A status which cannot be determined is an error, unless
+		// AllowUnresolvedStatus is set, which is not the default. An index outside of the list is always an error.
 		if allowUnresolved && !errors.Is(err, ErrIndexOutOfBounds) {
 			return 0, false, nil
 		}
@@ -49,6 +53,7 @@ func Check(ctx context.Context, checker Checker, status map[string]any, allowUnc
 	}
 
 	// Section 7.
+	// ASVS v5.0.0-2.2.1: The status is validated against an allowlist, which has only the valid status by default.
 	if !slices.Contains(accepted, value) {
 		return 0, false, fmt.Errorf("%w: status 0x%02x", ErrNotAccepted, value)
 	}

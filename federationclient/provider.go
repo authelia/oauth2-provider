@@ -154,10 +154,14 @@ func (c *Client) Provider(ctx context.Context, id string, opts ...ProviderOption
 		return nil, errServer(errNotMade)
 	}
 
+	// ASVS v5.0.0-15.2.2: resource demanding work must be bounded, so an identifier of more than 2048 bytes is not
+	// resolved.
 	if len(id) > maxEntityIDBytes {
 		return nil, federation.ErrInvalidRequest.WithDescription("The Entity Identifier is longer than %d bytes.", maxEntityIDBytes)
 	}
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-2.2.1: an untrusted value must be validated before it is used to call another service,
+	// so it must be a valid Entity Identifier before any request.
 	if err = federation.ValidateEntityIdentifier(id); err != nil {
 		return nil, err
 	}
@@ -182,6 +186,8 @@ func (c *Client) Provider(ctx context.Context, id string, opts ...ProviderOption
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period, so the metadata of an expired Trust Chain
+	// is not returned.
 	if c.expired(ctx, provider.ExpiresAt) {
 		return nil, errExpired()
 	}
@@ -252,6 +258,8 @@ func (c *Client) anchors(o *providerOptions) (anchors []string, err error) {
 	}
 
 	for _, id := range o.anchors {
+		// ASVS v5.0.0-9.1.3: key material must come from a pre-configured trusted source, so a requested Trust Anchor
+		// must be a configured one.
 		if !slices.Contains(anchors, id) {
 			return nil, federation.ErrInvalidTrustAnchor.WithDescription("A Trust Anchor which was requested is not trusted.").WithCause(fmt.Errorf("federationclient: the Trust Anchor %q is not one of the Chains", id))
 		}
@@ -266,20 +274,27 @@ func (c *Client) key(t *target) (key string) {
 }
 
 func hashKey(parts ...string) (key string) {
+	// ASVS v5.0.0-11.4.3: a hash used for integrity must be collision resistant with at least 256 bits of output, which
+	// SHA-256 is.
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 
 	return hex.EncodeToString(sum[:])
 }
 
 func (c *Client) chain(ctx context.Context, t *target, raw []string) (chain *federation.TrustChain, err error) {
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature of a self-contained token must be verified with a key from a
+	// trusted source, so every statement of the chain is verified up to a configured Trust Anchor.
 	if chain, err = c.config.Chains.ValidateTrustChain(raw, federation.WithTrustAnchors(t.anchors...), federation.WithClock(c.provided(ctx))); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-10.5.3: the client must reject metadata of an authorization server which is not the expected one, so
+	// the subject of the chain must be the provider which was asked for.
 	if chain.Subject != t.id {
 		return nil, federation.ErrInvalidTrustChain.WithDescription("The Trust Chain is not the Trust Chain of the provider.")
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period.
 	if c.expired(ctx, chain.ExpiresAt) {
 		return nil, errExpired()
 	}
@@ -288,6 +303,7 @@ func (c *Client) chain(ctx context.Context, t *target, raw []string) (chain *fed
 }
 
 func (c *Client) provider(ctx context.Context, chain *federation.TrustChain) (provider *Provider, err error) {
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period.
 	if c.expired(ctx, chain.ExpiresAt) {
 		return nil, errExpired()
 	}
@@ -302,6 +318,8 @@ func (c *Client) provider(ctx context.Context, chain *federation.TrustChain) (pr
 		return nil, federation.ErrInvalidMetadata.WithDescription("The superiors of the Entity do not allow the Entity Type '%s'.", entityType)
 	}
 
+	// ASVS v5.0.0-10.5.3: the issuer in the metadata of an authorization server must exactly match the expected issuer,
+	// which is the Entity Identifier.
 	if issuer, ok := metadata[consts.DiscoveryIssuer].(string); !ok || issuer != chain.Subject {
 		return nil, federation.ErrInvalidMetadata.WithDescription("The 'issuer' of the '%s' metadata is not the Entity Identifier.", entityType)
 	}

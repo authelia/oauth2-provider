@@ -87,6 +87,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	if proof == nil {
 		// A grant asked to be key bound and no validated proof exists for it, which a correctly wired deployment
 		// cannot produce: rfc9449.Handler rejects a request whose session carries a binding and presents no proof.
+		// ASVS v5.0.0-16.5.3: errors must not cause a fail-open, so a key bound grant is refused when no validated
+		// proof is available.
 		return errorsx.WithStack(oauth2.ErrServerError.WithHint("No validated DPoP proof was available; DPoPTokenFactory must be registered before OpenIDConnectKeyBindingFactory."))
 	}
 
@@ -97,10 +99,14 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 		return errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof is missing the 'c_s256' claim, which is required because the 'bound_key' scope was granted."))
 	}
 
+	// ASVS v5.0.0-11.2.4: cryptographic comparisons must be constant-time, as is this one, which ties the proof to the
+	// presented code.
 	if subtle.ConstantTimeCompare([]byte(proof.CodeHash), []byte(CodeHash(code))) != 1 {
 		return errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof 'c_s256' claim does not match the presented code."))
 	}
 
+	// ASVS v5.0.0-11.2.4: cryptographic comparisons must be constant-time, as is this one, which ties the proof to the
+	// key the grant was requested for.
 	if subtle.ConstantTimeCompare([]byte(proof.Thumbprint), []byte(requested)) != 1 {
 		return errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof key does not match the key the authentication request bound the grant to."))
 	}

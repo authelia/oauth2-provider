@@ -1384,6 +1384,8 @@ func (c *Config) GetUseLegacyErrorFormat(ctx context.Context) bool {
 
 // GetRotatedGlobalSecretKeys returns the rotated global secret keys which are only used to verify signatures.
 func (c *Config) GetRotatedGlobalSecretKeys(ctx context.Context) (keys []HMACKey, err error) {
+	// ASVS v5.0.0-11.2.2, v5.0.0-13.3.4: secrets must be replaceable, so a rotated global secret still verifies but no
+	// longer signs.
 	return c.RotatedGlobalSecretKeys, nil
 }
 
@@ -1407,11 +1409,14 @@ func (c *Config) GetGlobalSecretKey(ctx context.Context, algorithm string) (key 
 // GetGlobalSecretKeyByID returns the global secret key with the given identifier, or nil when there is none. It is an
 // error for more than one key to have the identifier.
 func (c *Config) GetGlobalSecretKeyByID(ctx context.Context, id string) (key *HMACKey, err error) {
+	// ASVS v5.0.0-11.2.2, v5.0.0-13.3.4: secrets must be replaceable, so keys are selected by identifier and rotated
+	// ones still verify.
 	return findHMACKey(id, *c.globalSecretKey(), c.AdditionalGlobalSecretKeys, c.RotatedGlobalSecretKeys)
 }
 
 // GetHMACAlgorithm returns the HMAC algorithm opaque tokens are signed with.
 func (c *Config) GetHMACAlgorithm(ctx context.Context) (algorithm string) {
+	// ASVS v5.0.0-11.2.2: MAC algorithms must be replaceable, so the one for opaque tokens is configurable.
 	return c.HMACAlgorithm
 }
 
@@ -1439,6 +1444,8 @@ func findHMACKey(id string, current HMACKey, others ...[]HMACKey) (key *HMACKey,
 				continue
 			}
 
+			// ASVS v5.0.0-16.5.3: fail securely, so an ambiguous key identifier is an error rather than a silent choice
+			// of key.
 			if key != nil {
 				return nil, fmt.Errorf("the HMAC key identifier '%s' is not unique: more than one key is configured with it", id)
 			}
@@ -1538,8 +1545,13 @@ func (c *Config) GetRFC7592ClientConfigurationEndpointHandlers(_ context.Context
 // GetHTTPClient returns the HTTP client to use for requests. Defaults to a resilient.Client shared by every request,
 // so they share a connection pool, whose attempts each have DefaultFetchAttemptTimeout for the header of a response.
 func (c *Config) GetHTTPClient(ctx context.Context) *resilient.Client {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.httpClientOnce.Do(func() {
 		if c.HTTPClient == nil {
+			// ASVS v5.0.0-12.1.1, v5.0.0-12.3.2, v5.0.0-13.2.6, v5.0.0-15.2.2: TLS clients must use TLS 1.2 or later,
+			// validate the certificate of the server, and time out; the default client keeps the Go TLS defaults, which
+			// do the first two, and limits each attempt.
 			c.HTTPClient = resilient.New(resilient.WithAttemptTimeout(DefaultFetchAttemptTimeout))
 		}
 	})
@@ -1549,11 +1561,15 @@ func (c *Config) GetHTTPClient(ctx context.Context) *resilient.Client {
 
 // GetDisableSpecialUseAddressGuard returns the value of DisableSpecialUseAddressGuard.
 func (c *Config) GetDisableSpecialUseAddressGuard(_ context.Context) (disable bool) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: outbound requests must be protected against SSRF; the guard which refuses
+	// special-use addresses is on unless this is set, which is not the default.
 	return c.DisableSpecialUseAddressGuard
 }
 
 // GetSpecialUseAddressGuardAllowedNetworks returns the value of SpecialUseAddressGuardAllowedNetworks.
 func (c *Config) GetSpecialUseAddressGuardAllowedNetworks(_ context.Context) (networks []*net.IPNet) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: internal destinations need an allowlist, which is empty by default so that none
+	// is reachable.
 	return c.SpecialUseAddressGuardAllowedNetworks
 }
 
@@ -1583,6 +1599,9 @@ func (c *Config) GetClientIDMetadataDocumentReservedIdentifiers(_ context.Contex
 // GetClientIDMetadataDocumentAllowedDomainSuffixes returns the domain suffixes a Client Identifier URL host must have
 // for its Client ID Metadata Document to be resolved. It is empty by default, which permits every host.
 func (c *Config) GetClientIDMetadataDocumentAllowedDomainSuffixes(_ context.Context) []string {
+	// DEFAULT MISS ASVS v5.0.0-13.2.4: outbound destinations should be on an allowlist; the default is empty, so once a
+	// resolver is configured a Client ID Metadata Document is fetched from any host which is not at a special-use
+	// address.
 	return c.ClientIDMetadataDocumentAllowedDomainSuffixes
 }
 
@@ -1647,6 +1666,8 @@ func (c *Config) GetAllowedJWTAssertionAudiences(ctx context.Context) []string {
 // See: https://www.rfc-editor.org/rfc/rfc10070#section-4
 // See: https://www.rfc-editor.org/rfc/rfc10070#section-5
 func (c *Config) GetDisableClientAssertionIssuerAudience(ctx context.Context) (disable bool) {
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so a client assertion must have the issuer as its sole
+	// audience unless this is set, which is not the default.
 	return c.DisableClientAssertionIssuerAudience
 }
 
@@ -1655,6 +1676,8 @@ func (c *Config) GetDisableClientAssertionIssuerAudience(ctx context.Context) (d
 //
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 func (c *Config) GetRequireStringClientAssertionAudience(_ context.Context) (require bool) {
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service; an assertion must have the issuer as its sole audience
+	// in either form, and this also refuses the array form.
 	return c.RequireStringClientAssertionAudience
 }
 
@@ -1674,6 +1697,8 @@ func (c *Config) GetAllowedIntrospectionAudiences(ctx context.Context) (audience
 // introspection endpoint. Defaults to consts.ScopeIntrospection.
 func (c *Config) GetAllowedIntrospectionScopes(ctx context.Context) (scopes []string) {
 	if len(c.AllowedIntrospectionScopes) == 0 {
+		// ASVS v5.0.0-8.2.1, v5.0.0-10.3.2: function level access needs an explicit permission, so an access token
+		// which authorizes introspection must have this scope.
 		return []string{consts.ScopeIntrospection}
 	}
 
@@ -1689,6 +1714,8 @@ func (c *Config) GetFormPostHTMLTemplate(ctx context.Context) *template.Template
 // GetFormPostResponseWriter returns the FormPostResponseWriter used to write the form post response. Defaults to
 // DefaultFormPostResponseWriter.
 func (c *Config) GetFormPostResponseWriter(ctx context.Context) FormPostResponseWriter {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.formPostResponseWriterOnce.Do(func() {
 		if c.FormPostResponseWriter == nil {
 			c.FormPostResponseWriter = DefaultFormPostResponseWriter
@@ -1706,6 +1733,8 @@ func (c *Config) GetMessageCatalog(ctx context.Context) i18n.MessageCatalog {
 // GetResponseModeHandlers returns the handlers which perform response mode formatting. Defaults to a
 // DefaultResponseModeHandler.
 func (c *Config) GetResponseModeHandlers(ctx context.Context) ResponseModeHandlers {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.responseModeHandlersOnce.Do(func() {
 		if len(c.ResponseModeHandlers) == 0 {
 			c.ResponseModeHandlers = []ResponseModeHandler{&DefaultResponseModeHandler{Config: c}}
@@ -1723,6 +1752,8 @@ func (c *Config) GetResponseModeParameterHandlers(ctx context.Context) ResponseM
 
 // GetSendDebugMessagesToClients returns whether error debug messages are included in response payloads.
 func (c *Config) GetSendDebugMessagesToClients(ctx context.Context) bool {
+	// ASVS v5.0.0-13.4.2, v5.0.0-16.5.1: debug details must not reach the consumer, so they are withheld unless this is
+	// set, which is not the default.
 	return c.SendDebugMessagesToClients
 }
 
@@ -1768,12 +1799,16 @@ func (c *Config) GetBackChannelLogoutTokenStrategy(ctx context.Context) (strateg
 //
 // See: https://openid.net/specs/openid-connect-backchannel-1_0.html#Security
 func (c *Config) GetBackChannelLogoutLifespan(ctx context.Context) (lifespan time.Duration) {
+	// ASVS v5.0.0-10.5.5: a logout token should expire within about 2 minutes to limit forced logout by replay, which
+	// is the default.
 	return positiveOr(c.BackChannelLogoutLifespan, defaultBackChannelLogoutLifespan)
 }
 
 // GetBackChannelLogoutConcurrency returns the maximum number of Back-Channel Logout requests delivered concurrently.
 // Defaults to 10.
 func (c *Config) GetBackChannelLogoutConcurrency(ctx context.Context) (n int) {
+	// ASVS v5.0.0-15.2.2: resource demanding work must be bounded, so at most this many logout tokens are delivered at
+	// once.
 	return positiveOr(c.BackChannelLogoutConcurrency, defaultBackChannelLogoutConcurrency)
 }
 
@@ -1781,6 +1816,8 @@ func (c *Config) GetBackChannelLogoutConcurrency(ctx context.Context) (n int) {
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9207#section-2
 func (c *Config) GetAuthorizationServerIdentificationEnabled(ctx context.Context) (enabled bool) {
+	// ASVS v5.0.0-10.2.2: a client of several authorization servers needs a defence against mix-up attacks, so the
+	// 'iss' authorization response parameter is returned by default.
 	return !c.DisableAuthorizationServerIdentification
 }
 
@@ -1791,21 +1828,29 @@ func (c *Config) GetIntrospectionJWTResponseStrategy(ctx context.Context) jwt.St
 
 // GetGrantTypeJWTBearerIssuedDateOptional returns the GrantTypeJWTBearerIssuedDateOptional field.
 func (c *Config) GetGrantTypeJWTBearerIssuedDateOptional(ctx context.Context) bool {
+	// ASVS v5.0.0-9.2.1: the validity time span must be verified, so the 'iat' claim it is measured from is required
+	// unless this is set, which is not the default.
 	return c.GrantTypeJWTBearerIssuedDateOptional
 }
 
 // GetGrantTypeJWTBearerIDOptional returns the GrantTypeJWTBearerIDOptional field.
 func (c *Config) GetGrantTypeJWTBearerIDOptional(ctx context.Context) bool {
+	// ASVS v5.0.0-2.3.4: a single use grant must not be usable twice, so the 'jti' claim is required unless this is
+	// set, which is not the default.
 	return c.GrantTypeJWTBearerIDOptional
 }
 
 // GetGrantTypeJWTBearerCanSkipClientAuth returns the GrantTypeJWTBearerCanSkipClientAuth field.
 func (c *Config) GetGrantTypeJWTBearerCanSkipClientAuth(ctx context.Context) bool {
+	// ASVS v5.0.0-10.4.10: a confidential client must be authenticated, so the JWT bearer grant requires it unless this
+	// is set, which is not the default.
 	return c.GrantTypeJWTBearerCanSkipClientAuth
 }
 
 // GetEnforcePKCE If set to true, public clients must use PKCE.
 func (c *Config) GetEnforcePKCE(ctx context.Context) bool {
+	// DEFAULT MISS ASVS v5.0.0-10.4.6: PKCE must be required for every use of the code grant; the default requires it
+	// of public and native clients and lets a confidential client omit it.
 	return c.EnforcePKCE
 }
 
@@ -1817,16 +1862,22 @@ func (c *Config) GetPKCEMissingVerifierInvalidRequest(ctx context.Context) bool 
 
 // GetEnablePKCEPlainChallengeMethod returns whether or not to allow the plain challenge method (S256 should be used whenever possible, plain is really discouraged).
 func (c *Config) GetEnablePKCEPlainChallengeMethod(ctx context.Context) bool {
+	// ASVS v5.0.0-10.4.6: the 'plain' code challenge method must not be accepted, and is not unless this is set, which
+	// is not the default.
 	return c.EnablePKCEPlainChallengeMethod
 }
 
 // GetAllowPublicClientsWithoutPKCE returns the value of AllowPublicClientsWithoutPKCE.
 func (c *Config) GetAllowPublicClientsWithoutPKCE(ctx context.Context) bool {
+	// ASVS v5.0.0-10.4.6: PKCE must be required, and is for public and native clients unless this is set, which is not
+	// the default.
 	return c.AllowPublicClientsWithoutPKCE
 }
 
 // GetEnforceAuthenticationRequirements returns the value of EnforceAuthenticationRequirements.
 func (c *Config) GetEnforceAuthenticationRequirements(_ context.Context) (enforce bool) {
+	// DEFAULT MISS ASVS v5.0.0-7.5.3, v5.0.0-7.6.1: re-authentication and authentication strength should be enforced as
+	// requested; the default only holds an ID Token to 'max_age' and leaves 'acr_values' for the client to check.
 	return c.EnforceAuthenticationRequirements
 }
 
@@ -1837,6 +1888,8 @@ func (c *Config) GetEnableRedirectFragmentGuard(_ context.Context) (enable bool)
 
 // GetAllowPostLogoutRedirectWithoutIDTokenHint returns the value of AllowPostLogoutRedirectWithoutIDTokenHint.
 func (c *Config) GetAllowPostLogoutRedirectWithoutIDTokenHint(_ context.Context) (allow bool) {
+	// ASVS v5.0.0-3.7.2, v5.0.0-10.6.2: logout requests must be validated and redirects limited to trusted
+	// destinations, so a post logout redirect needs an 'id_token_hint' unless this is set, which is not the default.
 	return c.AllowPostLogoutRedirectWithoutIDTokenHint
 }
 
@@ -1867,6 +1920,8 @@ func (c *Config) GetPreserveUserinfoNullClaims(ctx context.Context) bool {
 
 // GetEnforceClaimsParameter returns the value of EnforceClaimsParameter.
 func (c *Config) GetEnforceClaimsParameter(ctx context.Context) bool {
+	// DEFAULT MISS ASVS v5.0.0-7.6.1: re-authentication should be enforced as requested; by default an essential 'acr'
+	// or 'auth_time' in the 'claims' parameter is not.
 	return c.EnforceClaimsParameter
 }
 
@@ -1877,6 +1932,8 @@ func (c *Config) GetRFC9470StepUpAuthenticationEnabled(ctx context.Context) bool
 
 // GetSanitationWhiteList returns the value of SanitationWhiteList.
 func (c *Config) GetSanitationWhiteList(ctx context.Context) []string {
+	// ASVS v5.0.0-14.2.7, v5.0.0-15.3.1: sensitive data should be minimized, so only the form values the token endpoint
+	// needs and those named here are stored.
 	return c.SanitationWhiteList
 }
 
@@ -1899,6 +1956,8 @@ func (c *Config) GetJWTSecuredAuthorizeResponseModeStrategy(ctx context.Context)
 
 // GetJWTStrategy returns the jwt.Strategy used for less specific cases. Defaults to a jwt.DefaultStrategy.
 func (c *Config) GetJWTStrategy(ctx context.Context) jwt.Strategy {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.jwtStrategyOnce.Do(func() {
 		if c.JWTStrategy == nil {
 			c.JWTStrategy = &jwt.DefaultStrategy{
@@ -1928,8 +1987,12 @@ func (c *Config) GetAllowedPrompts(_ context.Context) []string {
 
 // GetScopeStrategy returns the scope strategy to be used. Defaults to glob scope strategy.
 func (c *Config) GetScopeStrategy(_ context.Context) ScopeStrategy {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.scopeStrategyOnce.Do(func() {
 		if c.ScopeStrategy == nil {
+			// ASVS v5.0.0-8.2.1, v5.0.0-10.4.11: only the scopes assigned to a client may be granted; a wildcard
+			// matches only where the registration of the client has one.
 			c.ScopeStrategy = WildcardScopeStrategy
 		}
 	})
@@ -1940,8 +2003,12 @@ func (c *Config) GetScopeStrategy(_ context.Context) ScopeStrategy {
 // GetAudienceStrategy returns the audience matching strategy. Defaults to ExactAudienceStrategy
 // (audience parameter values are matched against the client's allowed audience list via exact string equality).
 func (c *Config) GetAudienceStrategy(_ context.Context) AudienceStrategy {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.audienceStrategyOnce.Do(func() {
 		if c.AudienceStrategy == nil {
+			// ASVS v5.0.0-9.2.4: a requested audience must be validated by the issuer, so it must be one of those
+			// registered for the client.
 			c.AudienceStrategy = DefaultAudienceStrategy
 		}
 	})
@@ -1952,8 +2019,12 @@ func (c *Config) GetAudienceStrategy(_ context.Context) AudienceStrategy {
 // GetResourceStrategy returns the RFC 8707 resource indicator matching strategy. Defaults to
 // DefaultAudienceStrategy, which requires an exact match against the client's allowed resource list.
 func (c *Config) GetResourceStrategy(_ context.Context) ResourceStrategy {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.resourceStrategyOnce.Do(func() {
 		if c.ResourceStrategy == nil {
+			// ASVS v5.0.0-9.2.4: a requested resource must be validated by the issuer, so it must be one of those
+			// registered for the client.
 			c.ResourceStrategy = DefaultAudienceStrategy
 		}
 	})
@@ -1978,90 +2049,120 @@ func (c *Config) GetAuthorizationDetailsTypeHandlers(_ context.Context) map[stri
 // GetAuthorizationDetailsMaxObjects returns the maximum number of RFC 9396 authorization details objects accepted in
 // a single 'authorization_details' parameter. Defaults to 32.
 func (c *Config) GetAuthorizationDetailsMaxObjects(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the number of authorization details objects is limited, and
+	// the limit cannot be turned off.
 	return positiveOr(c.AuthorizationDetailsMaxObjects, defaultAuthorizationDetailsMaxObjects)
 }
 
 // GetClaimsParameterMaxLength returns the maximum length in bytes of the OpenID Connect 1.0 'claims' request
 // parameter. Defaults to 8192.
 func (c *Config) GetClaimsParameterMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the 'claims' parameter is limited, and the limit
+	// cannot be turned off.
 	return positiveOr(c.ClaimsParameterMaxLength, defaultClaimsParameterMaxLength)
 }
 
 // GetAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body of an
 // authorization request. Defaults to 10240.
 func (c *Config) GetAuthorizeRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the authorization request is limited, and the
+	// limit cannot be turned off.
 	return positiveOr(c.AuthorizeRequestMaxLength, defaultAuthorizeRequestMaxLength)
 }
 
 // GetPushedAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
 // pushed authorization request. Defaults to 65536.
 func (c *Config) GetPushedAuthorizeRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the pushed authorization request is limited, and
+	// the limit cannot be turned off.
 	return positiveOr(c.PushedAuthorizeRequestMaxLength, defaultPushedAuthorizeRequestMaxLength)
 }
 
 // GetDeviceAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
 // device authorization request. Defaults to 32768.
 func (c *Config) GetDeviceAuthorizeRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the device authorization request is limited, and
+	// the limit cannot be turned off.
 	return positiveOr(c.DeviceAuthorizeRequestMaxLength, defaultDeviceAuthorizeRequestMaxLength)
 }
 
 // GetDeviceUserAuthorizeRequestMaxLength returns the maximum combined length in bytes of the query and the form body
 // of a device user authorization request. Defaults to 8192.
 func (c *Config) GetDeviceUserAuthorizeRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the device user code request is limited, and the
+	// limit cannot be turned off.
 	return positiveOr(c.DeviceUserAuthorizeRequestMaxLength, defaultDeviceUserAuthorizeRequestMaxLength)
 }
 
 // GetBackChannelAuthenticationRequestMaxLength returns the maximum combined length in bytes of the query and the form
 // body of a backchannel authentication request. Defaults to 65536.
 func (c *Config) GetBackChannelAuthenticationRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the backchannel authentication request is
+	// limited, and the limit cannot be turned off.
 	return positiveOr(c.BackChannelAuthenticationRequestMaxLength, defaultBackChannelAuthenticationRequestMaxLength)
 }
 
 // GetAccessRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a token
 // request. Defaults to 65536.
 func (c *Config) GetAccessRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the token request is limited, and the limit
+	// cannot be turned off.
 	return positiveOr(c.AccessRequestMaxLength, defaultAccessRequestMaxLength)
 }
 
 // GetRevocationRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
 // revocation request. Defaults to 32768.
 func (c *Config) GetRevocationRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the revocation request is limited, and the limit
+	// cannot be turned off.
 	return positiveOr(c.RevocationRequestMaxLength, defaultRevocationRequestMaxLength)
 }
 
 // GetIntrospectionRequestMaxLength returns the maximum combined length in bytes of the query and the form body of an
 // introspection request. Defaults to 32768.
 func (c *Config) GetIntrospectionRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the introspection request is limited, and the
+	// limit cannot be turned off.
 	return positiveOr(c.IntrospectionRequestMaxLength, defaultIntrospectionRequestMaxLength)
 }
 
 // GetUserinfoRequestMaxLength returns the maximum combined length in bytes of the query and the form body of a
 // UserInfo request. Defaults to 16384.
 func (c *Config) GetUserinfoRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the UserInfo request is limited, and the limit
+	// cannot be turned off.
 	return positiveOr(c.UserinfoRequestMaxLength, defaultUserinfoRequestMaxLength)
 }
 
 // GetRPInitiatedLogoutRequestMaxLength returns the maximum combined length in bytes of the query and the form body of
 // a logout request. Defaults to 16384.
 func (c *Config) GetRPInitiatedLogoutRequestMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the logout request is limited, and the limit
+	// cannot be turned off.
 	return positiveOr(c.RPInitiatedLogoutRequestMaxLength, defaultRPInitiatedLogoutRequestMaxLength)
 }
 
 // GetDisableRequestQueryEncodingValidation returns true if a request whose query has characters which must be
 // percent-encoded is accepted.
 func (c *Config) GetDisableRequestQueryEncodingValidation(_ context.Context) (disable bool) {
+	// ASVS v5.0.0-2.2.1: input must match its expected structure, so a query with characters which must be
+	// percent-encoded is refused unless this is set, which is not the default.
 	return c.DisableRequestQueryEncodingValidation
 }
 
 // GetEnforceStrictRequestQueryEncodingValidation returns true if a request whose query is not encoded in the
 // 'application/x-www-form-urlencoded' format is refused.
 func (c *Config) GetEnforceStrictRequestQueryEncodingValidation(_ context.Context) (enforce bool) {
+	// DEFAULT MISS ASVS v5.0.0-1.5.3: Level 3 requires parsers to use the same character encoding; by default a query
+	// name or value which is not UTF-8 is not refused.
 	return c.EnforceStrictRequestQueryEncodingValidation
 }
 
 // GetRequestObjectMaxLength returns the maximum length in bytes of the Request Object of an authorization request.
 // Defaults to 65536.
 func (c *Config) GetRequestObjectMaxLength(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the size of the Request Object is limited, and the limit
+	// cannot be turned off.
 	return positiveOr(c.RequestObjectMaxLength, defaultRequestObjectMaxLength)
 }
 
@@ -2076,6 +2177,8 @@ func (c *Config) GetClientCredentialsFlowImplicitGrantRequested(_ context.Contex
 //
 // See: https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2
 func (c *Config) GetAuthorizeCodeLifespan(_ context.Context) time.Duration {
+	// DEFAULT MISS ASVS v5.0.0-10.4.3: an authorization code may last 10 minutes for Levels 1 and 2, which the 2 minute
+	// default meets, and 1 minute for Level 3, which it does not.
 	return cmp.Or(c.AuthorizeCodeLifespan, time.Minute*2)
 }
 
@@ -2086,6 +2189,8 @@ func (c *Config) GetIDTokenLifespan(_ context.Context) time.Duration {
 
 // GetRFC8628CodeLifespan returns the device and user code lifespan. Defaults to ten minutes.
 func (c *Config) GetRFC8628CodeLifespan(_ context.Context) time.Duration {
+	// ASVS v5.0.0-6.5.5: an out-of-band code may last at most 10 minutes, which is the default for the device and user
+	// code.
 	return positiveOr(c.RFC8628CodeLifespan, time.Minute*10)
 }
 
@@ -2102,6 +2207,8 @@ func (c *Config) GetDisableRefreshTokenExpirationParameters(_ context.Context) (
 // GetRefreshTokenLifespan sets how long a refresh token is going to be valid. Defaults to 30 days. Set to -1 for
 // refresh tokens that never expire.
 func (c *Config) GetRefreshTokenLifespan(_ context.Context) time.Duration {
+	// ASVS v5.0.0-10.4.8: a refresh token must expire, which it does 30 days after it is issued by default; see
+	// GetRefreshTokenMaximumLifespan for the absolute limit.
 	return cmp.Or(c.RefreshTokenLifespan, time.Hour*24*30)
 }
 
@@ -2124,26 +2231,35 @@ func (c *Config) GetIntrospectionSignedResponseAlgValues(_ context.Context) []st
 
 // GetBCryptCost returns the bcrypt cost factor. Defaults to 12.
 func (c *Config) GetBCryptCost(_ context.Context) int {
+	// ASVS v5.0.0-11.4.2: secrets must be stored with a computationally intensive hash; the default is bcrypt with a
+	// cost of 12, over the approved minimum of 10.
 	return cmp.Or(c.HashCost, DefaultBCryptWorkFactor)
 }
 
 // GetEnableRSA15KeyManagement returns true if the 'RSA1_5' JWE key management algorithm is permitted.
 func (c *Config) GetEnableRSA15KeyManagement(_ context.Context) bool {
+	// ASVS v5.0.0-11.3.1: PKCS#1 v1.5 encryption padding must not be used, so 'RSA1_5' is refused unless this is set,
+	// which is not the default.
 	return c.EnableRSA15KeyManagement
 }
 
 // GetJWEPBES2CountMinimum returns JWEPBES2CountMinimum if positive. Defaults to jwt.DefaultJWEPBES2CountMinimum.
 func (c *Config) GetJWEPBES2CountMinimum(_ context.Context) int {
+	// DEFAULT MISS ASVS v5.0.0-11.4.4: keys derived from passwords need enough PBKDF2 iterations, which are at least
+	// 600,000 with SHA-256, and the default minimum is 200,000.
 	return positiveOr(c.JWEPBES2CountMinimum, jwt.DefaultJWEPBES2CountMinimum)
 }
 
 // GetJWEPBES2CountMaximum returns JWEPBES2CountMaximum if positive. Defaults to jwt.DefaultJWEPBES2CountMaximum.
 func (c *Config) GetJWEPBES2CountMaximum(_ context.Context) int {
+	// ASVS v5.0.0-15.2.2: costly operations must be bounded, so the PBKDF2 iterations a sender can demand are limited.
 	return positiveOr(c.JWEPBES2CountMaximum, jwt.DefaultJWEPBES2CountMaximum)
 }
 
 // GetJWKSFetcherStrategy returns the jwt.JWKSFetcherStrategy.
 func (c *Config) GetJWKSFetcherStrategy(_ context.Context) jwt.JWKSFetcherStrategy {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.jwksFetcherStrategyOnce.Do(func() {
 		if c.JWKSFetcherStrategy == nil {
 			c.JWKSFetcherStrategy = NewDefaultJWKSFetcherStrategy()
@@ -2167,17 +2283,23 @@ func (c *Config) GetClientJWKSFetcherStrategy(ctx context.Context, client any) j
 
 	if isOpenIDFederationFetchClient(ctx, c, client) {
 		if reflection.IsNil(c.OpenIDFederationJWKSFetcherStrategy) {
+			// ASVS v5.0.0-1.3.6, v5.0.0-16.5.3: fail closed, so without a dedicated fetcher the keys of a federated
+			// client are not fetched.
 			return nil
 		}
 
 		return c.OpenIDFederationJWKSFetcherStrategy
 	}
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: a location a client supplies must not reach internal services, so its
+	// 'jwks_uri' is fetched through the special-use address guard by default.
 	return SpecialUseAddressGuardJWKSFetcherStrategy(ctx, c, c.GetJWKSFetcherStrategy(ctx))
 }
 
 // GetTokenEntropy returns the entropy of the "message" part of a HMAC Token. Defaults to 32.
 func (c *Config) GetTokenEntropy(_ context.Context) int {
+	// ASVS v5.0.0-7.2.3, v5.0.0-11.5.1: reference tokens need at least 128 bits of entropy from a CSPRNG; the default
+	// is 32 random bytes, being 256 bits.
 	return cmp.Or(c.TokenEntropy, 32)
 }
 
@@ -2185,6 +2307,8 @@ func (c *Config) GetTokenEntropy(_ context.Context) int {
 // public client. Defaults to oauth2.IsPublicClientIdentityAssured.
 func (c *Config) GetPublicClientIdentityChecker(_ context.Context) func(context.Context, AuthorizeRequester) bool {
 	if c.PublicClientIdentityChecker == nil {
+		// ASVS v5.0.0-10.7.1: when the identity of a client is not assured the user must be asked for consent, so by
+		// default 'prompt=none' is refused for such a public client.
 		return IsPublicClientIdentityAssured
 	}
 
@@ -2194,11 +2318,15 @@ func (c *Config) GetPublicClientIdentityChecker(_ context.Context) func(context.
 // GetRedirectSecureChecker returns the configured RedirectSecureChecker, or nil when none is configured, in which case
 // ValidateRedirectURISecurity applies IsRedirectURISecureForClient.
 func (c *Config) GetRedirectSecureChecker(_ context.Context) func(context.Context, *url.URL) bool {
+	// ASVS v5.0.0-12.2.1: external connections must use TLS; without a checker the default permits 'http' only for a
+	// native client on a loopback address.
 	return c.RedirectSecureChecker
 }
 
 // GetAllowInsecureRedirectURIForPublicClients returns the value of AllowInsecureRedirectURIForPublicClients.
 func (c *Config) GetAllowInsecureRedirectURIForPublicClients(_ context.Context) (allow bool) {
+	// ASVS v5.0.0-12.2.1: external connections must use TLS, so public clients are held to the redirect URI check
+	// unless this is set, which is not the default.
 	return c.AllowInsecureRedirectURIForPublicClients
 }
 
@@ -2218,6 +2346,8 @@ func (c *Config) GetRefreshTokenOnlineScopes(_ context.Context) (scopes []string
 
 // GetMinParameterEntropy returns MinParameterEntropy if set. Defaults to oauth2.MinParameterEntropy.
 func (c *Config) GetMinParameterEntropy(_ context.Context) int {
+	// DEFAULT MISS ASVS v5.0.0-11.5.1: non-guessable values need 128 bits of entropy; the client generates 'state' and
+	// 'nonce', but the default minimum of 8 characters accepts values which can not have it.
 	return cmp.Or(c.MinParameterEntropy, MinParameterEntropy)
 }
 
@@ -2226,6 +2356,8 @@ func (c *Config) GetMinParameterEntropy(_ context.Context) int {
 //
 // Defaults to a day.
 func (c *Config) GetJWTMaxDuration(_ context.Context) time.Duration {
+	// ASVS v5.0.0-9.2.1: the validity time span must be verified, and an assertion which claims a longer one than this
+	// is refused.
 	return cmp.Or(c.GrantTypeJWTBearerMaxDuration, time.Hour*24)
 }
 
@@ -2241,10 +2373,14 @@ func (c *Config) GetClock(_ context.Context) Clock {
 func (c *Config) GetJWTClockSkew(_ context.Context) time.Duration {
 	switch {
 	case c.JWTClockSkew == 0:
+		// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, so the tolerance for clock
+		// differences is 10 seconds.
 		return defaultJWTClockSkew
 	case c.JWTClockSkew < 0:
 		return 0
 	default:
+		// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, so the tolerance can not be
+		// configured over 60 seconds.
 		return min(c.JWTClockSkew, maxJWTClockSkew)
 	}
 }
@@ -2264,18 +2400,24 @@ func (c *Config) GetDisableRefreshTokenValidation(_ context.Context) bool {
 
 // GetDisableRefreshTokenRotation returns whether the refresh token grant keeps the presented refresh token.
 func (c *Config) GetDisableRefreshTokenRotation(_ context.Context) bool {
+	// ASVS v5.0.0-10.4.5: refresh token replay must be mitigated for public clients, so rotation is the default, and
+	// turning it off does not apply to a public client whose refresh token is not sender-constrained.
 	return c.DisableRefreshTokenRotation
 }
 
 // GetRefreshTokenGracePeriod returns the time a rotated refresh token remains redeemable after it is first redeemed.
 // Defaults to 0, which is none.
 func (c *Config) GetRefreshTokenGracePeriod(_ context.Context) time.Duration {
+	// ASVS v5.0.0-10.4.5: a used refresh token must be invalidated, which happens at once by default, and a grace
+	// period does not apply to a public client whose refresh token is not sender-constrained.
 	return c.RefreshTokenGracePeriod
 }
 
 // GetRefreshTokenMaximumLifespan returns the maximum lifespan of a grant's refresh tokens. Defaults to 0, which applies
 // no limit.
 func (c *Config) GetRefreshTokenMaximumLifespan(_ context.Context) time.Duration {
+	// DEFAULT MISS ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration also when they slide; the default of
+	// 0 sets none, so a grant which keeps being refreshed never expires.
 	return c.RefreshTokenMaximumLifespan
 }
 
@@ -2299,6 +2441,8 @@ func (c *Config) GetPushedAuthorizeContextLifespan(ctx context.Context) time.Dur
 // cannot pass authorize parameters at the 'authorize' endpoint. The 'authorize' endpoint
 // must contain the PAR request_uri.
 func (c *Config) GetRequirePushedAuthorizationRequests(ctx context.Context) bool {
+	// DEFAULT MISS ASVS v5.0.0-10.4.13, v5.0.0-10.4.15: Level 3 requires the code grant to always use pushed
+	// authorization requests, which also protects 'authorization_details' from the user; the default does not.
 	return c.RequirePushedAuthorizationRequests
 }
 
@@ -2313,6 +2457,8 @@ func (c *Config) GetRequireRedirectURIPushedAuthorizationRequests(ctx context.Co
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9126#section-7.4
 func (c *Config) GetDisablePushedAuthorizationRequestClientRefetch(ctx context.Context) bool {
+	// ASVS v5.0.0-8.3.2: changes to values used for authorization must apply immediately, so the current client
+	// registration is fetched when a pushed request is redeemed unless this is set, which is not the default.
 	return c.DisablePushedAuthorizationRequestClientRefetch
 }
 
@@ -2320,6 +2466,8 @@ func (c *Config) GetDisablePushedAuthorizationRequestClientRefetch(ctx context.C
 // cannot pass authorization parameters via the OAuth 2.0 request syntax alone; the request must be protected as a
 // signed Request Object provided by either the 'request' or 'request_uri' parameter.
 func (c *Config) GetRequireSignedRequestObject(ctx context.Context) bool {
+	// DEFAULT MISS ASVS v5.0.0-4.1.5: Level 3 asks for message signatures on highly sensitive requests; the default
+	// does not require a signed Request Object.
 	return c.RequireSignedRequestObject
 }
 
@@ -2332,6 +2480,8 @@ func (c *Config) GetRequireSignedRequestObjectSkipPushedAuthorizationRequests(ct
 // GetRequireRequestObjectAudienceAndLifetime indicates if a Request Object must contain the 'aud', 'nbf' and 'exp'
 // claims, and have a lifetime of no more than 60 minutes.
 func (c *Config) GetRequireRequestObjectAudienceAndLifetime(ctx context.Context) bool {
+	// DEFAULT MISS ASVS v5.0.0-9.2.3: a token must be meant for this service; by default a Request Object without an
+	// 'aud' claim is not refused for lacking it.
 	return c.RequireRequestObjectAudienceAndLifetime
 }
 
@@ -2342,6 +2492,8 @@ func (c *Config) GetRequireRequestObjectAudienceAndLifetime(ctx context.Context)
 func (c *Config) GetRequestObjectMaximumLifetime(_ context.Context) time.Duration {
 	switch {
 	case c.RequestObjectMaximumLifetime == 0:
+		// ASVS v5.0.0-9.2.1: the validity time span must be verified, and is at most 60 minutes when
+		// RequireRequestObjectAudienceAndLifetime is set, which is not the default.
 		return defaultRequestObjectMaximumLifetime
 	case c.RequestObjectMaximumLifetime < 0:
 		return 0
@@ -2358,12 +2510,15 @@ func (c *Config) GetRFC8693TokenTypes(ctx context.Context) map[string]RFC8693Tok
 
 // GetRFC8693MaxActorChainDepth returns the maximum number of actors a token issued by Token Exchange may record.
 func (c *Config) GetRFC8693MaxActorChainDepth(ctx context.Context) int {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the nesting of 'act' claims is limited.
 	return positiveOr(c.RFC8693MaxActorChainDepth, defaultRFC8693MaxActorChainDepth)
 }
 
 // GetRFC8693DisableSubjectTokenExpiryCap returns whether a token issued by a token exchange may expire after the
 // 'subject_token'.
 func (c *Config) GetRFC8693DisableSubjectTokenExpiryCap(_ context.Context) (disable bool) {
+	// ASVS v5.0.0-8.3.2: stale authorization must be limited, so an exchanged token expires no later than its subject
+	// token unless this is set, which is not the default.
 	return c.RFC8693DisableSubjectTokenExpiryCap
 }
 
@@ -2380,6 +2535,8 @@ func (c *Config) GetIDJAGLifespan(ctx context.Context) (lifespan time.Duration) 
 
 // GetIDJAGSingleUse returns true when an Identity Assertion JWT Authorization Grant may only be redeemed once.
 func (c *Config) GetIDJAGSingleUse(ctx context.Context) (single bool) {
+	// DEFAULT MISS ASVS v5.0.0-2.3.4: a single use grant must not be usable twice; by default an Identity Assertion JWT
+	// Authorization Grant can be redeemed more than once until it expires.
 	return c.IDJAGSingleUse
 }
 
@@ -2403,12 +2560,15 @@ func (c *Config) GetRFC8628UserVerificationURL(_ context.Context) string {
 // GetRFC8628TokenPollingInterval returns the interval at which clients should poll for device code grants. Defaults to
 // 10 seconds.
 func (c *Config) GetRFC8628TokenPollingInterval(_ context.Context) time.Duration {
+	// ASVS v5.0.0-2.4.1: excessive calls must be limited, so a device which polls more often is told to slow down.
 	return cmp.Or(c.RFC8628TokenPollingInterval, time.Second*10)
 }
 
 // GetRFC8628SlowDownLimit returns the number of consecutive 'slow_down' responses after which the device code is
 // invalidated. Defaults to 0 (disabled).
 func (c *Config) GetRFC8628SlowDownLimit(_ context.Context) (limit int) {
+	// DEFAULT MISS ASVS v5.0.0-2.4.1: excessive calls must be limited; the default of 0 never invalidates a device code
+	// however often its client ignores 'slow_down'.
 	return max(c.RFC8628SlowDownLimit, 0)
 }
 
@@ -2421,11 +2581,15 @@ func (c *Config) GetRFC8628VerificationURIComplete(_ context.Context) (enabled b
 // GetRFC8628UserCodeSubjectBinding returns true if an undecided user code is bound to the subject who first presents
 // it. Defaults to true.
 func (c *Config) GetRFC8628UserCodeSubjectBinding(_ context.Context) (enforce bool) {
+	// ASVS v5.0.0-6.6.2: an out-of-band code must be bound to its original request, so once a user presents a user code
+	// no other user can, unless this is turned off.
 	return !c.RFC8628DisableUserCodeSubjectBinding
 }
 
 // GetRFC8628UserCodeRateLimiter returns the limiter of user code attempts, or nil for no limit.
 func (c *Config) GetRFC8628UserCodeRateLimiter(_ context.Context) (limiter RFC8628UserCodeRateLimiter) {
+	// DEFAULT MISS ASVS v5.0.0-6.6.3: a code based out-of-band mechanism must be rate limited against brute force; the
+	// default is nil, which does not limit attempts to guess a user code.
 	return c.RFC8628UserCodeRateLimiter
 }
 
@@ -2452,6 +2616,7 @@ func (c *Config) GetCIBATokenDeliveryModes(_ context.Context) (modes []string) {
 
 // GetCIBAAuthRequestLifespan returns the default CIBA authentication request lifespan. Defaults to 5 minutes.
 func (c *Config) GetCIBAAuthRequestLifespan(_ context.Context) (lifespan time.Duration) {
+	// ASVS v5.0.0-6.5.5: an out-of-band request may last at most 10 minutes, and the default is 5.
 	return positiveOr(c.CIBAAuthRequestLifespan, defaultCIBAAuthRequestLifespan)
 }
 
@@ -2462,6 +2627,8 @@ func (c *Config) GetCIBARequestedExpiryMinimum(_ context.Context) (minimum time.
 
 // GetCIBARequestedExpiryMaximum returns the maximum accepted 'requested_expiry'. Defaults to 30 minutes.
 func (c *Config) GetCIBARequestedExpiryMaximum(_ context.Context) (maximum time.Duration) {
+	// DEFAULT MISS ASVS v5.0.0-6.5.5: an out-of-band request may last at most 10 minutes; by default a client can ask
+	// for 30.
 	return positiveOr(c.CIBARequestedExpiryMaximum, defaultCIBARequestedExpiryMaximum)
 }
 
@@ -2469,6 +2636,7 @@ func (c *Config) GetCIBARequestedExpiryMaximum(_ context.Context) (maximum time.
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.3
 func (c *Config) GetCIBAPollingInterval(_ context.Context) (interval time.Duration) {
+	// ASVS v5.0.0-2.4.1: excessive calls must be limited, so a client which polls more often is told to slow down.
 	return positiveOr(c.CIBAPollingInterval, defaultCIBAPollingInterval)
 }
 
@@ -2479,6 +2647,7 @@ func (c *Config) GetCIBALongPollingTimeout(_ context.Context) (timeout time.Dura
 	case c.CIBALongPollingTimeout <= 0:
 		return 0
 	case c.CIBALongPollingTimeout > maxCIBALongPollingTimeout:
+		// ASVS v5.0.0-15.2.2: resources must not be held indefinitely, so a held poll is limited to 30 seconds.
 		return maxCIBALongPollingTimeout
 	default:
 		return c.CIBALongPollingTimeout
@@ -2488,6 +2657,8 @@ func (c *Config) GetCIBALongPollingTimeout(_ context.Context) (timeout time.Dura
 // GetCIBASlowDownLimit returns the number of 'slow_down' responses after which the request is denied. Defaults to 0
 // (disabled).
 func (c *Config) GetCIBASlowDownLimit(_ context.Context) (limit int) {
+	// DEFAULT MISS ASVS v5.0.0-2.4.1: excessive calls must be limited; the default of 0 never denies a request however
+	// often its client ignores 'slow_down'.
 	return max(c.CIBASlowDownLimit, 0)
 }
 
@@ -2506,6 +2677,8 @@ func (c *Config) GetCIBARequestSigningAlgValues(ctx context.Context) (algs []str
 	}
 
 	for _, alg := range c.GetRequestObjectSigningAlgValues(ctx) {
+		// ASVS v5.0.0-9.1.2: only allowlisted algorithms may be used, never 'none' and without mixing symmetric and
+		// asymmetric ones, so a signed CIBA request is limited to asymmetric ones.
 		if alg == string(jwt.JSONWebTokenAlgNone) || strings.HasPrefix(alg, "HS") {
 			continue
 		}
@@ -2523,11 +2696,15 @@ func (c *Config) GetCIBARequireOpenIDScope(_ context.Context) (require bool) {
 
 // GetCIBAIDTokenHintMaximumAge returns how long past its expiry an 'id_token_hint' is accepted. Defaults to 24 hours.
 func (c *Config) GetCIBAIDTokenHintMaximumAge(_ context.Context) (age time.Duration) {
+	// DEFAULT MISS ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span; by default an
+	// 'id_token_hint' is accepted for 24 hours after it expired.
 	return positiveOr(c.CIBAIDTokenHintMaximumAge, defaultCIBAIDTokenHintMaximumAge)
 }
 
 // GetCIBARequireBindingMessage returns true if the 'binding_message' parameter is required. Defaults to true.
 func (c *Config) GetCIBARequireBindingMessage(_ context.Context) (require bool) {
+	// ASVS v5.0.0-6.6.4: push based requests need a defence against push bombing, such as a message the user can match
+	// on both devices, which is required by default.
 	return !c.CIBADisableBindingMessageRequirement
 }
 
@@ -2557,6 +2734,8 @@ func (c *Config) GetCIBASignedRequestMaximumLifetime(ctx context.Context) (lifet
 		return lifetime
 	}
 
+	// ASVS v5.0.0-9.2.1: the validity time span must be verified, and is always bounded so that the 'jti' of a request
+	// can be remembered for all of it.
 	return defaultRequestObjectMaximumLifetime
 }
 
@@ -2578,8 +2757,12 @@ func (c *Config) GetCIBALoginHintTokenTypes(_ context.Context) (types []string) 
 // GetBackChannelNotifier returns the BackChannelNotifier. Defaults to an HTTPBackChannelNotifier which applies the
 // special-use address guard settings of the configuration to each delivery.
 func (c *Config) GetBackChannelNotifier(_ context.Context) (notifier BackChannelNotifier) {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.backChannelNotifierOnce.Do(func() {
 		if c.BackChannelNotifier == nil {
+			// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: a location a client supplies must not reach internal services, so the
+			// default notifier applies the special-use address guard.
 			c.BackChannelNotifier = &HTTPBackChannelNotifier{Config: c}
 		}
 	})
@@ -2591,6 +2774,9 @@ func (c *Config) GetBackChannelNotifier(_ context.Context) (notifier BackChannel
 // redirecting the user agent automatically. Defaults to a DefaultAuthorizeErrorRedirectPolicy.
 func (c *Config) GetAuthorizeErrorRedirectPolicy(_ context.Context) (policy AuthorizeErrorRedirectPolicy) {
 	if c.AuthorizeErrorRedirectPolicy == nil {
+		// DEFAULT MISS ASVS v5.0.0-3.7.2, v5.0.0-10.4.7: automatic redirects must only go to trusted destinations; the
+		// default does not trust clients from Client ID Metadata Documents, but trusts any which registered
+		// dynamically.
 		return DefaultAuthorizeErrorRedirectPolicy{}
 	}
 
@@ -2600,6 +2786,8 @@ func (c *Config) GetAuthorizeErrorRedirectPolicy(_ context.Context) (policy Auth
 // GetAuthorizeErrorFieldResponseStrategy returns the strategy which handles authorize error responses when the user
 // can't be redirected. Defaults to a JSONAuthorizeErrorFieldResponseStrategy.
 func (c *Config) GetAuthorizeErrorFieldResponseStrategy(ctx context.Context) (strategy AuthorizeErrorFieldResponseStrategy) {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.authorizeErrorFieldResponseStrategyOnce.Do(func() {
 		if c.AuthorizeErrorFieldResponseStrategy == nil {
 			c.AuthorizeErrorFieldResponseStrategy = &JSONAuthorizeErrorFieldResponseStrategy{Config: c}
@@ -2612,6 +2800,8 @@ func (c *Config) GetAuthorizeErrorFieldResponseStrategy(ctx context.Context) (st
 // GetTokenEndpointClientAuthStrategy returns the EndpointClientAuthStrategy used to authenticate clients at the token
 // endpoint. Defaults to a TokenEndpointClientAuthStrategy.
 func (c *Config) GetTokenEndpointClientAuthStrategy(ctx context.Context) (strategy EndpointClientAuthStrategy) {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.tokenEndpointClientAuthStrategyOnce.Do(func() {
 		if c.TokenEndpointClientAuthStrategy == nil {
 			c.TokenEndpointClientAuthStrategy = &TokenEndpointClientAuthStrategy{}
@@ -2624,6 +2814,8 @@ func (c *Config) GetTokenEndpointClientAuthStrategy(ctx context.Context) (strate
 // GetIntrospectionEndpointClientAuthStrategy returns the EndpointClientAuthStrategy used to authenticate clients at the
 // introspection endpoint. Defaults to an IntrospectionEndpointClientAuthStrategy.
 func (c *Config) GetIntrospectionEndpointClientAuthStrategy(ctx context.Context) (strategy EndpointClientAuthStrategy) {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.introspectionEndpointClientAuthStrategyOnce.Do(func() {
 		if c.IntrospectionEndpointClientAuthStrategy == nil {
 			c.IntrospectionEndpointClientAuthStrategy = &IntrospectionEndpointClientAuthStrategy{}
@@ -2636,6 +2828,8 @@ func (c *Config) GetIntrospectionEndpointClientAuthStrategy(ctx context.Context)
 // GetIntrospectionEndpointClientAuthDisabled returns whether client authentication is turned off at the introspection
 // endpoint. See IntrospectionEndpointClientAuthDisabledProvider.
 func (c *Config) GetIntrospectionEndpointClientAuthDisabled(ctx context.Context) (disabled bool) {
+	// ASVS v5.0.0-10.4.10: a confidential client must be authenticated at a backchannel endpoint, so it is unless this
+	// is set, and then an access token is required.
 	return c.IntrospectionEndpointClientAuthDisabled
 }
 
@@ -2652,12 +2846,16 @@ func (c *Config) GetIntrospectionTokenTypeEnabled(ctx context.Context) (enabled 
 // GetAccessTokenURIQueryParameterEnabled returns whether an access token in the 'access_token' URI query parameter is
 // accepted. See AccessTokenURIQueryParameterEnabledProvider.
 func (c *Config) GetAccessTokenURIQueryParameterEnabled(ctx context.Context) (enabled bool) {
+	// ASVS v5.0.0-14.2.1: the URL must not contain tokens, so an access token in the query is ignored unless this is
+	// set, which is not the default.
 	return c.AccessTokenURIQueryParameterEnabled
 }
 
 // GetRevocationEndpointClientAuthStrategy returns the EndpointClientAuthStrategy used to authenticate clients at the
 // revocation endpoint. Defaults to a RevocationEndpointClientAuthStrategy.
 func (c *Config) GetRevocationEndpointClientAuthStrategy(ctx context.Context) (strategy EndpointClientAuthStrategy) {
+	// ASVS v5.0.0-15.4.1: shared state must be accessed safely, so the default is set exactly once however many
+	// requests race for it.
 	c.revocationEndpointClientAuthStrategyOnce.Do(func() {
 		if c.RevocationEndpointClientAuthStrategy == nil {
 			c.RevocationEndpointClientAuthStrategy = &RevocationEndpointClientAuthStrategy{}
@@ -2736,11 +2934,16 @@ func (c *Config) GetCredentialIssuerConfig(ctx context.Context) (config *Credent
 	}
 
 	config.NonceLifespan = positiveOr(config.NonceLifespan, 5*time.Minute)
+	// ASVS v5.0.0-6.5.5: an out-of-band code may last at most 10 minutes, and a Credential Offer with its 'tx_code'
+	// lasts 5 by default.
 	config.OfferLifespan = positiveOr(config.OfferLifespan, defaultCredentialOfferLifespan)
 	config.DeferredLifespan = positiveOr(config.DeferredLifespan, defaultDeferredCredentialLifespan)
 	config.DeferredInterval = positiveOr(config.DeferredInterval, defaultDeferredCredentialInterval)
 	config.NotificationLifespan = positiveOr(config.NotificationLifespan, defaultCredentialNotificationLifespan)
+	// ASVS v5.0.0-6.5.4: an out-of-band code needs about 20 bits of entropy, which ASVS deems 6 random digits to have.
 	config.TxCodeLength = positiveOr(config.TxCodeLength, defaultCredentialOfferTxCodeLength)
+	// ASVS v5.0.0-6.6.3: an out-of-band code must be protected against brute force, so a 'tx_code' has 5 attempts by
+	// default.
 	config.TxCodeMaxAttempts = positiveOr(config.TxCodeMaxAttempts, defaultCredentialOfferTxCodeMaxAttempts)
 
 	if status := config.Status; status != nil {
@@ -2759,6 +2962,8 @@ func (c *Config) GetCredentialIssuerConfig(ctx context.Context) (config *Credent
 		configuration.Format = cmp.Or(configuration.Format, FormatSDJWTVC)
 
 		if configuration.RequiresBinding() && len(configuration.ProofSigningAlgValuesSupported) == 0 {
+			// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: only allowlisted, approved algorithms may be used, and the default for
+			// key proofs is ES256.
 			configuration.ProofSigningAlgValuesSupported = []jose.SignatureAlgorithm{jose.ES256}
 		}
 	}
@@ -2788,11 +2993,15 @@ func (c *Config) GetProtectedResourceMetadataURL(ctx context.Context, r *http.Re
 
 // GetDPoPEnabled returns true if RFC 9449 DPoP handling is enabled, which is also the case whenever DPoP is enforced.
 func (c *Config) GetDPoPEnabled(ctx context.Context) (enabled bool) {
+	// DEFAULT MISS ASVS v5.0.0-10.3.5, v5.0.0-10.4.14: Level 3 requires sender-constrained access tokens; DPoP is off
+	// by default.
 	return c.DPoPEnabled || c.DPoPEnforce
 }
 
 // GetDPoPEnforce returns true if DPoP is required for all clients regardless of client metadata.
 func (c *Config) GetDPoPEnforce(ctx context.Context) (enforce bool) {
+	// DEFAULT MISS ASVS v5.0.0-10.4.14: Level 3 requires that only sender-constrained access tokens are issued; the
+	// default does not require DPoP.
 	return c.DPoPEnforce
 }
 
@@ -2807,11 +3016,16 @@ func (c *Config) GetOIDCKeyBindingEnabled(ctx context.Context) (enabled bool) {
 // that RFC 9864 Table 2 registers for the same parameter set and recommends in its place, so a client using either
 // identifier is accepted. RFC 9864's 'Ed448' is absent because authelia.com/provider/jose does not implement it.
 func (c *Config) GetDPoPAllowedJWSAlgorithms(ctx context.Context) (algs []string) {
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may verify a token, and those for a DPoP proof are asymmetric
+	// only.
 	return signatureAlgorithmsOrDefault(ctx, c, c.DPoPAllowedJWSAlgorithms, defaultDPoPAllowedJWSAlgorithms)
 }
 
 // GetClientAssertionSigningAlgValues returns the JWS algorithms accepted for a client assertion.
 func (c *Config) GetClientAssertionSigningAlgValues(ctx context.Context) (algs []string) {
+	// DEFAULT MISS ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: an allowlist should be either symmetric or asymmetric and without
+	// disallowed signatures; the default excludes 'none' but has the HMAC algorithms of 'client_secret_jwt' and RSA
+	// PKCS#1 v1.5, which OpenID Connect needs.
 	return signatureAlgorithmsOrDefault(ctx, c, c.ClientAssertionSigningAlgValues, jwt.SignatureAlgorithms)
 }
 
@@ -2822,11 +3036,15 @@ func (c *Config) GetClientAssertionEncryptionAlgValues(ctx context.Context) (alg
 
 // GetClientAssertionEncryptionEncValues returns the JWE 'enc' values accepted for an encrypted client assertion.
 func (c *Config) GetClientAssertionEncryptionEncValues(ctx context.Context) (encs []string) {
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: only approved authenticated encryption may be used, and each default is
+	// AES-GCM or AES-CBC with HMAC.
 	return algorithmsOrDefault(c.ClientAssertionEncryptionEncValues, jwt.ContentEncryptionAlgorithms)
 }
 
 // GetRequestObjectSigningAlgValues returns the JWS algorithms accepted for a request object, which include 'none'.
 func (c *Config) GetRequestObjectSigningAlgValues(ctx context.Context) (algs []string) {
+	// DEFAULT MISS ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: the allowlist must not include 'none' or disallowed signatures;
+	// the default has 'none' and RSA PKCS#1 v1.5, which OpenID Connect needs.
 	return signatureAlgorithmsOrDefault(ctx, c, c.RequestObjectSigningAlgValues, jwt.SignatureAlgorithmsNone)
 }
 
@@ -2861,6 +3079,8 @@ func (c *Config) GetRequestObjectEncryptionAlgValues(ctx context.Context) (algs 
 
 // GetRequestObjectEncryptionEncValues returns the JWE 'enc' values accepted for an encrypted request object.
 func (c *Config) GetRequestObjectEncryptionEncValues(ctx context.Context) (encs []string) {
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: only approved authenticated encryption may be used, and each default is
+	// AES-GCM or AES-CBC with HMAC.
 	return algorithmsOrDefault(c.RequestObjectEncryptionEncValues, jwt.ContentEncryptionAlgorithms)
 }
 
@@ -2887,6 +3107,8 @@ func (c *Config) GetResponseEncryptionAlgValues(ctx context.Context, target Resp
 
 // GetResponseEncryptionEncValues returns the JWE 'enc' values supported for the given response.
 func (c *Config) GetResponseEncryptionEncValues(ctx context.Context, target ResponseEncryptionTarget) (encs []string) {
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: only approved authenticated encryption may be used, and each default is
+	// AES-GCM or AES-CBC with HMAC.
 	return algorithmsOrDefault(c.ResponseEncryptionEncValues[target], jwt.ContentEncryptionAlgorithms)
 }
 
@@ -2930,16 +3152,21 @@ func algorithmStrings[T ~string](values []T) []string {
 
 // GetDPoPClockSkew returns the tolerance allowed when judging the 'iat' claim of a DPoP proof. Defaults to 10 seconds.
 func (c *Config) GetDPoPClockSkew(ctx context.Context) (skew time.Duration) {
+	// ASVS v5.0.0-9.2.1: a proof may only be accepted within its validity time span, so the tolerance for clock
+	// differences is 10 seconds by default.
 	return positiveOr(c.DPoPClockSkew, defaultDPoPClockSkew)
 }
 
 // GetDPoPProofLifespan returns how long a DPoP proof remains valid after its 'iat' claim. Defaults to 10 seconds.
 func (c *Config) GetDPoPProofLifespan(ctx context.Context) (lifespan time.Duration) {
+	// ASVS v5.0.0-9.2.1: a proof may only be accepted within its validity time span, which is 10 seconds by default.
 	return positiveOr(c.DPoPProofLifespan, defaultDPoPProofLifespan)
 }
 
 // GetDPoPNonceRequired returns true if a server nonce is required in DPoP proofs.
 func (c *Config) GetDPoPNonceRequired(ctx context.Context) (required bool) {
+	// DEFAULT MISS ASVS v5.0.0-10.3.5: replay of a stolen proof must be prevented; each proof is single use, but by
+	// default no server nonce is required, so one can be made in advance.
 	return c.DPoPNonceRequired
 }
 
@@ -2967,36 +3194,48 @@ func (c *Config) GetDPoPStrictRefreshTokenBinding(ctx context.Context) (strict b
 // GetMTLSEnabled returns true if RFC 8705 Mutual-TLS handling is enabled, which is also the case whenever it is
 // enforced.
 func (c *Config) GetMTLSEnabled(ctx context.Context) (enabled bool) {
+	// DEFAULT MISS ASVS v5.0.0-10.3.5, v5.0.0-10.4.14: Level 3 requires sender-constrained access tokens; mutual TLS is
+	// off by default.
 	return c.MTLSEnabled || c.MTLSEnforce
 }
 
 // GetMTLSEnforce returns true if certificate-bound access tokens are required for all clients regardless of client
 // metadata.
 func (c *Config) GetMTLSEnforce(ctx context.Context) (enforce bool) {
+	// DEFAULT MISS ASVS v5.0.0-10.4.14: Level 3 requires that only sender-constrained access tokens are issued; the
+	// default does not require mutual TLS.
 	return c.MTLSEnforce
 }
 
 // GetRFC8628EnforceSenderConstrainedAccessTokens returns true if every token request of the RFC 8628 device
 // authorization grant must bind its tokens to a DPoP proof or a mutual-TLS client certificate.
 func (c *Config) GetRFC8628EnforceSenderConstrainedAccessTokens(_ context.Context) (enforce bool) {
+	// DEFAULT MISS ASVS v5.0.0-10.4.14: Level 3 requires that only sender-constrained access tokens are issued; by
+	// default the device authorization grant also issues bearer tokens.
 	return c.RFC8628EnforceSenderConstrainedAccessTokens
 }
 
 // GetCIBAEnforceSenderConstrainedAccessTokens returns true if the tokens of every OpenID Connect CIBA authentication
 // request must be bound to a DPoP proof or a mutual-TLS client certificate.
 func (c *Config) GetCIBAEnforceSenderConstrainedAccessTokens(_ context.Context) (enforce bool) {
+	// DEFAULT MISS ASVS v5.0.0-10.4.14: Level 3 requires that only sender-constrained access tokens are issued; by
+	// default the CIBA grant also issues bearer tokens.
 	return c.CIBAEnforceSenderConstrainedAccessTokens
 }
 
 // GetAcceptBoundTokensWhenBindingDisabled returns true if a grant or token bound by a disabled binding method is
 // accepted as a bearer credential.
 func (c *Config) GetAcceptBoundTokensWhenBindingDisabled(_ context.Context) (accept bool) {
+	// ASVS v5.0.0-10.3.5, v5.0.0-16.5.3: fail closed, so a sender-constrained token whose binding can not be verified
+	// is refused unless this is set, which is not the default.
 	return c.AcceptBoundTokensWhenBindingDisabled
 }
 
 // GetEnforceSenderConstrainedAccessTokens returns true if every token request must bind its tokens to a DPoP proof or a
 // mutual-TLS client certificate.
 func (c *Config) GetEnforceSenderConstrainedAccessTokens(_ context.Context) (enforce bool) {
+	// DEFAULT MISS ASVS v5.0.0-10.4.14: Level 3 requires that only sender-constrained access tokens are issued; the
+	// default also issues bearer tokens.
 	return c.EnforceSenderConstrainedAccessTokens
 }
 
@@ -3012,24 +3251,32 @@ func (c *Config) GetFAPI2SecurityProfile(_ context.Context) (enabled bool) {
 
 // GetEnforceIntrospectionPermission returns true if only a permitted client may call the introspection endpoint.
 func (c *Config) GetEnforceIntrospectionPermission(_ context.Context) (enforce bool) {
+	// DEFAULT MISS ASVS v5.0.0-8.2.1: function level access needs an explicit permission; by default any client which
+	// authenticates can call the introspection endpoint.
 	return c.EnforceIntrospectionPermission
 }
 
 // GetMTLSClientCertificateHeader returns the name of the header a trusted TLS terminating proxy forwards the client
 // certificate in. Empty disables the header. See the MTLSClientCertificateHeader field.
 func (c *Config) GetMTLSClientCertificateHeader(ctx context.Context) (header string) {
+	// ASVS v5.0.0-4.1.3: a header set by an intermediary must not be one the end user can override, so none is read
+	// unless this names it, and the application must then have its proxy overwrite it.
 	return c.MTLSClientCertificateHeader
 }
 
 // GetMTLSClientCertificateChainHeader returns the name of the header a trusted TLS terminating proxy forwards the
 // client certificate's intermediates in. See the MTLSClientCertificateChainHeader field.
 func (c *Config) GetMTLSClientCertificateChainHeader(ctx context.Context) (header string) {
+	// ASVS v5.0.0-4.1.3: a header set by an intermediary must not be one the end user can override, so none is read
+	// unless this names it, and the application must then have its proxy overwrite it.
 	return c.MTLSClientCertificateChainHeader
 }
 
 // GetMTLSClientCertificateRoots returns the trust anchors a client certificate chain is validated against. See the
 // MTLSClientCertificateRoots field.
 func (c *Config) GetMTLSClientCertificateRoots(ctx context.Context) (roots *x509.CertPool) {
+	// ASVS v5.0.0-12.1.3: a client certificate must be trusted before its identity is used, so without roots only a
+	// chain which the TLS listener validated is accepted.
 	return c.MTLSClientCertificateRoots
 }
 
@@ -3048,6 +3295,8 @@ func (c *Config) GetMTLSStrictRefreshTokenBinding(ctx context.Context) (strict b
 // GetRFC7591ClientRegistrationRotatedGlobalSecretKeys returns the rotated client registration token secret keys which
 // are only used to verify signatures.
 func (c *Config) GetRFC7591ClientRegistrationRotatedGlobalSecretKeys(ctx context.Context) (keys []HMACKey, err error) {
+	// ASVS v5.0.0-11.2.2, v5.0.0-13.3.4: secrets must be replaceable, so a rotated secret still verifies but no longer
+	// signs.
 	return c.RFC7591ClientRegistrationRotatedGlobalSecretKeys, nil
 }
 
@@ -3077,6 +3326,8 @@ func (c *Config) GetRFC7591ClientRegistrationEndpointURL(ctx context.Context) (e
 // GetRFC7591ClientSecretLifespan returns the lifespan used to derive 'client_secret_expires_at'. Zero means the secret
 // does not expire.
 func (c *Config) GetRFC7591ClientSecretLifespan(ctx context.Context) (lifespan time.Duration) {
+	// DEFAULT MISS ASVS v5.0.0-13.3.4: Level 3 requires secrets to expire and be rotated; by default a registered
+	// client secret does not expire.
 	return c.RFC7591ClientSecretLifespan
 }
 
@@ -3105,6 +3356,8 @@ func (c *Config) GetRFC7591ClientRegistrationValidators(ctx context.Context) (va
 // GetRFC7591AllowNativeImplicitGrant returns whether client registration accepts the 'implicit' grant type for a client
 // with the 'native' 'application_type'.
 func (c *Config) GetRFC7591AllowNativeImplicitGrant(ctx context.Context) (allow bool) {
+	// ASVS v5.0.0-10.4.4: the implicit grant must no longer be used, and a native client can not register it unless
+	// this is set, which is not the default.
 	return c.RFC7591AllowNativeImplicitGrant
 }
 
@@ -3121,6 +3374,8 @@ func (c *Config) GetRFC7591ClientRegistrationEndpointAudiences(ctx context.Conte
 // See: https://www.rfc-editor.org/rfc/rfc7591#section-2
 // See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.7
 func (c *Config) GetRFC7591ClientRegistrationGrantTypes(ctx context.Context) (grantTypes []string) {
+	// DEFAULT MISS ASVS v5.0.0-10.4.4: a client may only use the grants it needs, and never 'implicit' or 'password';
+	// the default excludes only the cross-device grants from registration.
 	return c.RFC7591ClientRegistrationGrantTypes
 }
 
@@ -3142,12 +3397,16 @@ func (c *Config) GetRFC7591ClientRegistrationPolicyClaim(ctx context.Context) (c
 // GetRFC7591ClientRegistrationStatelessAccessTokens returns true if a JWT client creation token issued by this server
 // is accepted without consulting access token storage.
 func (c *Config) GetRFC7591ClientRegistrationStatelessAccessTokens(ctx context.Context) (enabled bool) {
+	// ASVS v5.0.0-7.4.1: a terminated token must not be usable, so a client creation token is checked in storage unless
+	// this is set, which is not the default.
 	return c.RFC7591ClientRegistrationStatelessAccessTokens
 }
 
 // GetRFC7591ClientRegistrationTrustedIssuers returns the issuers trusted to issue JWT client creation tokens, with or
 // without a registration policy claim.
 func (c *Config) GetRFC7591ClientRegistrationTrustedIssuers(ctx context.Context) (issuers []RFC7591TrustedIssuer) {
+	// ASVS v5.0.0-9.1.3: keys must come from preconfigured sources, so only a listed issuer is trusted, and none is by
+	// default.
 	return c.RFC7591ClientRegistrationTrustedIssuers
 }
 
@@ -3159,12 +3418,16 @@ func (c *Config) GetRFC7591ClientRegistrationPatternIssuers(ctx context.Context)
 
 // GetRFC7591SoftwareStatementIssuers returns the issuers whose software statements are approved.
 func (c *Config) GetRFC7591SoftwareStatementIssuers(ctx context.Context) (issuers []RFC7591TrustedIssuer) {
+	// ASVS v5.0.0-9.1.3: keys must come from preconfigured sources, so a software statement is refused unless its
+	// issuer is listed, and none is by default.
 	return c.RFC7591SoftwareStatementIssuers
 }
 
 // GetRFC7591SoftwareStatementJWTValidationHeaderAllowEmptyType returns true if a software statement without a 'typ'
 // header is accepted.
 func (c *Config) GetRFC7591SoftwareStatementJWTValidationHeaderAllowEmptyType(ctx context.Context) (allow bool) {
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so a software statement without a 'typ' is refused unless
+	// this is set, which is not the default.
 	return c.RFC7591SoftwareStatementJWTValidationHeaderAllowEmptyType
 }
 
@@ -3172,6 +3435,7 @@ func (c *Config) GetRFC7591SoftwareStatementJWTValidationHeaderAllowEmptyType(ct
 // carry, defaulting to 'software-statement+jwt' alone.
 func (c *Config) GetRFC7591SoftwareStatementJWTValidationHeaderAllowTypes(ctx context.Context) (types []string) {
 	if len(c.RFC7591SoftwareStatementJWTValidationHeaderAllowTypes) == 0 {
+		// ASVS v5.0.0-9.2.2: a token must be of the correct type, so the default accepts only 'software-statement+jwt'.
 		return []string{consts.JSONWebTokenTypeSoftwareStatement}
 	}
 
@@ -3188,6 +3452,8 @@ func (c *Config) GetRFC7591SoftwareStatementRequireSoftwareID(ctx context.Contex
 // consts.ScopeClientRegistration.
 func (c *Config) GetRFC7591ClientRegistrationScopes(ctx context.Context) (scopes []string) {
 	if len(c.RFC7591ClientRegistrationScopes) == 0 {
+		// ASVS v5.0.0-8.2.1: function level access needs an explicit permission, so a client creation token must have
+		// this scope.
 		return []string{consts.ScopeClientRegistration}
 	}
 
@@ -3197,6 +3463,8 @@ func (c *Config) GetRFC7591ClientRegistrationScopes(ctx context.Context) (scopes
 // GetTokenEndpointAuthMethods returns the client authentication methods accepted at the token endpoint, or nil when
 // not configured.
 func (c *Config) GetTokenEndpointAuthMethods(ctx context.Context) (methods []string) {
+	// DEFAULT MISS ASVS v5.0.0-10.4.16: Level 3 requires strong client authentication which resists replay; the default
+	// also accepts client secrets and public clients.
 	return c.TokenEndpointAuthMethods
 }
 

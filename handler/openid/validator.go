@@ -58,6 +58,7 @@ func (v *OpenIDConnectRequestValidator) ValidateRedirectURIs(ctx context.Context
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#ImplicitAuthRequest
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#HybridAuthRequest
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so an OpenID Connect request must include a redirect URI.
 	if request.GetRedirectURI() == nil || len(request.GetRequestForm().Get(consts.FormParameterRedirectURI)) == 0 {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'redirect_uri' parameter is required when using OpenID Connect 1.0."))
 	}
@@ -80,6 +81,8 @@ func (v *OpenIDConnectRequestValidator) ValidateClaims(ctx context.Context, requ
 	}
 
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#ClaimsParameter
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so UserInfo claims can only be requested with an access
+	// token when EnforceClaimsParameter is set, which is not the default.
 	if claims.UserInfo != nil && !request.GetResponseTypes().HasOneOf(consts.ResponseTypeAuthorizationCodeFlow, consts.ResponseTypeImplicitFlowToken) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'claims' parameter member 'userinfo' requires a 'response_type' which results in an Access Token being issued."))
 	}
@@ -92,11 +95,15 @@ func (v *OpenIDConnectRequestValidator) ValidateClaims(ctx context.Context, requ
 	actual := session.IDTokenClaims()
 
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequestValidation
+	// ASVS v5.0.0-7.6.1: session behavior must be as documented, so a login is required when another user was requested
+	// and EnforceClaimsParameter is set, which is not the default.
 	if sub := claims.IDToken[consts.ClaimSubject]; sub.HasValues() && !sub.Matches(actual.Subject) {
 		return errorsx.WithStack(oauth2.ErrLoginRequired.WithHint("The subject requested by the 'claims' parameter does not match the current session's subject."))
 	}
 
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#acrSemantics
+	// ASVS v5.0.0-7.6.1: re-authentication must happen when required, so an essential 'acr' must be met when
+	// EnforceClaimsParameter is set, which is not the default.
 	if acr := claims.IDToken[consts.ClaimAuthenticationContextClassReference]; acr != nil && acr.Essential && acr.HasValues() {
 		if actual.AuthenticationContextClassReference == "" || !acr.Matches(actual.AuthenticationContextClassReference) {
 			return errorsx.WithStack(oauth2.ErrUnmetAuthenticationRequirements.WithHint("The Authentication Context Class Reference requested as an Essential Claim by the 'claims' parameter was not met."))
@@ -104,6 +111,8 @@ func (v *OpenIDConnectRequestValidator) ValidateClaims(ctx context.Context, requ
 	}
 
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+	// ASVS v5.0.0-7.6.1: re-authentication must be verifiable, so the login time must be known when it is essential and
+	// EnforceClaimsParameter is set, which is not the default.
 	if isAuthTimeEssential(request) && isAuthTimeUnknown(actual) {
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because authentication time claim is required when the 'claims' parameter requests it as an Essential Claim."))
 	}
@@ -161,6 +170,7 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 	clock := oauth2.GetClock(ctx, config)
 
 	// Adds a bit of wiggle room for timing issues.
+	// ASVS v5.0.0-7.6.1: the time of the login must be reliable, so one in the future is refused.
 	if claims.GetAuthTimeSafe().After(clock.NowUTC().Add(time.Second * 5)) {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect 1.0 request because authentication time is in the future."))
 	}
@@ -168,10 +178,14 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 	// The auth_time claim has jwt.TimePrecision, so the request time is compared at the same precision.
 	rat := session.GetRequestedAt().Truncate(jwt.TimePrecision)
 
+	// ASVS v5.0.0-7.6.1: re-authentication must be verifiable, so the login time must be known when the client requires
+	// it.
 	if isAuthTimeRequired(request.GetClient()) && (claims.AuthTime == nil || claims.AuthTime.IsZero()) {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because authentication time claim is required when the client registered require_auth_time."))
 	}
 
+	// ASVS v5.0.0-7.6.1: re-authentication must happen when the maximum time since the last login is reached, so
+	// 'max_age' is enforced.
 	if hasMaxAge {
 		switch {
 		case claims.AuthTime == nil, claims.AuthTime.IsZero():
@@ -192,6 +206,8 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 			return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because requested at value is required when prompt is set to 'none'."))
 		}
 
+		// ASVS v5.0.0-7.6.1: session behavior must be as documented, so 'prompt=none' is refused when the user logged
+		// in during the request.
 		if !claims.GetAuthTimeSafe().Equal(rat) && claims.GetAuthTimeSafe().After(rat) {
 			return nil, errorsx.WithStack(oauth2.ErrLoginRequired.WithHintf("Failed to validate OpenID Connect request because prompt was set to 'none' but auth_time ('%s') happened after the authorization request ('%s') was registered, indicating that the user was logged in during this request which is not allowed.", claims.GetAuthTimeSafe(), rat))
 		}
@@ -202,6 +218,8 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 			return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because requested at value is required when prompt is set to 'login'."))
 		}
 
+		// ASVS v5.0.0-7.6.1: re-authentication must happen when requested, so 'prompt=login' is refused when the login
+		// is older than the request.
 		if claims.GetAuthTimeSafe().Before(rat) {
 			return nil, errorsx.WithStack(oauth2.ErrLoginRequired.WithHintf("Failed to validate OpenID Connect request because prompt was set to 'login' but auth_time ('%s') happened before the authorization request ('%s') was registered, indicating that the user was not re-authenticated which is forbidden.", claims.GetAuthTimeSafe(), rat))
 		}
@@ -216,6 +234,8 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 	if subHint, err = v.getIDTokenHintSubject(ctx, request); err != nil {
 		return nil, err
 	} else if subHint != claims.Subject {
+		// ASVS v5.0.0-2.2.3: related values must be consistent, so the user of the 'id_token_hint' must be the current
+		// one.
 		return nil, errorsx.WithStack(oauth2.ErrLoginRequired.WithHint("Failed to validate OpenID Connect request because the subject from provided ID Token from id_token_hint does not match the current session's subject."))
 	}
 
@@ -251,6 +271,8 @@ func (v *OpenIDConnectRequestValidator) validatePromptParameters(ctx context.Con
 		//
 		// See: https://datatracker.ietf.org/doc/html/rfc6819#section-4.2.3
 		// See: https://datatracker.ietf.org/doc/html/rfc8252#section-8.6
+		// ASVS v5.0.0-10.7.1: the user must be asked for consent when the identity of the client cannot be assured, so
+		// 'prompt=none' is refused for such a public client.
 		if slices.Contains(requiredPrompt, consts.PromptTypeNone) && !v.getPublicClientIdentityChecker(ctx)(ctx, request) {
 			return errorsx.WithStack(oauth2.ErrConsentRequired.WithHint("OAuth 2.0 Client is marked public and the redirect uri does not assure the identity of the client, but 'prompt' type 'none' was requested."))
 		}
@@ -265,10 +287,12 @@ func (v *OpenIDConnectRequestValidator) validatePromptValues(ctx context.Context
 
 	availablePrompts := oauth2.SupportedPromptValues(ctx, v.Config)
 
+	// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, so only supported 'prompt' values are accepted.
 	if !isWhitelisted(requiredPrompt, availablePrompts) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'prompt' parameter either contains unknown, unsupported, or prohibited prompt values.").WithDebugf("The requested prompt value '%s' is not permitted, the permitted prompt values are '%s'.", strings.Join(requiredPrompt, " "), strings.Join(availablePrompts, "', '")))
 	}
 
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so 'none' cannot be combined with another 'prompt' value.
 	if slices.Contains(requiredPrompt, consts.PromptTypeNone) && len(requiredPrompt) > 1 {
 		// If this parameter contains none with any other value, an error is returned.
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Parameter 'prompt' was set to 'none', but contains other values as well which is not allowed."))

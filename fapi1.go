@@ -123,6 +123,7 @@ func validateFAPI1AuthorizeRequest(ctx context.Context, config any, request *Aut
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.16: Level 3 requires confidential clients, so a public one is refused under this profile.
 	if profile == FAPI1SecurityProfileAdvanced && client.IsPublic() {
 		return errorsx.WithStack(ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client must be a confidential client.").WithDebugf("The client with id '%s' is held to %s, which does not permit public clients.", client.GetID(), profile))
 	}
@@ -163,8 +164,12 @@ func validateFAPI1ResponseType(client Client, profile FAPI1SecurityProfile, resp
 	case code && responseMode == consts.ResponseModeJWT:
 		return nil
 	case code:
+		// ASVS v5.0.0-10.4.12: a client may only use the response modes it needs, which for the 'code' response type is
+		// 'jwt' under this profile.
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'code' response type requires the 'jwt' response mode.").WithDebugf("The client with id '%s' is held to %s, which permits the 'code' response type only in conjunction with the 'jwt' response mode.", client.GetID(), profile))
 	default:
+		// ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: the implicit flow must not be used, so only the 'code' and 'code id_token'
+		// response types are accepted under this profile.
 		return errorsx.WithStack(ErrUnsupportedResponseType.WithHint("The OAuth 2.0 Client is not allowed to request the value of the 'response_type' parameter.").WithDebugf("The client with id '%s' is held to %s, which permits only the 'code' and 'code id_token' response types.", client.GetID(), profile))
 	}
 }
@@ -177,6 +182,7 @@ func validateFAPI1ResponseType(client Client, profile FAPI1SecurityProfile, resp
 // See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
 func validateFAPI1NonceAndState(client Client, profile FAPI1SecurityProfile, request *AuthorizeRequest) (err error) {
 	if request.GetRequestedScopes().Has(consts.ScopeOpenID) {
+		// ASVS v5.0.0-10.5.1: ID Token replay must be mitigated, so a client must send a 'nonce' under this profile.
 		if request.GetRequestForm().Get(consts.FormParameterNonce) == "" {
 			return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'nonce' parameter is required when requesting the 'openid' scope.").WithDebugf("The client with id '%s' is held to %s, which requires the 'nonce' parameter when the 'openid' scope is requested.", client.GetID(), profile))
 		}
@@ -184,6 +190,8 @@ func validateFAPI1NonceAndState(client Client, profile FAPI1SecurityProfile, req
 		return nil
 	}
 
+	// ASVS v5.0.0-10.2.1: a client must protect the code flow against CSRF, so it must send a 'state' under this
+	// profile.
 	if request.GetState() == "" {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'state' parameter is required when not requesting the 'openid' scope.").WithDebugf("The client with id '%s' is held to %s, which requires the 'state' parameter when the 'openid' scope is not requested.", client.GetID(), profile))
 	}
@@ -193,6 +201,8 @@ func validateFAPI1NonceAndState(client Client, profile FAPI1SecurityProfile, req
 
 // See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
 func validateFAPI1AdvancedPushedPKCE(client Client, challenge, method string) (err error) {
+	// ASVS v5.0.0-10.4.6: PKCE must be required and never with 'plain', so a pushed request must use S256 under this
+	// profile.
 	if challenge == "" || method != consts.PKCEChallengeMethodSHA256 {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("Pushed authorization requests must use PKCE with the 'S256' code challenge method.").WithDebugf("The client with id '%s' is held to %s, which requires PKCE with 'S256' for pushed authorization requests.", client.GetID(), FAPI1SecurityProfileAdvanced))
 	}
@@ -207,6 +217,8 @@ func fapi1ClientAuthMethods(profile FAPI1SecurityProfile) []string {
 	case FAPI1SecurityProfileBaseline:
 		return FAPI1BaselineClientAuthMethods
 	case FAPI1SecurityProfileAdvanced:
+		// ASVS v5.0.0-10.4.16: Level 3 requires client authentication with public key cryptography, and only such
+		// methods are permitted under this profile.
 		return FAPI1AdvancedClientAuthMethods
 	default:
 		return nil

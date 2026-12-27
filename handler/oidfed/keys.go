@@ -103,6 +103,7 @@ func (r *Resolver) lookupKeys(ctx context.Context, stored *oauth2.OpenIDFederati
 	admitted := &atomic.Bool{}
 
 	defer func() {
+		// ASVS v5.0.0-16.5.4: a last resort handler must catch unhandled errors, so a panic becomes an error.
 		if recovered := recover(); recovered != nil {
 			lookup.err = errServer("The keys of the Federation Entity %q could not be resolved as a panic occurred: %q.", stored.ID, fmt.Sprint(recovered))
 		}
@@ -161,11 +162,14 @@ func (r *Resolver) isKeyed(ctx context.Context, registration *oauth2.OpenIDFeder
 }
 
 func (r *Resolver) startKeyLookup(ctx context.Context, id string) (lookup *keyLookup, started bool) {
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	now := r.now(ctx)
 
+	// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: excessive calls to costly functions must be limited, so a recent lookup of the
+	// keys is not repeated.
 	if earlier, _, ok := r.lookups.get(id, now); ok {
 		return earlier, false
 	}

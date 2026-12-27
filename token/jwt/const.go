@@ -16,6 +16,7 @@ import (
 
 // securityEventMaxExponent bounds the exponent of a JSON number which is converted exactly, as the size of the result
 // grows with it.
+// ASVS v5.0.0-15.2.2: Expensive work is bounded. A number in a security event cannot use memory without limit.
 const securityEventMaxExponent = 1000
 
 const (
@@ -202,16 +203,21 @@ const (
 	JSONWebTokenAlgNone = consts.JSONWebTokenAlgNone
 )
 
+// ASVS v5.0.0-1.4.2: Integer overflow is prevented. A date beyond this limit is set to it before it is converted.
 const numericDateSecondsLimit = float64(1 << 62)
 
 const (
 	// DefaultJWEPBES2CountMinimum is the default smallest accepted 'p2c' header value of a JWE using a password based
 	// key algorithm.
+	// DEFAULT MISS ASVS v5.0.0-11.4.4: Keys derived from passwords need enough PBKDF2 iterations, which are 600,000
+	// with SHA-256 and 210,000 with SHA-512. A JWE from a client is accepted from 200,000. JWEPBES2CountMinimum raises
+	// this.
 	DefaultJWEPBES2CountMinimum = 200000
 
 	// DefaultJWEPBES2CountMaximum is the default largest accepted 'p2c' header value of a JWE using a password based
 	// key algorithm. The value is chosen by the sender and sets the number of PBKDF2 iterations performed before the
 	// JWE can be authenticated, so it is bounded to limit the work a party that is not yet authenticated can cause.
+	// ASVS v5.0.0-15.2.2: Expensive work is bounded. The sender cannot choose more than this number of iterations.
 	DefaultJWEPBES2CountMaximum = 600000
 )
 
@@ -468,15 +474,24 @@ const (
 
 var (
 	// SignatureAlgorithmsNone contain all algorithms including 'none'.
+	// DEFAULT MISS ASVS v5.0.0-9.1.2: The allowlist must not have 'none', which this one does. It is the default of
+	// Parse, ParseWithClaims and RequestObjectSigningAlgValues. An unsigned token still needs an explicit opt-in, by
+	// the key function or by the registration of the client.
 	SignatureAlgorithmsNone = []jose.SignatureAlgorithm{JSONWebTokenAlgNone, jose.HS256, jose.HS384, jose.HS512, jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA, jose.Ed25519}
 
 	// SignatureAlgorithms contain all algorithms excluding 'none'. 'EdDSA' is the polymorphic identifier of RFC 8037
 	// Section 3.1 and 'Ed25519' the fully-specified identifier of RFC 9864 Table 2. 'Ed448' is absent as
 	// authelia.com/provider/jose has no Ed448 implementation.
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist are used, and 'none' is not one. The key of each algorithm is
+	// selected by its family, which prevents confusion of symmetric and asymmetric keys.
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is not one.
+	// RS256, RS384 and RS512 are listed for interoperability, as OpenID Connect requires RS256.
 	SignatureAlgorithms = []jose.SignatureAlgorithm{jose.HS256, jose.HS384, jose.HS512, jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA, jose.Ed25519}
 
 	// EncryptionKeyAlgorithms contains all valid JWE's for OAuth 2.0 and OpenID Connect 1.0. 'RSA1_5' is absent as it
 	// is only permitted when an EnableRSA15KeyManagementProvider enables it.
+	// ASVS v5.0.0-11.3.1, v5.0.0-11.3.2: Weak encryption padding is not used. RSA1_5 is absent, and every algorithm
+	// here is approved.
 	EncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.RSA_OAEP, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512, jose.A128KW, jose.A192KW, jose.A256KW, jose.DIRECT, jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW, jose.A128GCMKW, jose.A192GCMKW, jose.A256GCMKW, jose.PBES2_HS256_A128KW, jose.PBES2_HS384_A192KW, jose.PBES2_HS512_A256KW}
 
 	// MLDSASignatureAlgorithms contains the ML-DSA algorithms, which are absent from SignatureAlgorithms as they are opt-in:
@@ -484,6 +499,8 @@ var (
 	// IssuerVerificationJWKProvider, or when a list of permitted algorithms names it.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9964#section-5
+	// ASVS v5.0.0-11.2.2, v5.0.0-11.6.1: The library can move to post-quantum signatures. ML-DSA is available and is
+	// opt-in.
 	MLDSASignatureAlgorithms = []jose.SignatureAlgorithm{jose.ML_DSA_44, jose.ML_DSA_65, jose.ML_DSA_87}
 
 	// HPKEEncryptionKeyAlgorithms contains the HPKE key encryption algorithms, which are absent from
@@ -492,6 +509,8 @@ var (
 	// permitted algorithms names it.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22#section-6.2
+	// ASVS v5.0.0-11.2.2, v5.0.0-11.6.2: Key exchange can move to other approved algorithms. HPKE is available and is
+	// opt-in.
 	HPKEEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.HPKE_0_KE, jose.HPKE_1_KE, jose.HPKE_2_KE, jose.HPKE_3_KE, jose.HPKE_7_KE}
 
 	// HPKEIntegratedEncryptionAlgorithms contains the HPKE integrated encryption algorithms, which encrypt the plaintext
@@ -506,9 +525,13 @@ var (
 	// HPKEEncryptionKeyAlgorithms are, and IANA has not registered them.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-pq-pqt-02#section-4
+	// ASVS v5.0.0-11.2.2, v5.0.0-11.6.2: Key exchange can move to post-quantum algorithms. ML-KEM is available and is
+	// opt-in.
 	HPKEPostQuantumEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.HPKE_8_KE, jose.HPKE_9_KE, jose.HPKE_10_KE, jose.HPKE_12_KE, jose.HPKE_13_KE}
 
 	// ContentEncryptionAlgorithms contains all valid JWE content encryption algorithms for OAuth 2.0 and OpenID Connect 1.0.
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3, v5.0.0-11.3.5: Only approved authenticated encryption is used. This is
+	// AES-GCM, or AES-CBC with HMAC in encrypt-then-MAC mode.
 	ContentEncryptionAlgorithms = []jose.ContentEncryption{jose.A128CBC_HS256, jose.A192CBC_HS384, jose.A256CBC_HS512, jose.A128GCM, jose.A192GCM, jose.A256GCM}
 )
 
@@ -526,6 +549,7 @@ var hpkePostQuantumKEMs = map[jose.KeyAlgorithm]hpke.KEM{
 var securityEventTypes = map[string]func() SecurityEvent{}
 
 var (
+	// ASVS v5.0.0-1.3.12: Regular expressions do not backtrack exponentially. The Go engine runs in linear time.
 	regexpSubjectPhoneNumber = regexp.MustCompile(`^\+[1-9][0-9]{1,14}$`)
 	regexpSubjectAccount     = regexp.MustCompile(`^(?i:acct):(?:[A-Za-z0-9._~!$&'()*+,;=-]|%[0-9A-Fa-f]{2})+@(?:(?:[A-Za-z0-9._~!$&'()*+,;=-]|%[0-9A-Fa-f]{2})+|\[[0-9A-Fa-f:.]+\])$`)
 	regexpSubjectDID         = regexp.MustCompile(`^did:[a-z0-9]+:(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+(?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*)?(?:\?(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?(?:#(?:[A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?$`)
@@ -534,6 +558,7 @@ var (
 )
 
 var (
+	// ASVS v5.0.0-1.3.12: Regular expressions do not backtrack exponentially. The Go engine runs in linear time.
 	reSignedJWT    = regexp.MustCompile(`^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.([-_A-Za-z0-9]+)?$`)
 	reEncryptedJWT = regexp.MustCompile(`^[-_A-Za-z0-9]+\.(?:[-_A-Za-z0-9]*\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+|[-_A-Za-z0-9]+\.\.[-_A-Za-z0-9]+\.)$`)
 )

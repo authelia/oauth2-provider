@@ -153,14 +153,18 @@ func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
 
 	vErr := new(ValidationError)
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An expired one is refused, and a missing
+	// 'exp' with ValidateRequireExpiresAt.
 	if !vopts.expIgnored && !m.VerifyExpirationTime(now, vopts.expRequired) {
 		vErr.add("Token is expired", ValidationErrorExpired)
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'iat' in the future is refused.
 	if !m.VerifyIssuedAt(skewed, vopts.iatRequired) {
 		vErr.add("Token used before issued", ValidationErrorIssuedAt)
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'nbf' in the future is refused.
 	if !m.VerifyNotBefore(skewed, vopts.nbfRequired) {
 		vErr.add("Token is not valid yet", ValidationErrorNotValidYet)
 	}
@@ -168,8 +172,10 @@ func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
 	nbf, _ := m.GetNotBefore()
 	exp, _ := m.GetExpirationTime()
 
+	// ASVS v5.0.0-9.2.1: The validity period of a token is limited, with ValidateMaximumLifetime.
 	vopts.validateLifetime(vErr, now, nbf, exp)
 
+	// ASVS v5.0.0-9.1.3: A token is only accepted from the issuer whose keys verify it, with ValidateIssuer.
 	if len(vopts.iss) != 0 && !m.VerifyIssuer(vopts.iss, !vopts.issNotRequired) {
 		vErr.add("Token has invalid issuer", ValidationErrorIssuer)
 	}
@@ -178,14 +184,18 @@ func (m MapClaims) Valid(opts ...ClaimValidationOption) (err error) {
 		vErr.add("Token has invalid subject", ValidationErrorSubject)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is only accepted by the party it is for. An 'azp' which is another party is refused
+	// with ValidateAuthorizedParty.
 	if len(vopts.azp) != 0 && !m.VerifyAuthorizedParty(vopts.azp, false) {
 		vErr.add("Token has invalid azp claim", ValidationErrorAuthorizedParty)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience, with ValidateAudienceAny.
 	if len(vopts.aud) != 0 && !m.VerifyAudienceAny(vopts.aud, !vopts.audNotRequired) {
 		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience, with ValidateAudienceAll.
 	if len(vopts.audAll) != 0 && !m.VerifyAudienceAll(vopts.audAll, !vopts.audNotRequired) {
 		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
@@ -201,6 +211,7 @@ func (m *MapClaims) UnmarshalJSON(data []byte) error {
 
 	mp := map[string]any(*m)
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. Claims with repeated names or invalid UTF-8 are refused.
 	if err := strictjson.UnmarshalIntOrFloat(data, &mp); err != nil {
 		return errorsx.WithStack(err)
 	}

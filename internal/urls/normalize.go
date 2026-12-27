@@ -25,6 +25,8 @@ import (
 // See: https://www.rfc-editor.org/rfc/rfc3986#section-6.2.3
 // See: https://www.rfc-editor.org/rfc/rfc5280#section-7.4
 func Normalize(u *url.URL) string {
+	// ASVS v5.0.0-1.1.1, v5.0.0-1.5.3: URLs are decoded once into one canonical form, so that comparisons do not differ
+	// by encoding. A reserved character stays encoded.
 	var b strings.Builder
 
 	scheme := strings.ToLower(u.Scheme)
@@ -127,6 +129,7 @@ func normalizeHostname(name string) string {
 // See: https://www.rfc-editor.org/rfc/rfc6454#section-5
 // See: https://www.rfc-editor.org/rfc/rfc6454#section-6.2
 func Origin(u *url.URL) (origin string, ok bool) {
+	// ASVS v5.0.0-1.5.3: URLs are interpreted consistently. A URL without a scheme or a host has no origin.
 	if u == nil || u.Scheme == "" || u.Opaque != "" || u.Host == "" {
 		return "", false
 	}
@@ -138,6 +141,7 @@ func Origin(u *url.URL) (origin string, ok bool) {
 		return "", false
 	}
 
+	// ASVS v5.0.0-1.4.2, v5.0.0-1.5.3: A port must be a 16 bit number and is compared in its canonical form.
 	if port != "" {
 		n, err := strconv.ParseUint(port, 10, 16)
 		if err != nil {

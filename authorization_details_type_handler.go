@@ -112,6 +112,8 @@ func (h *DefaultAuthorizationDetailsTypeHandler) Assign(_ context.Context, _ Acc
 		}
 	}
 
+	// ASVS v5.0.0-10.4.11: only permissions that were granted may be assigned; each requested object must be contained
+	// in a granted one.
 	matches, ok := MatchAuthorizationDetails(granted, requested, containsAuthorizationDetail)
 	if !ok {
 		return nil, errors.New("the requested details are not contained in the granted details")
@@ -148,6 +150,8 @@ func (h *DefaultAuthorizationDetailsTypeHandler) Assign(_ context.Context, _ Acc
 
 // Disclose implements AuthorizationDetailsTypeDisclosingHandler.
 func (h *DefaultAuthorizationDetailsTypeHandler) Disclose(_ context.Context, _ Requester, recipient AuthorizationDetailsRecipient, details AuthorizationDetails) (disclosed AuthorizationDetails, err error) {
+	// DEFAULT MISS ASVS v5.0.0-8.2.3, v5.0.0-14.2.6: a consumer must only receive the fields it is permitted and needs;
+	// every recipient is shown all details unless LimitDisclosure is set, which is not the default.
 	if !h.LimitDisclosure {
 		return details, nil
 	}
@@ -156,6 +160,8 @@ func (h *DefaultAuthorizationDetailsTypeHandler) Disclose(_ context.Context, _ R
 		served := introspectionServedValues(recipient.Client)
 
 		for _, detail := range details {
+			// ASVS v5.0.0-8.2.3: field-level access must be restricted to permitted consumers; an introspecting client
+			// is only shown details for a location it serves when LimitDisclosure is set, which is not the default.
 			if len(detail.Locations) == 0 || slices.ContainsFunc(served, func(value string) bool { return slices.Contains(detail.Locations, value) }) {
 				disclosed = append(disclosed, detail)
 			}
@@ -165,6 +171,8 @@ func (h *DefaultAuthorizationDetailsTypeHandler) Disclose(_ context.Context, _ R
 	}
 
 	for _, detail := range details {
+		// ASVS v5.0.0-8.2.3: field-level access must be restricted to permitted consumers; a token only has details
+		// whose locations suit its whole audience when LimitDisclosure is set, which is not the default.
 		if len(detail.Locations) == 0 || isEveryLocation(recipient.Audience, detail.Locations) {
 			disclosed = append(disclosed, detail)
 		}
@@ -213,6 +221,8 @@ func (h *DefaultAuthorizationDetailsTypeHandler) validatePermitted(detail Author
 		}
 
 		for _, value := range field.values {
+			// ASVS v5.0.0-2.2.1: input must be validated against an allowlist; a value outside the ones configured for
+			// the field is refused.
 			if !slices.Contains(field.permitted, value) {
 				return fmt.Errorf("the '%s' value '%s' is not permitted", field.name, value)
 			}
@@ -224,6 +234,8 @@ func (h *DefaultAuthorizationDetailsTypeHandler) validatePermitted(detail Author
 	}
 
 	for name := range detail.Extra {
+		// ASVS v5.0.0-15.3.3: the fields a request may set must be limited; a member outside the configured list is
+		// refused when Members is set, which is not the default.
 		if !slices.Contains(h.Members, name) {
 			return fmt.Errorf("the '%s' member is not permitted", name)
 		}
@@ -233,6 +245,7 @@ func (h *DefaultAuthorizationDetailsTypeHandler) validatePermitted(detail Author
 }
 
 func (h *DefaultAuthorizationDetailsTypeHandler) validateRequired(detail AuthorizationDetail) (err error) {
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; a missing required member is refused.
 	for _, name := range h.Required {
 		if !hasAuthorizationDetailMember(detail, name) {
 			return fmt.Errorf("the '%s' member is required", name)
@@ -264,6 +277,8 @@ func hasAuthorizationDetailMember(detail AuthorizationDetail, name string) bool 
 }
 
 func containsAuthorizationDetail(granted, requested AuthorizationDetail) bool {
+	// ASVS v5.0.0-10.4.11: only permissions that were granted may be assigned; a requested object may not have another
+	// identifier than the granted one.
 	if requested.Identifier != nil && (granted.Identifier == nil || *requested.Identifier != *granted.Identifier) {
 		return false
 	}

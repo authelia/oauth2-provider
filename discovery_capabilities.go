@@ -420,6 +420,8 @@ func sortedUnique(values []string) []string {
 func SupportedRequestObjectSigningAlgValues(ctx context.Context, config Configurator) []string {
 	algs := config.GetRequestObjectSigningAlgValues(ctx)
 	if config.GetRequireSignedRequestObject(ctx) {
+		// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may be used, and never none. It is not advertised when
+		// RequireSignedRequestObject is set, which is not the default.
 		return withoutNone(algs)
 	}
 
@@ -488,6 +490,7 @@ func restrictedAlgValues(algs, permitted []string) []string {
 		return algs
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms of the configured allowlist are advertised.
 	return slices.DeleteFunc(algs, func(alg string) bool { return !slices.Contains(permitted, alg) })
 }
 

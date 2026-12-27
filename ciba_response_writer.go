@@ -18,6 +18,7 @@ import (
 //
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.3
 func (f *Fosite) NewBackChannelAuthenticationResponse(ctx context.Context, request BackChannelAuthenticationRequester) (response BackChannelAuthenticationResponder, err error) {
+	// ASVS v5.0.0-16.5.3: A request which does not identify an End-User is refused.
 	if session := request.GetSession(); session == nil || len(session.GetSubject()) == 0 {
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("the application must resolve the end-user and set the session subject before NewBackChannelAuthenticationResponse"))
 	}
@@ -44,6 +45,8 @@ func (f *Fosite) NewBackChannelAuthenticationResponse(ctx context.Context, reque
 	if request.GetDeliveryMode() == consts.CIBAModePush {
 		enforced := IsSenderConstrainedAccessTokenEnforced(ctx, f.Config, request.GetClient()) || IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx, f.Config, request.GetClient(), GrantTypeCIBA)
 
+		// ASVS v5.0.0-10.4.14: The request must be sender-constrained when CIBAEnforceSenderConstrainedAccessTokens is
+		// set or the client requires it, which is not the default.
 		if enforced && !f.isSenderConstrainedBySession(ctx, request.GetClient(), request.GetSession()) {
 			// HAIP 1.0 Section 4.
 			if IsHAIPProfileClient(request.GetClient()) {

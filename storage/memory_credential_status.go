@@ -86,6 +86,7 @@ func (t *credentialStatusTable[L, E]) create(list *oauth2.CredentialStatusList) 
 	switch {
 	case list == nil || list.ID == "":
 		return errors.New("the credential status list has no identifier")
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. The allocation bits must match the size of the list.
 	case list.Size == 0 || uint64(len(list.Allocated)) != (list.Size+7)/8:
 		return errors.New("the credential status list allocation bits do not match its size")
 	}
@@ -95,6 +96,7 @@ func (t *credentialStatusTable[L, E]) create(list *oauth2.CredentialStatusList) 
 		return errorsx.WithStack(err)
 	}
 
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. The entries must match the size of the list.
 	if len(list.Entries) != len(values.Bytes()) {
 		return errors.New("the credential status list entries do not match its size")
 	}
@@ -111,6 +113,8 @@ func (t *credentialStatusTable[L, E]) create(list *oauth2.CredentialStatusList) 
 		*t.lists = make(map[string]L)
 	}
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing list is not
+	// overwritten.
 	if _, ok := (*t.lists)[list.ID]; ok {
 		return errorsx.WithStack(oauth2.ErrCredentialStatusListConflict)
 	}
@@ -178,8 +182,10 @@ func (t *credentialStatusTable[L, E]) allocate(listID string, index uint64, stat
 	switch {
 	case list.Closed:
 		return errorsx.WithStack(oauth2.ErrCredentialStatusListClosed)
+	// ASVS v5.0.0-1.4.2: Values are checked against their range. An index outside the list is refused.
 	case index >= list.Size:
 		return errorsx.WithStack(statuslist.ErrIndexOutOfBounds)
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: An index is allocated once. It is checked and taken in one locked step.
 	case list.Allocated[index/8]&(1<<(index%8)) != 0:
 		// Token Status List Section 13.3.
 		return errorsx.WithStack(oauth2.ErrCredentialStatusIndexTaken)
@@ -222,6 +228,8 @@ func (t *credentialStatusTable[L, E]) allocate(listID string, index uint64, stat
 		*t.entries = make(map[string]E)
 	}
 
+	// ASVS v5.0.0-2.3.3: An operation succeeds as a whole. The list and the entries are stored only after both are
+	// encoded.
 	(*t.lists)[listID] = encodedList
 	(*t.entries)[statusID] = encodedEntries
 
@@ -272,6 +280,8 @@ func (t *credentialStatusTable[L, E]) set(statusID string, status uint8, at time
 		return errorsx.WithStack(err)
 	}
 
+	// ASVS v5.0.0-2.3.3: An operation succeeds as a whole. Every list and entry is stored only after all are changed
+	// and encoded.
 	maps.Copy(*t.lists, encodedLists)
 
 	(*t.entries)[statusID] = encodedEntries
@@ -297,6 +307,7 @@ func (t *credentialStatusTable[L, E]) setEntry(values map[string]*statuslist.Lis
 		lists[entry.ListID], values[entry.ListID] = list, value
 	}
 
+	// ASVS v5.0.0-1.4.2: Values are checked against their range. An index outside the list is refused.
 	if entry.Index >= lists[entry.ListID].Size {
 		return errorsx.WithStack(statuslist.ErrIndexOutOfBounds)
 	}

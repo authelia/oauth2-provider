@@ -318,6 +318,8 @@ const (
 )
 
 const (
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The error bodies, codes,
+	// assertions and identifiers which another Entity sends are each bounded.
 	errorCodeLimit           = 64
 	errorDescriptionLimit    = 256
 	maxErrorBodyBytes        = 4096
@@ -424,6 +426,8 @@ const (
 )
 
 const (
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A signed key set and a
+	// resolve response are refused above these sizes before they are parsed.
 	maxKeysJWTLength         = 262144
 	maxResolveResponseLength = 1048576
 )
@@ -440,9 +444,13 @@ const (
 // keeps at most.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-10.2
+// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The cache does not grow beyond
+// this number of statements, whatever other Entities publish.
 const MemoryStatementCacheLimit = 1024
 
 const (
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. This bounds the statements
+	// of one Trust Chain which are parsed and whose signatures are verified.
 	maxChainIntermediates = 10
 
 	chainStatementsWithoutIntermediates = 3
@@ -460,18 +468,24 @@ const (
 	// authentication JWT which an EndpointClient signs.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
+	// ASVS v5.0.0-13.2.1: Communication between backend components is authenticated with short-term tokens and not with
+	// static secrets. A client assertion lives for one minute by default.
 	DefaultEndpointClientAssertionLifespan = time.Minute
 
 	// MaxEndpointClientAssertionLifespan is the longest time between the current time and the 'exp' Claim of a client
 	// authentication JWT which NewEndpointClientAssertion signs and VerifyEndpointClientAssertion accepts.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
+	// ASVS v5.0.0-13.2.1: Communication between backend components is authenticated with short-term tokens. No client
+	// assertion is signed or accepted for longer than five minutes.
 	MaxEndpointClientAssertionLifespan = 5 * time.Minute
 
 	// DefaultMaxListEntries is the default number of the Entity Identifiers of the largest list which an EndpointClient
 	// accepts.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.2
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The list of another Entity
+	// is refused above this number of entries by default.
 	DefaultMaxListEntries = 10000
 )
 
@@ -493,11 +507,15 @@ const (
 	// permitted to take.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A remote Entity holds a
+	// request for five seconds at most by default.
 	DefaultFetchTimeout = 5 * time.Second
 
 	// DefaultMaxBodyBytes is the default size of the largest response body which an HTTPFetcher accepts.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A response body is read up
+	// to 64 KiB by default.
 	DefaultMaxBodyBytes int64 = 65536
 )
 
@@ -566,6 +584,8 @@ var (
 	jwkPrivateMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
 )
 
+// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. JSON of another Entity which is
+// nested deeper is refused.
 const maxJSONDepth = 32
 
 var reservedHeaderParameters = []string{headerType, headerAlgorithm, headerKeyID, headerJWK, headerCritical, headerBase64}
@@ -576,8 +596,15 @@ var reservedHeaderParameters = []string{headerType, headerAlgorithm, headerKeyID
 const DefaultClockSkew = 10 * time.Second
 
 var (
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved algorithms are used to verify digital signatures. RS256 is
+	// RSASSA-PKCS1-v1_5, which ASVS Appendix C disallows, and is in the default as federations and OpenID Connect
+	// depend on it. Options.Algorithms without it meets this.
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify self-contained tokens. The default has asymmetric
+	// signature algorithms only, without 'none' and without HMAC.
 	defaultAlgorithms = []jose.SignatureAlgorithm{jose.RS256, jose.PS256, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify self-contained tokens. Options.Algorithms is reduced to
+	// this set of asymmetric algorithms, so that it can add neither 'none' nor HMAC.
 	signatureAlgorithms = []jose.SignatureAlgorithm{
 		jose.RS256, jose.RS384, jose.RS512,
 		jose.PS256, jose.PS384, jose.PS512,
@@ -775,22 +802,30 @@ const (
 	// subject and the Trust Anchor of a Trust Chain.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A discovery follows a path
+	// through this number of Intermediate Entities at most by default.
 	DefaultMaxPathLength = 5
 
 	// DefaultMaxAuthorityHints is the default number of values of an 'authority_hints' Claim which a ChainResolver
 	// inspects.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A discovery follows this
+	// number of superiors of one Entity at most by default.
 	DefaultMaxAuthorityHints = 5
 
 	// DefaultMaxFetches is the default number of Entity Statements which a ChainResolver fetches in one resolution.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. One resolution makes this
+	// number of outbound requests at most by default, over every path.
 	DefaultMaxFetches = 20
 
 	// DefaultMaxDuration is the default time which one resolution of a ChainResolver takes at most.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. One resolution ends after
+	// this time by default.
 	DefaultMaxDuration = 15 * time.Second
 )
 
@@ -804,6 +839,8 @@ const (
 )
 
 const (
+	// ASVS v5.0.0-1.4.2: Range validation prevents integer overflows. A time of a JWT is at most this, so that adding a
+	// leeway or rounding up does not overflow an int64.
 	numericDateMaximum = 1 << 62
 	numericDateDigits  = 19
 )

@@ -168,6 +168,8 @@ func validateTrustChain(raw []string, anchors []TrustAnchor, opts *Options, firs
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: Validation fails closed. No Trust Chain is returned unless every step succeeded, among them
+	// the one which checks that each signature was verified.
 	for _, step := range []func() error{v.shape, v.links, v.trusted, v.signatures, v.verified, v.constraints} {
 		if err = step(); err != nil {
 			return nil, err
@@ -223,6 +225,8 @@ func validateChainLength(raw []string, maxIntermediates int) (err error) {
 		return ErrInvalidTrustChain.WithDescription("The Trust Chain has no Entity Statement.")
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A chain which is too long
+	// is refused before a statement of it is parsed.
 	if len(raw)-chainStatementsWithoutIntermediates > max(maxIntermediates, 0) {
 		return ErrInvalidTrustChain.WithDescription("The Trust Chain has more Entity Statements than are permitted.")
 	}
@@ -238,6 +242,8 @@ func validateTrustAnchors(anchors []TrustAnchor, algorithms []jose.SignatureAlgo
 			return ErrServerError.WithCause(fmt.Errorf("federation: the Entity Identifier of the Trust Anchor %s is not valid: %w", quoteName(anchor.EntityID), withoutCode(err)))
 		}
 
+		// ASVS v5.0.0-9.1.3: Tokens are verified with key material of trusted, preconfigured sources. A Trust Anchor is
+		// configured once, so that its keys are unambiguous.
 		if _, ok := ids[anchor.EntityID]; ok {
 			return ErrServerError.WithCause(fmt.Errorf("federation: the Trust Anchor %s is configured more than once", quoteName(anchor.EntityID)))
 		}
@@ -266,6 +272,8 @@ func validateTrustAnchorKeys(keys *jose.JSONWebKeySet, algorithms []jose.Signatu
 			return fmt.Errorf("the key at index %d has no 'kid'", i)
 		}
 
+		// ASVS v5.0.0-9.1.3: Tokens are verified with key material of trusted, preconfigured sources. A 'kid' names
+		// exactly one key of a Trust Anchor.
 		if _, ok := kids[key.KeyID]; ok {
 			return fmt.Errorf("the key at index %d has the 'kid' of another key", i)
 		}
@@ -281,14 +289,21 @@ func validateTrustAnchorKeys(keys *jose.JSONWebKeySet, algorithms []jose.Signatu
 }
 
 func validateTrustAnchorKey(key *jose.JSONWebKey, algorithms []jose.SignatureAlgorithm) (err error) {
+	// ASVS v5.0.0-9.1.2: Key confusion is prevented where algorithms are allowed. A symmetric or private key is refused
+	// as a key of a Trust Anchor.
 	if !key.IsPublic() || !key.Valid() {
 		return errors.New("it is not a public key")
 	}
 
+	// MISS ASVS v5.0.0-11.2.3: Cryptographic primitives have at least 128 bits of security. RSA keys from 2048 bits are
+	// accepted, which is about 112 bits: 3072 bits are needed. The federation specification requires no more, and no
+	// option raises the minimum.
 	if err = jwkset.ValidateRSAKeySize(key); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-9.1.2: Only the permitted algorithms and purposes verify a token. A key of a Trust Anchor whose 'use'
+	// or 'key_ops' is not for signature verification is refused.
 	if key.Use != "" && key.Use != jwkUseSignature {
 		return errors.New("its 'use' is not 'sig'")
 	}
@@ -300,6 +315,8 @@ func validateTrustAnchorKey(key *jose.JSONWebKey, algorithms []jose.SignatureAlg
 	permitted := publicKeyAlgorithms(key.Key)
 
 	if key.Algorithm != "" {
+		// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. The 'alg' of the key is one of the accepted
+		// algorithms and one of its key type.
 		if alg := jose.SignatureAlgorithm(key.Algorithm); !slices.Contains(permitted, alg) || !slices.Contains(algorithms, alg) {
 			return errors.New("its 'alg' is not an accepted algorithm of the type of the key")
 		}
@@ -307,6 +324,8 @@ func validateTrustAnchorKey(key *jose.JSONWebKey, algorithms []jose.SignatureAlg
 		return nil
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. A key for which no accepted algorithm exists is
+	// refused when it is configured.
 	if !slices.ContainsFunc(permitted, func(alg jose.SignatureAlgorithm) bool { return slices.Contains(algorithms, alg) }) {
 		return errors.New("it has no 'alg' and no accepted algorithm is an algorithm of the type of the key")
 	}
@@ -315,6 +334,8 @@ func validateTrustAnchorKey(key *jose.JSONWebKey, algorithms []jose.SignatureAlg
 }
 
 func publicKeyAlgorithms(key any) (algorithms []jose.SignatureAlgorithm) {
+	// ASVS v5.0.0-9.1.2: Key confusion is prevented where several algorithms are allowed. Each type of key, and each
+	// curve, has its own algorithms.
 	switch k := key.(type) {
 	case *rsa.PublicKey:
 		return []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512}
@@ -381,6 +402,8 @@ func atOneTime(opts *Options) (frozen *Options) {
 		*frozen = *opts
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. The time is taken once, so that every
+	// statement, key and nested token of a call is compared with the same time.
 	now := opts.now()
 
 	frozen.Clock = fixedClock{now: now}
@@ -391,6 +414,8 @@ func atOneTime(opts *Options) (frozen *Options) {
 func (v *chainValidator) shape() (err error) {
 	last := len(v.statements) - 1
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type before its contents are used. A chain begins
+	// with an Entity Configuration, and the statements between it and the Trust Anchor are Subordinate Statements.
 	if !v.statements[0].IsEntityConfiguration() {
 		return ErrInvalidTrustChain.WithDescription("The first Entity Statement of the Trust Chain is not an Entity Configuration.")
 	}
@@ -407,6 +432,8 @@ func (v *chainValidator) shape() (err error) {
 		}
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The number of Intermediate
+	// Entities is bounded.
 	if v.issued-1 > maxChainIntermediates {
 		return ErrInvalidTrustChain.WithDescription("The Trust Chain has more Intermediate Entities than are permitted.")
 	}
@@ -416,6 +443,8 @@ func (v *chainValidator) shape() (err error) {
 
 func (v *chainValidator) links() (err error) {
 	for j := range len(v.statements) - 1 {
+		// ASVS v5.0.0-9.1.3: Tokens are verified with key material of the trusted source of their issuer. The issuer of
+		// each statement is the subject of the next, whose keys verify it.
 		if v.statements[j].Issuer != v.statements[j+1].Subject {
 			return ErrInvalidTrustChain.WithDescription("The Claim 'iss' of the Entity Statement at index %d of the Trust Chain is not the Claim 'sub' of the next.", j)
 		}
@@ -425,6 +454,8 @@ func (v *chainValidator) links() (err error) {
 	// the Entity Configuration which another Entity publishes: the takeover protection of handler/oidfed rests on it.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-3.2
+	// ASVS v5.0.0-9.1.3: Tokens are verified with key material of trusted sources for their issuer. The subject itself
+	// names the superior, so that no other Entity can vouch for the keys of the subject.
 	if v.issued > 0 && !slices.Contains(v.statements[0].AuthorityHints, v.statements[1].Issuer) {
 		return ErrInvalidTrustChain.WithDescription("The Claim 'authority_hints' of the subject of the Trust Chain does not name the issuer of the Subordinate Statement about it.")
 	}
@@ -432,6 +463,8 @@ func (v *chainValidator) links() (err error) {
 	entities := map[string]struct{}{v.statements[0].Subject: {}}
 
 	for j := 1; j <= v.issued; j++ {
+		// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. An Entity is in a Trust Chain once, which
+		// refuses a loop.
 		if _, ok := entities[v.statements[j].Issuer]; ok {
 			return ErrInvalidTrustChain.WithDescription("The Trust Chain has an Entity Identifier more than once.")
 		}
@@ -445,6 +478,8 @@ func (v *chainValidator) links() (err error) {
 func (v *chainValidator) trusted() (err error) {
 	id := v.statements[len(v.statements)-1].Issuer
 
+	// ASVS v5.0.0-9.1.3: Tokens are verified with key material of trusted, preconfigured sources. A chain is accepted
+	// only when it ends at one of the Trust Anchors of the configuration.
 	for i := range v.anchors {
 		if v.anchors[i].EntityID == id {
 			v.anchor = &v.anchors[i]
@@ -464,12 +499,16 @@ func (v *chainValidator) signatures() (err error) {
 	last := len(v.statements) - 1
 
 	if v.issued > 0 {
+		// ASVS v5.0.0-9.1.1: Self-contained tokens are validated by their digital signature. The Entity Configuration
+		// of the subject is verified with its own keys, which alone establishes no trust.
 		if err = v.statements[0].VerifySignature(v.statements[0].JWKS); err != nil {
 			return err
 		}
 	}
 
 	for j := range v.issued {
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: Self-contained tokens are validated by their digital signature, with keys of
+		// a trusted source. Each statement is verified with the keys which its superior states for the issuer.
 		if err = v.statements[j].VerifySignature(v.statements[j+1].JWKS); err != nil {
 			return err
 		}
@@ -482,6 +521,9 @@ func (v *chainValidator) signatures() (err error) {
 			}
 		}
 
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: Self-contained tokens are validated by their digital signature, with
+		// preconfigured keys. What the Trust Anchor issued is verified with the keys of the configuration, and not only
+		// with those which it publishes.
 		if err = v.statements[j].VerifySignature(v.anchor.Keys); err != nil {
 			return err
 		}
@@ -492,6 +534,8 @@ func (v *chainValidator) signatures() (err error) {
 
 func (v *chainValidator) verified() (err error) {
 	for j, statement := range v.statements {
+		// ASVS v5.0.0-16.5.3: Validation fails closed. A chain with a statement whose signature was not verified is an
+		// error, also if an earlier step was wrong.
 		if !statement.verified() {
 			return ErrServerError.WithCause(fmt.Errorf("federation: the signature of the Entity Statement at index %d of the Trust Chain was not verified", j))
 		}
@@ -512,6 +556,8 @@ func (v *chainValidator) constraints() (err error) {
 
 		hosts = append(hosts, subject.Host)
 
+		// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. The constraints which each superior sets are
+		// applied to every Entity below it.
 		if err = v.statements[j].Constraints.check(j-1, hosts); err != nil {
 			return ErrInvalidTrustChain.WithDescription("The Trust Chain does not fulfill the constraints of the Subordinate Statement at index %d.", j).WithCause(err)
 		}
@@ -565,6 +611,8 @@ func (v *chainValidator) statementsExpire() (expires int64) {
 }
 
 func (v *chainValidator) expires() (expires time.Time) {
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A chain expires with the first of its
+	// statements and of the keys which verified them.
 	minimum, last := v.statementsExpire(), len(v.statements)-1
 
 	for _, bound := range v.statements[0].keyExpiries {

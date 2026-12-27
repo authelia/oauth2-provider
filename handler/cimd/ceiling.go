@@ -28,6 +28,8 @@ func (r *Resolver) applyCeiling(ctx context.Context, metadata *oauth2.ClientRegi
 
 	// These are privileges at this authorization server which a document can not assert, and the sector identifier
 	// is not verified for a document.
+	// ASVS v5.0.0-10.4.7, v5.0.0-15.3.3: A client may only set the metadata intended for it. The members which would
+	// grant a privilege at this server are discarded from the self-asserted document.
 	metadata.Audience = nil
 	metadata.Resource = nil
 	metadata.AuthorizationDetailsTypes = nil
@@ -42,11 +44,15 @@ func (r *Resolver) applyBounds(ctx context.Context, metadata *oauth2.ClientRegis
 	var scopes []string
 
 	for _, scope := range metadata.GetScopes() {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. The scopes of the document are reduced
+		// to those of Config.Scopes, which is empty by default.
 		if !slices.Contains(r.config.Scopes, scope) || slices.Contains(scopes, scope) {
 			continue
 		}
 
 		// A client registration scope is never given to a document client, even when Scopes lists it.
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. A scope which permits client
+		// registration is never given to a document client.
 		if r.isRegistrationScope(ctx, scope) {
 			continue
 		}
@@ -63,6 +69,8 @@ func (r *Resolver) applyBounds(ctx context.Context, metadata *oauth2.ClientRegis
 	}, slices.Contains)
 
 	for _, grantType := range metadata.GrantTypes {
+		// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. The document is reduced to Config.GrantTypes,
+		// which by default is authorization_code and refresh_token, so neither the implicit nor the password grant.
 		if slices.Contains(permittedGrantTypes, grantType) && !slices.Contains(grantTypes, grantType) {
 			grantTypes = append(grantTypes, grantType)
 		}
@@ -102,6 +110,8 @@ func (r *Resolver) applyBounds(ctx context.Context, metadata *oauth2.ClientRegis
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-6
 	// See: https://www.rfc-editor.org/rfc/rfc7591#section-2.1
 	for _, responseType := range metadata.ResponseTypes {
+		// ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: Only the response types a client needs are permitted. The document is
+		// reduced to Config.ResponseTypes, which by default is only 'code'.
 		if containsResponseType(permittedResponseTypes, responseType) && isUsableResponseType(responseType, grantTypes) && !slices.ContainsFunc(responseTypes, func(rt string) bool { return isSameResponseType(rt, responseType) }) {
 			responseTypes = append(responseTypes, responseType)
 		}
@@ -130,12 +140,16 @@ func (r *Resolver) applyResponseModeBounds(ctx context.Context, metadata *oauth2
 	var responseModes []string
 
 	for _, responseMode := range metadata.ResponseModes {
+		// ASVS v5.0.0-10.4.12: A client may only use the response modes it needs. Those the document names are reduced
+		// to the supported ones.
 		if slices.Contains(supported, responseMode) && !slices.Contains(responseModes, responseMode) {
 			responseModes = append(responseModes, responseMode)
 		}
 	}
 
 	// A client with no response mode may use every response mode, so a document left with none is not served.
+	// ASVS v5.0.0-10.4.12, v5.0.0-16.5.3: A client with no registered response mode may use every one, so a document
+	// left with none is refused rather than widened.
 	if len(responseModes) == 0 {
 		return errDocument("The Client ID Metadata Document %q member has no value this authorization server supports.", consts.ClientMetadataResponseModes)
 	}
@@ -183,6 +197,8 @@ func (r *Resolver) selectAuthMethod(ctx context.Context, metadata *oauth2.Client
 			metadata.TokenEndpointAuthMethod = consts.ClientAuthMethodNone
 		}
 
+		// ASVS v5.0.0-10.4.10: Client authentication is restricted to the permitted methods, so a document which
+		// declares another one is refused.
 		if !slices.Contains(permitted, metadata.TokenEndpointAuthMethod) {
 			return errDocument("The Client ID Metadata Document %q member has the value %q which this authorization server does not support for such a client.", consts.ClientMetadataTokenEndpointAuthMethod, metadata.TokenEndpointAuthMethod)
 		}
@@ -192,6 +208,8 @@ func (r *Resolver) selectAuthMethod(ctx context.Context, metadata *oauth2.Client
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.16: Strong client authentication is preferred. 'private_key_jwt' is selected whenever the
+	// document declares it and it is permitted.
 	if slices.Contains(declared, consts.ClientAuthMethodPrivateKeyJWT) && slices.Contains(permitted, consts.ClientAuthMethodPrivateKeyJWT) {
 		metadata.TokenEndpointAuthMethod = consts.ClientAuthMethodPrivateKeyJWT
 

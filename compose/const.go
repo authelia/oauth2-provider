@@ -10,6 +10,7 @@ import (
 	"authelia.com/provider/oauth2"
 )
 
+// ASVS v5.0.0-11.2.3: cryptography needs at least 128 bits of security, and 32 bytes have 256.
 const minimumClientRegistrationSecretLength = 32
 
 const (
@@ -61,9 +62,13 @@ const (
 	oauth21SectionImplicitGrant         = "10.1"
 	oauth21SectionRedirectURIParameter  = "10.2"
 
-	oauth21MaximumAuthorizeCodeLifespan   = 10 * time.Minute
+	// ASVS v5.0.0-10.4.3: an authorization code may last at most 10 minutes for Levels 1 and 2.
+	oauth21MaximumAuthorizeCodeLifespan = 10 * time.Minute
+	// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration, which is this long by default under OAuth 2.1.
 	oauth21DefaultRefreshTokenMaxLifespan = 30 * 24 * time.Hour
-	oauth21MinimumTokenEntropy            = 22
+	// ASVS v5.0.0-11.5.1: non-guessable values need at least 128 bits of entropy, which 22 alphanumeric characters
+	// have.
+	oauth21MinimumTokenEntropy = 22
 )
 
 var fapiCIBAResponseEncryptionTargets = []oauth2.ResponseEncryptionTarget{

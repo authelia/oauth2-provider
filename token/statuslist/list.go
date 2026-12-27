@@ -33,6 +33,7 @@ func NewList(bits int, size uint64) (list *List, err error) {
 		return nil, fmt.Errorf("%w: no entries", ErrInvalidList)
 	}
 
+	// ASVS v5.0.0-1.4.2: Integer overflow is prevented. A size whose number of bits does not fit an int is refused.
 	if size > (math.MaxInt-7)/width {
 		return nil, ErrListTooLarge
 	}
@@ -67,6 +68,7 @@ func Decode(bits int, lst string, maxBytes int) (list *List, err error) {
 	}
 
 	// The decoder skips line breaks, which base64url does not permit. RFC 4648 Section 3.3.
+	// ASVS v5.0.0-1.5.3: Input is parsed consistently. Line breaks, which the decoder would skip, are refused.
 	if lst == "" || strings.ContainsAny(lst, "\r\n") {
 		return nil, ErrInvalidList
 	}
@@ -83,6 +85,8 @@ func Decode(bits int, lst string, maxBytes int) (list *List, err error) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidList, err)
 	}
 
+	// ASVS v5.0.0-15.2.2: Decompression cannot exhaust memory. A list larger than the limit is refused while it is
+	// inflated.
 	entries, err := readLimited(reader, maxBytes)
 	if err != nil {
 		if errors.Is(err, ErrListTooLarge) {
@@ -96,6 +100,7 @@ func Decode(bits int, lst string, maxBytes int) (list *List, err error) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidList, err)
 	}
 
+	// ASVS v5.0.0-1.5.3: Input is parsed consistently. Data after the compressed stream is refused and not ignored.
 	if source.Len() != 0 {
 		return nil, fmt.Errorf("%w: data after the compressed stream", ErrInvalidList)
 	}
@@ -128,6 +133,7 @@ func (l *List) Bytes() []byte {
 
 // Get returns the status at index. Section 4.1 and Section 8.3.
 func (l *List) Get(index uint64) (status uint8, err error) {
+	// ASVS v5.0.0-1.4.2: Ranges are checked. An index outside of the list is an error.
 	if index >= l.Len() {
 		return 0, ErrIndexOutOfBounds
 	}
@@ -139,10 +145,13 @@ func (l *List) Get(index uint64) (status uint8, err error) {
 
 // Set sets the status at index. Section 4.1 and Section 7.
 func (l *List) Set(index uint64, status uint8) (err error) {
+	// ASVS v5.0.0-1.4.2: Ranges are checked. An index outside of the list is an error.
 	if index >= l.Len() {
 		return ErrIndexOutOfBounds
 	}
 
+	// ASVS v5.0.0-1.4.2: Ranges are checked. A status which does not fit its bits would change its neighbors and is
+	// refused.
 	if status&^l.mask() != 0 {
 		return ErrInvalidStatus
 	}
@@ -215,6 +224,7 @@ func readLimited(r io.Reader, limit int) (data []byte, err error) {
 
 	for {
 		if len(data) == cap(data) {
+			// ASVS v5.0.0-15.2.2: Resource use is bounded. The buffer never grows beyond the limit plus one byte.
 			grown := make([]byte, len(data), min(2*cap(data), limit+1))
 			copy(grown, data)
 			data = grown

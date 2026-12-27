@@ -219,6 +219,7 @@ type enrollment struct {
 }
 
 func (c *Client) enlist(ctx context.Context, e *enrollment) (shared *enrollment) {
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -290,6 +291,8 @@ func (c *Client) enrollment(provider *Provider, request RegistrationRequest) (e 
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.2.4: a token must be restricted to its intended audience, so the request names the one provider it
+	// is for.
 	e.request = &federation.EntityStatement{
 		Issuer:         c.config.EntityID,
 		Subject:        c.config.EntityID,
@@ -322,6 +325,8 @@ func registrationEndpoint(provider *Provider) (endpoint string, err error) {
 	endpoint, _ = provider.Metadata[consts.DiscoveryFederationRegistrationEndpoint].(string)
 
 	u, err := url.Parse(endpoint)
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only safe URL schemes are permitted and TLS must be used, so the endpoint must
+	// be an https URL without userinfo or a fragment.
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.Contains(endpoint, "#") {
 		return "", federation.ErrInvalidMetadata.WithDescription("The provider has no valid '%s'.", consts.DiscoveryFederationRegistrationEndpoint)
 	}
@@ -349,11 +354,15 @@ func registrationMetadata(given map[string]any) (metadata map[string]any, err er
 	for name := range metadata {
 		same := func(other string) bool { return strings.EqualFold(other, name) }
 
+		// ASVS v5.0.0-15.3.3: only permitted fields may be set, so parameters which the provider assigns, and case
+		// variants of the known ones, are refused.
 		if slices.ContainsFunc(assignedParameters, same) || (!slices.Contains(set, name) && slices.ContainsFunc(set, same)) {
 			return nil, errServer(fmt.Errorf("federationclient: the metadata parameter %q is not permitted in a registration request", name))
 		}
 	}
 
+	// ASVS v5.0.0-14.2.3: sensitive data must not be sent to other parties, so a jwks with a private or symmetric key
+	// is never sent.
 	if hasSecretKey(metadata[consts.ClientMetadataJSONWebKeys]) {
 		return nil, errServer(errors.New("federationclient: the 'jwks' of the metadata of the registration request has a private or symmetric key"))
 	}
@@ -384,6 +393,8 @@ func hasSecretKey(jwks any) (has bool) {
 
 func (c *Client) enroll(ctx context.Context, e *enrollment) {
 	defer func() {
+		// ASVS v5.0.0-16.5.4: a last resort handler must catch unhandled errors, so a panic of supplied code becomes an
+		// error.
 		if recovered := recover(); recovered != nil {
 			e.registration, e.err = nil, mayBeRegistered(errServer(fmt.Errorf("federationclient: the registration panicked: %v", recovered)))
 		}
@@ -556,6 +567,8 @@ func (c *Client) prepare(ctx context.Context, e *enrollment) (request string, er
 		e.lost = append(e.lost, fmt.Errorf("federationclient: the registration request for the provider %q has no Trust Chain of the Relying Party: %w", e.provider.EntityID, err))
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period, so no request is made with an expired
+	// Trust Chain.
 	if c.expired(ctx, e.provider.ExpiresAt) {
 		return "", errExpired()
 	}
@@ -651,6 +664,7 @@ func (c *Client) ownChain(ctx context.Context, e *enrollment) (raw []string, err
 }
 
 func (c *Client) post(ctx context.Context, e *enrollment, body string) (compact string, err error) {
+	// ASVS v5.0.0-15.2.2: a slow dependency must not exhaust resources, so the request has a timeout.
 	ctx, cancel := context.WithTimeout(ctx, registrationTimeout)
 	defer cancel()
 
@@ -662,6 +676,8 @@ func (c *Client) post(ctx context.Context, e *enrollment, body string) (compact 
 	request.Header.Set(consts.HeaderContentType, federation.MediaTypeEntityStatement)
 	request.Header.Set(consts.HeaderAccept, federation.MediaTypeExplicitRegistrationResponse)
 
+	// ASVS v5.0.0-15.3.2: a backend call must not follow redirects unless that is intended, so the request is sent once
+	// and follows none.
 	response, err := httpguard.SingleAttempt(c.config.HTTPClient).Do(request)
 	if response != nil {
 		defer response.Body.Close()
@@ -680,10 +696,13 @@ func (c *Client) post(ctx context.Context, e *enrollment, body string) (compact 
 		return "", registrationRefusal(response)
 	}
 
+	// ASVS v5.0.0-9.2.2: a token must be of the expected type, so another content type than that of a registration
+	// response is refused.
 	if mediaType, _, _ := mime.ParseMediaType(response.Header.Get(consts.HeaderContentType)); mediaType != federation.MediaTypeExplicitRegistrationResponse {
 		return "", mayBeRegistered(errResponse("The response does not have the content type of an Explicit Registration response."))
 	}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most 1 MiB of the response is read.
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxRegistrationResponseBytes+1))
 
 	switch {
@@ -736,6 +755,7 @@ func readRefusal(response *http.Response) (code, description string) {
 		return "", ""
 	}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most 4096 bytes of an error response are read.
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxRegistrationErrorBytes+1))
 	if err != nil || len(raw) > maxRegistrationErrorBytes {
 		return "", ""
@@ -751,11 +771,15 @@ func readRefusal(response *http.Response) (code, description string) {
 	}
 
 	// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+	// ASVS v5.0.0-1.3.3, v5.0.0-16.4.1: untrusted text must be limited to safe characters and trimmed before it reaches
+	// an error or a log, so only a short visible ASCII code is kept.
 	if isVisible(body.Error) && len(body.Error) <= maxErrorCodeBytes && !strings.ContainsAny(body.Error, `"\`) {
 		code = body.Error
 	}
 
 	if body.Description != "" {
+		// ASVS v5.0.0-1.3.3, v5.0.0-16.4.1: data which can be logged must be encoded to prevent log injection, so the
+		// description is cut and quoted as ASCII.
 		description = strconv.QuoteToASCII(body.Description[:min(len(body.Description), maxErrorDescriptionBytes)])
 	}
 

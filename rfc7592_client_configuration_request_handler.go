@@ -41,6 +41,7 @@ func (f *Fosite) NewRFC7592ClientConfigurationRequest(ctx context.Context, r *ht
 	request.ClientID = id
 
 	if r.Method == http.MethodPut {
+		// ASVS v5.0.0-3.5.2, v5.0.0-2.2.1: The JSON content type is required to update a client.
 		if !hasJSONContentType(r) {
 			return request, errorsx.WithStack(ErrInvalidClientMetadata.WithHint("The Content-Type header must be 'application/json'."))
 		}
@@ -55,6 +56,7 @@ func (f *Fosite) NewRFC7592ClientConfigurationRequest(ctx context.Context, r *ht
 		return request, errorsx.WithStack(ErrServerError.WithDebug(DebugRFC7591ConfigMissing))
 	}
 
+	// ASVS v5.0.0-8.2.2: The registration access token must be the one of the client named in the request.
 	if request.Authenticated, err = strategy.AuthenticateClientRegistrationRequest(ctx, r, id); err != nil {
 		return request, err
 	}
@@ -63,6 +65,7 @@ func (f *Fosite) NewRFC7592ClientConfigurationRequest(ctx context.Context, r *ht
 	// which the strategy returns for an open endpoint, fails closed here.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc7592#section-2
+	// ASVS v5.0.0-8.2.1, v5.0.0-16.5.3: The request is refused when the strategy did not authenticate a client.
 	if request.Authenticated == nil {
 		return request, errorsx.WithStack(ErrRequestUnauthorized.
 			WithHint("The Client Configuration Endpoint requires a Client Registration Token.").

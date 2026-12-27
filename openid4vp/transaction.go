@@ -372,6 +372,8 @@ func initializeRecord(record *Transaction, handle bool, alg jose.KeyAlgorithm) (
 			return "", err
 		}
 
+		// ASVS v5.0.0-11.6.1: keys must be generated securely, so each transaction has a new key which is erased once
+		// the response is stored.
 		record.DecryptionKey = &jose.JSONWebKey{Key: key, KeyID: record.State, Algorithm: string(alg), Use: keyUseEncryption}
 	}
 
@@ -379,6 +381,8 @@ func initializeRecord(record *Transaction, handle bool, alg jose.KeyAlgorithm) (
 }
 
 func generateDecryptionKey(alg jose.KeyAlgorithm) (key any, err error) {
+	// ASVS v5.0.0-11.2.3, v5.0.0-11.6.1: keys must be generated from a CSPRNG for an approved algorithm with at least
+	// 128 bits of security.
 	switch alg {
 	case jose.HPKE_1_KE:
 		return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
@@ -422,6 +426,8 @@ func (t *Transaction) permitsResponseEncryptionAlgorithm(alg string) bool {
 
 func (c *Config) validateResponseKeys(record *Transaction) (err error) {
 	// OpenID4VP 1.0 Section 5.9.3 and Section 8.3.
+	// ASVS v5.0.0-16.5.3: a missing key must not fail open, so an encrypted response mode needs a provider of
+	// decryption keys.
 	if !record.encrypted() || !record.federated() {
 		return nil
 	}
@@ -453,6 +459,8 @@ func (c *Config) validateParams(params *TransactionParams) (validated *Transacti
 		validated.ResponseMode = ResponseModeDirectPostJWT
 	case ResponseModeDirectPostJWT:
 	case ResponseModeDirectPost:
+		// ASVS v5.0.0-14.2.3: sensitive data must not reach other parties, so an unencrypted response needs
+		// AllowUnencryptedResponse, which is not the default.
 		if !c.AllowUnencryptedResponse {
 			return nil, fmt.Errorf("%w: the unencrypted response mode is not allowed", ErrInvalidParams)
 		}
@@ -487,6 +495,8 @@ func (c *Config) validateFlow(params *TransactionParams) (err error) {
 	case FlowSameDevice:
 	case FlowCrossDevice:
 		// OpenID4VP 1.0 Section 14.2.
+		// ASVS v5.0.0-10.1.2: a response must be bound to the session which started the flow. The cross-device flow can
+		// not do so and needs AllowCrossDevice, which is not the default.
 		if !c.AllowCrossDevice {
 			return fmt.Errorf("%w: the cross-device flow is not allowed", ErrInvalidParams)
 		}
@@ -503,11 +513,14 @@ func (c *Config) validateFlow(params *TransactionParams) (err error) {
 	}
 
 	// OpenID4VP 1.0 Section 8.2.
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only safe URL schemes are permitted and TLS must be used, so the redirect must
+	// be an https URL.
 	if !isHTTPSURL(params.RedirectURI) {
 		return fmt.Errorf("%w: the redirect uri must be an absolute https url without userinfo or a fragment", ErrInvalidParams)
 	}
 
 	// The response code is added to the redirect uri. OpenID4VP 1.0 Section 13.3.
+	// ASVS v5.0.0-15.3.7: ambiguous parameters must be refused, so the redirect can not already have a response code.
 	if parsed, perr := url.Parse(params.RedirectURI); perr != nil || parsed.Query().Has(parameterResponseCode) {
 		return fmt.Errorf("%w: the redirect uri already carries a response_code parameter", ErrInvalidParams)
 	}
@@ -537,6 +550,8 @@ func (c *Config) clientID(ctx context.Context, now time.Time) (clientID string, 
 
 	switch identity.Prefix {
 	case PrefixRedirectURI:
+		// ASVS v5.0.0-4.1.5: a sensitive message should have a signature in addition to TLS, so an unsigned request
+		// needs AllowUnsignedRequest, which is not the default.
 		if !c.AllowUnsignedRequest {
 			return "", false, fmt.Errorf("%w: the redirect_uri client identifier prefix is not allowed", ErrInvalidConfig)
 		}
@@ -564,6 +579,7 @@ func (c *Config) validatedClientID(identity *ClientIdentity, now time.Time) (cli
 	}
 
 	// HAIP 1.0 Section 7.
+	// ASVS v5.0.0-9.1.2: only algorithms of an allowlist may sign a token.
 	if identity.Signed() && !slices.Contains(c.RequestObjectSigningAlgs, jose.SignatureAlgorithm(identity.Key.Algorithm)) {
 		return "", fmt.Errorf("%w: the signing key algorithm is not a request object signing algorithm", ErrClientIdentity)
 	}

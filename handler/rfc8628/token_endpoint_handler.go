@@ -34,6 +34,8 @@ type DeviceAuthorizeTokenEndpointHandler struct {
 // ValidateGrantTypes returns an error unless the client is registered for the
 // 'urn:ietf:params:oauth:grant-type:device_code' grant type.
 func (c *DeviceCodeTokenHandler) ValidateGrantTypes(_ context.Context, request oauth2.AccessRequester) (err error) {
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the device code
+	// grant.
 	if !request.GetClient().GetGrantTypes().Has(string(oauth2.GrantTypeDeviceCode)) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use authorization grant 'urn:ietf:params:oauth:grant-type:device_code'."))
 	}
@@ -77,6 +79,8 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 		return "", "", nil, err
 	}
 
+	// ASVS v5.0.0-6.6.2, v5.0.0-8.2.2: an out-of-band code must only be usable for the request it was made for, so only
+	// the client which started it can redeem it.
 	if deviceAuthReq.GetClient().GetID() != request.GetClient().GetID() {
 		return "", "", nil, errorsx.WithStack(oauth2.ErrInvalidGrant.
 			WithHint("The OAuth 2.0 Client ID from this request does not match the one from the authorize request."))
@@ -84,6 +88,7 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 
 	// RFC 8628 Section 3.5: once the device code has expired the device is told so with 'expired_token', whatever the
 	// user has or has not decided.
+	// ASVS v5.0.0-6.5.5: an out-of-band code must have a defined lifetime, so an expired device code is refused.
 	if verr := c.Strategy.ValidateRFC8628DeviceCode(ctx, deviceAuthReq, code); oauth2.IsOutermostError(verr, oauth2.ErrDeviceExpiredToken) {
 		return "", "", nil, verr
 	}
@@ -107,6 +112,8 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.2
 	// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.5
+	// ASVS v5.0.0-2.4.1: excessive calls must be limited, so a device polling faster than the interval is answered with
+	// 'slow_down'.
 	if last.Add(interval).After(requestedAt) {
 		return code, signature, deviceAuthReq, c.slowDown(ctx, request, deviceAuthReq, interval)
 	}
@@ -131,11 +138,14 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 	}
 
 	// RFC 8628 Section 3.2: the user code identifies one grant, so its record must be the one for this device code.
+	// ASVS v5.0.0-6.6.2: an out-of-band code must be bound to its request, so the approval must be for this device
+	// code.
 	if userAuthReq.GetDeviceCodeSignature() != signature {
 		return "", "", nil, errorsx.WithStack(oauth2.ErrInvalidGrant.
 			WithHint("The user code for this device code is associated with another device authorization request."))
 	}
 
+	// ASVS v5.0.0-2.3.1: steps must be completed in order, so no token is issued before the user has decided.
 	if isUndecided(userAuthReq.GetStatus()) {
 		if err = c.UpdateLastChecked(ctx, request, deviceAuthReq); err != nil {
 			return "", "", nil, errorsx.WithStack(oauth2.ServerFailureError(err))
@@ -148,6 +158,8 @@ func (c *DeviceCodeTokenHandler) GetCodeAndSession(ctx context.Context, request 
 	request.SetSession(deviceAuthReq.GetSession())
 	request.SetID(deviceAuthReq.GetID())
 
+	// ASVS v5.0.0-2.3.1: steps must be completed in order, so tokens are only issued once the user has approved the
+	// request.
 	if userAuthReq.GetStatus() != oauth2.DeviceAuthorizeStatusApproved {
 		return "", "", nil, errorsx.WithStack(oauth2.ErrAccessDenied.WithHintf("The user has denied the request."))
 	}
@@ -164,6 +176,8 @@ func (c *DeviceCodeTokenHandler) slowDown(ctx context.Context, request oauth2.Ac
 		count = polling.GetSlowDownCount() + 1
 	}
 
+	// ASVS v5.0.0-2.4.1: excessive calls must be limited, so a device which keeps polling too fast loses its code when
+	// RFC8628SlowDownLimit is set, which is not the default.
 	if limit := c.slowDownLimit(ctx); limit > 0 && count > limit {
 		if err = c.Storage.InvalidateDeviceCodeSession(ctx, deviceAuthReq.GetDeviceCodeSignature()); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrInvalidatedDeviceCode) {
 			return errorsx.WithStack(oauth2.ServerFailureError(err))
@@ -217,11 +231,14 @@ func (c *DeviceCodeTokenHandler) UpdateLastChecked(ctx context.Context, request 
 
 // InvalidateSession invalidates the device code session with the given signature.
 func (c *DeviceCodeTokenHandler) InvalidateSession(ctx context.Context, signature string, request oauth2.Requester) (err error) {
+	// ASVS v5.0.0-6.5.1: an out-of-band code must only be usable once, so redeeming the device code invalidates it.
 	return c.Storage.InvalidateDeviceCodeSession(ctx, signature)
 }
 
 // CanSkipClientAuth always returns false, client authentication is never skipped by this handler.
 func (c *DeviceCodeTokenHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) (skip bool) {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

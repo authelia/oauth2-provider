@@ -71,6 +71,8 @@ func (m *FederationAuthorityMatcher) MatchAuthority(ctx context.Context, values 
 	now := clock.GetClock(ctx, m.Clock)
 
 	chains, err := m.Chains.ResolveAll(ctx, credential.Issuer, federation.WithClock(now))
+	// ASVS v5.0.0-9.1.3: trust must come from a pre-configured source, so the issuer must have a Trust Chain to a
+	// configured Trust Anchor.
 	if err != nil {
 		return false, transientResolveError(err)
 	}
@@ -78,6 +80,8 @@ func (m *FederationAuthorityMatcher) MatchAuthority(ctx context.Context, values 
 	// OpenID4VP 1.0 Section 6.1.1.3, OpenID Federation for Wallet Architectures 1.0 Section 8.7.
 	for _, chain := range chains {
 		if chainNamesAny(chain, values) && publishesKey(chain, m.EntityTypes, thumbprint, &federation.Options{Clock: now}) {
+			// ASVS v5.0.0-9.1.3: key material must come from a trusted source, so the validated metadata must publish
+			// the key which verified the credential.
 			return true, nil
 		}
 	}

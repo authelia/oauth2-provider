@@ -82,6 +82,7 @@ func NewFrontChannelLogoutURI(uri, issuer, sid string) (location string, err err
 		return "", errorsx.WithStack(ErrInvalidRequest.WithHint("The 'iss' and 'sid' parameters must both be included in a front-channel logout URI."))
 	}
 
+	// ASVS v5.0.0-2.2.1: The session identifier may only have the characters which the specification permits.
 	if !isFrontChannelLogoutSessionID(sid) {
 		return "", errorsx.WithStack(ErrInvalidRequest.WithHint("The 'sid' parameter must only contain visible ASCII characters and spaces."))
 	}
@@ -95,6 +96,7 @@ func NewFrontChannelLogoutURI(uri, issuer, sid string) (location string, err err
 }
 
 func frontChannelLogoutSessionURI(raw string, uri *url.URL, issuer, sid string) (location string) {
+	// ASVS v5.0.0-1.2.2: The issuer and the session identifier are encoded for the query of the URI.
 	query := url.Values{consts.FormParameterIssuer: []string{issuer}}.Encode() + "&" + url.Values{consts.ClaimSessionID: []string{sid}}.Encode()
 
 	switch {
@@ -141,6 +143,7 @@ func isFrontChannelLogoutRedirectOrigin(uri *url.URL, redirectURIs []string) boo
 func parseFrontChannelLogoutURI(raw string) (uri *url.URL, reason string) {
 	var err error
 
+	// ASVS v5.0.0-1.2.2: Only an absolute http or https URI is rendered, so a script URI is refused.
 	if uri, err = url.Parse(raw); err != nil || uri.Hostname() == "" || (uri.Scheme != consts.SchemeHTTPS && uri.Scheme != consts.SchemeHTTP) {
 		return nil, "The OAuth 2.0 Client has a registered 'frontchannel_logout_uri' which is not an absolute 'https' or 'http' URI."
 	}
@@ -179,10 +182,13 @@ func frontChannelLogoutURI(client Client, issuer, sid string) (location string, 
 	}
 
 	// The 'http' scheme is only permitted when the Client Type is confidential.
+	// MISS ASVS v5.0.0-12.2.1: TLS must be used for every external connection. Public clients must use https, but the
+	// specification permits http for a confidential client and it is accepted here.
 	if uri.Scheme == consts.SchemeHTTP && c.IsPublic() {
 		return "", "The OAuth 2.0 Client is a public client and has a registered 'frontchannel_logout_uri' which does not use the 'https' scheme."
 	}
 
+	// ASVS v5.0.0-2.2.3: The URI must have the origin of a registered redirect URI.
 	if !isFrontChannelLogoutRedirectOrigin(uri, c.GetRedirectURIs()) {
 		return "", "The OAuth 2.0 Client has a registered 'frontchannel_logout_uri' which does not have the same scheme, host, and port as one of its registered redirect URIs."
 	}

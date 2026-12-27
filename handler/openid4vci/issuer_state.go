@@ -38,10 +38,13 @@ func (h *AuthorizeHandler) ValidateAuthorizeRequest(ctx context.Context, request
 	}
 
 	// OpenID4VCI 1.0 Section 4.1.1: the offer is short lived.
+	// ASVS v5.0.0-2.3.1: a flow must run in order, so an expired Credential Offer is refused. A pushed request was
+	// checked when it was pushed.
 	if !isPushedAuthorizeRequest(request) && !oauth2.GetClock(ctx, h.Config).NowUTC().Before(state.ExpiresAt) {
 		return errorsx.WithStack(errInvalidIssuerState.WithDebug("The Credential Offer has expired."))
 	}
 
+	// ASVS v5.0.0-2.3.1: a flow must run in order and without replay, so an issuer_state which was used is refused.
 	if state.IssuerStateConsumed {
 		return errorsx.WithStack(errInvalidIssuerState.WithDebug("The 'issuer_state' has already been used."))
 	}
@@ -55,6 +58,7 @@ func (h *AuthorizeHandler) ValidateAuthorizeRequest(ctx context.Context, request
 	requested = append(requested, oauth2.CredentialConfigurationIDs(request.GetRequestedAuthorizationDetails())...)
 
 	for _, id := range requested {
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so the request must not exceed the Credential Offer.
 		if !slices.Contains(state.ConfigurationIDs, id) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The authorization request asks for a credential configuration the Credential Offer does not offer.").WithDebugf("The credential configuration '%s' is not offered.", id))
 		}
@@ -83,6 +87,8 @@ func (h *AuthorizeHandler) issuerStateOffer(ctx context.Context, config *oauth2.
 	}
 
 	if state.Subject != "" {
+		// ASVS v5.0.0-2.3.1, v5.0.0-8.2.2: access to data must be restricted to its owner, so only the subject of a
+		// Credential Offer can use it.
 		if session := request.GetSession(); session == nil || session.GetSubject() != state.Subject {
 			return nil, errorsx.WithStack(oauth2.ErrAccessDenied.WithHint("The end user is not the subject of the Credential Offer."))
 		}
@@ -102,11 +108,14 @@ func (h *AuthorizeHandler) consumeIssuerState(ctx context.Context, state *oauth2
 	}
 
 	for _, id := range granted {
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so what was granted must not exceed the Credential Offer.
 		if !slices.Contains(state.ConfigurationIDs, id) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The authorization grants a credential configuration the Credential Offer does not offer.").WithDebugf("The credential configuration '%s' is not offered.", id))
 		}
 	}
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: a single use value must be checked and consumed in one atomic operation, which
+	// the storage does.
 	if err = h.Storage.ConsumeCredentialOfferIssuerState(ctx, state.ID); err != nil {
 		if errors.Is(err, oauth2.ErrCredentialOfferConsumed) || errors.Is(err, oauth2.ErrNotFound) {
 			return errorsx.WithStack(errInvalidIssuerState.WithWrap(err).WithDebug("The 'issuer_state' has already been used."))
@@ -169,6 +178,8 @@ func validateIssuerStateClient(state *oauth2.CredentialOfferState, request oauth
 		id = client.GetID()
 	}
 
+	// ASVS v5.0.0-8.2.2: access to data must be restricted to its owner, so a Credential Offer for one client is
+	// refused to another.
 	if id != state.ClientID {
 		return errorsx.WithStack(errInvalidIssuerState.WithDebugf("The Credential Offer is for the client '%s' but the request is from the client '%s'.", state.ClientID, id))
 	}

@@ -32,12 +32,16 @@ const (
 
 const (
 	// DefaultMaxListBytes is the default limit of an inflated Status List. Section 11.1.
+	// ASVS v5.0.0-15.2.2: Decompression cannot exhaust memory. An inflated list has at most 1 MiB by default.
 	DefaultMaxListBytes = 1 << 20
 
 	// DefaultMaxFetchBytes is the default limit of a fetched Status List Token.
+	// ASVS v5.0.0-15.2.2: Resource use is bounded. A response has at most 1 MiB by default.
 	DefaultMaxFetchBytes = 1 << 20
 
 	// DefaultMaxRedirects is the default number of redirects HTTPFetcher follows. Section 11.4.
+	// ASVS v5.0.0-15.2.2, v5.0.0-15.3.2: Redirects are intended here, as the specification has them, and at most three
+	// are followed by default.
 	DefaultMaxRedirects = 3
 
 	// DefaultMinTTL is the default lower bound of the time a Resolver caches a Status List Token. Section 11.5.
@@ -47,6 +51,7 @@ const (
 	DefaultMaxTTL = 24 * time.Hour
 
 	// DefaultMaxEntries is the default number of Status List Tokens a Resolver caches.
+	// ASVS v5.0.0-15.2.2: Resource use is bounded. The cache has at most 128 tokens by default.
 	DefaultMaxEntries = 128
 )
 
@@ -79,4 +84,6 @@ const (
 	readChunk = 512
 )
 
+// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: Only approved algorithms on an allowlist verify a token. The default is ES256
+// alone.
 var defaultSignatureAlgorithms = []jose.SignatureAlgorithm{jose.ES256}

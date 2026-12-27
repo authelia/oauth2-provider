@@ -98,6 +98,8 @@ func expires(header http.Header, now time.Time) (d time.Duration) {
 }
 
 func deltaSeconds(argument string, maximum time.Duration) (d time.Duration) {
+	// ASVS v5.0.0-1.4.2: Range checks prevent an integer overflow. A number of seconds which does not fit in a duration
+	// becomes the maximum.
 	seconds, err := strconv.ParseUint(strings.Trim(strings.TrimSpace(argument), `"`), 10, 63)
 
 	switch {

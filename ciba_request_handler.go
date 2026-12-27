@@ -49,10 +49,12 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 	request.httpRequest = r
 
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: The backchannel authentication endpoint accepts only the POST method.
 	if r.Method != http.MethodPost {
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method))
 	}
 
+	// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, BackChannelAuthenticationRequestMaxLengthProvider.GetBackChannelAuthenticationRequestMaxLength, defaultBackChannelAuthenticationRequestMaxLength), http.StatusBadRequest); err != nil {
 		return request, err
 	}
@@ -61,13 +63,16 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.2
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.13
+	// ASVS v5.0.0-15.3.7: A repeated parameter is refused as its value would be ambiguous.
 	if err = validateRequestParametersNotRepeatedWithin(r.PostForm, cibaRecognizedParameters); err != nil {
 		return request, err
 	}
 
+	// ASVS v5.0.0-14.2.4: The client credentials are not kept with the request.
 	request.Form = withoutClientCredentials(r.PostForm)
 
 	// See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.2
+	// ASVS v5.0.0-11.3.1: A client assertion encrypted with RSAES-PKCS1-v1_5 is refused.
 	if isCIBARSA15Encrypted(r.PostForm.Get(consts.FormParameterClientAssertion)) {
 		return request, withClientAuthenticationChallenge(r, errorsx.WithStack(ErrInvalidClient.WithHintf("The client assertion must not be encrypted with the '%s' key management algorithm.", jose.RSA1_5)), f.Config.GetClientAuthenticationRealm(ctx))
 	}
@@ -75,6 +80,7 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
 	strategy := &BackChannelAuthenticationEndpointClientAuthStrategy{}
 
+	// ASVS v5.0.0-10.4.10: The client is authenticated before the request is processed.
 	client, method, err := f.AuthenticateClientWithAuthHandler(ctx, r, r.PostForm, strategy)
 	if err != nil {
 		return request, f.clientAuthenticationEndpointError(ctx, r, err)
@@ -193,23 +199,27 @@ func (f *Fosite) NewBackChannelAuthenticationRequest(ctx context.Context, r *htt
 func (f *Fosite) validateCIBAClient(ctx context.Context, r *http.Request, client Client, method string) (mode string, err error) {
 	mode = GetCIBADeliveryMode(client)
 
+	// ASVS v5.0.0-10.4.4: The delivery mode of the client must be one which the configuration enables.
 	if mode == "" || !slices.Contains(f.Config.GetCIBATokenDeliveryModes(ctx), mode) {
 		return "", errorsx.WithStack(ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not registered for a token delivery mode the server supports.").WithDebugf("The client with id '%s' has the token delivery mode '%s'.", client.GetID(), mode))
 	}
 
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
+	// ASVS v5.0.0-10.4.4: The client must be registered for the CIBA grant type.
 	if mode != consts.CIBAModePush && !client.GetGrantTypes().Has(consts.GrantTypeOpenIDCIBA) {
 		return mode, errorsx.WithStack(ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client is not allowed to use the '%s' grant type.", consts.GrantTypeOpenIDCIBA).WithDebugf("The client with id '%s' uses the token delivery mode '%s' without registering the grant type.", client.GetID(), mode))
 	}
 
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
 	if mode == consts.CIBAModePing || mode == consts.CIBAModePush {
+		// ASVS v5.0.0-12.2.1: The notification endpoint of a ping or push client must be https.
 		if c, ok := client.(CIBAClient); !ok || !isCIBANotificationEndpointSecure(c.GetBackChannelClientNotificationEndpoint()) {
 			return mode, errorsx.WithStack(ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client must register an https 'backchannel_client_notification_endpoint' to use the ping or push token delivery mode.").WithDebugf("The client with id '%s' uses the token delivery mode '%s' without an https client notification endpoint.", client.GetID(), mode))
 		}
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.2
+	// ASVS v5.0.0-11.3.1: A client registered for RSAES-PKCS1-v1_5 responses is refused.
 	if err = validateCIBAResponseEncryption(client); err != nil {
 		return mode, err
 	}
@@ -217,6 +227,7 @@ func (f *Fosite) validateCIBAClient(ctx context.Context, r *http.Request, client
 	// A pairwise poll or ping client proves ownership of its 'jwks_uri' host by authenticating or signing with its keys.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.4
+	// ASVS v5.0.0-10.4.10: A client with pairwise subject identifiers must prove possession of its registered keys.
 	if isCIBAPairwiseClientWithoutProof(r, client, mode, method) {
 		return mode, withClientAuthenticationChallenge(r, errorsx.WithStack(ErrInvalidClient.WithHint("A pairwise OAuth 2.0 Client using the poll or ping token delivery mode must authenticate with 'private_key_jwt' or 'self_signed_tls_client_auth', or send a signed authentication request.").WithDebugf("The client with id '%s' authenticated using '%s'.", client.GetID(), method)), f.Config.GetClientAuthenticationRealm(ctx))
 	}
@@ -254,10 +265,12 @@ func cibaSignedRequestForm(form, params url.Values) (signed url.Values) {
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.2
 func validateCIBAResponseEncryption(client Client) (err error) {
+	// ASVS v5.0.0-11.3.1: ID Tokens are not encrypted with RSAES-PKCS1-v1_5.
 	if c, ok := client.(IDTokenClient); ok && c.GetIDTokenEncryptedResponseAlg() == string(jose.RSA1_5) {
 		return errorsx.WithStack(ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client must not register the '%s' key management algorithm for the 'id_token_encrypted_response_alg' to use this authentication flow.", jose.RSA1_5).WithDebugf("The client with id '%s' registered the 'id_token_encrypted_response_alg' value '%s'.", client.GetID(), jose.RSA1_5))
 	}
 
+	// ASVS v5.0.0-11.3.1: Access tokens are not encrypted with RSAES-PKCS1-v1_5.
 	if c, ok := client.(JWTProfileClient); ok && c.GetAccessTokenEncryptedResponseAlg() == string(jose.RSA1_5) {
 		return errorsx.WithStack(ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client must not register the '%s' key management algorithm for the 'access_token_encrypted_response_alg' to use this authentication flow.", jose.RSA1_5).WithDebugf("The client with id '%s' registered the 'access_token_encrypted_response_alg' value '%s'.", client.GetID(), jose.RSA1_5))
 	}
@@ -297,6 +310,7 @@ func (f *Fosite) validateCIBAScope(ctx context.Context, r *http.Request, request
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'scope' parameter must include the 'openid' scope."))
 	}
 
+	// ASVS v5.0.0-10.4.11: The client can only request scopes which are registered for it.
 	return f.validateScope(ctx, r, request)
 }
 
@@ -315,6 +329,7 @@ func (f *Fosite) validateCIBAHint(ctx context.Context, request *BackChannelAuthe
 		}
 	}
 
+	// ASVS v5.0.0-2.2.3: Exactly one hint must identify the End-User.
 	if count != 1 {
 		request.HintKind, request.HintValue = "", ""
 
@@ -333,6 +348,7 @@ func (f *Fosite) validateCIBAHint(ctx context.Context, request *BackChannelAuthe
 		maxAge = defaultCIBAIDTokenHintMaximumAge
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.2.1: The signature of the 'id_token_hint' is verified and its age is limited.
 	if request.IDTokenHintClaims, err = f.validateIDTokenHintForClient(ctx, request.Client, request.HintValue, maxAge); err != nil {
 		return err
 	}
@@ -357,8 +373,11 @@ func (f *Fosite) validateCIBAClientNotificationToken(request *BackChannelAuthent
 	switch {
 	case token == "":
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'client_notification_token' parameter is required for the ping and push token delivery modes."))
+	// ASVS v5.0.0-2.2.1: The length of the notification token is limited.
 	case len(token) > cibaClientNotificationTokenMaximumLength:
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'client_notification_token' parameter must not exceed %d characters.", cibaClientNotificationTokenMaximumLength))
+	// ASVS v5.0.0-2.2.1, v5.0.0-1.2.1: The notification token must have the syntax of a bearer token, so it can not
+	// alter the header it is later sent in.
 	case !regexCIBAClientNotificationToken.MatchString(token):
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'client_notification_token' parameter must use the RFC 6750 b64token syntax."))
 	}
@@ -378,11 +397,13 @@ func (f *Fosite) validateCIBABindingMessage(ctx context.Context, request *BackCh
 		return nil
 	}
 
+	// ASVS v5.0.0-1.3.3: The message shown to the End-User is limited in length.
 	if maximum := f.Config.GetCIBAMaximumBindingMessageLength(ctx); utf8.RuneCountInString(message) > maximum {
 		return errorsx.WithStack(ErrInvalidBindingMessage.WithHintf("The 'binding_message' parameter must not exceed %d characters.", maximum))
 	}
 
 	for _, char := range message {
+		// ASVS v5.0.0-1.3.3: The message shown to the End-User may only have printable characters.
 		if char == utf8.RuneError || !unicode.IsPrint(char) {
 			return errorsx.WithStack(ErrInvalidBindingMessage.WithHint("The 'binding_message' parameter must only contain printable characters."))
 		}
@@ -410,6 +431,8 @@ func (f *Fosite) validateCIBABindingMessageRequired(ctx context.Context, request
 		require = c.GetCIBARequireBindingMessage(require)
 	}
 
+	// ASVS v5.0.0-6.6.2: A message which binds the approval to this request is required unless
+	// CIBADisableBindingMessageRequirement is set, which is not the default, or the client waives it.
 	if !require {
 		return nil
 	}
@@ -434,6 +457,7 @@ func (f *Fosite) validateCIBAUserCode(ctx context.Context, request *BackChannelA
 		request.UserCode = request.Form.Get(consts.FormParameterUserCode)
 	}
 
+	// ASVS v5.0.0-14.2.4: The user code is a secret, so it is not kept in the form.
 	delete(request.Form, consts.FormParameterUserCode)
 }
 
@@ -459,6 +483,7 @@ func validateCIBARequestedExpiry(request *BackChannelAuthenticationRequest) (err
 	seconds, err := strconv.ParseInt(raw, 10, 64)
 
 	switch {
+	// ASVS v5.0.0-1.4.2: The requested expiry is limited so that converting it to a duration does not overflow.
 	case errors.Is(err, strconv.ErrRange), seconds > maximum:
 		seconds = maximum
 	case err != nil, seconds <= 0:
@@ -482,6 +507,7 @@ func validateCIBARequestContext(request *BackChannelAuthenticationRequest) (err 
 
 	var object map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.3: Duplicate members are refused so that every parser reads the same value.
 	if err = strictjson.Unmarshal([]byte(raw), &object); err != nil {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'request_context' parameter must be a JSON object without repeated members.").WithWrap(err).WithDebugError(err))
 	}

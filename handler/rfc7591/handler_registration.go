@@ -84,6 +84,7 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 
 	dropUnrecognizedMetadata(ctx, h.Config, metadata)
 
+	// ASVS v5.0.0-10.4.7: Client metadata, such as the registered URIs, is validated before a client is created.
 	for _, validator := range validators(ctx, h.Config) {
 		if err = validator.ValidateClientRegistrationMetadata(ctx, nil, metadata); err != nil {
 			return err
@@ -103,6 +104,8 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 
 	// A token carrying a registration policy is bounded by the policy alone, never by its own granted scope, audience
 	// or resource; a registration scope stays unobtainable either way.
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The metadata can not exceed what the token was
+	// granted or its policy permits.
 	if err = checkMetadataCeiling(ctx, h.Config, policy, authenticated, metadata); err != nil {
 		return err
 	}
@@ -110,6 +113,8 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 	// Unconditional, and after the ceiling check rather than before it: an authenticated request asking for the
 	// registration scope was already rejected above, while an unauthenticated (open) endpoint has no ceiling to
 	// reject it with and would otherwise register a client holding it. See ExcludeRegistrationScopeFromMetadata.
+	// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. A registered client never has the scope
+	// which permits registration.
 	ExcludeRegistrationScopeFromMetadata(ctx, h.Config, metadata)
 
 	if err = retainPresentSoftwareStatementMembers(metadata); err != nil {
@@ -134,11 +139,16 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 	if metadata.TokenEndpointAuthMethod != consts.ClientAuthMethodNone {
 		var secretSeq []rune
 
+		// ASVS v5.0.0-11.5.1: Values which must not be guessable are from a CSPRNG with at least 128 bits of entropy.
+		// The default is 32 alphanumeric characters, which is about 190 bits.
 		if secretSeq, err = randx.RuneSequence(h.Config.GetTokenEntropy(ctx), randx.AlphaNum); err != nil {
 			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 		}
 
 		plainSecret = string(secretSeq)
+		// DEFAULT MISS ASVS v5.0.0-11.4.2: Client secrets should be stored using a password hash. The strategy is given
+		// the secret in plaintext, and the default strategy stores it as is. A custom ClientRegistrationStrategy can
+		// hash it.
 		secret = oauth2.NewPlainTextClientSecret(plainSecret)
 	}
 
@@ -173,6 +183,8 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 				secretExpiresAt = issuedAt.Add(lifespan)
 			}
 
+			// ASVS v5.0.0-13.3.4: Secrets are configured to expire. This applies when RFC7591ClientSecretLifespan is
+			// set, which is not the default.
 			registered.ClientSecretExpiresAt = secretExpiresAt
 		}
 	}
@@ -232,6 +244,8 @@ func (h *ClientRegistrationHandler) HandleRFC7591ClientRegistrationEndpointReque
 		// client still exists, so a failed deletion cannot take the token past its limit.
 		var compensation []string
 
+		// ASVS v5.0.0-2.3.3: A business operation succeeds as a whole or is rolled back. The client is deleted when the
+		// registration can not be completed.
 		if delErr := h.Store.DeleteClient(compensationCtx, id); delErr != nil {
 			compensation = append(compensation, fmt.Sprintf("Compensating deletion of client '%s' also failed: %s.", id, delErr))
 
@@ -284,6 +298,8 @@ func (h *ClientRegistrationHandler) reserveRegistration(ctx context.Context, pol
 	var ok bool
 
 	// The limit is never silently skipped: storage that cannot count fails the request.
+	// ASVS v5.0.0-16.5.3: Failures do not fail open. Storage which can not count registrations fails the request rather
+	// than skip the limit.
 	if counter, ok = h.Store.(oauth2.ClientRegistrationCounterStorage); !ok {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("The registration policy sets 'max_registrations' but the storage does not implement oauth2.ClientRegistrationCounterStorage."))
 	}
@@ -292,6 +308,8 @@ func (h *ClientRegistrationHandler) reserveRegistration(ctx context.Context, pol
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("The registration policy sets 'max_registrations' but the presented Client Registration Token has no registration counter key."))
 	}
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-2.4.1: A limited quantity can not be exceeded. A registration is reserved against the
+	// limit of the policy before the client is created.
 	if err = counter.ReserveClientRegistration(ctx, key, policy.MaxRegistrations()); err != nil {
 		// RFC 7591 Section 3.2.2: a spent token is an error of the token, reported as RFC 6750 Section 3.1 'invalid_token'.
 		if errors.Is(err, oauth2.ErrClientRegistrationLimitReached) {

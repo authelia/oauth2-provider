@@ -12,6 +12,8 @@ import (
 	"authelia.com/provider/oauth2/federation"
 )
 
+// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify self-contained tokens. The Trust Marks which the Entity
+// signed itself are verified with asymmetric algorithms only, of which the key of its Signer decides the one in use.
 var signatureAlgorithms = []jose.SignatureAlgorithm{
 	jose.RS256, jose.RS384, jose.RS512,
 	jose.PS256, jose.PS384, jose.PS512,
@@ -26,6 +28,8 @@ const (
 	// after the ExpiresAt of that Trust Chain.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
+	// ASVS v5.0.0-9.1.3: Tokens are verified with current key material of a trusted source. The keys of a client are
+	// resolved again after this time, which limits the use of one that was withdrawn.
 	ClientAuthenticationMaxAge = time.Minute
 
 	// ClientAuthenticationKnownAge is the time for which an Entity keeps the Federation Entity Keys of a client after
@@ -40,12 +44,16 @@ const (
 	// A client whose assertion was verified is forgotten only for another such client.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The clients and the
+	// assertions which are remembered are bounded.
 	ClientAuthenticationLimit = 1024
 
 	// MaxClientIdentifierLength is the number of bytes which the Entity Identifier of a client which authenticates is
 	// permitted.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.8
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The identifier of an
+	// unauthenticated client, which is a key of a map, is bounded.
 	MaxClientIdentifierLength = 2048
 )
 
@@ -57,6 +65,8 @@ const (
 )
 
 const (
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A build has a time limit,
+	// and a failed one is not repeated at once.
 	buildTimeout    = 10 * time.Second
 	buildRetryDelay = 5 * time.Second
 )
@@ -115,6 +125,8 @@ const (
 	mediaTypeJSON = "application/json"
 	mediaTypeForm = "application/x-www-form-urlencoded"
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A request body is read up
+	// to 128 KiB.
 	maxFormBytes = 131072
 
 	answerMaxAge = 60 * time.Second
@@ -157,16 +169,22 @@ const (
 	// zero.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. This number of discoveries
+	// runs at one time by default.
 	DefaultMaxDiscoveries = 10
 
 	// DefaultResolveMaxDuration is the time which one discovery takes at most when ResolverConfig.MaxDuration is zero.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A discovery ends after this
+	// time by default.
 	DefaultResolveMaxDuration = 30 * time.Second
 
 	// MaxResolveTrustAnchors is the number of 'trust_anchor' parameters which a resolve request is permitted.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.3.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The discoveries which one
+	// request can cause are bounded.
 	MaxResolveTrustAnchors = 10
 
 	// MaxResolveTrustMarks is the number of Trust Marks of one subject which a discovery validates, where a Trust Mark
@@ -177,12 +195,16 @@ const (
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.3
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The Trust Marks of one
+	// subject, each of which costs requests, are bounded.
 	MaxResolveTrustMarks = 10
 
 	// MaxResolveIdentifierLength is the number of bytes which the 'sub' parameter and each 'trust_anchor' parameter of
 	// a resolve request are permitted.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.3.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The identifiers of a
+	// request, which are keys of the cache, are bounded.
 	MaxResolveIdentifierLength = 2048
 
 	// MaxResolveResponseBytes is the number of bytes which a resolve response is permitted as JSON, with the metadata
@@ -190,6 +212,8 @@ const (
 	// within the 1048576 bytes which federation.SignResolveResponse signs and federation.VerifyResolveResponse accepts.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-8.3.2
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A subject cannot cause a
+	// larger response to be signed and kept.
 	MaxResolveResponseBytes = 780000
 
 	// ResolveRetryAge is the time for which a resolve response is answered from the ResolveCache when a Trust Mark was
@@ -202,23 +226,31 @@ const (
 	// Anchor, and answered without another discovery.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2, v5.0.0-16.5.2: The application stays available when an external resource fails. A subject
+	// which failed is answered without another discovery for this time.
 	ResolveFailureAge = 15 * time.Second
 
 	// ResolveFailureLimit is the number of discoveries that failed which an Entity remembers at most. The one which
 	// failed first is forgotten for another.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The failures which are
+	// remembered are bounded.
 	ResolveFailureLimit = 1024
 
 	// MemoryResolveCacheLimit is the number of resolutions which a MemoryResolveCache keeps at most.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The number of resolutions
+	// in memory is bounded.
 	MemoryResolveCacheLimit = 1024
 
 	// MemoryResolveCacheBytes is the number of bytes which a MemoryResolveCache keeps at most, where a resolution
 	// counts the bytes of its resolve response as JSON and of its subject and its Trust Anchor.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The size of the resolutions
+	// in memory is bounded.
 	MemoryResolveCacheBytes = 64 << 20
 )
 
@@ -242,6 +274,8 @@ var trustMarkEndpoints = []string{
 	federation.MetadataTrustMarkEndpoint, federation.MetadataTrustMarkStatusEndpoint, federation.MetadataTrustMarkListEndpoint,
 }
 
+// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The faults which are remembered
+// as reported are bounded.
 const reportedLimit = 1024
 
 var markClaims = []string{"iss", "sub", "trust_mark_type", "iat", "exp", "logo_uri", "ref", "delegation"}

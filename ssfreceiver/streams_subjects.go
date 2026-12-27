@@ -70,12 +70,15 @@ func (r *Receiver) changeSubject(ctx context.Context, issuer string, body stream
 	}
 
 	// SSF Section 8.1.3.2: the 'subject' is required.
+	// ASVS v5.0.0-2.2.1: Input is checked against what is expected. A subject identifier must be valid for its format.
 	if err = body.Subject.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrStreamRequest, err)
 	}
 
 	// SSF Sections 3.3.1 and 8.1.3.1: an omitted complex member matches any value, so a member that is not sent widens
 	// the subject.
+	// ASVS v5.0.0-14.2.3: Data is not disclosed needlessly. A subject with members its format does not define is not
+	// sent.
 	if subjectHasAdditional(body.Subject) {
 		return streamRequestError("the subject has members its format does not define, which are not sent")
 	}

@@ -130,6 +130,7 @@ type ClientAttestationConfig struct {
 
 func (c *ClientAttestationConfig) getSigningAlgs() []jose.SignatureAlgorithm {
 	if len(c.SigningAlgs) == 0 {
+		// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: Only ES256 is accepted unless other algorithms are configured.
 		return []jose.SignatureAlgorithm{jose.ES256}
 	}
 
@@ -138,6 +139,7 @@ func (c *ClientAttestationConfig) getSigningAlgs() []jose.SignatureAlgorithm {
 
 func (c *ClientAttestationConfig) getPoPSigningAlgs() []jose.SignatureAlgorithm {
 	if len(c.PoPSigningAlgs) == 0 {
+		// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: Only ES256 is accepted unless other algorithms are configured.
 		return []jose.SignatureAlgorithm{jose.ES256}
 	}
 
@@ -146,6 +148,7 @@ func (c *ClientAttestationConfig) getPoPSigningAlgs() []jose.SignatureAlgorithm 
 
 func (c *ClientAttestationConfig) getPoPMaxAge() time.Duration {
 	if c.PoPMaxAge <= 0 {
+		// ASVS v5.0.0-9.2.1: The age of a proof is limited by default.
 		return defaultClientAttestationPoPMaxAge
 	}
 
@@ -154,6 +157,7 @@ func (c *ClientAttestationConfig) getPoPMaxAge() time.Duration {
 
 func (c *ClientAttestationConfig) getChallengeLifespan() time.Duration {
 	if c.ChallengeLifespan <= 0 {
+		// ASVS v5.0.0-9.2.1: The lifetime of a challenge is limited by default.
 		return defaultClientAttestationChallengeLifespan
 	}
 

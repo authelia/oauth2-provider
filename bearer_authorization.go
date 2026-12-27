@@ -98,6 +98,7 @@ func validateBearerTransport(ctx context.Context, config any, r *http.Request, r
 		return nil
 	}
 
+	// ASVS v5.0.0-14.2.1: An access token in the URI query is refused under the security profiles which forbid it.
 	if isAccessTokenURIQueryParameter(r, token) {
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("An access token in the URI query is not accepted under %s.", profile))
 	}
@@ -124,6 +125,8 @@ func resolveBearerClient(ctx context.Context, config any, store ClientGetter, re
 
 	id := client.GetID()
 
+	// ASVS v5.0.0-8.3.2: The client is looked up on each request, so changes to its registration apply to the tokens
+	// already issued.
 	if client, err = GetClient(ctx, config, store, id); err != nil {
 		if failure, ok := requestServerFailure(err); ok {
 			return nil, failure
@@ -160,6 +163,8 @@ func validateBearerProofOfPossession(ctx context.Context, config BearerAuthoriza
 	// returning early, which would bypass enforcement.
 	session := requester.GetSession()
 
+	// ASVS v5.0.0-10.3.5, v5.0.0-16.5.3: A token bound to a method which is now disabled is refused rather than
+	// accepted as a bearer token, unless AcceptBoundTokensWhenBindingDisabled is set, which is not the default.
 	if method := disabledBinding(ctx, config, session); method != nil {
 		return errorsx.WithStack(ErrInvalidToken.
 			WithHintf("The credential used to authenticate the request is bound to %s but %s is not enabled.", method.binding, method.method))
@@ -184,13 +189,17 @@ func validateBearerProofOfPossession(ctx context.Context, config BearerAuthoriza
 					WithDebug("The credential used to authenticate the request is bound to a DPoP key but the configured DPoP strategy cannot validate resource access."))
 			}
 
+			// ASVS v5.0.0-10.3.5: A DPoP-bound token requires a proof for this request made with the bound key.
 			if _, err = strategy.ValidateResourceAccess(NewDPoPProofClientContext(ctx, bearerProofClient(requester, client)), r, token, jkt, config.GetDPoPNonceRequired(ctx), endpoints...); err != nil {
 				return err
 			}
+		// ASVS v5.0.0-10.3.5: An access token which is not bound to a DPoP key is refused when DPoPEnforce is set,
+		// which is not the default.
 		case config.GetDPoPEnforce(ctx):
 			return errorsx.WithStack(ErrInvalidToken.
 				WithHint("The credential used to authenticate the request is not bound to a DPoP key.").
 				WithDebug("DPoP is enforced, so every credential presented to authenticate a request must be bound to a DPoP key, but this credential records no binding."))
+		// ASVS v5.0.0-10.3.5: A token without a binding can not be presented with the DPoP scheme.
 		case isDPoPAuthorizationScheme(r):
 			return errorsx.WithStack(ErrInvalidToken.
 				WithHint("The credential used to authenticate the request is not bound to a DPoP key.").
@@ -207,9 +216,13 @@ func validateBearerProofOfPossession(ctx context.Context, config BearerAuthoriza
 
 		switch {
 		case x5t != "":
+			// ASVS v5.0.0-10.3.5: A certificate-bound token requires that the request presents the bound client
+			// certificate.
 			if _, err = ValidateClientCertificateBinding(r, config.GetMTLSClientCertificateHeader(ctx), x5t); err != nil {
 				return err
 			}
+		// ASVS v5.0.0-10.3.5: An access token which is not bound to a certificate is refused when MTLSEnforce is set,
+		// which is not the default.
 		case config.GetMTLSEnforce(ctx):
 			return errorsx.WithStack(ErrInvalidToken.
 				WithHint("The credential used to authenticate the request is not bound to a client certificate.").
@@ -238,6 +251,8 @@ func validateBearerSenderConstrainedClients(ctx context.Context, config BearerAu
 
 func validateBearerSenderConstrained(ctx context.Context, config BearerAuthorizationConfig, client Client, session Session, required bool) (err error) {
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.4
+	// ASVS v5.0.0-10.3.5: An access token without any binding is refused when EnforceSenderConstrainedAccessTokens is
+	// set or the client requires it, which is not the default.
 	if (!required && !IsSenderConstrainedAccessTokenEnforced(ctx, config, client)) || isSenderConstrained(ctx, config, session) {
 		return nil
 	}
@@ -258,6 +273,7 @@ func (f *Fosite) introspectBearerCredential(ctx context.Context, r *http.Request
 
 	var use TokenUse
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-7.4.1: The token is validated by introspection before any of its content is used.
 	use, requester, err = f.IntrospectToken(ctx, token, AccessToken, session)
 
 	if failure, ok := IntrospectionServerFailure(err); ok {
@@ -265,6 +281,7 @@ func (f *Fosite) introspectBearerCredential(ctx context.Context, r *http.Request
 	} else if err != nil {
 		return "", nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithWrap(err).WithDebugError(err))
 	} else if use != "" && use != AccessToken {
+		// ASVS v5.0.0-9.2.2: Only an access token authorizes the request, not a refresh token or another type.
 		return "", nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebugf("The credential was of type '%s' rather than 'access_token'.", use))
 	}
 
@@ -295,6 +312,7 @@ func validateBearerScope(requester Requester, scopes []string) (err error) {
 		return nil
 	}
 
+	// ASVS v5.0.0-10.3.2: The token must have been granted a scope which permits the request.
 	if requester.GetGrantedScopes().HasOneOf(scopes...) {
 		return nil
 	}
@@ -334,6 +352,7 @@ func validateBearerAudience(r *http.Request, requester Requester, auth BearerAut
 
 	granted := JoinGrantedAudienceAndResource(requester.GetGrantedAudience(), requester.GetGrantedResource())
 
+	// ASVS v5.0.0-10.3.1, v5.0.0-9.2.3: The token must have been granted this endpoint as an audience or resource.
 	if granted.HasOneOf(permitted...) {
 		return nil
 	}

@@ -48,6 +48,8 @@ func (v *Verifier) ValidateVPToken(ctx context.Context, transaction *Transaction
 		return nil, fmt.Errorf("%w: the transaction or its query is missing", ErrInvalidParams)
 	}
 
+	// ASVS v5.0.0-16.5.3: a missing value must not fail open, so there is no validation without the origin which the
+	// audience is made of.
 	if transaction.Flow == FlowDCAPI && transaction.Origin == "" {
 		return nil, fmt.Errorf("%w: the digital credentials api transaction has no origin", ErrInvalidParams)
 	}
@@ -69,6 +71,7 @@ func (v *Verifier) ValidateVPToken(ctx context.Context, transaction *Transaction
 			result := validator.validate(ctx, query, index, raw)
 
 			// OpenID4VP 1.0 Section 14.1.2.
+			// ASVS v5.0.0-10.5.1: a replayed token must be refused, so another nonce refuses the entire response.
 			if errors.Is(result.err, sdjwt.ErrKeyBindingNonce) {
 				return rejected(nil, ErrNonceMismatch, fmt.Errorf("%w: %w", ErrNonceMismatch, sdjwt.ErrKeyBindingNonce))
 			}
@@ -96,6 +99,7 @@ func (v *Verifier) ValidateVPToken(ctx context.Context, transaction *Transaction
 	}
 
 	// OpenID4VP 1.0 Section 8.6 step 3.
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the accepted presentations must satisfy the query.
 	if err = transaction.Query.Satisfied(presented); err != nil {
 		return rejected(outcome, dcql.ErrNotSatisfied, err)
 	}
@@ -122,6 +126,7 @@ type presentationValidator struct {
 func newPresentationValidator(ctx context.Context, config *Config, transaction *Transaction) *presentationValidator {
 	// The PresentationPolicy never receives the private decryption key.
 	policyView := new(*transaction)
+	// ASVS v5.0.0-15.3.1: only the required fields may be returned, so the policy never gets the private key.
 	policyView.DecryptionKey = nil
 
 	// The status is checked by validate once the credential matched its query. Token Status List Section 8.3.
@@ -153,6 +158,8 @@ func newPresentationValidator(ctx context.Context, config *Config, transaction *
 func (p *presentationValidator) validate(ctx context.Context, query *dcql.CredentialQuery, index int, raw string) (result *presentationResult) {
 	result = &presentationResult{queryID: query.ID, index: index}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a presentation larger than MaxPresentationBytes is not
+	// parsed.
 	if len(raw) > p.config.MaxPresentationBytes {
 		result.err = ErrPresentationTooLarge
 
@@ -168,6 +175,7 @@ func (p *presentationValidator) validate(ctx context.Context, query *dcql.Creden
 
 	// A presentation carrying another nonce rejects the response whichever other check fails. OpenID4VP 1.0 Section
 	// 14.1.2.
+	// ASVS v5.0.0-10.5.1: a replayed token must be refused, so the nonce must be that of the transaction.
 	if parsed.KeyBindingJWT != "" && keyBindingNonceMismatch(parsed.KeyBindingJWT, p.transaction.Nonce) {
 		result.err = fmt.Errorf("%w: %w", sdjwt.ErrKeyBindingInvalid, sdjwt.ErrKeyBindingNonce)
 
@@ -175,6 +183,8 @@ func (p *presentationValidator) validate(ctx context.Context, query *dcql.Creden
 	}
 
 	// OpenID4VP 1.0 Section 5.9.1, Section 14.1.2 and Appendix B.3.6.
+	// ASVS v5.0.0-9.1.2, v5.0.0-9.2.1, v5.0.0-10.5.1: a token must have an algorithm of the allowlist, a limited age
+	// and the nonce of the transaction.
 	kb := &sdjwt.KeyBindingPolicy{
 		Nonce:               p.transaction.Nonce,
 		SignatureAlgorithms: p.config.KeyBindingAlgs,
@@ -183,8 +193,10 @@ func (p *presentationValidator) validate(ctx context.Context, query *dcql.Creden
 
 	// OpenID4VP 1.0 Appendix A.4.
 	if p.transaction.Flow == FlowDCAPI {
+		// ASVS v5.0.0-9.2.3: a service must only accept tokens for its own audience, which is the origin of the page.
 		kb.Audiences = []string{audiencePrefixOrigin + p.transaction.Origin, audiencePrefixOrigin + p.transaction.Origin + "/"}
 	} else {
+		// ASVS v5.0.0-9.2.3: a service must only accept tokens for its own audience, which is the Client Identifier.
 		kb.Audience = p.transaction.ClientID
 	}
 
@@ -194,6 +206,8 @@ func (p *presentationValidator) validate(ctx context.Context, query *dcql.Creden
 		kb = nil
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with a key from a trusted source, which are the
+	// configured anchors or resolver.
 	if result.credential, err = p.verifier.Verify(ctx, raw, kb); err != nil {
 		result.err = err
 
@@ -201,6 +215,8 @@ func (p *presentationValidator) validate(ctx context.Context, query *dcql.Creden
 	}
 
 	// HAIP 1.0 Section 6.1.1.1.
+	// ASVS v5.0.0-9.1.1: possession of the holder key must be proven by a signature, unless AllowUnboundPresentation is
+	// on, which is not the default.
 	if _, bound := result.credential.Payload[claimConfirmation]; bound && kb == nil && !p.config.AllowUnboundPresentation {
 		result.err = ErrUnboundPresentation
 
@@ -212,6 +228,8 @@ func (p *presentationValidator) validate(ctx context.Context, query *dcql.Creden
 	}
 
 	// Token Status List Section 8.3: the status is checked only for a credential found valid and matching its query.
+	// ASVS v5.0.0-16.5.3: a failed check must not fail open, so a status which is not accepted or unknown discards the
+	// credential unless configured otherwise.
 	if result.credential.StatusValue, result.credential.StatusChecked, result.err = sdjwtvc.CheckStatus(ctx, p.config.Status, result.credential.Status, p.config.Credential); result.err != nil {
 		result.presentation = nil
 
@@ -239,6 +257,8 @@ func keyBindingNonceMismatch(kbjwt, nonce string) bool {
 
 	var claims map[string]any
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+	// members are refused.
 	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return false
 	}
@@ -321,6 +341,7 @@ func (p *presentationValidator) check(ctx context.Context, result *presentationR
 		result.presentation.Credential = nil
 	}()
 
+	// ASVS v5.0.0-16.5.3: a failed check must not fail open, so any error of the policy discards the presentation.
 	if err = p.config.Policy.CheckPresentation(ctx, p.policyView, result.presentation); err != nil {
 		return ErrPolicy
 	}
@@ -350,6 +371,8 @@ func decodeVPToken(token []byte, query *dcql.Query, limit int) (entries map[stri
 		name, err := decoder.ReadToken()
 
 		switch {
+		// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+		// members are refused.
 		case errors.Is(err, jsontext.ErrDuplicateName):
 			return nil, fmt.Errorf("%w: a key is repeated", ErrVPTokenFormat)
 		case err != nil:
@@ -359,6 +382,8 @@ func decodeVPToken(token []byte, query *dcql.Query, limit int) (entries map[stri
 		key := name.String()
 
 		credential, ok := queries[key]
+		// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, so only the identifiers of the query are
+		// accepted.
 		if !ok {
 			return nil, fmt.Errorf("%w: a key is not the id of a credential query", ErrVPTokenFormat)
 		}
@@ -392,6 +417,7 @@ func decodeVPTokenEntry(decoder *jsontext.Decoder, credential *dcql.CredentialQu
 			return nil, fmt.Errorf("%w: a presentation is not a string", ErrVPTokenFormat)
 		}
 
+		// ASVS v5.0.0-15.2.2: resource use must be bounded, so the number of presentations is limited as they are read.
 		if *total++; *total > limit {
 			return nil, fmt.Errorf("%w: the vp token holds more presentations than permitted", ErrVPTokenFormat)
 		}
@@ -404,6 +430,7 @@ func decodeVPTokenEntry(decoder *jsontext.Decoder, credential *dcql.CredentialQu
 		return nil, fmt.Errorf("%w: a value is not an array", ErrVPTokenFormat)
 	case len(presentations) == 0:
 		return nil, fmt.Errorf("%w: a value is an empty array", ErrVPTokenFormat)
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so a query which permits one presentation gets no more.
 	case len(presentations) > 1 && !credential.Multiple:
 		return nil, fmt.Errorf("%w: a credential query without multiple has more than one presentation", ErrVPTokenFormat)
 	}
@@ -433,6 +460,7 @@ func rejected(outcome *Outcome, sentinel, cause error) (*Outcome, error) {
 func discardReason(err error) string {
 	var parts []string
 
+	// ASVS v5.0.0-16.5.1: an error must not expose sensitive data, so a reason is only made of fixed texts.
 	for _, sentinel := range discardReasons {
 		if errors.Is(err, sentinel) {
 			parts = append(parts, sentinel.Error())

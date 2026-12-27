@@ -50,6 +50,8 @@ func validateCIBA(ctx context.Context, config LocalValidatorConfig, metadata *oa
 	// A push client registers no grant type to permit, so its token delivery mode is held to the same rule.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.7
+	// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. The push mode is refused unless CIBA is listed in
+	// RFC7591ClientRegistrationGrantTypes.
 	if registration && !hasGrant && !slices.Contains(config.GetRFC7591ClientRegistrationGrantTypes(ctx), consts.GrantTypeOpenIDCIBA) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' is not permitted for registration.", consts.ClientMetadataBackChannelTokenDeliveryMode, mode))
 	}
@@ -62,10 +64,13 @@ func validateCIBA(ctx context.Context, config LocalValidatorConfig, metadata *oa
 		return err
 	}
 
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for backchannel requests. A public client can not register for
+	// CIBA.
 	if metadata.TokenEndpointAuthMethod == consts.ClientAuthMethodNone {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' is not permitted with the '%s' as the backchannel authentication endpoint requires client authentication.", consts.ClientMetadataTokenEndpointAuthMethod, consts.ClientAuthMethodNone, consts.ClientMetadataBackChannelTokenDeliveryMode))
 	}
 
+	// ASVS v5.0.0-11.3.1: Weak padding schemes are not used. PKCS#1 v1.5 encryption is refused.
 	if metadata.IDTokenEncryptedResponseAlg == string(jose.RSA1_5) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' is not permitted with the '%s'.", consts.ClientMetadataIDTokenEncryptedResponseAlg, metadata.IDTokenEncryptedResponseAlg, consts.ClientMetadataBackChannelTokenDeliveryMode))
 	}
@@ -78,6 +83,7 @@ func validateCIBA(ctx context.Context, config LocalValidatorConfig, metadata *oa
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1.1
 func validateCIBASigningAlg(ctx context.Context, config LocalValidatorConfig, metadata *oauth2.ClientRegistrationMetadata) (err error) {
 	if alg := metadata.BackChannelAuthenticationRequestSigningAlg; alg != "" {
+		// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a JWT. Symmetric algorithms and 'none' are refused.
 		if alg == jwt.JSONWebTokenAlgNone || jwt.IsSignedJWTClientSecretAlgStr(alg) {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must be an asymmetric signing algorithm.", consts.ClientMetadataBackChannelAuthenticationRequestSigningAlg, alg))
 		}
@@ -99,6 +105,7 @@ func validateCIBANotificationEndpoint(mode string, metadata *oauth2.ClientRegist
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' requires the '%s' to be registered.", consts.ClientMetadataBackChannelTokenDeliveryMode, mode, consts.ClientMetadataBackChannelClientNotificationEndpoint))
 		}
 
+		// ASVS v5.0.0-12.2.1: TLS is used for all connections. The notification endpoint must use 'https'.
 		if err = validateURI(consts.ClientMetadataBackChannelClientNotificationEndpoint, metadata.BackChannelClientNotificationEndpoint); err != nil {
 			return err
 		}

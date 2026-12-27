@@ -94,6 +94,8 @@ type CredentialResponseEncryptionMetadata struct {
 
 func (c *CredentialEncryptionConfig) algValues() []jose.KeyAlgorithm {
 	if len(c.AlgValues) == 0 {
+		// ASVS v5.0.0-11.3.1, v5.0.0-11.6.2: Only approved key exchange may be used, without PKCS #1 v1.5 padding. The
+		// default is ECDH-ES.
 		return defaultCredentialEncryptionKeyAlgorithms
 	}
 
@@ -102,6 +104,8 @@ func (c *CredentialEncryptionConfig) algValues() []jose.KeyAlgorithm {
 
 func (c *CredentialEncryptionConfig) encValues() []jose.ContentEncryption {
 	if len(c.EncValues) == 0 {
+		// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: Only approved, authenticated ciphers may be used. The defaults are
+		// AES-GCM.
 		return defaultCredentialEncryptionContentEncryptions
 	}
 
@@ -132,6 +136,8 @@ func (c *CredentialEncryptionConfig) metadata() (request *CredentialRequestEncry
 	}
 
 	for i, key := range c.Keys {
+		// ASVS v5.0.0-15.3.1: Only the required data may be returned. The metadata gets the public part of the key
+		// alone.
 		public := key.Public()
 
 		request.JWKS.Keys[i] = jose.JSONWebKey{Key: public.Key, KeyID: key.KeyID, Algorithm: key.Algorithm, Use: key.Use}
@@ -166,12 +172,16 @@ func validateCredentialIssuerEncryption(config *CredentialIssuerConfig) (err err
 	}
 
 	for _, alg := range encryption.algValues() {
+		// ASVS v5.0.0-11.3.1, v5.0.0-11.6.2: Only approved algorithms may be configured. The allowlist does not have
+		// RSA1_5.
 		if !slices.Contains(credentialEncryptionKeyAlgorithms, alg) && !jwt.IsHPKEKeyEncryptionAlg(alg) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer encryption algorithm '%s' is not permitted.", alg))
 		}
 	}
 
 	for _, enc := range encryption.encValues() {
+		// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: Only approved, authenticated ciphers may be configured. The allowlist has
+		// AES-GCM alone.
 		if !slices.Contains(credentialEncryptionContentEncryptions, enc) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer content encryption algorithm '%s' is not permitted.", enc))
 		}
@@ -237,6 +247,7 @@ func validateCredentialEncryptionKey(encryption *CredentialEncryptionConfig, ind
 	alg := jose.KeyAlgorithm(key.Algorithm)
 
 	switch {
+	// ASVS v5.0.0-11.6.2: A key must have an algorithm of the configured allowlist.
 	case !slices.Contains(encryption.algValues(), alg):
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer encryption key '%s' has the 'alg' '%s' which is not an encryption algorithm of the Credential Issuer.", key.KeyID, key.Algorithm))
 	case !isCredentialEncryptionKeySuitable(public, alg):
@@ -258,6 +269,8 @@ func isCredentialEncryptionKeySuitable(public any, alg jose.KeyAlgorithm) bool {
 	case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A256KW:
 		switch key := public.(type) {
 		case *ecdsa.PublicKey:
+			// ASVS v5.0.0-11.2.3, v5.0.0-11.6.2: Cryptography must have 128 bits of security. Only the P-256 curve is
+			// accepted for an elliptic curve key.
 			return key != nil && key.Curve == elliptic.P256()
 		case *ecdh.PublicKey:
 			return key != nil && isX25519KeyContributory(key)
@@ -278,6 +291,8 @@ func isCredentialEncryptionKeySuitable(public any, alg jose.KeyAlgorithm) bool {
 //
 // See: https://www.rfc-editor.org/rfc/rfc7748#section-6.1
 func isX25519KeyContributory(key *ecdh.PublicKey) bool {
+	// ASVS v5.0.0-11.6.2: A key exchange must use secure parameters. Only the X25519 curve is accepted for this key
+	// type.
 	if key.Curve() != ecdh.X25519() {
 		return false
 	}
@@ -287,6 +302,8 @@ func isX25519KeyContributory(key *ecdh.PublicKey) bool {
 		return false
 	}
 
+	// ASVS v5.0.0-11.6.2: A key exchange must use secure parameters. A key of small order, which gives a known shared
+	// secret, is refused.
 	_, err = private.ECDH(key)
 
 	return err == nil
@@ -317,6 +334,8 @@ func isHPKEKeyContributory(public any) bool {
 func credentialRequestMembers(encryption *CredentialEncryptionConfig, body []byte, encrypted bool, name string) (members map[string]json.RawMessage, err error) {
 	switch {
 	case encrypted:
+		// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3, v5.0.0-11.2.5: Only allowlisted, authenticated encryption is accepted, and
+		// every decryption failure gives the client the same hint.
 		if _, body, err = jwt.DecryptCompactJSON(string(body), encryption.Keys, encryption.algValues(), encryption.encValues()); err != nil {
 			return nil, errorsx.WithStack(ErrInvalidEncryptionParameters.WithHint("The encrypted request could not be decrypted.").WithWrap(err).WithDebugError(err))
 		}
@@ -325,6 +344,8 @@ func credentialRequestMembers(encryption *CredentialEncryptionConfig, body []byt
 		return nil, errorsx.WithStack(ErrInvalidEncryptionParameters.WithHint("The request must be encrypted."))
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated members are
+	// refused.
 	if members, err = decodeCredentialRequestObject(body); err != nil {
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The %s must be a JSON object without repeated parameters.", name).WithWrap(err).WithDebugError(err))
 	}
@@ -356,6 +377,8 @@ func credentialResponseEncryption(encryption *CredentialEncryptionConfig, member
 		}
 
 		return nil, nil
+	// ASVS v5.0.0-2.2.3: Combined parameters must be consistent. An encrypted response is only available to an
+	// encrypted request.
 	case !encrypted:
 		// OpenID4VCI 1.0 Section 8.2.
 		return nil, errorsx.WithStack(ErrInvalidEncryptionParameters.WithHint("A request with 'credential_response_encryption' must be encrypted."))
@@ -376,16 +399,20 @@ func parseCredentialResponseEncryption(encryption *CredentialEncryptionConfig, r
 	}
 
 	// OpenID4VCI 1.0 Section 8.2: compression is not supported.
+	// ASVS v5.0.0-15.2.2: Costly work must be bounded. Compression is refused, so there is no decompression to exhaust
+	// memory.
 	if _, ok := members[vciParameterZip]; ok {
 		return nil, errors.New("the 'zip' member is not supported")
 	}
 
 	var enc string
 
+	// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. The enc member must be a string.
 	if value, ok := members[vciParameterEnc]; !ok || !isJSONKind(value, '"') || json.Unmarshal(value, &enc) != nil {
 		return nil, errors.New("the 'enc' member must be a string")
 	}
 
+	// ASVS v5.0.0-11.3.2: Only an approved cipher of the configured allowlist can be requested.
 	if !slices.Contains(encryption.encValues(), jose.ContentEncryption(enc)) {
 		return nil, errors.New("the 'enc' member '" + enc + "' is not supported")
 	}
@@ -417,6 +444,8 @@ func parseCredentialResponseEncryptionJWK(encryption *CredentialEncryptionConfig
 	}
 
 	for _, name := range credentialEncryptionPrivateJWKMembers {
+		// ASVS v5.0.0-15.3.1: Private key material must not be handled when it is not needed. A key with a private
+		// member is refused.
 		if _, ok := jwk[name]; ok {
 			return nil, errors.New("the 'jwk' member carries the private member '" + name + "'")
 		}
@@ -431,6 +460,7 @@ func parseCredentialResponseEncryptionJWK(encryption *CredentialEncryptionConfig
 	alg := jose.KeyAlgorithm(key.Algorithm)
 
 	switch {
+	// ASVS v5.0.0-11.6.2: A key exchange must use secure parameters. The key of the client must be a valid public key.
 	case !key.IsPublic() || !key.Valid():
 		return nil, errors.New("the 'jwk' member is not a valid public key")
 	case key.Algorithm == "":
@@ -438,6 +468,7 @@ func parseCredentialResponseEncryptionJWK(encryption *CredentialEncryptionConfig
 		return nil, errors.New("the 'jwk' member has no 'alg'")
 	case key.Use != "" && key.Use != consts.JSONWebTokenUseEncryption:
 		return nil, errors.New("the 'jwk' member has the 'use' '" + key.Use + "' which is not 'enc'")
+	// ASVS v5.0.0-11.6.2: Only an approved key exchange of the configured allowlist can be requested.
 	case !slices.Contains(encryption.algValues(), alg):
 		return nil, errors.New("the 'jwk' member 'alg' '" + key.Algorithm + "' is not supported")
 	case !isCredentialEncryptionKeySuitable(key.Key, alg):
@@ -459,6 +490,8 @@ func encryptCredentialResponse(response *CredentialResponse, encryption *Credent
 
 	var token string
 
+	// ASVS v5.0.0-11.3.3: Encrypted data must be protected against modification. The response is a JWE with
+	// authenticated encryption.
 	if token, err = jwt.EncryptCompactJWK(plaintext, encryption.JWK, encryption.Enc); err != nil {
 		return nil, err
 	}

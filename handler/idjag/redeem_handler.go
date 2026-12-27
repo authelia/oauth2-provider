@@ -80,21 +80,28 @@ func (h *RedeemHandler) HandleTokenEndpointRequest(ctx context.Context, request 
 		return errorsx.WithStack(oauth2.ErrInvalidClient.WithHint("An Identity Assertion JWT Authorization Grant requires client authentication."))
 	}
 
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A public client, which does not authenticate,
+	// may not redeem the grant.
 	if client.IsPublic() {
 		return errorsx.WithStack(oauth2.ErrInvalidClient.WithHint("An Identity Assertion JWT Authorization Grant requires client authentication."))
 	}
 
 	grantType := request.GetGrantTypes()[0]
 
+	// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. It must be registered for the grant type.
 	if !client.GetGrantTypes().Has(grantType) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client is not allowed to use authorization grant '%s'.", grantType))
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. The grant is parsed with those configured, and
+	// never with 'none' or an HMAC algorithm.
 	token, issuer, err := jwtgrant.Parse(grantName, h.algorithms(ctx, client), assertion)
 	if err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys are from trusted sources. The issuer must be one the storage trusts, and only its keys
+	// are used.
 	trusted, err := h.trust(ctx, issuer)
 	if err != nil {
 		return err
@@ -117,6 +124,8 @@ func (h *RedeemHandler) HandleTokenEndpointRequest(ctx context.Context, request 
 		return err
 	}
 
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. When the trusted issuer lists clients, only
+	// those may present its grants.
 	if len(trusted.Clients) != 0 && !slices.Contains(trusted.Clients, client.GetID()) {
 		return errorsx.WithStack(oauth2.ErrAccessDenied.WithHintf("The OAuth 2.0 Client is not permitted to present grants from the issuer '%s'.", issuer))
 	}
@@ -158,6 +167,8 @@ func (h *RedeemHandler) PopulateTokenEndpointResponse(ctx context.Context, reque
 		return err
 	}
 
+	// ASVS v5.0.0-2.3.3: A business operation succeeds as a whole or is rolled back. The grant is consumed in the same
+	// transaction as the access token is stored in, when the storage supports transactions.
 	if ctx, err = storage.MaybeBeginTx(ctx, h.Storage); err != nil {
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
@@ -170,6 +181,8 @@ func (h *RedeemHandler) PopulateTokenEndpointResponse(ctx context.Context, reque
 		}
 	}()
 
+	// ASVS v5.0.0-2.3.4: A limited resource can not be used twice. When IDJAGSingleUse is set, which is not the
+	// default, the grant is consumed before the access token is issued.
 	if err = h.consume(ctx, request.GetClient(), request.GetRequestForm().Get(consts.FormParameterAssertion)); err != nil {
 		return err
 	}
@@ -187,6 +200,8 @@ func (h *RedeemHandler) PopulateTokenEndpointResponse(ctx context.Context, reque
 
 // CanSkipClientAuth implements oauth2.TokenEndpointHandler. The client MUST authenticate, see RedeemHandler.
 func (h *RedeemHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. This grant is never redeemed without client
+	// authentication.
 	return false
 }
 
@@ -217,6 +232,8 @@ func (h *RedeemHandler) BindAccessRequest(ctx context.Context, request oauth2.Ac
 	switch {
 	case err != nil:
 		return err
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. The 'jwt-dpop' grant type is refused for a grant which is not
+	// bound to a key.
 	case jkt == "" && request.GetGrantTypes().ExactOne(consts.GrantTypeOAuthJWTDPoP):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The '%s' authorization grant requires a 'cnf' claim.", consts.GrantTypeOAuthJWTDPoP))
 	case jkt == "":
@@ -226,8 +243,12 @@ func (h *RedeemHandler) BindAccessRequest(ctx context.Context, request oauth2.Ac
 	proof := oauth2.GetDPoPProof(ctx)
 
 	switch {
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. A grant bound to a DPoP key is refused without a proof of
+	// that key.
 	case proof == nil:
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("Proof of possession is required for this authorization grant."))
+	// ASVS v5.0.0-10.4.14, v5.0.0-11.2.4: The proof must be of the key the grant is bound to, compared in constant
+	// time.
 	case subtle.ConstantTimeCompare([]byte(proof.Thumbprint), []byte(jkt)) != 1:
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The DPoP proof key does not match the key the authorization grant is bound to."))
 	}
@@ -302,6 +323,8 @@ func (h *RedeemHandler) unused(ctx context.Context, claims josejwt.Claims) (err 
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.4.1
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
 func (h *RedeemHandler) algorithms(ctx context.Context, client oauth2.Client) []jose.SignatureAlgorithm {
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. Symmetric algorithms and 'none' are removed
+	// even when configured, which prevents key confusion.
 	return jwt.ToAsymmetricSignatureAlgorithms(oauth2.FilterSecurityProfileSigningAlgValues(ctx, h.Config, client, h.Config.GetIDJAGRedeemSigningAlgValues(ctx)))
 }
 
@@ -341,6 +364,8 @@ func (h *RedeemHandler) validate(ctx context.Context, client oauth2.Client, clai
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The authorization server issuer identifier is not configured."))
 	}
 
+	// ASVS v5.0.0-9.2.3, v5.0.0-11.2.4: A token must be intended for the service. The only audience must be the issuer
+	// identifier of this server, compared in constant time.
 	if len(claims.Audience) != 1 || subtle.ConstantTimeCompare([]byte(claims.Audience[0]), []byte(expected)) != 1 {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The 'aud' claim must contain exactly the issuer identifier '%s'.", expected))
 	}
@@ -361,6 +386,7 @@ func (h *RedeemHandler) validate(ctx context.Context, client oauth2.Client, clai
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The '%s' claim is not supported.", consts.ClaimAuthorizationDetails))
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span, which has a maximum.
 	return jwtgrant.ValidateTime(grantName, claims, jwtgrant.TimeOptions{Skew: oauth2.GetJWTClockSkew(ctx, h.Config, client), MaxDuration: h.Config.GetJWTMaxDuration(ctx), Now: oauth2.GetClock(ctx, h.Config).NowUTC()})
 }
 
@@ -373,6 +399,8 @@ func (h *RedeemHandler) validateTenant(ctx context.Context, trusted *oauth2.IDJA
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The Identity Assertion JWT Authorization Grant must contain a 'tenant' claim."))
 	}
 
+	// ASVS v5.0.0-8.4.1: One tenant can not affect another. For a multi-tenant issuer, its 'tenant' must be trusted for
+	// the recipient tenant.
 	ok, err := h.Storage.IsIDJAGTenantTrusted(ctx, raw)
 
 	switch {
@@ -400,6 +428,8 @@ func authorizationDetailsClaim(assertion string) (claim []byte, err error) {
 		AuthorizationDetails json.RawMessage `json:"authorization_details"`
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted data is deserialized safely and parsed consistently. Repeated members
+	// are refused.
 	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return nil, err
 	}
@@ -433,6 +463,8 @@ func requireClaims(client oauth2.Client, claims josejwt.Claims, raw map[string]a
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The Identity Assertion JWT Authorization Grant must contain an 'exp' claim."))
 	case clientID == "":
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The Identity Assertion JWT Authorization Grant must contain a 'client_id' claim."))
+	// ASVS v5.0.0-2.2.3: Related data must be consistent. The grant must have been issued to the client which
+	// authenticated.
 	case clientID != client.GetID():
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The 'client_id' claim does not identify the authenticated client."))
 	}
@@ -443,6 +475,7 @@ func requireClaims(client oauth2.Client, claims josejwt.Claims, raw map[string]a
 func (h *RedeemHandler) grant(ctx context.Context, request oauth2.AccessRequester, client oauth2.Client, raw map[string]any) (err error) {
 	var granted []string
 
+	// ASVS v5.0.0-15.3.5: Types are checked explicitly. A 'scope' claim which is not a string is refused.
 	switch scope := raw[consts.ClaimScope].(type) {
 	case nil:
 	case string:
@@ -455,6 +488,8 @@ func (h *RedeemHandler) grant(ctx context.Context, request oauth2.AccessRequeste
 
 	if requested := request.GetRequestedScopes(); len(requested) != 0 {
 		for _, scope := range requested {
+			// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. A requested scope which is not in
+			// the grant is refused.
 			if !slices.Contains(granted, scope) {
 				return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The scope '%s' is not granted by the Identity Assertion JWT Authorization Grant.", scope))
 			}
@@ -466,6 +501,8 @@ func (h *RedeemHandler) grant(ctx context.Context, request oauth2.AccessRequeste
 	scopeStrategy := oauth2.GetScopeStrategy(ctx, h.Config, client)
 
 	for _, scope := range candidates {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. A scope the client is not registered
+		// for is not granted.
 		if scopeStrategy(client.GetScopes(), scope) {
 			request.GrantScope(scope)
 		}
@@ -482,6 +519,8 @@ func resourceClaim(raw map[string]any) (resources []string, err error) {
 		return nil, nil
 	}
 
+	// ASVS v5.0.0-15.3.5: Types are checked explicitly. A 'resource' claim which is not a string or an array of strings
+	// is refused.
 	switch resource := value.(type) {
 	case string:
 		resources = []string{resource}
@@ -518,6 +557,8 @@ func (h *RedeemHandler) grantResources(ctx context.Context, request oauth2.Acces
 	for _, resource := range resources {
 		var governed bool
 
+		// ASVS v5.0.0-9.2.4: A dynamically provided audience is validated. Each resource of the grant must be one this
+		// server governs.
 		if governed, err = h.Storage.IsIDJAGResourceGoverned(ctx, raw, resource); err != nil {
 			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 		} else if !governed {
@@ -527,6 +568,8 @@ func (h *RedeemHandler) grantResources(ctx context.Context, request oauth2.Acces
 
 	if requested := request.GetRequestedResource(); len(requested) != 0 {
 		for _, resource := range requested {
+			// ASVS v5.0.0-9.2.4: A dynamically provided audience is validated. A requested resource which is not in the
+			// grant is refused.
 			if !slices.Contains(resources, resource) {
 				return errorsx.WithStack(oauth2.ErrInvalidTarget.WithHintf("The resource '%s' is not granted by the Identity Assertion JWT Authorization Grant.", resource))
 			}
@@ -539,6 +582,8 @@ func (h *RedeemHandler) grantResources(ctx context.Context, request oauth2.Acces
 
 	// A resource the client is not permitted is dropped, as a scope is.
 	for _, resource := range resources {
+		// ASVS v5.0.0-9.2.4: Tokens are restricted to their intended audience. A resource the client is not permitted
+		// is not granted.
 		if resourceStrategy(client.GetResource(), []string{resource}) == nil {
 			request.GrantResource(resource)
 		}
@@ -546,6 +591,8 @@ func (h *RedeemHandler) grantResources(ctx context.Context, request oauth2.Acces
 
 	// Section 4.4.1 restricts the access token to the resources of the grant, so a grant whose resources are all dropped
 	// would issue an access token without that restriction.
+	// ASVS v5.0.0-9.2.4, v5.0.0-16.5.3: When no resource of the grant is permitted the request is refused, rather than
+	// issuing a token without that restriction.
 	if len(resources) != 0 && len(request.GetGrantedResource()) == 0 {
 		return errorsx.WithStack(oauth2.ErrAccessDenied.WithHint("No resource of the Identity Assertion JWT Authorization Grant is permitted for the OAuth 2.0 Client."))
 	}
@@ -568,6 +615,8 @@ func (h *RedeemHandler) grantAuthorizationDetails(ctx context.Context, request o
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The '%s' claim is malformed.", consts.ClaimAuthorizationDetails).WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-15.2.2: Resource demanding input is limited. The number of authorization details of the grant has a
+	// maximum.
 	if err = oauth2.CheckAuthorizationDetailsMaxObjects(ctx, h.Config, details); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The '%s' claim contains too many authorization details objects.", consts.ClaimAuthorizationDetails).WithWrap(err).WithDebugError(err))
 	}
@@ -575,6 +624,8 @@ func (h *RedeemHandler) grantAuthorizationDetails(ctx context.Context, request o
 	var granted oauth2.AuthorizationDetails
 
 	for _, detail := range details {
+		// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. Authorization details the client may not
+		// request are not granted.
 		err = oauth2.ValidateAuthorizationDetails(ctx, h.Config, request, oauth2.AuthorizationDetails{detail})
 
 		switch {
@@ -602,10 +653,14 @@ func (h *RedeemHandler) confirm(ctx context.Context, request oauth2.AccessReques
 	x5t, _ := cnf[consts.ClaimConfirmationX509SHA256Thumbprint].(string)
 
 	switch {
+	// ASVS v5.0.0-10.4.14, v5.0.0-16.5.3: Tokens are sender-constrained. A 'cnf' claim which is not understood is
+	// refused rather than ignored.
 	case len(cnf) != 1 || (jkt == "" && x5t == ""):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The 'cnf' claim must contain only a 'jkt' or an 'x5t#S256' member."))
 	case x5t != "":
 		return h.confirmCertificate(ctx, session, x5t)
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. A grant bound to a DPoP key is not accepted as a bearer
+	// grant.
 	case !request.GetGrantTypes().ExactOne(consts.GrantTypeOAuthJWTDPoP):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("An Identity Assertion JWT Authorization Grant bound to a DPoP key requires the '%s' authorization grant.", consts.GrantTypeOAuthJWTDPoP))
 	case !h.Config.GetDPoPEnabled(ctx):
@@ -638,6 +693,8 @@ func (h *RedeemHandler) confirmCertificate(ctx context.Context, session oauth2.S
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The client certificate could not be read.").WithWrap(err).WithDebugError(err))
 	case cert == nil:
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("Proof of possession is required for this authorization grant."))
+	// ASVS v5.0.0-10.4.14, v5.0.0-11.2.4: The certificate must be the one the grant is bound to, compared in constant
+	// time.
 	case subtle.ConstantTimeCompare([]byte(oauth2.X509CertificateSHA256Thumbprint(cert)), []byte(x5t)) != 1:
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The client certificate does not match the certificate the authorization grant is bound to."))
 	}
@@ -659,6 +716,8 @@ func (h *RedeemHandler) requireCertificate(ctx context.Context, client oauth2.Cl
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.14: Only sender-constrained access tokens are issued when MTLSEnforce is set or the client
+	// requires it, neither of which is the default.
 	required := h.Config.GetMTLSEnforce(ctx)
 
 	if c, ok := client.(oauth2.MTLSClient); ok && c.GetEnableTLSClientAuthBoundAccessTokens() {
@@ -691,6 +750,8 @@ func (h *RedeemHandler) requireCertificate(ctx context.Context, client oauth2.Cl
 
 	x5t := oauth2.X509CertificateSHA256Thumbprint(cert)
 
+	// ASVS v5.0.0-10.4.14, v5.0.0-11.2.4: The certificate must be the one the grant is bound to, compared in constant
+	// time.
 	if existing := bound.GetClientCertificateSHA256Thumbprint(); existing != "" && subtle.ConstantTimeCompare([]byte(existing), []byte(x5t)) != 1 {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The client certificate does not match the certificate the authorization grant is bound to."))
 	}
@@ -722,10 +783,13 @@ func (h *RedeemHandler) requireProof(ctx context.Context, request oauth2.AccessR
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. A grant bound to a DPoP key is refused without a proof.
 	if bound {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("Proof of possession is required for this authorization grant."))
 	}
 
+	// ASVS v5.0.0-10.4.14: Only sender-constrained access tokens are issued when DPoPEnforce is set or the client
+	// requires it, neither of which is the default.
 	return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("A sender-constrained access token is required, and the request has no DPoP proof."))
 }
 

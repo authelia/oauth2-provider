@@ -18,6 +18,8 @@ import (
 // isSymmetricOrNone reports whether alg is none, empty or a MAC algorithm. The Issuer-signed JWT and the Key Binding
 // JWT require a digital signature. RFC 9901 Section 4.1 and Section 4.3.
 func isSymmetricOrNone(alg jose.SignatureAlgorithm) bool {
+	// ASVS v5.0.0-9.1.2: The 'none' algorithm is not permitted, and neither is a symmetric one, which prevents key
+	// confusion.
 	return alg == "" || strings.EqualFold(string(alg), "none") || strings.HasPrefix(string(alg), "HS")
 }
 
@@ -27,6 +29,8 @@ func signatureAlgorithms(algorithms []jose.SignatureAlgorithm) ([]jose.Signature
 	}
 
 	for _, alg := range algorithms {
+		// ASVS v5.0.0-9.1.2: The allowlist cannot have 'none' or a symmetric algorithm, also when the caller configures
+		// it.
 		if isSymmetricOrNone(alg) {
 			return nil, fmt.Errorf("algorithm %q is not a digital signature algorithm", alg)
 		}
@@ -71,10 +75,13 @@ func sign(key any, alg jose.SignatureAlgorithm, header map[string]any, payload a
 // parseSigned parses a compact JWS with the permitted algorithms and returns it with its decoded protected header
 // and unverified payload object. Parse failures wrap ErrSignature and decoding failures wrap ErrMalformed.
 func parseSigned(token string, algorithms []jose.SignatureAlgorithm) (jws *jose.JSONWebSignature, header, payload map[string]any, err error) {
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a token. The token is not parsed when its 'alg' is not
+	// one of them.
 	if jws, err = jose.ParseSignedCompact(token, algorithms); err != nil {
 		return nil, nil, nil, fmt.Errorf("%w: %w", ErrSignature, err)
 	}
 
+	// ASVS v5.0.0-9.1.1: A token is accepted by its signature. Exactly one is required.
 	if len(jws.Signatures) != 1 {
 		return nil, nil, nil, fmt.Errorf("%w: expected one signature", ErrSignature)
 	}
@@ -110,6 +117,7 @@ func decodeSegment(segment string) (object map[string]any, err error) {
 }
 
 func asObject(value any) (object map[string]any, err error) {
+	// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. A header or payload is a JSON object.
 	object, ok := value.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("not a JSON object")

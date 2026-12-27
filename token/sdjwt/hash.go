@@ -15,6 +15,7 @@ import (
 // Digest returns the base64url-encoded digest of the US-ASCII bytes of input using the named hash algorithm. RFC 9901
 // Section 4.2.3 and Section 4.3.1.
 func Digest(hashAlgorithm, input string) (digest string, err error) {
+	// ASVS v5.0.0-11.4.1: Only approved hash functions are used. One which is not listed is refused.
 	hash, ok := hashAlgorithms[hashAlgorithm]
 	if !ok {
 		return "", fmt.Errorf("%w: %q", ErrHashAlgorithm, hashAlgorithm)
@@ -32,6 +33,7 @@ func hashAlgorithmFromPayload(payload map[string]any, allowed []string) (name st
 	name = HashSHA256
 
 	if raw, ok := payload[ClaimSDAlg]; ok {
+		// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. The name of the hash function is a string.
 		if name, ok = raw.(string); !ok {
 			return "", fmt.Errorf("%w: %s is not a string", ErrHashAlgorithm, ClaimSDAlg)
 		}
@@ -41,6 +43,8 @@ func hashAlgorithmFromPayload(payload map[string]any, allowed []string) (name st
 		allowed = defaultHashAlgorithms
 	}
 
+	// ASVS v5.0.0-11.4.1, v5.0.0-11.4.3: Only approved hash functions of at least 256 bits are used. The token cannot
+	// choose one the verifier does not permit, and only sha-256 is permitted by default.
 	if _, ok := hashAlgorithms[name]; !ok || !slices.Contains(allowed, name) {
 		return "", fmt.Errorf("%w: %q", ErrHashAlgorithm, name)
 	}

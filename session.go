@@ -261,6 +261,8 @@ func RecordRefreshTokenExpiryDeadline(ctx context.Context, config RefreshTokenMa
 		return nil
 	}
 
+	// ASVS v5.0.0-16.5.3: fail securely; a session that cannot hold the refresh token deadline is an error rather than
+	// an unlimited grant.
 	bounded, ok := session.(ExpiryDeadlineSetterSession)
 	if !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The session does not implement ExpiryDeadlineSetterSession, which a refresh token maximum lifespan requires."))
@@ -268,6 +270,8 @@ func RecordRefreshTokenExpiryDeadline(ctx context.Context, config RefreshTokenMa
 
 	deadline := now.UTC().Add(lifespan).Truncate(jwt.TimePrecision)
 
+	// ASVS v5.0.0-10.4.8: refresh tokens must have an absolute expiration; the deadline is recorded once and never
+	// extended when RefreshTokenMaximumLifespan is set, which is not the default.
 	if current := bounded.GetExpiryDeadline(); current.IsZero() || deadline.Before(current) {
 		bounded.SetExpiryDeadline(deadline)
 	}
@@ -280,6 +284,8 @@ func RecordRefreshTokenExpiryDeadline(ctx context.Context, config RefreshTokenMa
 // has none, in which case the zero time is returned.
 func RefreshTokenExpiry(session Session, lifespan time.Duration, now time.Time) (expires time.Time) {
 	if lifespan > -1 {
+		// ASVS v5.0.0-10.4.8: refresh tokens must have an absolute expiration; the expiry of a rotated token is capped
+		// to the deadline of the session when it has one.
 		return CapToExpiryDeadline(session, now.UTC().Add(lifespan).Truncate(jwt.TimePrecision))
 	}
 
@@ -298,6 +304,8 @@ func CapToExpiryDeadline(session Session, expires time.Time) time.Time {
 		return expires
 	}
 
+	// ASVS v5.0.0-10.4.8: refresh tokens must have an absolute expiration; an expiry later than the deadline is
+	// replaced by it.
 	if deadline := bounded.GetExpiryDeadline(); !deadline.IsZero() && deadline.Before(expires) {
 		return deadline
 	}

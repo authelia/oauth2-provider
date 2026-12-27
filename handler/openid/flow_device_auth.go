@@ -61,6 +61,8 @@ func (c *OpenIDConnectDeviceAuthorizeHandler) PopulateRFC8628UserAuthorizeEndpoi
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the device code
+	// grant.
 	if !req.GetClient().GetGrantTypes().Has(string(oauth2.GrantTypeDeviceCode)) {
 		return nil
 	}
@@ -69,6 +71,8 @@ func (c *OpenIDConnectDeviceAuthorizeHandler) PopulateRFC8628UserAuthorizeEndpoi
 		return errorsx.WithStack(oauth2.ErrMisconfiguration.WithDebug("The device code has not been issued yet, indicating a broken code configuration."))
 	}
 
+	// ASVS v5.0.0-7.6.1: re-authentication must happen when required, so the login of the user must satisfy what the
+	// client requested.
 	if _, err = c.OpenIDConnectRequestValidator.ValidateSession(ctx, req); err != nil {
 		return err
 	}
@@ -78,6 +82,7 @@ func (c *OpenIDConnectDeviceAuthorizeHandler) PopulateRFC8628UserAuthorizeEndpoi
 	}
 
 	if session, ok := req.GetSession().(ApprovalSession); ok {
+		// ASVS v5.0.0-11.5.1: non-guessable values need 128 bits from a CSPRNG, which is what rand.Text returns.
 		session.SetApprovalID(rand.Text())
 	}
 
@@ -143,6 +148,8 @@ func (c *OpenIDConnectDeviceAuthorizeHandler) PopulateTokenEndpointResponse(ctx 
 		return errorsx.WithStack(oauth2.ErrMisconfiguration.WithDebug("An OpenID Connect session was found but the openid scope is missing, probably due to a broken code configuration."))
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the device code
+	// grant.
 	if !request.GetClient().GetGrantTypes().Has(string(oauth2.GrantTypeDeviceCode)) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use the authorization grant 'urn:ietf:params:oauth:grant-type:device_code'."))
 	}
@@ -151,10 +158,14 @@ func (c *OpenIDConnectDeviceAuthorizeHandler) PopulateTokenEndpointResponse(ctx 
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because the session must be of type 'openid.Session'."))
 	}
 
+	// ASVS v5.0.0-6.6.2: an out-of-band approval must be bound to its request, so the ID Token is only issued for the
+	// user who approved it.
 	if session.GetSubject() != subject {
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because the OpenID Connect session is not for the subject the device code was approved by."))
 	}
 
+	// ASVS v5.0.0-6.6.2: an out-of-band approval must be bound to its request, so a session from a different approval
+	// is refused.
 	if id, _ := getSessionApprovalID(session); tracked && id != approval {
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because the OpenID Connect session is not from the approval the device code decision was recorded for."))
 	}
@@ -174,6 +185,8 @@ func (c *OpenIDConnectDeviceAuthorizeHandler) PopulateTokenEndpointResponse(ctx 
 
 // CanSkipClientAuth always returns false, client authentication is never skipped by this handler.
 func (c *OpenIDConnectDeviceAuthorizeHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) (skip bool) {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

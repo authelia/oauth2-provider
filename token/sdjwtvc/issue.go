@@ -87,6 +87,8 @@ func Issue(ctx context.Context, keys IssuerKeyProvider, credential *Credential) 
 		return nil, fmt.Errorf("%w: nil leaf certificate", ErrIssuerKey)
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys belong to the issuer. The signing key must match the certificate, unless its public key
+	// cannot be derived.
 	if err = checkIssuerKey(key, chain[0]); err != nil {
 		return nil, err
 	}
@@ -110,6 +112,7 @@ func Issue(ctx context.Context, keys IssuerKeyProvider, credential *Credential) 
 		c = clock.Real{}
 	}
 
+	// ASVS v5.0.0-9.1.3: Only a trusted key is used. The certificate of the issuer must be within its validity period.
 	if at := c.Now(); at.Before(chain[0].NotBefore) || at.After(chain[0].NotAfter) {
 		return nil, fmt.Errorf("%w: leaf certificate is not valid at %s", ErrIssuerKey, at.Format(time.RFC3339))
 	}
@@ -198,6 +201,8 @@ func (c *Credential) claims() (claims map[string]any, err error) {
 	}
 
 	for _, pointer := range c.Disclosable {
+		// ASVS v5.0.0-9.2.1: The validity period can be verified. A claim such as 'exp', 'vct' or 'status' cannot be
+		// made one the holder may withhold.
 		if err = checkDisclosable(pointer); err != nil {
 			return nil, err
 		}
@@ -276,6 +281,7 @@ func validateAlsoKnownAs(raw any, vct string) error {
 	}
 
 	for _, value := range values {
+		// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. Each type is a string which is not empty.
 		switch s, ok := value.(string); {
 		case !ok || s == "":
 			return fmt.Errorf("%w: value is not a non-empty string", ErrInvalidAKAVCTs)
@@ -289,6 +295,7 @@ func validateAlsoKnownAs(raw any, vct string) error {
 
 // validateStatus checks the status claim is an object containing a status_list object. HAIP Section 6.1.
 func validateStatus(raw any, allowMissingStatusList bool) error {
+	// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. The status is an object.
 	status, ok := raw.(map[string]any)
 	if !ok {
 		return fmt.Errorf("%w: not an object", ErrStatus)

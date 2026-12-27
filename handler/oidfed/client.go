@@ -42,6 +42,8 @@ func (c *Client) GetOpenIDFederationRegistrationType() (registration string) {
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8693#section-5
 func (c *Client) GetTokenExchangePermitted(client oauth2.Client, _ oauth2.RFC8693TokenType) (allowed bool) {
+	// ASVS v5.0.0-8.2.1: functions must be restricted to those with explicit permission, so without a listed client
+	// none may exchange the token.
 	return !reflection.IsNil(client) && slices.Contains(c.TokenExchangePermittedClientIDs, client.GetID())
 }
 
@@ -73,6 +75,8 @@ func (DefaultClientStrategy) NewClient(ctx context.Context, registration *oauth2
 	var secret oauth2.ClientSecret
 
 	if registration.ClientSecretDigest != "" {
+		// ASVS v5.0.0-11.4.2: a secret must be stored with an approved password hash, so only its bcrypt digest is
+		// kept.
 		secret = oauth2.NewBCryptClientSecret(registration.ClientSecretDigest)
 	}
 
@@ -88,9 +92,12 @@ func (DefaultClientStrategy) NewClient(ctx context.Context, registration *oauth2
 	registered.ClientIDIssuedAt = registration.RegisteredAt
 
 	if secret != nil {
+		// ASVS v5.0.0-13.3.4: secrets must expire, so the client secret expires with the registration.
 		registered.ClientSecretExpiresAt = registration.ExpiresAt
 	}
 
+	// ASVS v5.0.0-10.4.11: a client must only have the permissions it needs, so a client without a value has no
+	// authorization details type rather than every one.
 	if registered.AuthorizationDetailsTypes == nil {
 		registered.AuthorizationDetailsTypes = []string{}
 	}
@@ -115,10 +122,14 @@ func (r *Resolver) bounded(ctx context.Context, registration *oauth2.OpenIDFeder
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("The registration of the Federation Entity %q could not be copied: %s.", registration.ID, quote(err)))
 	}
 
+	// ASVS v5.0.0-8.3.2: changes to authorization values must apply immediately, so the configured limits apply
+	// whenever a registration is served.
 	if err = r.applyBounds(ctx, cloned.Metadata); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-10.4.10: a confidential client must be authenticated, so a method which is no longer permitted is
+	// refused.
 	if err = checkAuthMethods(cloned.Metadata, r.permittedAuthMethods(ctx, hasSecret(cloned))); err != nil {
 		return nil, err
 	}
@@ -138,6 +149,8 @@ func (r *Resolver) newClient(ctx context.Context, registration *oauth2.OpenIDFed
 	}
 
 	// Without a value every authorization details type is permitted.
+	// ASVS v5.0.0-10.4.11: a client must only have the permissions it needs, so no value permits no authorization
+	// details type.
 	if cloned.Metadata.AuthorizationDetailsTypes == nil {
 		cloned.Metadata.AuthorizationDetailsTypes = []string{}
 	}
@@ -165,8 +178,12 @@ func checkClient(client oauth2.Client, registration *oauth2.OpenIDFederationRegi
 		return "does not report its registration type"
 	case jwt.IsClientIDMetadataDocumentClient(client):
 		return "reports that it was resolved from a Client ID Metadata Document"
+	// ASVS v5.0.0-10.4.10: a confidential client must be authenticated, so a strategy which returns a public client is
+	// refused.
 	case client.IsPublic():
 		return "is a public client"
+	// ASVS v5.0.0-10.4.4: the implicit grant must no longer be used, so a strategy which returns a client with it is
+	// refused.
 	case client.GetGrantTypes().Has(consts.GrantTypeImplicit):
 		return "has the implicit grant type"
 	case hasSecret(registration) && reflection.IsNil(client.GetClientSecret()):
@@ -179,6 +196,8 @@ func checkClient(client oauth2.Client, registration *oauth2.OpenIDFederationRegi
 		return "has a rotated client secret"
 	}
 
+	// ASVS v5.0.0-10.4.10: a confidential client must be authenticated, so the client must have the registered
+	// authentication method.
 	if c, ok := client.(oauth2.AuthenticationMethodClient); !ok || c.GetTokenEndpointAuthMethod() != method {
 		return "has another token endpoint authentication method, or none"
 	}

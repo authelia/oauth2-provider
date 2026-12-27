@@ -249,6 +249,9 @@ func toNumericDate(v any) (date *NumericDate, err error) {
 		return nil, newError("value has invalid type", ErrInvalidType)
 	}
 
+	// MISS ASVS v5.0.0-9.2.1: A validity period which is present must be enforced. A date of zero is treated as absent,
+	// so a token with an 'exp' of 0 is only refused when the validation requires the claim. Only the signer of the
+	// token can cause this.
 	if seconds == 0 {
 		return nil, nil
 	}

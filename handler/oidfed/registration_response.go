@@ -36,6 +36,8 @@ func (h *RegistrationHandler) respond(ctx context.Context, e *enrollment, chain 
 	now := r.now(ctx)
 
 	// The client secret may have been made slowly.
+	// ASVS v5.0.0-9.2.1: a token is only used within its validity period, so no response is made for an expired
+	// registration.
 	if !now.Before(registration.ExpiresAt) {
 		return "", errExpired(id)
 	}
@@ -52,6 +54,7 @@ func (h *RegistrationHandler) respond(ctx context.Context, e *enrollment, chain 
 	metadata := maps.Clone(chain.Metadata)
 	metadata[federation.EntityTypeOpenIDRelyingParty] = registered
 
+	// ASVS v5.0.0-9.2.4: a token must be restricted to its intended audience, which is the entity which registered.
 	statement := &federation.EntityStatement{
 		Issuer:         r.config.Issuer,
 		Subject:        id,
@@ -67,6 +70,7 @@ func (h *RegistrationHandler) respond(ctx context.Context, e *enrollment, chain 
 
 	parts.JWKS, _ = e.request.RawClaim(consts.ClientMetadataJSONWebKeys)
 
+	// ASVS v5.0.0-4.1.5: a sensitive message should have a signature in addition to TLS, so the response is signed.
 	response, err = federation.SignEntityStatement(ctx, h.config.Signer, statement, federation.KindExplicitRegistrationResponse, parts, r.options(ctx))
 
 	switch {
@@ -87,6 +91,8 @@ func (h *RegistrationHandler) respond(ctx context.Context, e *enrollment, chain 
 func responseMetadata(registration *oauth2.OpenIDFederationRegistration, resolved map[string]any, secret string) (metadata map[string]any, err error) {
 	registered := *registration.Metadata
 
+	// ASVS v5.0.0-14.2.6, v5.0.0-15.3.1: only the required fields may be returned, so values which are not registered
+	// metadata are removed.
 	registered.Extra = nil
 
 	var data []byte
@@ -148,8 +154,13 @@ func isRepeated(name string) (repeated bool) {
 func writeResponse(rw http.ResponseWriter, response string) {
 	header := rw.Header()
 
+	// ASVS v5.0.0-4.1.1: a response must have a Content-Type which matches its content.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	header.Set(consts.HeaderContentType, federation.MediaTypeExplicitRegistrationResponse)
+	// ASVS v5.0.0-4.2.2: the Content-Length must match the length of the content.
 	header.Set(headerContentLength, strconv.Itoa(len(response)))
+	// ASVS v5.0.0-14.2.2, v5.0.0-14.3.2: sensitive responses must not be cached, and this one can have a client secret.
 	header.Set(headerCacheControl, cacheControlNoStore)
 	header.Set(consts.HeaderPragma, consts.PragmaNoCache)
 

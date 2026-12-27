@@ -30,6 +30,8 @@ func (h *Headers) Clone() *Headers {
 // ToMap will transform the headers to a map structure.
 func (h *Headers) ToMap() map[string]any {
 	var (
+		// ASVS v5.0.0-9.1.2: Only the selected algorithm creates a token. An 'alg' in the extra headers cannot replace
+		// it.
 		filter = map[string]bool{JSONWebTokenHeaderAlgorithm: true}
 		extra  = map[string]any{}
 	)

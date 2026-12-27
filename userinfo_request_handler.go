@@ -43,8 +43,11 @@ func (f *Fosite) NewUserinfoRequest(ctx context.Context, r *http.Request, sessio
 	}
 
 	ctx = context.WithValue(ctx, RequestContextKey, r)
+	// ASVS v5.0.0-7.4.1, v5.0.0-8.3.2: The token is looked up in the store and not only verified by its signature, so a
+	// revocation applies immediately.
 	ctx = context.WithValue(ctx, SkipStatelessIntrospectionContextKey, true)
 
+	// ASVS v5.0.0-4.1.4: Only the GET and POST methods, which the specification requires, are accepted.
 	switch r.Method {
 	case http.MethodGet, http.MethodPost:
 		break
@@ -53,6 +56,7 @@ func (f *Fosite) NewUserinfoRequest(ctx context.Context, r *http.Request, sessio
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'GET' or 'POST'.", r.Method).WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodGet, http.MethodPost))
 	}
 
+	// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, UserinfoRequestMaxLengthProvider.GetUserinfoRequestMaxLength, defaultUserinfoRequestMaxLength), http.StatusBadRequest); err != nil {
 		return request, err
 	}
@@ -72,6 +76,7 @@ func (f *Fosite) NewUserinfoRequest(ctx context.Context, r *http.Request, sessio
 		ar  AccessRequester
 	)
 
+	// ASVS v5.0.0-9.1.1: The access token is validated before any of its content is used.
 	if use, ar, err = f.IntrospectToken(ctx, token, AccessToken, session); err != nil {
 		if failure, ok := IntrospectionServerFailure(err); ok {
 			return request, failure
@@ -79,6 +84,7 @@ func (f *Fosite) NewUserinfoRequest(ctx context.Context, r *http.Request, sessio
 
 		return request, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithWrap(err).WithDebugError(err))
 	} else if use != "" && use != AccessToken {
+		// ASVS v5.0.0-9.2.2: Only an access token is accepted, not a refresh token or another type.
 		return request, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebugf("The credential was of type '%s' rather than 'access_token'.", use))
 	}
 
@@ -94,11 +100,13 @@ func (f *Fosite) NewUserinfoRequest(ctx context.Context, r *http.Request, sessio
 		return request, err
 	}
 
+	// ASVS v5.0.0-10.3.5: A sender-constrained token requires proof of possession of its key.
 	if err = validateBearerProofOfPossession(ctx, f.Config, r, ar, client, token, urls, false); err != nil {
 		return request, err
 	}
 
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#UserInfo
+	// ASVS v5.0.0-10.3.2: The token must have been granted the 'openid' scope.
 	if err = validateBearerScope(ar, []string{consts.ScopeOpenID}); err != nil {
 		return request, err
 	}
@@ -138,6 +146,9 @@ func requestServerFailure(err error) (failure error, ok bool) {
 func (f *Fosite) validateUserinfoResource(ctx context.Context, requester AccessRequester, urls []string) (err error) {
 	granted := requester.GetGrantedResource()
 
+	// MISS ASVS v5.0.0-10.3.1: Only an access token which is intended for this endpoint may be accepted. A token
+	// without a resource is accepted for its 'openid' scope alone, as OpenID Connect does not define an audience for
+	// it.
 	if len(granted) == 0 {
 		return nil
 	}
@@ -148,6 +159,8 @@ func (f *Fosite) validateUserinfoResource(ctx context.Context, requester AccessR
 		permitted = append(permitted, issuer)
 	}
 
+	// ASVS v5.0.0-10.3.1, v5.0.0-9.2.3: A token which was granted resources must have been granted this endpoint or the
+	// issuer.
 	if granted.HasOneOf(permitted...) {
 		return nil
 	}

@@ -52,6 +52,8 @@ func NewMemorySubordinateStorage(subordinates ...*Subordinate) (storage *MemoryS
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.1.1
 func (s *MemorySubordinateStorage) GetSubordinate(_ context.Context, id string) (subordinate *Subordinate, err error) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The Subordinates are only touched
+	// while this lock is held.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -68,6 +70,8 @@ func (s *MemorySubordinateStorage) GetSubordinate(_ context.Context, id string) 
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.2.1
 func (s *MemorySubordinateStorage) ListSubordinates(_ context.Context) (listings []SubordinateListing, err error) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The Subordinates are only touched
+	// while this lock is held.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -101,6 +105,8 @@ func (s *MemorySubordinateStorage) Put(subordinate *Subordinate) {
 
 	stored := subordinate.clone()
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The Subordinates are only touched
+	// while this lock is held.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -112,6 +118,8 @@ func (s *MemorySubordinateStorage) Put(subordinate *Subordinate) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.1
 func (s *MemorySubordinateStorage) Delete(id string) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The Subordinates are only touched
+	// while this lock is held.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -161,10 +169,14 @@ func NewMemoryTrustMarkStorage() (storage *MemoryTrustMarkStorage) {
 func (s *MemoryTrustMarkStorage) Grant(markType, subject string) {
 	key := trustMarkKey{markType, subject}
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The grants are only touched while this
+	// lock is held.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, ok := s.grants[key]; !ok {
+		// ASVS v5.0.0-11.5.1: Values which are not to be guessed come from a cryptographically secure generator with at
+		// least 128 bits of entropy. The identifier of a grant is made by crypto/rand.
 		s.grants[key] = rand.Text()
 	}
 }
@@ -176,6 +188,8 @@ func (s *MemoryTrustMarkStorage) Grant(markType, subject string) {
 func (s *MemoryTrustMarkStorage) Revoke(markType, subject string) {
 	key := trustMarkKey{markType, subject}
 
+	// ASVS v5.0.0-15.4.1, v5.0.0-2.3.3: Shared objects are accessed safely, and an operation succeeds entirely or not
+	// at all. A grant is recorded as revoked and removed while this one lock is held.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -192,6 +206,8 @@ func (s *MemoryTrustMarkStorage) Revoke(markType, subject string) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.6.2
 func (s *MemoryTrustMarkStorage) GetTrustMarkGrant(_ context.Context, markType, subject string) (grant *TrustMarkGrant, err error) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The grants are only touched while this
+	// lock is held.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -208,6 +224,8 @@ func (s *MemoryTrustMarkStorage) GetTrustMarkGrant(_ context.Context, markType, 
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-8.5
 func (s *MemoryTrustMarkStorage) ListTrustMarkSubjects(_ context.Context, markType string) (subjects []string, err error) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The grants are only touched while this
+	// lock is held.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -245,6 +263,8 @@ func (s *MemoryTrustMarkStorage) GetTrustMarkStatus(_ context.Context, mark *fed
 
 	key := trustMarkKey{mark.Type, mark.Subject}
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The grants are only touched while this
+	// lock is held.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -307,6 +327,8 @@ func NewMemoryReplay(provider clock.Provider) (replay *MemoryReplay) {
 func (r *MemoryReplay) Record(ctx context.Context, issuer, jti string, expires time.Time) (err error) {
 	key := replayKey{issuer, jti}
 
+	// ASVS v5.0.0-15.4.1, v5.0.0-15.4.2: Shared objects are accessed safely, and a check and its action are one atomic
+	// operation. The 'jti' is looked up and recorded while this lock is held.
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -316,12 +338,17 @@ func (r *MemoryReplay) Record(ctx context.Context, issuer, jti string, expires t
 		r.swept = now
 
 		for recorded, until := range r.entries {
+			// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. Records which no
+			// longer protect against a replay are removed. Their number has no limit, and each is of a client which was
+			// authenticated.
 			if now.After(until.Add(memoryReplaySweep)) {
 				delete(r.entries, recorded)
 			}
 		}
 	}
 
+	// ASVS v5.0.0-10.4.16: Client authentication is resistant to replay. An assertion which was used before, or is
+	// recorded too late to know, is refused. The record is that of one process.
 	if _, ok := r.entries[key]; ok || now.After(expires.Add(memoryReplaySweep)) {
 		return ErrClientAssertionReplayed
 	}

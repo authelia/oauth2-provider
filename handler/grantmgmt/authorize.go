@@ -55,6 +55,8 @@ func (h *Handler) BindAuthorizeRequest(ctx context.Context, request oauth2.Autho
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The session does not support grant management."))
 	}
 
+	// ASVS v5.0.0-8.2.2: access to a specific object must be authorized, so a grant can only be changed when it belongs
+	// to the authenticated user.
 	if err = validateSubject(grant, request.GetSession()); err != nil {
 		return err
 	}
@@ -77,6 +79,8 @@ func (h *Handler) applyGrant(ctx context.Context, request oauth2.Requester, sess
 			return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The session records no resource owner to create the grant for."))
 		}
 
+		// ASVS v5.0.0-11.5.1: non-guessable identifiers need 128 bits from a CSPRNG, which is how the grant ID is
+		// generated.
 		if id, err = oauth2.NewGrantID(); err != nil {
 			return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 		}
@@ -118,6 +122,8 @@ func validateSubject(grant *oauth2.Grant, session oauth2.Session) (err error) {
 		return nil
 	}
 
+	// ASVS v5.0.0-8.2.2: access to a specific object must be authorized, so the subject of the session must be the
+	// owner of the grant.
 	if subject := session.GetSubject(); subject == "" || subject != grant.Subject {
 		return errorsx.WithStack(oauth2.ErrInvalidGrantID.WithDebug("The grant was not consented to by the resource owner of the request."))
 	}
@@ -140,6 +146,8 @@ func (h *Handler) allowedPermissions(ctx context.Context, client oauth2.Client, 
 
 	allowed.Scopes = nil
 
+	// ASVS v5.0.0-10.4.11, v5.0.0-8.3.2: a client must only hold the scopes it needs and changes must apply at once, so
+	// stored permissions the client may no longer request are dropped.
 	for _, entry := range permissions.Clone().Scopes {
 		values := slices.DeleteFunc(strings.Fields(entry.Scope), func(value string) bool {
 			return refused(!scopes(client.GetScopes(), value))

@@ -60,6 +60,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	}
 
 	// An existing binding makes a proof mandatory regardless of policy.
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so a proof is required by policy or once a grant
+	// is bound to a key. DPoP is off by default.
 	required := h.required(ctx, request.GetClient()) || bound != ""
 
 	// An internally issued request presents no proof, so the key recorded on the session when the grant was
@@ -78,6 +80,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	if r == nil {
 		// Resolved before the header is read so that a binding which must be enforced is never silently skipped
 		// because the request needed to enforce it is absent.
+		// ASVS v5.0.0-16.5.3: errors must not cause a fail-open, so the request is refused when a required proof cannot
+		// be read.
 		if required {
 			return errorsx.WithStack(oauth2.ErrServerError.WithHint("The request requires a DPoP proof but the HTTP request needed to verify it is not available."))
 		}
@@ -91,6 +95,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	}
 
 	if header == "" {
+		// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so no token is issued when a required proof is
+		// missing.
 		if required {
 			return errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The request requires a DPoP proof but none was provided."))
 		}
@@ -109,6 +115,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 		return err
 	}
 
+	// ASVS v5.0.0-10.4.14: a bound grant can only be used by the holder of its key, so the key of the proof must match
+	// the recorded one.
 	if bound != "" && bound != proof.Thumbprint && !h.rebindable(ctx, request, session) {
 		return errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof key does not match the key the grant is bound to."))
 	}
@@ -117,6 +125,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	// having satisfied RFC 9449 Section 5 and matched any binding the grant already carried.
 	oauth2.PublishDPoPProof(ctx, proof)
 
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so the key thumbprint is recorded for the 'cnf'
+	// claim.
 	session.SetDPoPJWKThumbprint(proof.Thumbprint)
 
 	return nil
@@ -163,6 +173,8 @@ func (h *Handler) rebindable(ctx context.Context, request oauth2.AccessRequester
 }
 
 func (h *Handler) required(ctx context.Context, client oauth2.Client) bool {
+	// ASVS v5.0.0-10.4.14: only sender-constrained access tokens should be issued, which is required of every client
+	// when DPoPEnforce is set, which is not the default.
 	if h.Config.GetDPoPEnforce(ctx) {
 		return true
 	}

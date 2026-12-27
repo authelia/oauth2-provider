@@ -33,6 +33,8 @@ const NonceMaxLength = 255
 
 // RSAMinimumKeySize is the smallest accepted modulus for an RSA DPoP proof key. RFC 7518 Sections 3.3 and 3.5 require
 // a key of at least 2048 bits for the RS* and PS* algorithms, which the JOSE layer does not enforce.
+// MISS ASVS v5.0.0-11.2.3: cryptography needs at least 128 bits of security, which takes a 3072-bit RSA key, but this
+// accepts 2048 bits, about 112, as RFC 7518 allows it. The minimum is not configurable.
 const RSAMinimumKeySize = 2048
 
 // RSAMaximumKeySize is the largest accepted modulus for an RSA DPoP proof key. Neither the JOSE layer nor crypto/rsa

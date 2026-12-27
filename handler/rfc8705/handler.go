@@ -56,6 +56,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	// An existing binding makes a certificate mandatory regardless of policy. For a public client this is what
 	// enforces Section 4: a refresh token issued under a bound session may only be redeemed by the holder of that
 	// certificate.
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so a certificate is required by policy or once a
+	// grant is bound to one. Mutual TLS is off by default.
 	required := h.required(ctx, request.GetClient()) || bound != ""
 
 	// An internally issued request presents no certificate, so the certificate recorded on the session when the grant
@@ -74,6 +76,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	if r == nil {
 		// Resolved before the certificate is read so that a binding which must be enforced is never silently
 		// skipped because the request needed to enforce it is absent.
+		// ASVS v5.0.0-16.5.3: errors must not cause a fail-open, so the request is refused when a required certificate
+		// cannot be read.
 		if required {
 			return errorsx.WithStack(oauth2.ErrServerError.WithHint("The request requires a mutual-TLS client certificate but the HTTP request needed to read it is not available."))
 		}
@@ -90,6 +94,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 	}
 
 	if cert == nil {
+		// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so no token is issued when a required
+		// certificate is missing.
 		if required {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The request requires a mutual-TLS client certificate but none was presented."))
 		}
@@ -109,6 +115,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 
 	x5t := oauth2.X509CertificateSHA256Thumbprint(cert)
 
+	// ASVS v5.0.0-10.4.14, v5.0.0-11.2.4: a bound grant can only be used by the holder of its key, so the certificate
+	// is compared with the recorded one in constant time.
 	if bound != "" && subtle.ConstantTimeCompare([]byte(bound), []byte(x5t)) != 1 && !h.rebindable(ctx, request) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The mutual-TLS client certificate does not match the certificate the grant is bound to."))
 	}
@@ -119,6 +127,8 @@ func (h *Handler) BindAccessRequest(ctx context.Context, request oauth2.AccessRe
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so the certificate thumbprint is recorded for the
+	// 'cnf' claim.
 	session.SetClientCertificateSHA256Thumbprint(x5t)
 
 	return nil
@@ -189,6 +199,8 @@ func crossDeviceGrantType(request oauth2.AccessRequester) oauth2.GrantType {
 }
 
 func (h *Handler) required(ctx context.Context, client oauth2.Client) bool {
+	// ASVS v5.0.0-10.4.14: only sender-constrained access tokens should be issued, which is required of every client
+	// when MTLSEnforce is set, which is not the default.
 	if h.Config.GetMTLSEnforce(ctx) {
 		return true
 	}

@@ -460,6 +460,7 @@ func (e *Entity) trustMark(ctx context.Context, markType, subject string) (compa
 		return "", 0, federation.ErrInvalidRequest.WithDescription("The parameter '%s' is not an Entity Identifier.", parameterSubject)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is validated against an allowlist of values. Only a type of the configuration is issued.
 	configured, ok := issuer.Types[markType]
 	if !ok {
 		return "", 0, notMarked()
@@ -496,6 +497,8 @@ func (e *Entity) trustMark(ctx context.Context, markType, subject string) (compa
 		switch {
 		case !isPrintable(name):
 			return "", 0, fault("the grant of the Trust Mark %q of %q has the Claim %q, whose name is empty, is not valid UTF-8 or has whitespace or a control character", markType, subject, name)
+		// ASVS v5.0.0-15.3.3: Fields which are not meant to be set are protected. A grant cannot replace a Claim which
+		// the specification defines, in any case.
 		case slicesx.ContainsFold(markClaims, name):
 			return "", 0, fault("the grant of the Trust Mark %q of %q has the Claim %q, which is a Claim that the specification defines for a Trust Mark, in any case", markType, subject, name)
 		}
@@ -561,6 +564,8 @@ func (e *Entity) expiry(markType string, configured TrustMarkType, now time.Time
 		return 0, fmt.Errorf("entity: the delegation of the Trust Mark type %q is issued at %d, which is in the future: no Trust Mark of the type is issued until then", markType, delegation.IssuedAt)
 	case delegation.ExpiresAt == 0:
 		return expires, nil
+	// ASVS v5.0.0-9.2.1: A token is used only within its validity time span. No Trust Mark is issued with an expired
+	// delegation, and none outlives its delegation.
 	case delegation.ExpiresAt <= issued:
 		return 0, fmt.Errorf("entity: the delegation of the Trust Mark type %q expired at %d: no Trust Mark of the type is issued until it is replaced", markType, delegation.ExpiresAt)
 	case expires == 0 || delegation.ExpiresAt < expires:
@@ -588,6 +593,8 @@ func (e *Entity) trustMarkStatus(ctx context.Context, compact string) (response 
 	switch {
 	case err != nil:
 		return "", err
+	// ASVS v5.0.0-9.2.2: A token is validated to be meant for its purpose. The Entity answers for its own Trust Marks
+	// only.
 	case claimed != e.config.EntityID:
 		return "", federation.ErrNotFound.WithDescription("The Trust Mark was not issued by this Entity.")
 	}
@@ -645,6 +652,8 @@ func (e *Entity) status(ctx context.Context, compact string, keys *jose.JSONWebK
 		return "", notKnown()
 	case err != nil:
 		return "", fault("the status of the Trust Mark %q of %q could not be obtained: %w", mark.Type, mark.Subject, err)
+	// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. A status of the storage which is empty, too
+	// long or not printable is not signed.
 	case !isStatus(status):
 		return "", fault("the storage returned the status %q for the Trust Mark %q of %q, which is empty, is larger than %d bytes, is not valid UTF-8 or has whitespace or a control character", status, mark.Type, mark.Subject, maxStatusBytes)
 	case status == federation.StatusActive && expired:
@@ -655,10 +664,14 @@ func (e *Entity) status(ctx context.Context, compact string, keys *jose.JSONWebK
 }
 
 func (e *Entity) verified(compact string, keys *jose.JSONWebKeySet, opts *federation.Options, now time.Time) (mark *federation.TrustMark, expired bool, err error) {
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: Self-contained tokens are validated by their digital signature with trusted
+	// keys. The status is only looked up for a Trust Mark which a current key of the Entity verifies.
 	mark, err = federation.VerifyTrustMark(compact, keys, opts)
 
 	switch {
 	case err == nil:
+		// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A Trust Mark is expired from its
+		// 'exp' on, without a leeway.
 		expired = mark.ExpiresAt != 0 && mark.ExpiresAt <= now.Unix()
 	case errors.Is(err, federation.ErrTrustMarkExpired):
 		expired = true
@@ -681,6 +694,8 @@ func (e *Entity) verified(compact string, keys *jose.JSONWebKeySet, opts *federa
 	switch {
 	case err != nil, delegation.IssuedAt > now.Add(e.skew()).Unix():
 		return nil, false, nil
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A Trust Mark whose delegation has
+	// expired is expired.
 	case delegation.ExpiresAt != 0 && delegation.ExpiresAt <= now.Unix():
 		expired = true
 	}
@@ -718,6 +733,8 @@ func (e *Entity) once(ctx context.Context, cause error) {
 		return
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-15.4.1: Memory is bounded and shared objects are accessed safely. The count is
+	// reserved atomically before a fault is remembered.
 	for count := e.reported.Load(); count < reportedLimit; count = e.reported.Load() {
 		if !e.reported.CompareAndSwap(count, count+1) {
 			continue
@@ -939,6 +956,8 @@ func checkWebURL(location string) (err error) {
 		return errors.New("is not valid UTF-8 or has whitespace or a control character")
 	}
 
+	// ASVS v5.0.0-1.2.2: Only safe URLs are published. The scheme is limited to https and http when the Trust Mark is
+	// checked, and userinfo is refused here.
 	if u, err := url.Parse(location); err == nil && u.User != nil {
 		return errors.New("has a userinfo component")
 	}

@@ -66,20 +66,28 @@ func (c *AuthorizeExplicitGrantHandler) HandleAuthorizeEndpointRequest(ctx conte
 	client := request.GetClient()
 	strategy := oauth2.GetScopeStrategy(ctx, c.Config, client)
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only safe URL protocols may be used and connections must use TLS, so an
+	// insecure redirect URI is refused.
 	if err = oauth2.ValidateRedirectURISecurity(ctx, c.Config, client, request.GetRedirectURI()); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-10.4.11: a client must only be given the scopes it needs, so a scope it is not registered for is
+	// refused.
 	for _, scope := range request.GetRequestedScopes() {
 		if !strategy(client.GetScopes(), scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHint("The OAuth 2.0 Client is not allowed to request one or more of the values of the 'scope' parameter.").WithDebugf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 		}
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so only an audience the client is registered for
+	// can be requested.
 	if err = oauth2.GetAudienceStrategy(ctx, c.Config, client)(client.GetAudience(), request.GetRequestedAudience()); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so only a resource the client is registered for
+	// can be requested.
 	if err = oauth2.GetResourceStrategy(ctx, c.Config, client)(client.GetResource(), request.GetRequestedResource()); err != nil {
 		return err
 	}
@@ -97,6 +105,8 @@ func (c *AuthorizeExplicitGrantHandler) IssueAuthorizeCode(ctx context.Context, 
 
 	clock := oauth2.GetClock(ctx, c.Config)
 
+	// ASVS v5.0.0-10.4.3: an authorization code may last at most 10 minutes for Levels 1 and 2, so each has a
+	// configured expiry, which is at most 1 minute for a client held to FAPI 2.0.
 	request.GetSession().SetExpiresAt(oauth2.AuthorizeCode, clock.NowUTC().Add(oauth2.GetAuthorizeCodeLifespan(ctx, c.Config, request.GetClient())))
 
 	if err = c.CoreStorage.CreateAuthorizeCodeSession(ctx, signature, request.Sanitize(c.GetAuthorizeCodeSessionParameters(ctx))); err != nil {

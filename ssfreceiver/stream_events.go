@@ -30,6 +30,8 @@ func isStreamEvent(eventType string) bool {
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.5
 func (r *Receiver) processStreamEvent(ctx context.Context, event *ReceivedEvent) (err error) {
 	// SSF Section 8.1.4.1, Section 8.1.5: the subject is the opaque identifier of the stream.
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. The subject of a stream event must be the stream it arrived
+	// on.
 	if subject := event.Claims.SubjectIdentifier; subject == nil || subject.Format != jwt.SubjectIdentifierFormatOpaque || subject.ID != event.Stream.StreamID {
 		serr := *errStreamEventSubject
 
@@ -88,6 +90,7 @@ func (r *Receiver) verifyRequested(ctx context.Context, handed *ReceivedEvent, s
 		return nil
 	}
 
+	// ASVS v5.0.0-11.2.4: Secrets are compared in constant time.
 	if subtle.ConstantTimeCompare([]byte(stored.VerificationState), []byte(state)) != 1 {
 		serr := *errVerificationState
 
@@ -103,6 +106,7 @@ func (r *Receiver) verifyRequested(ctx context.Context, handed *ReceivedEvent, s
 	}
 
 	// A concurrent delivery that consumed the requested verification first verified the stream.
+	// ASVS v5.0.0-2.3.4: A verification 'state' is used once. The store clears it in one atomic operation.
 	if err = r.Store.ConsumeSSFReceiverStreamVerificationState(ctx, record.Issuer, record.StreamID, state, at); err != nil && !errors.Is(err, ErrVerificationStateMismatch) {
 		return fmt.Errorf("ssfreceiver: the verification of the stream could not be stored: %w", err)
 	}

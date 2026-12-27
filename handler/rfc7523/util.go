@@ -25,6 +25,8 @@ func IsIDJAGAssertion(assertion string) bool {
 	}
 
 	for _, header := range token.Headers {
+		// ASVS v5.0.0-9.2.2: A token must be of the correct type for its purpose. An Identity Assertion JWT
+		// Authorization Grant is recognized by its 'typ' header, so it is not accepted by the wrong handler.
 		if typ, _ := header.ExtraHeaders[jose.HeaderType].(string); oauth2.IsIDJAGTokenType(typ) {
 			return true
 		}

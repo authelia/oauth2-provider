@@ -116,6 +116,8 @@ func (h *IssueHandler) HandleTokenEndpointRequest(ctx context.Context, request o
 	}
 
 	for _, resource := range request.GetRequestedResource() {
+		// ASVS v5.0.0-9.2.4, v5.0.0-10.4.11: Tokens are restricted to a validated audience. A resource which the
+		// relationship with the audience does not permit is refused.
 		if !slices.Contains(relationship.Resources, resource) {
 			return errorsx.WithStack(oauth2.ErrInvalidTarget.WithHintf("The resource '%s' is not permitted for the requested audience.", resource))
 		}
@@ -126,6 +128,8 @@ func (h *IssueHandler) HandleTokenEndpointRequest(ctx context.Context, request o
 	strategy := oauth2.GetScopeStrategy(ctx, h.Config, request.GetClient())
 
 	for _, scope := range request.GetRequestedScopes() {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. Only those the relationship permits
+		// are granted.
 		if strategy(relationship.Scopes, scope) {
 			request.GrantScope(scope)
 		}
@@ -194,6 +198,8 @@ func (h *IssueHandler) PopulateTokenEndpointResponse(ctx context.Context, reques
 
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-5
 	if relationship.Issuer == issuer {
+		// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. For this server, the authorization details
+		// are validated against the types the client may request.
 		if err = oauth2.ValidateAuthorizationDetails(ctx, h.Config, request, request.GetRequestedAuthorizationDetails()); err != nil {
 			return err
 		}
@@ -217,6 +223,8 @@ func (h *IssueHandler) PopulateTokenEndpointResponse(ctx context.Context, reques
 	}
 
 	token, _, err := h.Strategy.Encode(ctx, claims, append(oauth2.SecurityProfileEncodeOptions(ctx, h.Config, request.GetClient()),
+		// ASVS v5.0.0-9.2.2: A token must be identifiable as its type. The grant has the 'typ' header
+		// 'oauth-id-jag+jwt', so it is not mistaken for another token.
 		jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: consts.JSONWebTokenTypeIDJAG}}),
 		jwt.WithIssuerSigningAlg(relationship.SigningAlg),
 	)...)
@@ -244,6 +252,8 @@ func (h *IssueHandler) PopulateTokenEndpointResponse(ctx context.Context, reques
 
 // CanSkipClientAuth implements oauth2.TokenEndpointHandler.
 func (h *IssueHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. This grant is never issued without client
+	// authentication.
 	return false
 }
 
@@ -313,7 +323,11 @@ func (h *IssueHandler) claims(ctx context.Context, request oauth2.AccessRequeste
 
 	claims[consts.ClaimIssuer] = issuer
 	claims[consts.ClaimSubject] = subject
+	// ASVS v5.0.0-9.2.4: A key which signs tokens for different audiences needs each to name its own. The grant names
+	// only the authorization server it is for.
 	claims[consts.ClaimAudience] = relationship.Issuer
+	// ASVS v5.0.0-2.2.3: Related data must be consistent. The grant names the client it is issued to, so another client
+	// can not redeem it.
 	claims[consts.ClaimClientIdentifier] = relationship.ClientID
 	claims[consts.ClaimJWTID] = uuid.New().String()
 	claims[consts.ClaimIssuedAt] = now.Unix()
@@ -335,6 +349,8 @@ func (h *IssueHandler) claims(ctx context.Context, request oauth2.AccessRequeste
 		claims[consts.ClaimAuthorizationDetails] = details
 	}
 
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. The grant has the DPoP key or certificate the session is
+	// bound to, when there is one.
 	if member, value := h.confirmation(ctx, request.GetSession()); member != "" {
 		claims[consts.ClaimConfirmation] = map[string]any{member: value}
 	}
@@ -379,11 +395,15 @@ func isTransientSubjectIdentifier(claims map[string]any) bool {
 func requireAuthentication(relationship *oauth2.IDJAGRelationship, claims jwt.MapClaims, now time.Time, skew time.Duration) (err error) {
 	acr, _ := claims[consts.ClaimAuthenticationContextClassReference].(string)
 
+	// ASVS v5.0.0-6.8.4: The expected authentication strength is verified. The 'acr' must be one the relationship
+	// requires, and one which is absent does not satisfy it.
 	satisfied := len(relationship.ACRValues) == 0 || slices.Contains(relationship.ACRValues, acr)
 
 	if relationship.MaxAge > 0 {
 		authTime, ok := claimvalue.Time(claims[consts.ClaimAuthenticationTime])
 
+		// ASVS v5.0.0-6.8.4, v5.0.0-7.6.1: The expected recentness of the authentication is verified. An 'auth_time'
+		// which is absent, in the future or older than the maximum age is refused.
 		satisfied = satisfied && ok && !authTime.After(now.Add(skew)) && now.Sub(authTime) <= relationship.MaxAge
 	}
 
@@ -437,6 +457,8 @@ func (h *IssueHandler) grantAuthorizationDetails(ctx context.Context, request oa
 	granted := oauth2.AuthorizationDetails{}
 
 	for _, detail := range requested {
+		// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. Only authorization details of a type the
+		// relationship permits are granted.
 		if permitsAuthorizationDetailsType(relationship, detail.Type) {
 			granted = append(granted, detail.Clone())
 		}
@@ -456,6 +478,8 @@ func (h *IssueHandler) grantAuthorizationDetails(ctx context.Context, request oa
 		}
 
 		for _, detail := range granted {
+			// ASVS v5.0.0-10.4.11, v5.0.0-16.5.3: A client is only assigned what it requires. A policy which grants a
+			// type the relationship does not permit fails the request.
 			if !permitsAuthorizationDetailsType(relationship, detail.Type) {
 				return errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The authorization details policy granted the type '%s' which the relationship with '%s' does not permit.", detail.Type, relationship.Issuer))
 			}
@@ -504,6 +528,7 @@ func (h *IssueHandler) relationship(ctx context.Context, request oauth2.AccessRe
 	relationship, err = h.Storage.GetIDJAGRelationship(ctx, request, audiences[0])
 
 	switch {
+	// ASVS v5.0.0-9.2.4: A dynamically provided audience is validated. One without a trust relationship is refused.
 	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
 		return nil, errorsx.WithStack(oauth2.ErrInvalidTarget.WithHintf("The audience '%s' is not permitted.", audiences[0]))
 	case err != nil:

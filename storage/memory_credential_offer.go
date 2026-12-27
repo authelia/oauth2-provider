@@ -24,6 +24,8 @@ func (s *MemoryStore) CreateCredentialOfferSession(_ context.Context, state *oau
 
 	s.initCredentialOffers()
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing offer, 'issuer_state'
+	// or code is not overwritten.
 	if _, ok := s.CredentialOffers[state.ID]; ok {
 		return fmt.Errorf("the credential offer '%s' already exists", state.ID)
 	}
@@ -105,6 +107,7 @@ func (s *MemoryStore) ConsumeCredentialOfferIssuerState(_ context.Context, id st
 	switch {
 	case !ok || stored.IssuerStateSignature == "":
 		return errorsx.WithStack(oauth2.ErrNotFound)
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: An 'issuer_state' is used once. It is checked and consumed in one locked step.
 	case stored.IssuerStateConsumed:
 		return errorsx.WithStack(oauth2.ErrCredentialOfferConsumed)
 	}
@@ -112,6 +115,8 @@ func (s *MemoryStore) ConsumeCredentialOfferIssuerState(_ context.Context, id st
 	stored.IssuerStateConsumed = true
 
 	if stored.PreAuthorizedCodeSignature == "" {
+		// ASVS v5.0.0-14.2.7: Unneeded data is deleted. The offer has its codes in plaintext and is removed once it can
+		// not be redeemed.
 		stored.OfferJSON = nil
 	}
 
@@ -128,11 +133,15 @@ func (s *MemoryStore) ConsumeCredentialOfferPreAuthorizedCode(_ context.Context,
 	switch {
 	case !ok || stored.PreAuthorizedCodeSignature == "":
 		return errorsx.WithStack(oauth2.ErrNotFound)
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: A pre-authorized code is used once. It is checked and consumed in one locked
+	// step.
 	case stored.PreAuthorizedCodeConsumed:
 		return errorsx.WithStack(oauth2.ErrCredentialOfferConsumed)
 	}
 
 	stored.PreAuthorizedCodeConsumed = true
+	// ASVS v5.0.0-14.2.7: Unneeded data is deleted. The offer has its codes in plaintext and is removed once it can not
+	// be redeemed.
 	stored.OfferJSON = nil
 
 	return nil
@@ -148,8 +157,11 @@ func (s *MemoryStore) ReserveCredentialOfferTxCodeAttempt(_ context.Context, id 
 	switch {
 	case !ok:
 		return 0, errorsx.WithStack(oauth2.ErrNotFound)
+	// ASVS v5.0.0-6.5.1: A code is used once. No 'tx_code' is tried after the offer was redeemed.
 	case stored.PreAuthorizedCodeConsumed:
 		return 0, errorsx.WithStack(oauth2.ErrCredentialOfferConsumed)
+	// ASVS v5.0.0-6.6.3, v5.0.0-15.4.2: Guessing of a code is limited. The attempts are checked and counted in one
+	// locked step, before the 'tx_code' is compared.
 	case stored.TxCodeAttempts >= maximum:
 		return 0, errorsx.WithStack(oauth2.ErrCredentialOfferTxCodeExhausted)
 	}

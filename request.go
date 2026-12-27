@@ -307,6 +307,8 @@ func (a *Request) Sanitize(allowedParameters []string) Requester {
 	b.ID = a.GetID()
 
 	b.Form = url.Values{}
+	// ASVS v5.0.0-14.2.7: sensitive data must not be retained when unnecessary; only allowlisted parameters are kept in
+	// the request that is stored.
 	for k := range a.Form {
 		if allowed[k] {
 			b.Form[k] = a.Form[k]

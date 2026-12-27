@@ -53,6 +53,8 @@ const SetErrorInvalidState = "invalid_state"
 // Profile.
 //
 // See: https://openid.net/specs/openid-caep-interoperability-profile-1_0.html#section-2.6
+// MISS ASVS v5.0.0-11.2.3: Cryptography needs at least 128 bits of security. The CAEP Interoperability Profile, which
+// is opt-in, accepts RSA keys from 2048 bits, which give 112. 3072 bits would be needed.
 const interoperabilityProfileKeyBits = 2048
 
 const (
@@ -60,6 +62,7 @@ const (
 	// positive.
 	DefaultMetadataTTL = time.Hour
 
+	// ASVS v5.0.0-15.2.2: Resource use is limited. At most this many issuers have cached metadata.
 	maxCachedIssuers = 256
 )
 
@@ -69,6 +72,7 @@ const (
 const DefaultLongPollTimeout = 5 * time.Minute
 
 // DefaultMaxPollSets is the most SETs of one poll response which are processed when Config.MaxPollSets is not positive.
+// ASVS v5.0.0-15.2.2: Resource use is limited. A poll response is processed up to this many SETs.
 const DefaultMaxPollSets = 100
 
 const (
@@ -100,6 +104,7 @@ const (
 
 const (
 	// DefaultMaxRequestBytes limits the body of a push delivery request when Config.MaxRequestBytes is not positive.
+	// ASVS v5.0.0-15.2.2: Resource use is limited. A push delivery is read up to this many bytes.
 	DefaultMaxRequestBytes = 1 << 20
 
 	mediaTypeSET  = "application/secevent+jwt"
@@ -112,6 +117,7 @@ const DefaultRelayMarkerRetention = 30 * 24 * time.Hour
 // relayTransactionKeyBytes is the minimum length of the Relay.TransactionKey, the output length of HMAC-SHA-256.
 //
 // See: https://www.rfc-editor.org/rfc/rfc2104#section-3
+// ASVS v5.0.0-11.2.3: Cryptography needs at least 128 bits of security. The HMAC-SHA-256 key has at least 256 bits.
 const relayTransactionKeyBytes = sha256.Size
 
 // relayIdentifierJTI is the first part of the keyed digest of a 'jti', which no keyed digest of a 'txn' has.
@@ -138,6 +144,8 @@ const (
 )
 
 // verificationStateBytes is the number of random bytes of a verification 'state'.
+// ASVS v5.0.0-11.5.1: Values which must not be guessed have at least 128 bits of entropy. The verification 'state' has
+// 256.
 const verificationStateBytes = 32
 
 const (

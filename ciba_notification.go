@@ -85,6 +85,7 @@ func NewBackChannelPushErrorNotification(client Client, request BackChannelAuthe
 		consts.FormParameterError:     rfcErr.ErrorField,
 	}
 
+	// ASVS v5.0.0-1.3.3: The description is limited to the characters which the specification permits.
 	if description := sanitizeErrorDescription(rfcErr.GetDescription()); description != "" {
 		members[consts.FormParameterErrorDescription] = description
 	}
@@ -115,6 +116,7 @@ func newBackChannelNotification(client Client, request BackChannelAuthentication
 		return nil, errors.New("the client has no backchannel_client_notification_endpoint")
 	}
 
+	// ASVS v5.0.0-12.2.1: A notification, which has the bearer token of the client, is only sent to an https endpoint.
 	if !isCIBANotificationEndpointSecure(notification.Endpoint) {
 		return nil, errors.New("the client backchannel_client_notification_endpoint is not an absolute https URL")
 	}
@@ -139,5 +141,6 @@ func isCIBANotificationEndpointSecure(endpoint string) (secure bool) {
 		return false
 	}
 
+	// ASVS v5.0.0-12.2.1, v5.0.0-1.2.2: Only an absolute https URL is accepted.
 	return uri.IsAbs() && uri.Scheme == consts.SchemeHTTPS && uri.Host != ""
 }

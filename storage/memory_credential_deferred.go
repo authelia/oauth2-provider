@@ -25,6 +25,8 @@ func (s *MemoryStore) CreateDeferredCredentialSession(_ context.Context, transac
 		s.DeferredCredentials = make(map[string]*oauth2.DeferredCredentialTransaction)
 	}
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing transaction is not
+	// overwritten.
 	if _, ok := s.DeferredCredentials[transaction.Signature]; ok {
 		return fmt.Errorf("the deferred credential transaction already exists")
 	}
@@ -52,6 +54,8 @@ func (s *MemoryStore) DeleteDeferredCredentialSession(_ context.Context, signatu
 	s.deferredCredentialsMutex.Lock()
 	defer s.deferredCredentialsMutex.Unlock()
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: A deferred credential is issued once. Only the caller which deletes the
+	// transaction succeeds.
 	if _, ok := s.DeferredCredentials[signature]; !ok {
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}

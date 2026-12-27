@@ -187,6 +187,8 @@ func newComponent(raw any) (Component, error) {
 	case string:
 		return Key(value), nil
 	case json.Number:
+		// ASVS v5.0.0-1.4.2, v5.0.0-2.2.1: Integers from input are range checked. An index is a non-negative integer in
+		// canonical form which fits an int.
 		if !reNonNegativeInteger.MatchString(value.String()) {
 			return Component{}, ErrInvalidComponent
 		}
@@ -230,6 +232,8 @@ func newIntegerComponent(raw any) (Component, error) {
 }
 
 func newIndex(value int64) (Component, error) {
+	// ASVS v5.0.0-1.4.2: Integers from input are range checked. A negative index, or one which does not fit an int, is
+	// refused.
 	if value < 0 || value > math.MaxInt {
 		return Component{}, ErrInvalidComponent
 	}
@@ -238,6 +242,7 @@ func newIndex(value int64) (Component, error) {
 }
 
 func newUnsignedIndex(value uint64) (Component, error) {
+	// ASVS v5.0.0-1.4.2: Integers from input are range checked. An index which does not fit an int is refused.
 	if value > math.MaxInt {
 		return Component{}, ErrInvalidComponent
 	}

@@ -63,10 +63,13 @@ func (a *BearerAuthorizer) AuthorizeRequest(ctx context.Context, issuer, scope s
 	}
 
 	// RFC 6750 Section 2.1: the credentials are a b64token.
+	// ASVS v5.0.0-1.3.3: Data is sanitized before a dangerous context. A token with characters that could inject into
+	// the header is refused.
 	if !isBearerToken(token) {
 		return errors.New("ssfreceiver: the access token is not a valid bearer token")
 	}
 
+	// ASVS v5.0.0-14.2.1: Sensitive data is not sent in the URL. The token is sent in the Authorization header.
 	r.Header.Set(consts.HeaderAuthorization, consts.AuthSchemeBearer+" "+token)
 
 	return nil
@@ -152,10 +155,13 @@ type transmitterResponse struct {
 // object returns the members of the JSON object in the body by their exact names. Members that are not understood
 // are for the caller to ignore.
 func (r *transmitterResponse) object() (members map[string]json.RawMessage, err error) {
+	// ASVS v5.0.0-2.2.1: Input is checked against what is expected. A response which is not served as JSON is refused.
 	if !isJSONContentType(r.header) {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter response is not valid: the content type is not '%s'", consts.MediaTypeApplicationJSON)
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed in one consistent way. A repeated member name, invalid UTF-8 or trailing data
+	// is refused.
 	if members, err = ssfjson.ParseObject(r.body); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter response is not valid: the body is not a JSON object: %w", err)
 	}
@@ -183,10 +189,13 @@ func (r *Receiver) transmit(ctx context.Context, issuer string, request transmit
 		return nil, err
 	}
 
+	// ASVS v5.0.0-10.2.3: A client requests only the scope it needs. Each request asks for exactly one of the read or
+	// manage scopes.
 	if request.scope != oauth2.ScopeSSFRead && request.scope != oauth2.ScopeSSFManage {
 		return nil, errors.New("ssfreceiver: the transmitter request has no stream management scope")
 	}
 
+	// ASVS v5.0.0-16.5.3: Failures do not fail open. No request is sent without an authorizer.
 	if r.Config.Authorizer == nil {
 		return nil, errNoAuthorizer
 	}
@@ -204,9 +213,13 @@ func (r *Receiver) transmit(ctx context.Context, issuer string, request transmit
 	}
 
 	// The request has the authorization of the Receiver, so neither the logger nor the log hooks of the client see it.
+	// ASVS v5.0.0-16.2.5: Secrets are kept out of logs. The loggers of the client do not see a request which has a
+	// credential.
 	client = httpguard.Unlogged(client)
 
 	// Every status code is mapped for the caller, which decides whether to send the request again.
+	// ASVS v5.0.0-13.2.6: Outbound connections have a retry strategy. Only a request which is safe to repeat is sent
+	// again.
 	client.CheckRetry = transmitterRetryPolicy(client.CheckRetry, request.method, request.once)
 
 	timeout := request.timeout
@@ -217,6 +230,8 @@ func (r *Receiver) transmit(ctx context.Context, issuer string, request transmit
 
 	parent := ctx
 
+	// ASVS v5.0.0-13.2.6: Outbound connections have a timeout. It covers the authorization, the retries and reading the
+	// body.
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
@@ -253,6 +268,8 @@ func (r *Receiver) transmitOnce(ctx context.Context, client *resilient.Client, i
 		req.Header[http.CanonicalHeaderKey(name)] = slices.Clone(values)
 	}
 
+	// ASVS v5.0.0-10.1.1: Tokens are sent only where needed. The Authorization header is only what the authorizer sets
+	// for this request.
 	req.Header.Del(consts.HeaderAuthorization)
 	req.Header.Set(consts.HeaderAccept, consts.MediaTypeApplicationJSON)
 
@@ -282,6 +299,7 @@ func (r *Receiver) transmitOnce(ctx context.Context, client *resilient.Client, i
 		}
 
 		// The body of an error is not used, and is read so the connection is reused.
+		// ASVS v5.0.0-15.2.2: Resource use is limited. The body of an error is discarded up to MaxResponseBytes.
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, limit))
 
 		return nil, res.StatusCode == http.StatusUnauthorized, err
@@ -292,6 +310,7 @@ func (r *Receiver) transmitOnce(ctx context.Context, client *resilient.Client, i
 		large bool
 	)
 
+	// ASVS v5.0.0-15.2.2: Resource use is limited. The body is read up to MaxResponseBytes.
 	if data, large, err = iox.ReadLimited(res.Body, limit); err != nil {
 		return nil, false, fmt.Errorf("ssfreceiver: the transmitter response could not be read: %w", &unconfirmedError{err: err, status: res.StatusCode})
 	}
@@ -380,7 +399,10 @@ func transmitterLocation(endpoint string, query url.Values) (location string, er
 	u, err := url.Parse(endpoint)
 
 	// The parse error is not wrapped as it has the endpoint, which may have user information.
+	// ASVS v5.0.0-12.2.1, v5.0.0-12.3.1: TLS is used without a fallback. An endpoint which is not an https URL, or has
+	// user info or a fragment, is refused.
 	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" || strings.Contains(endpoint, "#") {
+		// ASVS v5.0.0-16.2.5: Secrets are kept out of logs. The error does not repeat the URL.
 		return "", ErrEndpointNotHTTPS
 	}
 
@@ -394,6 +416,8 @@ func transmitterLocation(endpoint string, query url.Values) (location string, er
 		}
 
 		for name := range query {
+			// ASVS v5.0.0-15.3.7: Duplicate parameters are not ambiguous. A parameter which the endpoint already has is
+			// not added again.
 			if have.Has(name) {
 				return "", fmt.Errorf("ssfreceiver: the endpoint already has the query parameter '%s'", name)
 			}
@@ -401,6 +425,7 @@ func transmitterLocation(endpoint string, query url.Values) (location string, er
 	}
 
 	// The query of the endpoint is kept as the Transmitter wrote it.
+	// ASVS v5.0.0-1.2.2: Values are encoded for the URL.
 	if extra := query.Encode(); extra != "" {
 		if u.RawQuery != "" {
 			extra = u.RawQuery + "&" + extra
@@ -457,6 +482,8 @@ func transmitterRetryPolicy(policy resilient.CheckRetry, method string, once boo
 			return false, nil
 		}
 
+		// ASVS v5.0.0-13.2.6: Outbound connections have a retry strategy. A request which may already have been
+		// processed is not sent again.
 		if once || !isIdempotentMethod(method) {
 			return false, err
 		}

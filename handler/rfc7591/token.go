@@ -19,6 +19,8 @@ import (
 
 // ClientConfigurationURL returns the RFC 7592 'registration_client_uri' for the client with the given id.
 func ClientConfigurationURL(endpoint, id string) (uri string) {
+	// ASVS v5.0.0-1.2.2: Untrusted data in a URL is encoded for its context. The client identifier is escaped as a
+	// single path segment.
 	return strings.TrimSuffix(endpoint, "/") + "/" + url.PathEscape(id)
 }
 
@@ -70,6 +72,8 @@ func newClientRegistrationToken(ctx context.Context, strategy ClientRegistration
 		requester.Client = client
 	}
 
+	// ASVS v5.0.0-9.2.4: The audience of a token restricts where it is used. A registration access token names the URL
+	// of a single client.
 	requester.GrantAudience(audience)
 
 	for _, scope := range scopes {

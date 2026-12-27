@@ -48,6 +48,8 @@ func CheckGrantableScopes(ctx context.Context, config ScopeCeilingConfig, authen
 	for _, scope := range requested {
 		// No registration scope is ever grantable onward, even though every client creation token holds one of them.
 		// Granting one would let the registered client obtain creation tokens of its own.
+		// ASVS v5.0.0-8.2.1, v5.0.0-10.4.11: A client is only assigned the scopes it requires. Only the scopes of the
+		// presented token are permitted, and never the one for registration.
 		if isRegistrationScope(ctx, config, registration, scope) || !strategy(grantable, scope) {
 			excess = append(excess, scope)
 		}
@@ -69,6 +71,8 @@ func ExcludeRegistrationScope(ctx context.Context, config oauth2.RFC7591ClientRe
 	registration := config.GetRFC7591ClientRegistrationScopes(ctx)
 
 	for _, scope := range scopes {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. The scope which permits registration
+		// is removed.
 		if !isRegistrationScope(ctx, config, registration, scope) {
 			filtered = append(filtered, scope)
 		}
@@ -104,6 +108,8 @@ func CheckGrantableAudience(ctx context.Context, config oauth2.AudienceStrategyP
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The audience can not exceed that granted to the
+	// presented token.
 	if err = oauth2.GetAudienceStrategy(ctx, config, nil)(authenticated.GetGrantedAudience(), metadata.Audience); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHint("The request requested an audience which the presented Client Registration Token is not permitted to grant.").WithWrap(err).WithDebugError(err))
 	}
@@ -123,6 +129,8 @@ func CheckGrantableResource(ctx context.Context, config oauth2.ResourceStrategyP
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The resources can not exceed those granted to
+	// the presented token.
 	if err = oauth2.GetResourceStrategy(ctx, config, nil)(authenticated.GetGrantedResource(), metadata.Resource); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHint("The request requested a resource which the presented Client Registration Token is not permitted to grant.").WithWrap(err).WithDebugError(err))
 	}
@@ -141,6 +149,8 @@ func rejectRegistrationScopes(ctx context.Context, config ScopeCeilingConfig, me
 	)
 
 	for _, scope := range metadata.GetScopes() {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. The scope which permits registration
+		// is removed from the metadata.
 		if isRegistrationScope(ctx, config, registration, scope) {
 			excess = append(excess, scope)
 		}

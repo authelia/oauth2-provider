@@ -197,6 +197,8 @@ func VerifyTrustMark(compact string, keys *jose.JSONWebKeySet, opts *Options) (m
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A Trust Mark which has expired is
+	// refused with an error of its own.
 	if parsed.expires != nil && opts.expired(*parsed.expires) {
 		return nil, ErrInvalidTrustChain.WithDescription("The Claim 'exp' of the %s is in the past.", nameTrustMark).WithCause(ErrTrustMarkExpired)
 	}
@@ -611,6 +613,8 @@ func (m *TrustMark) checked(typ string, opts *Options) (claims map[string]any, h
 		return nil, "", nil, err
 	}
 
+	// ASVS v5.0.0-9.2.2: A token is of one type, which its recipients check. A Trust Mark is not signed with the 'typ'
+	// of a token of OAuth 2.0 or OpenID Connect, as which it could be used.
 	if isTypeOf(typ, moduleTypes) {
 		return nil, "", nil, ErrServerError.WithCause(fmt.Errorf("federation: the 'typ' value %s of the Trust Mark is the 'typ' of a JWT of OAuth 2.0 or OpenID Connect", quoteName(typ)))
 	}
@@ -656,6 +660,8 @@ func checkTrustMarkClaims(claims map[string]any) (err error) {
 		return fmt.Errorf("federation: the Claims of the Trust Mark could not be marshaled: %w", err)
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A Trust Mark which its
+	// recipients refuse for its size is not signed.
 	if base64.RawURLEncoding.EncodedLen(len(payload)) > maxTrustMarkLength {
 		return errors.New("federation: the Trust Mark is larger than is permitted")
 	}
@@ -674,6 +680,8 @@ func checkSigner(ctx context.Context, signer Signer, jws *parsedJWS) (err error)
 		return ErrServerError.WithCause(fmt.Errorf("federation: the public keys of the signer could not be obtained: %w", err))
 	}
 
+	// ASVS v5.0.0-9.1.3: Tokens are verified with key material which the issuer publishes. What was signed with a key
+	// that the signer does not publish is not returned.
 	if err = jws.verify(keys); err != nil {
 		return ErrServerError.WithCause(fmt.Errorf("federation: the key which signs is not one of the public keys of the signer: %w", withoutCode(err)))
 	}
@@ -735,6 +743,8 @@ func checkTrustMarkTypes(opts *Options) (err error) {
 
 	for markType, types := range opts.TrustMarkTypes {
 		for _, typ := range types {
+			// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. A configuration which accepts the
+			// 'typ' of another token for a Trust Mark is refused.
 			if !isTrustMarkHeaderType(typ) || isOtherType(typ) {
 				return ErrServerError.WithCause(fmt.Errorf("federation: the option TrustMarkTypes accepts the 'typ' value %s for the Trust Mark type %s, which is not a media type name which ends in '%s' or is the 'typ' of another JWT", quoteName(typ), quoteName(markType), suffixJWT))
 			}
@@ -745,6 +755,8 @@ func checkTrustMarkTypes(opts *Options) (err error) {
 }
 
 func trustMarkHeaderType(compact string, opts *Options) (typ string, err error) {
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A Trust Mark which is too
+	// large is refused before it is parsed.
 	if len(compact) > maxTrustMarkLength {
 		return "", statementError(nil, "The Trust Mark is larger than is permitted.")
 	}
@@ -778,6 +790,8 @@ func trustMarkHeaderType(compact string, opts *Options) (typ string, err error) 
 
 	var markType string
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. Another 'typ' than 'trust-mark+jwt' is
+	// accepted only when Options.TrustMarkTypes lists it for the type of the Trust Mark, which is not the default.
 	if markType, err = trustMarkType(compact); err != nil || opts == nil || !slices.Contains(opts.TrustMarkTypes[markType], typ) {
 		return "", statementError(err, "The JWT header parameter 'typ' is not '%s' or a value which is accepted for the type of the Trust Mark.", TypeTrustMark)
 	}
@@ -851,6 +865,8 @@ func (p *parsedTrustMark) decode(payload []byte) (err error) {
 }
 
 func parseTrustMarkDelegation(compact string, opts *Options) (d *trustMarkDelegation, err error) {
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A delegation which is too
+	// large is refused before it is parsed.
 	if len(compact) > maxTrustMarkLength {
 		return nil, statementError(nil, "The Trust Mark delegation is larger than is permitted.")
 	}
@@ -859,6 +875,8 @@ func parseTrustMarkDelegation(compact string, opts *Options) (d *trustMarkDelega
 
 	d = &trustMarkDelegation{}
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type. A delegation has its own 'typ', so that a
+	// Trust Mark is not accepted as one.
 	if d.jws, err = parseJWS(compact, TypeTrustMarkDelegation, opts); err != nil {
 		if e, ok := errors.AsType[*Error](err); ok {
 			return nil, statementError(e.cause, "The Claim 'delegation' is not a Trust Mark delegation: %s", e.Description)
@@ -912,6 +930,8 @@ func decodeWebURL(raw json.RawMessage) (value string, err error) {
 		return "", &claimError{reasonNotString, err}
 	}
 
+	// ASVS v5.0.0-1.2.2: Only safe URL schemes are permitted. A 'logo_uri' or 'ref' uses https or http, which refuses
+	// javascript: and data:.
 	if u, err := url.Parse(value); err != nil || (u.Scheme != schemeHTTPS && u.Scheme != schemeHTTP) || u.Hostname() == "" {
 		return "", &claimError{"is not a URL which uses the https or http scheme and has a host component", err}
 	}
@@ -926,6 +946,7 @@ func decodeExpiration(raw json.RawMessage) (expires *numericDate, err error) {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-1.4.2: Range validation is used on numbers. An 'exp' which is not after the epoch is refused.
 	if date.floor() <= 0 {
 		return nil, &claimError{reasonNotAfterEpoch, nil}
 	}
@@ -934,10 +955,14 @@ func decodeExpiration(raw json.RawMessage) (expires *numericDate, err error) {
 }
 
 func checkTimes(issued numericDate, expires *numericDate, opts *Options, token string) (err error) {
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A Trust Mark or a delegation which is
+	// issued in the future is refused.
 	if opts.issuedInFuture(issued) {
 		return statementError(nil, "The Claim 'iat' of the %s is in the future.", token)
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A Trust Mark or a delegation which has
+	// expired is refused.
 	if expires != nil && opts.expired(*expires) {
 		return statementError(nil, "The Claim 'exp' of the %s is in the past.", token)
 	}
@@ -952,6 +977,8 @@ func (c *trustMarkCheck) trust(anchor *EntityStatement) (err error) {
 
 	var chain *TrustChain
 
+	// ASVS v5.0.0-9.1.3: Trust comes from preconfigured sources. The Entity Configuration which decides about Trust
+	// Marks is verified again with the configured keys of its Trust Anchor.
 	if chain, err = ValidateTrustChain([]string{anchor.compact}, c.v.Chains.anchors, c.opts); err != nil {
 		if errors.Is(err, ErrServerError) {
 			return err
@@ -968,6 +995,8 @@ func (c *trustMarkCheck) trust(anchor *EntityStatement) (err error) {
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A Trust Anchor whose Entity Configuration was not verified is an
+	// error.
 	if c.configured == nil || !c.anchor.verified() || c.anchor.Issuer != c.configured.EntityID {
 		return ErrServerError.WithCause(errors.New("federation: the Entity Configuration of the Trust Anchor was not verified"))
 	}
@@ -976,6 +1005,8 @@ func (c *trustMarkCheck) trust(anchor *EntityStatement) (err error) {
 }
 
 func (c *trustMarkCheck) claims() (err error) {
+	// ASVS v5.0.0-9.2.2: A token is validated to be meant for its purpose. A Trust Mark about another Entity than the
+	// one which presents it is refused.
 	if c.parsed.mark.Subject != c.subject {
 		return statementError(nil, "The Claim 'sub' of the Trust Mark is not the Entity which presented the Trust Mark.")
 	}
@@ -990,8 +1021,12 @@ func (c *trustMarkCheck) admit() (err error) {
 	owner, owned := c.anchor.TrustMarkOwners[mark.Type]
 
 	switch {
+	// ASVS v5.0.0-9.1.3: Tokens are accepted from trusted sources only. The Trust Anchor lists the type, unless
+	// AcceptUnlistedTypes is set, which is not the default.
 	case !listed && !owned && !c.v.AcceptUnlistedTypes:
 		return statementError(nil, "The Trust Anchor does not list the type of the Trust Mark in its 'trust_mark_issuers' or 'trust_mark_owners' Claim.")
+	// ASVS v5.0.0-9.1.3: Tokens are accepted from trusted sources for their issuer only. The issuer is one which the
+	// Trust Anchor trusts for the type.
 	case len(issuers) != 0 && !slices.Contains(issuers, mark.Issuer):
 		return statementError(nil, "The issuer of the Trust Mark is not an issuer which the Trust Anchor trusts for its type.")
 	}
@@ -999,6 +1034,8 @@ func (c *trustMarkCheck) admit() (err error) {
 	switch {
 	case mark.Delegation == "" && !owned:
 		return nil
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A missing delegation of a type with an owner is refused, as is one
+	// which cannot be validated.
 	case mark.Delegation == "":
 		return statementError(nil, "The Trust Mark has no 'delegation' Claim, which its type requires as the Trust Anchor names an owner of it.")
 	case !owned:
@@ -1018,6 +1055,8 @@ func (c *trustMarkCheck) delegated(owner TrustMarkOwner) (err error) {
 	d, mark := c.delegation, c.parsed.mark
 
 	switch {
+	// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. The delegation is for this issuer and this type,
+	// by the owner which the Trust Anchor names.
 	case d.subject != mark.Issuer:
 		return statementError(nil, "The Claim 'sub' of the Trust Mark delegation is not the issuer of the Trust Mark.")
 	case d.issuer != owner.Subject:
@@ -1030,6 +1069,8 @@ func (c *trustMarkCheck) delegated(owner TrustMarkOwner) (err error) {
 		return err
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: Self-contained tokens are validated by their digital signature with keys of a
+	// trusted source. The Trust Anchor states the keys of the owner.
 	if err = d.jws.verify(owner.JWKS); err != nil {
 		if e, ok := errors.AsType[*Error](err); ok {
 			return statementError(e.cause, "The Trust Mark delegation is not signed by the owner which the Trust Anchor names: %s", e.Description)
@@ -1054,6 +1095,8 @@ func (c *trustMarkCheck) issuer(ctx context.Context) (err error) {
 	if last := c.chain.Statements[len(c.chain.Statements)-1]; c.newer(last) {
 		c.anchor = last
 
+		// ASVS v5.0.0-9.1.3: Tokens are accepted from trusted sources only. A newer Entity Configuration of the Trust
+		// Anchor is applied as well, so that an older one does not keep an issuer which was removed.
 		if err = c.admit(); err != nil {
 			return err
 		}
@@ -1061,6 +1104,8 @@ func (c *trustMarkCheck) issuer(ctx context.Context) (err error) {
 
 	keys := c.chain.Statements[0].JWKS
 
+	// ASVS v5.0.0-9.1.3: Tokens are verified with key material of a trusted source. The keys are those of the validated
+	// Trust Chain of the issuer, or the configured ones for a Trust Anchor.
 	if c.parsed.mark.Issuer == c.configured.EntityID {
 		keys = c.configured.Keys
 	}
@@ -1069,6 +1114,8 @@ func (c *trustMarkCheck) issuer(ctx context.Context) (err error) {
 }
 
 func (p *parsedTrustMark) signed(keys *jose.JSONWebKeySet) (err error) {
+	// ASVS v5.0.0-9.1.1: Self-contained tokens are validated by their digital signature. A Trust Mark is accepted only
+	// when a key of its issuer verifies it.
 	if err = p.jws.verify(keys); err != nil {
 		if e, ok := errors.AsType[*Error](err); ok {
 			return statementError(e.cause, "The Trust Mark is not signed by its issuer: %s", e.Description)
@@ -1096,6 +1143,8 @@ func (c *trustMarkCheck) resolve(ctx context.Context) (err error) {
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A Trust Chain which is not the one of this issuer to this Trust
+	// Anchor is an error.
 	if c.chain == nil || len(c.chain.Statements) == 0 || c.chain.Subject != issuer || c.chain.TrustAnchor != anchor || !c.chain.Statements[0].verified() {
 		return ErrServerError.WithCause(errors.New("federation: the chain resolver returned a Trust Chain which is not that of the issuer of the Trust Mark"))
 	}
@@ -1120,6 +1169,8 @@ func (c *trustMarkCheck) status(ctx context.Context, compact string) (err error)
 
 	status, err = c.v.Status.TrustMarkStatus(ctx, c.chain, compact, c.live)
 
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A status which is required and could not be obtained, or which is
+	// not 'active', does not accept the Trust Mark.
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("federation: the context ended before the status of the Trust Mark was obtained: %w", ctx.Err())
@@ -1145,6 +1196,8 @@ func (c *trustMarkCheck) result() (mark *TrustMark) {
 		}
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. The decision ends with the first of
+	// the Trust Mark, its delegation, the key of the owner, the chain of the issuer and the Trust Anchor.
 	mark.ValidUntil = c.chain.ExpiresAt
 
 	if expires := time.Unix(mark.ExpiresAt, 0); mark.ExpiresAt != 0 && expires.Before(mark.ValidUntil) {

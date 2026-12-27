@@ -35,6 +35,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 	r := oauth2.RequestFromContext(ctx)
 
 	if h.hasDPoPKeyMaterial(ctx, request, r) {
+		// ASVS v5.0.0-2.2.3: related values must be consistent, so a request cannot present a DPoP key when its tokens
+		// must be bound to a certificate.
 		if required {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The request presents DPoP key material but certificate-bound access tokens are required for the client, and the tokens of a push mode request are bound to one key only."))
 		}
@@ -61,6 +63,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 	}
 
 	if cert == nil {
+		// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so the request is refused when a required
+		// certificate is missing.
 		if required {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The push mode requires a mutual-TLS client certificate at the backchannel authentication endpoint because certificate-bound access tokens are required for the client."))
 		}
@@ -73,6 +77,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 		return errorsx.WithStack(oauth2.ErrServerError.WithHint("The session does not support mutual-TLS certificate binding."))
 	}
 
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so the certificate thumbprint is recorded for the
+	// tokens pushed later.
 	session.SetClientCertificateSHA256Thumbprint(oauth2.X509CertificateSHA256Thumbprint(cert))
 
 	return nil

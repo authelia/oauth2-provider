@@ -57,11 +57,13 @@ func (f *sdJWTVC) MatchMeta(ctx context.Context, meta map[string]any, credential
 	}
 
 	for _, value := range values {
+		// ASVS v5.0.0-9.2.2: a token must be of the expected type, so the credential must have a type of the query.
 		if slices.Contains(credential.Types, value) {
 			return nil
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: a failed check must not fail open, so another type is refused without a resolver.
 	if opts == nil || opts.Types == nil {
 		return fmt.Errorf("%w: the credential is of none of the types in vct_values", ErrTypeMismatch)
 	}

@@ -87,6 +87,8 @@ func validateRefreshTokenGrant(ctx context.Context, config, store any, original 
 
 func validateSubjectGrant(grant *oauth2.Grant, requestID string, refresh bool, now time.Time) (err error) {
 	switch {
+	// ASVS v5.0.0-7.4.1: A terminated session can not be used again. A token of a grant which was revoked or has
+	// expired is refused.
 	case !grant.IsActive(now):
 		return errGrantGone("The grant has expired or does not exist.")
 	case !grant.HasRequest(requestID):
@@ -121,6 +123,8 @@ func validateRefreshTokenTargetScope(ctx context.Context, config oauth2.Audience
 	}
 
 	for _, scope := range request.GetRequestedScopes() {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. A scope must have been approved for
+		// every target requested.
 		if !scopes.Has(scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The scope '%s' was not approved for every requested target.", scope))
 		}

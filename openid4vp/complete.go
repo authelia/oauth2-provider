@@ -96,10 +96,13 @@ func (v *Verifier) Complete(ctx context.Context, transactionID, responseCode str
 	}
 
 	// OpenID4VP 1.0 Appendix A.4.
+	// ASVS v5.0.0-2.3.1: a flow must run in its expected order, so a transaction of the browser API is not completed
+	// here.
 	if record.Flow == FlowDCAPI {
 		return nil, fmt.Errorf("%w: a digital credentials api transaction is completed by CompleteDCAPI", ErrTransactionState)
 	}
 
+	// ASVS v5.0.0-2.3.1: a flow must run in its expected order, so there is no result before the response.
 	if record.Status != StatusResponded {
 		return nil, ErrTransactionPending
 	}
@@ -111,6 +114,8 @@ func (v *Verifier) Complete(ctx context.Context, transactionID, responseCode str
 	}
 
 	// OpenID4VP 1.0 Section 14.2 and Section 14.3.3.
+	// ASVS v5.0.0-10.1.2, v5.0.0-15.4.2: a response must come from the flow the same session started, so the response
+	// code must match, and it is checked and consumed in one atomic operation.
 	if record, err = v.Store.ConsumeVPTransaction(ctx, record.IDSignature, signature); err != nil {
 		return nil, err
 	}
@@ -139,10 +144,12 @@ func (v *Verifier) transaction(ctx context.Context, transactionID string) (recor
 		return nil, ErrTransactionNotFound
 	}
 
+	// ASVS v5.0.0-11.4.3: the identifier is a secret, so it is looked up by its SHA-256 digest and never stored.
 	if record, err = v.Store.GetVPTransaction(ctx, Signature(transactionID)); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.3.1: a flow must complete within its lifetime, so an expired transaction is not found.
 	if !clock.GetClock(ctx, v.Config.Clock).NowUTC().Before(record.ExpiresAt) {
 		return nil, ErrTransactionNotFound
 	}

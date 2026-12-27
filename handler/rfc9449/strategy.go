@@ -63,6 +63,7 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 
 	// RFC 9449 4.3 step 8: the 'htm' claim must match the request method. The comparison is exact because RFC 9110
 	// Section 9.1 defines the method token as case-sensitive.
+	// ASVS v5.0.0-10.3.5: a stolen proof must not be usable elsewhere, so it must be for this HTTP method.
 	if parsed.Method != method {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHintf("The DPoP proof 'htm' claim '%s' does not match the request method '%s'.", parsed.Method, method))
 	}
@@ -77,6 +78,7 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The request URI could not be normalized.").WithWrap(err))
 	}
 
+	// ASVS v5.0.0-10.3.5: a stolen proof must not be usable elsewhere, so it must be for this URL.
 	if expected != actual && !matchesAlternate(expected, alternates) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHintf("The DPoP proof 'htu' claim '%s' does not match the request URI '%s'.", expected, actual))
 	}
@@ -90,6 +92,8 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 		now      = oauth2.GetClock(ctx, s.Config).NowUTC()
 	)
 
+	// ASVS v5.0.0-9.2.1: a token is only valid within its validity period, so a proof from the future is refused beyond
+	// the clock skew.
 	if parsed.IssuedAt.After(now.Add(skew)) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.
 			WithHint("The DPoP proof 'iat' claim is outside of the acceptable time window.").
@@ -103,6 +107,8 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 		marked  = parsed.IssuedAt.Add(lifespan + max(s.Config.GetDPoPClockSkew(ctx), oauth2.FAPI2SecurityProfileMinimumClockSkew))
 	)
 
+	// ASVS v5.0.0-9.2.1: a token is only valid within its validity period, so a proof older than the configured
+	// lifespan is refused.
 	if now.After(expires) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.
 			WithHint("The DPoP proof 'iat' claim is outside of the acceptable time window.").
@@ -110,6 +116,8 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 	}
 
 	if requireNonce {
+		// ASVS v5.0.0-10.3.5: a proof must not be made in advance, so a server nonce is required when DPoPNonceRequired
+		// is set, which is not the default.
 		if parsed.Nonce == "" {
 			return nil, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof is missing the required 'nonce' claim."))
 		}
@@ -125,6 +133,8 @@ func (s *DefaultStrategy) ValidateDPoPProof(ctx context.Context, method, request
 	// replay slot; see DPoPReplayStorage.
 	var used bool
 
+	// ASVS v5.0.0-10.3.5, v5.0.0-15.4.2: a proof must not be replayed, so its use is checked and recorded as one atomic
+	// operation.
 	if used, err = s.Store.CheckAndSetDPoPProofUsed(ctx, parsed.ID, parsed.Thumbprint, parsed.Nonce, parsed.Method, expected, marked); err != nil {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	} else if used {
@@ -160,6 +170,7 @@ func (s *DefaultStrategy) NewDPoPNonce(ctx context.Context) (nonce string, err e
 
 	b := make([]byte, 32)
 
+	// ASVS v5.0.0-11.5.1: non-guessable values need 128 bits from a CSPRNG, and the nonce has 256.
 	if _, err = rand.Read(b); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
@@ -187,6 +198,8 @@ func (s *DefaultStrategy) ValidateDPoPNonce(ctx context.Context, nonce string) (
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-10.3.5: a proof must not be made in advance, so a nonce this server did not issue or which has
+	// expired is refused.
 	if !valid {
 		return errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
 	}
@@ -227,6 +240,8 @@ func (s *DefaultStrategy) GetDPoPNonceExpiry(ctx context.Context, nonce string) 
 }
 
 func (s *DefaultStrategy) allowedAlgorithms(ctx context.Context, client oauth2.Client) []jose.SignatureAlgorithm {
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may verify a token, and a security profile narrows the configured
+	// list further.
 	raw := oauth2.FilterSecurityProfileSigningAlgValues(ctx, s.Config, client, s.Config.GetDPoPAllowedJWSAlgorithms(ctx))
 	algs := make([]jose.SignatureAlgorithm, 0, len(raw))
 

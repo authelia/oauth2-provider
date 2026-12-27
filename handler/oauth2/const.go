@@ -22,6 +22,7 @@ const (
 
 // defaultCIBAAuthRequestLifespan applies when the configuration does not provide GetCIBAAuthRequestLifespan, which is
 // deliberately not part of HMACCoreStrategyConfigurator so that existing implementers keep compiling.
+// ASVS v5.0.0-6.5.5: an out-of-band request may last at most 10 minutes, and this fallback is 5.
 const defaultCIBAAuthRequestLifespan = 5 * time.Minute
 
 const rfc8628UserCodeCharset = "BCDFGHJKLMNPQRSTVWXZ"

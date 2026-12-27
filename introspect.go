@@ -27,6 +27,7 @@ type TokenIntrospector interface {
 // header is absent or has no separator. More than one header is 'invalid_request' (RFC 6750 Section 3.1), and one or
 // more spaces separate the scheme from the token (RFC 9110 Section 11.4). The caller decides which schemes it permits.
 func AuthorizationCredentialFromRequest(r *http.Request) (scheme, token string, err error) {
+	// ASVS v5.0.0-15.3.7: More than one authorization header is refused.
 	if len(r.Header.Values(consts.HeaderAuthorization)) > 1 {
 		return "", "", errorsx.WithStack(ErrInvalidRequest.WithHint("Multiple methods used to include access token."))
 	}
@@ -117,6 +118,7 @@ func AccessTokenFromRequest(r *http.Request, opts ...AccessTokenFromRequestOptio
 
 	// The form of a request which was parsed before was subject to the limit of whatever parsed it.
 	if r.PostForm == nil {
+		// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 		if err := ParseRequestForm(r, positiveOr(options.maximum, defaultAccessTokenFromRequestMaxLength), http.StatusBadRequest,
 			WithDisableRequestQueryEncodingValidation(options.disableQueryEncodingValidation),
 			WithEnforceStrictRequestQueryEncodingValidation(options.strictQueryEncodingValidation),
@@ -127,6 +129,8 @@ func AccessTokenFromRequest(r *http.Request, opts ...AccessTokenFromRequestOptio
 		return ""
 	}
 
+	// ASVS v5.0.0-14.2.1: An access token in the URI query is only read when the caller enables it, which is not the
+	// default.
 	if options.query {
 		return r.Form.Get(consts.FormParameterAccessToken)
 	}
@@ -174,6 +178,7 @@ func (f *Fosite) IntrospectToken(ctx context.Context, token string, tokenUse Tok
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: A token which no handler recognizes is refused.
 	if !found {
 		if failure != nil {
 			return "", nil, errorsx.WithStack(ErrorToRFC6749Error(failure))

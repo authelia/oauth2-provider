@@ -243,6 +243,8 @@ func (t *tokenClaims) resolveResponse(resolver, subject string, self *string) (r
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A resolve response does not outlive a
+	// statement or a Trust Mark within it.
 	if expires.after(time.Unix(bound, 0)) {
 		return nil, t.kind.refuse(nil, "The Claim '%s' of the %s is later than the expiry of an Entity Statement of its Trust Chain or of one of its Trust Marks.", claimExpiresAt, t.kind.name)
 	}
@@ -275,6 +277,8 @@ func (t *tokenClaims) resolvedChain(response *ResolveResponse, bound *int64) (er
 		return t.fault(&claimError{reasonNotStrings, err}, claimTrustChain)
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The length of the chain is
+	// checked before a statement of it is parsed.
 	if err = validateChainLength(response.TrustChain, maxChainIntermediates); err != nil {
 		return t.chainFault(err)
 	}
@@ -293,6 +297,8 @@ func (t *tokenClaims) resolvedChain(response *ResolveResponse, bound *int64) (er
 		}
 	}
 
+	// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. The chain in the response is the one of its
+	// subject.
 	if v.statements[0].Subject != response.Subject {
 		return t.kind.refuse(nil, "The Claim '%s' of the %s is not the Trust Chain of the Entity of its Claim '%s'.", claimTrustChain, t.kind.name, claimSubject)
 	}
@@ -338,6 +344,8 @@ func (t *tokenClaims) resolvedMarks(response *ResolveResponse, bound *int64) (er
 			return t.fault(err, claimTrustMarks)
 		}
 
+		// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. Every Trust Mark in the response is about its
+		// subject.
 		if subject, err := decodeString(claims[claimSubject]); err != nil || subject != response.Subject {
 			return t.fault(&claimError{fmt.Sprintf("has a Trust Mark whose '%s' is not the '%s' of the %s", claimSubject, claimSubject, t.kind.name), err}, claimTrustMarks)
 		}
@@ -392,6 +400,8 @@ func (t *tokenClaims) resolvedAudience(response *ResolveResponse, self *string) 
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is accepted only by the service which it is intended for. A response with an audience
+	// is refused by a party which did not authenticate.
 	if self != nil && *self == "" {
 		return t.kind.refuse(nil, "The Claim '%s' of the %s is present in the response to a request which was not authenticated.", claimAudience, t.kind.name)
 	}
@@ -408,6 +418,8 @@ func (t *tokenClaims) resolvedAudience(response *ResolveResponse, self *string) 
 		return t.fault(&claimError{"is not one Entity Identifier", err}, claimAudience)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is accepted only by the service which it is intended for. The audience, when it is
+	// present, is exactly the Entity which made the request.
 	if self != nil && response.Audience[0] != *self {
 		return t.kind.refuse(nil, "The Claim '%s' of the %s is not the Entity Identifier of the party which made the request.", claimAudience, t.kind.name)
 	}

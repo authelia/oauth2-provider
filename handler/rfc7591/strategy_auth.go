@@ -171,12 +171,16 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistration(ctx context
 	// A client resolved from a Client ID Metadata Document is not registered and never registers clients.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-9.1
+	// ASVS v5.0.0-8.2.1: Functions are restricted to those with permission. A Client ID Metadata Document client can
+	// not register clients.
 	if jwt.IsClientIDMetadataDocumentClient(requester.GetClient()) {
 		return nil, errDocumentClientAccessToken()
 	}
 
 	var client oauth2.Client
 
+	// ASVS v5.0.0-10.3.1, v5.0.0-10.3.2, v5.0.0-10.3.5: The access token must be intended for this endpoint, have the
+	// scope for registration, and be presented with a proof of the key it is bound to.
 	if client, err = oauth2.ValidateBearerAuthorization(ctx, s.Config, s.Store, r, requester, tokenString, oauth2.BearerAuthorization{
 		Audiences: s.Config.GetRFC7591ClientRegistrationEndpointAudiences(ctx),
 		Endpoints: s.registrationEndpoints(ctx),
@@ -185,6 +189,8 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistration(ctx context
 		return nil, err
 	}
 
+	// ASVS v5.0.0-8.2.1: Functions are restricted to those with permission. A Client ID Metadata Document client can
+	// not register clients.
 	if jwt.IsClientIDMetadataDocumentClient(client) {
 		return nil, errDocumentClientAccessToken()
 	}
@@ -230,6 +236,8 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 		opts   []jwt.StrategyOpt
 	)
 
+	// ASVS v5.0.0-9.1.3: Keys are from trusted sources. The unverified issuer only selects between issuers which are
+	// already trusted.
 	if issuer, opts, err = s.clientRegistrationJWTIssuer(ctx, tokenString); err != nil {
 		if failure, ok := isKeySourceFailure(err); ok {
 			return nil, errKeySourceFailure(failure, "The keys of the access token issuer could not be retrieved.")
@@ -240,6 +248,7 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 
 	var token *jwt.Token
 
+	// ASVS v5.0.0-9.1.1: The signature is verified before the contents of the token are accepted.
 	if token, err = strategy.Decode(ctx, tokenString, opts...); err != nil {
 		if failure, ok := oauth2.IssuerKeySourceFailure(err); ok {
 			return nil, errorsx.WithStack(failure)
@@ -252,10 +261,13 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 		return nil, errInvalidAccessToken(err)
 	}
 
+	// ASVS v5.0.0-9.2.2: A token must be the correct type. Only one with the 'typ' header of an access token is
+	// accepted.
 	if err = token.Valid(jwt.ValidateTypes(jwt.JSONWebTokenTypeAccessToken)); err != nil {
 		return nil, errInvalidAccessToken(err)
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span. The 'exp' claim is required.
 	if err = token.Claims.Valid(jwt.ValidateTimeFunc(oauth2.GetClock(ctx, s.Config).NowUTC), jwt.ValidateIssuer(issuer), jwt.ValidateRequireExpiresAt()); err != nil {
 		return nil, errInvalidAccessToken(err)
 	}
@@ -275,6 +287,8 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 		resolved bool
 	)
 
+	// ASVS v5.0.0-7.4.1, v5.0.0-8.3.2: A revoked token can not be used. A JWT this server issued is also resolved from
+	// storage, unless RFC7591ClientRegistrationStatelessAccessTokens is set, which is not the default.
 	if issuer == s.Config.GetIssuer(ctx) && (!s.Config.GetRFC7591ClientRegistrationStatelessAccessTokens(ctx) || policyClaimLimitsRegistrations(claim)) {
 		if key, err = s.storedCounterKey(ctx, tokenString); err != nil {
 			return nil, tokenLookupError(err, errInvalidAccessToken)
@@ -294,6 +308,8 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 
 	var client oauth2.Client
 
+	// ASVS v5.0.0-10.3.1, v5.0.0-10.3.2, v5.0.0-10.3.5: The access token must be intended for this endpoint, have the
+	// scope for registration, and be presented with a proof of the key it is bound to.
 	if client, err = oauth2.ValidateBearerAuthorization(ctx, s.Config, store, r, requester, tokenString, oauth2.BearerAuthorization{
 		Audiences: s.Config.GetRFC7591ClientRegistrationEndpointAudiences(ctx),
 		Endpoints: s.registrationEndpoints(ctx),
@@ -302,6 +318,8 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientRegistrationJWT(ctx cont
 		return nil, err
 	}
 
+	// ASVS v5.0.0-8.2.1: Functions are restricted to those with permission. A Client ID Metadata Document client can
+	// not register clients.
 	if jwt.IsClientIDMetadataDocumentClient(client) {
 		return nil, errDocumentClientAccessToken()
 	}
@@ -380,6 +398,7 @@ func (s *DefaultEndpointAuthStrategy) clientRegistrationJWTIssuer(ctx context.Co
 	}
 
 	for _, trusted := range s.Config.GetRFC7591ClientRegistrationTrustedIssuers(ctx) {
+		// ASVS v5.0.0-9.1.3: Keys are from trusted sources. An issuer which is not configured as trusted is refused.
 		if trusted.Issuer == "" || trusted.Issuer != claims.Issuer {
 			continue
 		}
@@ -400,6 +419,8 @@ func (s *DefaultEndpointAuthStrategy) clientRegistrationJWTIssuer(ctx context.Co
 }
 
 func trustedIssuerSigningAlgs(ctx context.Context, config oauth2.GrantAssertionAlgorithmsProvider) []jose.SignatureAlgorithm {
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. Symmetric algorithms and 'none' are removed,
+	// which prevents key confusion.
 	return jwt.ToAsymmetricSignatureAlgorithms(oauth2.FilterSecurityProfileSigningAlgValues(ctx, config, nil, config.GetRFC7591TrustedIssuerSigningAlgValues(ctx)))
 }
 
@@ -423,6 +444,8 @@ func jwksKeyFunc(config oauth2.JWKSFetcherStrategyProvider, limiter *jwksRefresh
 		}
 
 		// The 'kid' of an unverified token is attacker controlled, so the forced refresh it triggers is rate limited.
+		// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: Costly functions are protected from excessive calls. The refresh of a key
+		// set which an unknown 'kid' causes is rate limited.
 		if !limiter.allow(location, oauth2.GetClock(ctx, config).NowUTC()) {
 			return nil, err
 		}
@@ -442,6 +465,8 @@ type jwksRefreshLimiter struct {
 }
 
 func (l *jwksRefreshLimiter) allow(location string, now time.Time) bool {
+	// ASVS v5.0.0-15.4.1: Objects shared between goroutines are accessed safely. The refresh times are guarded by a
+	// mutex.
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -471,6 +496,8 @@ func (s *DefaultEndpointAuthStrategy) jwtStrategy() (strategy jwt.Strategy) {
 }
 
 func errInvalidAccessToken(err error) error {
+	// ASVS v5.0.0-16.5.1: A generic message is returned for a security-sensitive error. The cause is only in the debug
+	// field.
 	return errorsx.WithStack(oauth2.ErrInvalidToken.WithHint("The provided Access Token is not valid.").WithWrap(err).WithDebugError(err))
 }
 
@@ -565,6 +592,8 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientConfiguration(ctx contex
 		audience = ClientConfigurationURL(endpoint, id)
 	}
 
+	// ASVS v5.0.0-8.2.2, v5.0.0-9.2.3: Access to a specific client is restricted. The token must have the URL of that
+	// client as its audience.
 	if !requester.GetGrantedAudience().Has(audience) {
 		return nil, errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithHintf("The provided Client Registration Token is not permitted to be used at '%s'.", audience))
 	}
@@ -572,6 +601,7 @@ func (s *DefaultEndpointAuthStrategy) authenticateClientConfiguration(ctx contex
 	// Defense in depth: Storage is a public interface, and a session persisted by a route other than
 	// NewClientManagementToken may not keep the client and the granted audience in sync. A nil client is rejected for
 	// the same reason.
+	// ASVS v5.0.0-8.2.2: Access to a specific client is restricted. The token must have been issued to that client.
 	if client := requester.GetClient(); client == nil || client.GetID() != id {
 		return nil, errorsx.WithStack(oauth2.ErrRequestUnauthorized.WithHintf("The provided Client Registration Token is not permitted to manage the client with id '%s'.", id))
 	}
@@ -602,6 +632,7 @@ func endpointToken(r *http.Request, dpop bool) (token string, err error) {
 	}
 
 	if value != "" {
+		// ASVS v5.0.0-14.2.1: Tokens are not sent in the URL. The token is only read from the Authorization header.
 		if strings.EqualFold(scheme, oauth2.BearerAccessToken) || (dpop && strings.EqualFold(scheme, oauth2.DPoPAccessToken)) {
 			return value, nil
 		}

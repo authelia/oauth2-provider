@@ -112,6 +112,8 @@ func (o *standardOperator) combine(values map[string]*policyValue) (err error) {
 			continue
 		}
 
+		// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. Only the combinations of operators, and of
+		// their values, which the specification permits are accepted.
 		condition, ok := o.combinations[other.name]
 
 		switch {
@@ -165,6 +167,8 @@ func (o *standardOperator) Apply(value any, present bool, operator json.RawMessa
 			return nil, false, o.failure(fmt.Errorf("does not support the metadata parameter: %w", err))
 		}
 
+		// ASVS v5.0.0-15.3.5: Variables are of the correct type. An operator is not applied to a metadata parameter of
+		// a JSON type which it does not support.
 		if parameter.kind&o.parameter == 0 {
 			return nil, false, o.failure(errors.New("does not support the JSON value type of the metadata parameter"))
 		}
@@ -194,6 +198,8 @@ func (o *standardOperator) decode(raw json.RawMessage, keyed bool) (value *polic
 		return nil, o.failure(fmt.Errorf("has a value which is not supported: %w", err))
 	}
 
+	// ASVS v5.0.0-15.3.5: Variables are of the correct type. The value of an operator has one of the JSON types which
+	// the operator permits.
 	if value.kind&o.configured == 0 {
 		return nil, o.failure(errors.New("has a value of a JSON value type which is not supported"))
 	}
@@ -280,6 +286,8 @@ func mergeEqual(superior, subordinate *policyValue) (merged any, err error) {
 }
 
 func equalValues(a, b any) (equal bool, err error) {
+	// ASVS v5.0.0-15.3.5: Comparisons are strict. Values are equal only when they have the same JSON type, so that the
+	// string '1' is not the number 1.
 	switch a := a.(type) {
 	case nil:
 		return b == nil, nil
@@ -432,6 +440,8 @@ func newPolicyValue(value any, keyed bool) (v *policyValue, err error) {
 }
 
 func scalarKey(value any, keyed bool) (kind valueKind, key string, err error) {
+	// ASVS v5.0.0-15.3.5: Comparisons are strict. The key has the JSON type of the value, so that values of different
+	// types are never equal.
 	switch value := value.(type) {
 	case string:
 		return kindString, keyString + value, nil
@@ -497,6 +507,8 @@ func canonicalNumber(literal string) (canonical string, err error) {
 }
 
 func numberExponent(digits string, reciprocal bool) (exponent int64, err error) {
+	// ASVS v5.0.0-1.4.2: Range validation prevents integer overflows. An exponent with too many digits is refused
+	// before it is parsed and added to the scale.
 	if digits = strings.TrimLeft(digits, "0"); len(digits) > numberExponentDigits {
 		return 0, errNumberRange
 	}

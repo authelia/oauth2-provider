@@ -51,6 +51,8 @@ func (u *Uses) Add(use string, operations []string, alg string) (err error) {
 
 	u.both++
 
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. A key without a 'use' must not serve both signatures and
+	// encryption.
 	if signing {
 		return errors.New("has a key without a 'use' which is a signing key and an encryption key")
 	}
@@ -63,6 +65,8 @@ func (u *Uses) Add(use string, operations []string, alg string) (err error) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
 func (u *Uses) Check() (err error) {
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. A key set which mixes signing and encryption keys must
+	// label each with its 'use'.
 	switch {
 	case u.encryption == 0 || u.unlabeled == 0:
 		return nil
@@ -77,6 +81,8 @@ func (u *Uses) Check() (err error) {
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
 func IsUsable(key *jose.JSONWebKey) (usable bool) {
+	// ASVS v5.0.0-11.6.1: Only valid keys are used for signature verification. A private, malformed or badly sized key
+	// is not usable.
 	return key.IsPublic() && key.Valid() && ValidateRSAKeySize(key) == nil
 }
 

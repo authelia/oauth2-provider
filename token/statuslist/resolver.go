@@ -82,6 +82,7 @@ func (r *Resolver) CheckStatus(ctx context.Context, reference *Reference) (statu
 		return 0, fmt.Errorf("%w: no reference", ErrInvalidReference)
 	}
 
+	// ASVS v5.0.0-16.5.3: Fail closed. Without a verifier no status is returned.
 	if r == nil || r.Verifier == nil {
 		return 0, fmt.Errorf("%w: no verifier", ErrTokenInvalid)
 	}
@@ -100,6 +101,8 @@ func (r *Resolver) CheckStatus(ctx context.Context, reference *Reference) (statu
 
 func (r *Resolver) resolve(ctx context.Context, uri string) (token *Token, err error) {
 	for {
+		// ASVS v5.0.0-15.4.1, v5.0.0-15.4.3: Shared objects are accessed safely. The cache and the pending fetches have
+		// one lock, which is not held during a fetch.
 		r.mu.Lock()
 
 		if entry, ok := r.entries[uri]; ok {
@@ -112,6 +115,7 @@ func (r *Resolver) resolve(ctx context.Context, uri string) (token *Token, err e
 			delete(r.entries, uri)
 		}
 
+		// ASVS v5.0.0-15.2.2: Expensive work is bounded. Concurrent requests for the same list share one fetch.
 		call, ok := r.inflight[uri]
 		if !ok {
 			break
@@ -123,6 +127,7 @@ func (r *Resolver) resolve(ctx context.Context, uri string) (token *Token, err e
 
 		select {
 		case <-call.done:
+		// ASVS v5.0.0-15.4.4: A waiting request is not stuck. It ends with its own context.
 		case <-ctx.Done():
 			return nil, fmt.Errorf("%w: %w", ErrFetch, ctx.Err())
 		}
@@ -154,6 +159,8 @@ func (r *Resolver) resolve(ctx context.Context, uri string) (token *Token, err e
 func (r *Resolver) lead(ctx context.Context, uri string, call *resolverCall) {
 	fetched := now(r.Verifier.Clock)
 
+	// ASVS v5.0.0-15.4.3, v5.0.0-16.5.3: Waiting requests are always released, also after a panic, and then have an
+	// error and not a status.
 	defer func() {
 		r.mu.Lock()
 
@@ -182,6 +189,8 @@ func (r *Resolver) fetch(ctx context.Context, uri string) (token *Token, err err
 		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
 
+	// ASVS v5.0.0-9.1.1: The signature is verified before the contents of the token are accepted. Only a verified token
+	// is cached.
 	return r.Verifier.Verify(ctx, compact, uri)
 }
 
@@ -191,6 +200,7 @@ func (r *Resolver) store(uri string, token *Token, fetched time.Time) {
 	current := now(r.Verifier.Clock)
 	expires := fetched.Add(r.ttl(token.TTL))
 
+	// ASVS v5.0.0-9.2.1: A token is only used within its validity period. It is not cached beyond its 'exp'.
 	if !token.ExpiresAt.IsZero() && token.ExpiresAt.Before(expires) {
 		expires = token.ExpiresAt
 	}
@@ -207,6 +217,8 @@ func (r *Resolver) store(uri string, token *Token, fetched time.Time) {
 		r.entries = map[string]*resolverEntry{}
 	}
 
+	// ASVS v5.0.0-15.2.2: Resource use is bounded. Entries which expired, and then those which expire first, are
+	// removed when the cache is full.
 	if limit := r.maxEntries(); len(r.entries) >= limit {
 		r.evict(current, limit)
 	}

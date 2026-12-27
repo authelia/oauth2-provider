@@ -37,10 +37,13 @@ func (c *ClientCredentialsGrantHandler) HandleTokenEndpointRequest(ctx context.C
 	// The client is already authenticated, as client authentication is never skipped for this grant.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.2.1
+	// ASVS v5.0.0-10.4.10: this grant relies on client authentication alone, so a public client is refused.
 	if client.IsPublic() {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is marked as public and is thus not allowed to use authorization grant 'client_credentials'."))
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the client
+	// credentials grant.
 	if !client.GetGrantTypes().Has(consts.GrantTypeClientCredentials) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use authorization grant 'client_credentials'."))
 	}
@@ -53,6 +56,8 @@ func (c *ClientCredentialsGrantHandler) HandleTokenEndpointRequest(ctx context.C
 			request.SetRequestedScopes(client.GetScopes())
 		}
 	} else {
+		// ASVS v5.0.0-10.4.11: a client must only be given the scopes it needs, so a scope it is not registered for is
+		// refused.
 		for _, scope := range scopes {
 			if !strategy(client.GetScopes(), scope) {
 				return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
@@ -60,11 +65,15 @@ func (c *ClientCredentialsGrantHandler) HandleTokenEndpointRequest(ctx context.C
 		}
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so only an audience or resource the client is
+	// registered for can be requested.
 	if err = oauth2.ValidateRequestedAudienceAndResource(ctx, c.Config, request, request.GetRequestedAudience(), request.GetRequestedResource()); err != nil {
 		return err
 	}
 
 	// See: https://www.rfc-editor.org/rfc/rfc9396#section-6
+	// ASVS v5.0.0-8.2.2: access to specific data needs an explicit permission, so the requested authorization details
+	// are validated for the client.
 	if err = oauth2.ValidateAuthorizationDetails(ctx, c.Config, request, request.GetRequestedAuthorizationDetails()); err != nil {
 		return err
 	}
@@ -86,6 +95,8 @@ func (c *ClientCredentialsGrantHandler) PopulateTokenEndpointResponse(ctx contex
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the client
+	// credentials grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeClientCredentials) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use authorization grant 'client_credentials'."))
 	}
@@ -137,6 +148,8 @@ func (c *ClientCredentialsGrantHandler) CanHandleAuthorizationDetails(_ context.
 
 // CanSkipClientAuth always returns false, client authentication is never skipped for the client credentials grant.
 func (c *ClientCredentialsGrantHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) (skip bool) {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

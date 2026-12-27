@@ -16,6 +16,9 @@ const ClientIDEntropy = 64
 // NonExpiringTokenLifespan is the lifespan applied to a client registration access token whose configured lifespan is
 // zero, i.e. one that never expires. An explicit far-future expiry is recorded because ValidateClientRegistrationToken
 // rejects a session with an unset expiry.
+// MISS ASVS v5.0.0-13.3.4: Level 3 requires secrets to expire. The registration access token of a client never expires,
+// and no configuration changes this, as RFC 7592 has no way to issue another once it is lost. It is replaced on each
+// update and deleted with the client.
 const NonExpiringTokenLifespan = 100 * 365 * 24 * time.Hour
 
 // SectorIdentifierMaxBodyBytes bounds the number of bytes read from a 'sector_identifier_uri' response body. The

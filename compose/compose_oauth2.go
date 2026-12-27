@@ -101,6 +101,8 @@ func OAuth2TokenIntrospectionFactory(config oauth2.Configurator, storage any, st
 func OAuth2StatelessJWTIntrospectionFactory(config oauth2.Configurator, storage any, strategy any) any {
 	clients, _ := storage.(oauth2.ClientGetter)
 
+	// MISS ASVS v5.0.0-7.4.1: a terminated token must not be usable, but this introspector never looks at storage, so a
+	// revoked access token stays active until it expires; use OAuth2TokenIntrospectionFactory instead.
 	return &hoauth2.StatelessJWTValidator{
 		StatelessJWTStrategy: strategy.(hoauth2.StatelessJWTStrategy),
 		Config:               config,

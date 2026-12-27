@@ -200,6 +200,8 @@ func (e *Entity) accepts(endpoint string) (accepted acceptance) {
 }
 
 func (x *exchange) authenticate(accepted acceptance, posts bool) (ok bool) {
+	// ASVS v5.0.0-14.2.1, v5.0.0-15.3.7: Credentials are not sent in the URL, and parameters are not mixed between
+	// sources. A request with an assertion in its query is refused.
 	if hasCredentials(x.r.URL.RawQuery) {
 		x.refuse(federation.ErrInvalidRequest.WithDescription("The parameters '%s' and '%s' are passed in the body of an HTTP POST request, and not in the query component.", parameterClientAssertionType, parameterClientAssertion))
 
@@ -207,6 +209,9 @@ func (x *exchange) authenticate(accepted acceptance, posts bool) (ok bool) {
 	}
 
 	if x.r.Method != http.MethodPost {
+		// ASVS v5.0.0-10.4.10: A client is authenticated where the endpoint requires it. A GET request has no
+		// credentials and is refused there. An endpoint without a configured method accepts every client, as the
+		// specification has it.
 		if !accepted.none {
 			x.refuse(federation.ErrInvalidClient.WithDescription("The endpoint requires client authentication."))
 		}
@@ -225,6 +230,8 @@ func (x *exchange) authenticate(accepted acceptance, posts bool) (ok bool) {
 
 	if len(kinds) == 0 && len(assertions) == 0 {
 		switch {
+		// ASVS v5.0.0-10.4.10: A client is authenticated where the endpoint requires it. A POST request without
+		// credentials is refused there.
 		case !accepted.none:
 			x.refuse(federation.ErrInvalidClient.WithDescription("The endpoint requires client authentication."))
 		case !posts:
@@ -241,6 +248,8 @@ func (x *exchange) credentials(accepted acceptance, kinds, assertions []string) 
 	switch {
 	case !accepted.assertion:
 		x.refuse(federation.ErrInvalidRequest.WithDescription("The endpoint accepts only requests without client authentication."))
+	// ASVS v5.0.0-15.3.7: HTTP parameter pollution is prevented. Each credential parameter is in the request exactly
+	// once.
 	case len(kinds) != 1 || len(assertions) != 1:
 		x.refuse(federation.ErrInvalidRequest.WithDescription("A request with client authentication has the parameters '%s' and '%s', each once.", parameterClientAssertionType, parameterClientAssertion))
 	case kinds[0] != clientAssertionTypeJWTBearer:
@@ -256,6 +265,8 @@ func (x *exchange) verify(assertion string) (ok bool) {
 	e, ctx := x.entity, x.r.Context()
 
 	claimed, err := federation.UnverifiedEndpointClientAssertionIssuer(assertion)
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A malformed assertion or a
+	// long identifier is refused before a Trust Chain is resolved.
 	if err != nil || len(claimed) > MaxClientIdentifierLength {
 		x.refuse(notAuthenticated())
 
@@ -280,12 +291,16 @@ func (x *exchange) verify(assertion string) (ok bool) {
 	// A Trust Chain is valid only until its expiration time.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-10.4
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. The keys of a Trust Chain which has
+	// expired authenticate nobody.
 	if !now.Before(resolved.expires) {
 		x.reject(unidentified())
 
 		return false
 	}
 
+	// ASVS v5.0.0-10.4.10, v5.0.0-10.4.16: A confidential client is authenticated with public-key cryptography. The
+	// assertion is verified for this Entity with the keys of the validated Trust Chain of the client.
 	issuer, jti, expires, err := federation.VerifyEndpointClientAssertion(assertion, e.config.EntityID, resolved.keys, e.at(now))
 
 	switch {
@@ -293,6 +308,8 @@ func (x *exchange) verify(assertion string) (ok bool) {
 		x.refuse(fault("the client authentication JWT of %q could not be verified: %w", claimed, err))
 
 		return false
+	// ASVS v5.0.0-9.1.3: Tokens are verified with key material of their issuer. The issuer which was verified is the
+	// one whose keys were used.
 	case err != nil, issuer != claimed:
 		x.refuse(notAuthenticated())
 
@@ -301,6 +318,8 @@ func (x *exchange) verify(assertion string) (ok bool) {
 
 	e.callers.prove(*resolved, now)
 
+	// ASVS v5.0.0-10.4.16: Client authentication is resistant to replay. An assertion authenticates only when its 'jti'
+	// was not recorded before, and every error of the record refuses the request.
 	switch err = e.config.ClientAuthentication.Replay(ctx, claimed, jti, expires); {
 	case err == nil:
 		x.caller = claimed
@@ -334,6 +353,8 @@ func hasCredentials(query string) (has bool) {
 }
 
 func notAuthenticated() (refused *federation.Error) {
+	// ASVS v5.0.0-16.5.1: A generic message is returned for a security-sensitive error. Every check which fails has
+	// this one answer, which does not say which it was.
 	return federation.ErrInvalidClient.WithDescription("The client authentication of the request failed.")
 }
 
@@ -343,6 +364,8 @@ func (e *Entity) keysOf(ctx context.Context, assertion, id string) (resolved *ca
 	kept, ok := e.callers.get(id, now)
 
 	switch {
+	// ASVS v5.0.0-9.1.3: Tokens are verified with current key material of a trusted source. Keys authenticate for a
+	// minute after their resolution started, and then the Trust Chain is resolved again.
 	case ok && kept.usable(now):
 		return &kept, nil
 	case ok && kept.proven:
@@ -360,6 +383,8 @@ func (e *Entity) keysOf(ctx context.Context, assertion, id string) (resolved *ca
 
 func (e *Entity) identify(ctx context.Context, id string) (resolved *caller, err error) {
 	defer func() {
+		// ASVS v5.0.0-16.5.4: A last resort handler catches an unhandled exception. A panic of the resolver refuses the
+		// request and does not end the process.
 		if cause := recover(); cause != nil {
 			resolved, err = nil, fault("the Chains of the ClientAuthentication panicked: %v", cause)
 		}
@@ -372,10 +397,13 @@ func (e *Entity) identify(ctx context.Context, id string) (resolved *caller, err
 		return nil, err
 	}
 
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A Trust Chain which is not the one of this client is an error.
 	if chain == nil || len(chain.Statements) == 0 || chain.Subject != id || !chain.Statements[0].IsEntityConfiguration() || chain.Statements[0].Issuer != id {
 		return nil, fault("the Chains of the ClientAuthentication returned a Trust Chain which is not that of %q", id)
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. The keys of the client are not used
+	// after its Trust Chain expired.
 	resolved = &caller{id: id, keys: chain.Statements[0].JWKS, from: started, until: earliest(started.Add(ClientAuthenticationMaxAge), chain.ExpiresAt), expires: chain.ExpiresAt}
 
 	if resolved.keys == nil || len(resolved.keys.Keys) == 0 || !resolved.until.After(started) {
@@ -411,6 +439,8 @@ func (k *caller) usable(now time.Time) (usable bool) {
 }
 
 func (c *callers) get(id string, now time.Time) (kept caller, ok bool) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The known clients are only touched
+	// while this lock is held.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -435,6 +465,8 @@ func (k *caller) forgotten(now time.Time) (forgotten bool) {
 }
 
 func (c *callers) set(resolved caller, now time.Time) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The known clients are only touched
+	// while this lock is held.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -448,6 +480,8 @@ func (c *callers) set(resolved caller, now time.Time) {
 }
 
 func (c *callers) prove(verified caller, now time.Time) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The known clients are only touched
+	// while this lock is held.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -463,6 +497,8 @@ func (c *callers) prove(verified caller, now time.Time) {
 }
 
 func (c *callers) earn(assertion replayKey, expires, now time.Time) (earned bool) {
+	// ASVS v5.0.0-15.4.1, v5.0.0-15.4.2: Shared objects are accessed safely, and a check and its action are one atomic
+	// operation. Of several requests with one assertion a single one earns a discovery which is kept.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -478,6 +514,8 @@ func (c *callers) earn(assertion replayKey, expires, now time.Time) (earned bool
 		}
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The assertions which are
+	// remembered are bounded, and none more is given a discovery which is kept.
 	if len(c.earned) >= ClientAuthenticationLimit {
 		return false
 	}
@@ -492,6 +530,8 @@ func (c *callers) earn(assertion replayKey, expires, now time.Time) (earned bool
 }
 
 func (c *callers) forget(id string) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The known clients are only touched
+	// while this lock is held.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -505,6 +545,8 @@ func (c *callers) add(added *caller, now time.Time) {
 		c.entries, c.recent = map[string]*list.Element{}, list.New()
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The clients which are kept
+	// are bounded, and those which never authenticated are evicted first.
 	if len(c.entries) >= ClientAuthenticationLimit {
 		c.evict(added.proven, now)
 	}
@@ -584,8 +626,12 @@ func (c *Config) authentication() (err error) {
 		return nil
 	case len(auth.Chains.TrustAnchors()) == 0:
 		return fmt.Errorf("entity: the Chains of the ClientAuthentication are nil or were not made by federation.NewChainResolver, and a method is '%s'", federation.EndpointAuthMethodPrivateKeyJWT)
+	// ASVS v5.0.0-10.4.16: Client authentication is resistant to replay. An Entity which accepts private_key_jwt
+	// without a record of used assertions is refused when it is made.
 	case auth.Replay == nil:
 		return fmt.Errorf("entity: the Replay of the ClientAuthentication is nil, and a method is '%s'", federation.EndpointAuthMethodPrivateKeyJWT)
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. An Entity whose allowlist has no supported
+	// algorithm is refused when it is made.
 	case len(c.Options.SignatureAlgorithms()) == 0:
 		return fmt.Errorf("entity: the Options accept no algorithm of a signature, and a method is '%s'", federation.EndpointAuthMethodPrivateKeyJWT)
 	}

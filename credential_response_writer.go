@@ -100,6 +100,8 @@ func (f *Fosite) NewCredentialResponse(ctx context.Context, request CredentialRe
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.3.3: An operation must succeed as a whole or not at all. All the data is collected before a
+	// credential is issued.
 	datasets, err := collectCredentialDatasets(keys, func(key *jose.JSONWebKey, index int) (*CredentialDataset, error) {
 		return config.Datasets.GetCredentialDataset(ctx, request, configuration, key, index)
 	})
@@ -141,12 +143,14 @@ func (f *Fosite) NewCredentialResponse(ctx context.Context, request CredentialRe
 // not require binding.
 func credentialIssuanceKeys(configuration *CredentialConfiguration, keys []*jose.JSONWebKey) ([]*jose.JSONWebKey, error) {
 	switch {
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. A credential which must be bound to a key is not issued without one.
 	case configuration.RequiresBinding() && len(keys) == 0:
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The Credential Request for the credential configuration '%s' has no holder keys.", configuration.ID))
 	case !configuration.RequiresBinding() && len(keys) != 0:
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The Credential Request for the credential configuration '%s' has holder keys but the configuration does not require binding.", configuration.ID))
 	case !configuration.RequiresBinding():
 		return []*jose.JSONWebKey{nil}, nil
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. A credential is not issued for a missing key.
 	case slices.Contains(keys, nil):
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The Credential Request for the credential configuration '%s' has a nil holder key.", configuration.ID))
 	default:
@@ -207,6 +211,7 @@ func (f *Fosite) issueCredentials(ctx context.Context, config *CredentialIssuerC
 			claims = map[string]any{}
 		}
 
+		// ASVS v5.0.0-15.3.3: Fields must only be set where intended. The issuance time is always that of the server.
 		claims[vciClaimIssuedAt] = now
 
 		if dataset.StatusID != "" {
@@ -256,6 +261,8 @@ func (k *credentialSigningKeys) GetCredentialSigningKey(ctx context.Context, vct
 		return nil, "", nil, err
 	}
 
+	// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may sign. The key must have an algorithm the configuration
+	// permits.
 	if len(k.algs) != 0 && !slices.Contains(k.algs, string(alg)) {
 		return nil, "", nil, fmt.Errorf("the algorithm '%s' is not one of the advertised credential signing algorithms '%s'", alg, strings.Join(k.algs, "', '"))
 	}

@@ -38,6 +38,8 @@ func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, sessi
 		return nil, nil, errorsx.WithStack(ErrServerError.WithDebug("The Shared Signals Framework transmitter is not configured."))
 	}
 
+	// ASVS v5.0.0-16.5.3: Errors must fail closed. A request is refused when there is no audience to check the access
+	// token against.
 	if audience = f.ssfAudience(ctx, config); audience == "" {
 		return nil, nil, errorsx.WithStack(ErrServerError.WithDebug("The Shared Signals Framework transmitter is not configured with an audience."))
 	}
@@ -51,6 +53,8 @@ func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, sessi
 		return nil, nil, err
 	}
 
+	// ASVS v5.0.0-8.2.1: Functions must be restricted to those permitted. Reading and changing a stream need different
+	// scopes.
 	scopes := []string{consts.ScopeSSFManage}
 
 	if !write {
@@ -59,6 +63,8 @@ func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, sessi
 
 	var client Client
 
+	// ASVS v5.0.0-10.3.1, v5.0.0-10.3.2: An access token must be intended for this service and grant the scope. It must
+	// only be sender-constrained when DPoP or mutual TLS is enforced.
 	if client, err = ValidateBearerAuthorization(ctx, f.Config, f.Store, r, ar, token, BearerAuthorization{
 		Audiences: []string{audience},
 		Scopes:    scopes,
@@ -67,6 +73,8 @@ func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, sessi
 	}
 
 	// The client ID is the only stream ownership boundary (SSF Section 8), so a credential without a client is invalid.
+	// ASVS v5.0.0-8.2.2: Access to data must be limited to its owner. A token without a client is refused, as the
+	// client owns the stream.
 	if client == nil {
 		return nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
 	}
@@ -74,6 +82,8 @@ func (f *Fosite) authorizeSSFRequest(ctx context.Context, r *http.Request, sessi
 	// A client resolved from a Client ID Metadata Document is not registered, so it never manages streams.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-9.1
+	// ASVS v5.0.0-8.2.1: Functions must be restricted to those permitted. A client of a Client ID Metadata Document can
+	// not manage streams.
 	if jwt.IsClientIDMetadataDocumentClient(client) || jwt.IsClientIDMetadataDocumentClient(ar.GetClient()) {
 		return nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The Access Token was issued to a client resolved from a Client ID Metadata Document."))
 	}
@@ -102,6 +112,7 @@ func bearerCredentialFromRequest(r *http.Request, dpop bool) (token string, err 
 		return "", nil
 	}
 
+	// ASVS v5.0.0-15.3.7: Parameter pollution must be prevented. An access token sent in more than one way is refused.
 	if value != "" && (r.URL.Query().Get(consts.FormParameterAccessToken) != "" || r.Form.Get(consts.FormParameterAccessToken) != "") {
 		return "", errorsx.WithStack(ErrInvalidRequest.WithHint("Multiple methods used to include access token."))
 	}

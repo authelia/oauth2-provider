@@ -83,6 +83,8 @@ func (d AuthorizationDetail) MarshalJSON() ([]byte, error) {
 func (d *AuthorizationDetail) UnmarshalJSON(data []byte) (err error) {
 	var raw map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted JSON is parsed by one strict decoder that refuses duplicate members
+	// and matches names case-sensitively.
 	if err = strictjson.Unmarshal(data, &raw); err != nil {
 		return err
 	}
@@ -94,6 +96,8 @@ func (d *AuthorizationDetail) UnmarshalJSON(data []byte) (err error) {
 	*d = AuthorizationDetail{}
 
 	for key, value := range raw {
+		// ASVS v5.0.0-15.3.5: a value must be of the correct type; a null common member is refused rather than read as
+		// absent.
 		if isAuthorizationDetailCommonMember(key) && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return &authorizationDetailNullMemberError{member: key}
 		}
@@ -192,10 +196,13 @@ func ParseAuthorizationDetails(raw string) (details AuthorizationDetails, err er
 	details = make(AuthorizationDetails, len(elements))
 
 	for i, element := range elements {
+		// ASVS v5.0.0-15.3.5: a value must be of the correct type; an element that is not a JSON object is refused.
 		if trimmed := bytes.TrimSpace(element); len(trimmed) == 0 || trimmed[0] != '{' {
 			return nil, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The 'authorization_details' parameter element at index %d must be a JSON object.", i))
 		}
 
+		// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted JSON is parsed by one strict decoder that refuses duplicate
+		// members and matches names case-sensitively.
 		if err = strictjson.Unmarshal(element, &details[i]); err != nil {
 			if null, ok := errors.AsType[*authorizationDetailNullMemberError](err); ok {
 				if null.element {
@@ -208,6 +215,7 @@ func ParseAuthorizationDetails(raw string) (details AuthorizationDetails, err er
 			return nil, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The 'authorization_details' parameter element at index %d is malformed.", i).WithWrap(err).WithDebugError(err))
 		}
 
+		// ASVS v5.0.0-2.2.1: input must match its expected structure; every object must have a type.
 		if details[i].Type == "" {
 			return nil, errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The 'authorization_details' parameter element at index %d must have a non-empty 'type'.", i))
 		}
@@ -232,6 +240,8 @@ func (e *authorizationDetailNullMemberError) Error() string {
 func decodeAuthorizationDetailStrings(key string, value []byte) (values []string, err error) {
 	var raw []*string
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted JSON is parsed by one strict decoder that refuses duplicate members
+	// and matches names case-sensitively.
 	if err = strictjson.Unmarshal(value, &raw); err != nil {
 		return nil, err
 	}
@@ -260,6 +270,8 @@ func isAuthorizationDetailCommonMember(key string) bool {
 }
 
 func decodeAuthorizationDetailValue(data []byte) (value any, err error) {
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted JSON is parsed by one strict decoder that refuses duplicate members
+	// and matches names case-sensitively.
 	if err = strictjson.UnmarshalUseNumber(data, &value); err != nil {
 		return nil, err
 	}
@@ -390,6 +402,8 @@ func GetAuthorizationDetailsMaxObjects(ctx context.Context, config any) int {
 // CheckAuthorizationDetailsMaxObjects rejects details with more objects than GetAuthorizationDetailsMaxObjects allows.
 // ParseRequestedAuthorizationDetails applies it; callers parsing details from any other source must apply it too.
 func CheckAuthorizationDetailsMaxObjects(ctx context.Context, config any, details AuthorizationDetails) (err error) {
+	// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; the number of authorization details objects is
+	// limited, by default to 32.
 	if maximum := GetAuthorizationDetailsMaxObjects(ctx, config); len(details) > maximum {
 		return errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHintf("The 'authorization_details' parameter must not contain more than %d authorization details objects.", maximum))
 	}
@@ -424,15 +438,21 @@ func ValidateAuthorizationDetailsTypes(ctx context.Context, config any, client C
 		allowed = c.GetAuthorizationDetailsTypes()
 	}
 
+	// ASVS v5.0.0-8.2.2, v5.0.0-10.4.7: the risk of an unauthenticated registration must be mitigated; a client that
+	// describes itself is permitted no types unless they are explicitly allowed.
 	if allowed == nil && (jwt.IsClientIDMetadataDocumentClient(client) || isOpenIDFederationFetchClient(ctx, config, client)) {
 		allowed = []string{}
 	}
 
 	for _, detail := range details {
+		// ASVS v5.0.0-8.2.2, v5.0.0-10.4.11: a client must only be assigned the permissions it requires; a type not
+		// registered for the client is refused, while a client with no registered list may use any supported type.
 		if allowed != nil && !slices.Contains(allowed, detail.Type) {
 			return errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHint("The OAuth 2.0 Client is not allowed to request one or more of the authorization details types.").WithDebugf("The OAuth 2.0 Client is not allowed to request authorization details type '%s'.", detail.Type))
 		}
 
+		// ASVS v5.0.0-2.2.1: input must be validated against an allowlist; a type without a configured handler is
+		// refused.
 		if _, ok := handlers[detail.Type]; !ok {
 			return errorsx.WithStack(ErrInvalidAuthorizationDetails.WithHint("One or more of the authorization details types is not supported.").WithDebugf("The authorization details type '%s' is not supported.", detail.Type))
 		}
@@ -457,6 +477,7 @@ func ValidateAuthorizationDetails(ctx context.Context, config any, request Reque
 	handlers := GetAuthorizationDetailsTypeHandlers(ctx, config)
 
 	for _, detail := range details {
+		// ASVS v5.0.0-2.2.1: input must match its expected structure; the handler of the type validates each object.
 		if err = handlers[detail.Type].Validate(ctx, request, detail); err != nil {
 			if _, ok := errors.AsType[*RFC6749Error](err); ok {
 				return errorsx.WithStack(err)
@@ -485,6 +506,7 @@ func parseRequestedAuthorizationDetails(ctx context.Context, config any, client 
 		return nil, nil
 	}
 
+	// ASVS v5.0.0-15.3.7: defend against parameter pollution; a repeated authorization_details parameter is refused.
 	if len(form[consts.FormParameterAuthorizationDetails]) > 1 {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The 'authorization_details' parameter must not be included more than once."))
 	}
@@ -544,6 +566,8 @@ func AssignAuthorizationDetails(ctx context.Context, config any, request AccessR
 
 		g, r := filterAuthorizationDetails(granted, detail.Type), filterAuthorizationDetails(requested, detail.Type)
 
+		// ASVS v5.0.0-8.2.2, v5.0.0-10.4.11: only permissions that were granted may be assigned; a requested type that
+		// was not granted is refused.
 		if len(g) == 0 {
 			return nil, errorsx.WithStack(errAuthorizationDetailsNotGranted(detail.Type))
 		}
@@ -563,11 +587,14 @@ func AssignAuthorizationDetails(ctx context.Context, config any, request AccessR
 			return nil, errorsx.WithStack(errAuthorizationDetailsNotGranted(detail.Type).WithWrap(err).WithDebugError(err))
 		}
 
+		// ASVS v5.0.0-10.4.11: only permissions that were granted may be assigned; a request the granted details do not
+		// cover is refused.
 		if len(r) != 0 && len(a) == 0 {
 			return nil, errorsx.WithStack(errAuthorizationDetailsNotGranted(detail.Type))
 		}
 
 		for _, d := range a {
+			// ASVS v5.0.0-16.5.3: fail securely; assigned details of another type than the handler is for are refused.
 			if d.Type != detail.Type {
 				return nil, errorsx.WithStack(ErrServerError.WithDebugf("The authorization details type handler for type '%s' assigned an authorization details object of type '%s'.", detail.Type, d.Type))
 			}
@@ -613,11 +640,14 @@ func DiscloseAuthorizationDetails(ctx context.Context, config any, request Reque
 
 		var d AuthorizationDetails
 
+		// ASVS v5.0.0-8.2.3: field-level access must be restricted to permitted consumers; the handler of the type
+		// decides what the recipient is shown.
 		if d, err = handler.Disclose(ctx, request, recipient, typed); err != nil {
 			return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The authorization details type handler for type '%s' failed to disclose the authorization details: %s", detail.Type, err))
 		}
 
 		for _, x := range d {
+			// ASVS v5.0.0-16.5.3: fail securely; disclosed details of another type than the handler is for are refused.
 			if x.Type != detail.Type {
 				return nil, errorsx.WithStack(ErrServerError.WithDebugf("The authorization details type handler for type '%s' disclosed an authorization details object of type '%s'.", detail.Type, x.Type))
 			}

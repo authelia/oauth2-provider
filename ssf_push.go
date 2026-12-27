@@ -73,6 +73,7 @@ type SSFDelivery struct {
 
 	// AuthorizationHeader is the secret value sent as the Authorization header. It is never included in a result,
 	// an error or formatted output.
+	// ASVS v5.0.0-15.3.1: Only the required data may be returned. The secret is never part of the JSON encoding.
 	AuthorizationHeader string `json:"-"`
 }
 
@@ -81,6 +82,7 @@ func (d SSFDelivery) Format(f fmt.State, verb rune) {
 	redacted := ""
 
 	if d.AuthorizationHeader != "" {
+		// ASVS v5.0.0-16.2.5: Secrets must not be logged. The header is masked when the delivery is formatted.
 		redacted = "[redacted]"
 	}
 
@@ -156,6 +158,7 @@ func (f *Fosite) PushSecurityEventToken(ctx context.Context, client Client, deli
 		return SSFPushResult{Outcome: SSFPushRejected, Err: errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))}
 	}
 
+	// ASVS v5.0.0-13.2.6, v5.0.0-15.2.2: An outbound connection must have a timeout.
 	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
 
@@ -181,6 +184,7 @@ func (f *Fosite) PushSecurityEventToken(ctx context.Context, client Client, deli
 	}
 
 	// The body is bounded, and only a 400 uses it.
+	// ASVS v5.0.0-15.2.2: Costly work must be bounded. The size of the response which is read is limited.
 	body, _ := io.ReadAll(io.LimitReader(response.Body, backChannelLogoutResponseBodyLimit))
 
 	switch {
@@ -237,6 +241,7 @@ func (f *Fosite) PushSecurityEventTokenToStream(ctx context.Context, client Clie
 		return ssfPushRefused("The storage does not implement SSFStreamStorage.")
 	}
 
+	// ASVS v5.0.0-8.2.2: Access to data must be limited to its owner. The stream must be one of the client.
 	stream, err := ownedSSFStream(ctx, storage, client.GetID(), streamID)
 
 	switch {
@@ -255,6 +260,7 @@ func (f *Fosite) PushSecurityEventTokenToStream(ctx context.Context, client Clie
 	// SSF Section 8.1.5: the stream updated event reports a status under which nothing else is transmitted.
 	if eventType != jwt.SecurityEventTypeSSFStreamUpdated {
 		// SSF Section 8.1.2.1: events are transmitted on an enabled stream only.
+		// ASVS v5.0.0-2.3.1: A flow must follow its expected state. An event is only sent on a stream which is enabled.
 		switch stream.Status {
 		case SSFStreamStatusEnabled:
 			break
@@ -277,9 +283,12 @@ func ssfPushInputFault(client Client, delivery SSFDelivery, token string) (hint 
 		return "The delivery method is not the RFC 8935 push method."
 	case client == nil:
 		return "The delivery has no client."
+	// ASVS v5.0.0-2.2.1: Values must have the expected structure. Only a compact JWS or JWE is sent.
 	case !isSecurityEventTokenCompact(strings.Split(token, ".")):
 		// RFC 8935 Section 2.1: the request body is the SET itself, as a JWT.
 		return "The Security Event Token is not a compact serialized JWS or JWE."
+	// ASVS v5.0.0-1.2.1: Data in a header field must be safe for its context. A value which could inject a header is
+	// refused.
 	case !httpguts.ValidHeaderFieldValue(delivery.AuthorizationHeader):
 		return "The delivery authorization header is not a valid header value."
 	default:
@@ -309,6 +318,8 @@ func ssfPushTransportOutcome(err error) (outcome SSFPushOutcome) {
 	switch {
 	case errors.Is(err, ErrSpecialUseAddress):
 		return SSFPushRejected
+	// ASVS v5.0.0-12.3.2, v5.0.0-16.5.3: The certificate of a server must be valid. The delivery is rejected without a
+	// fallback when it is not.
 	case errors.As(err, &verification), errors.As(err, &authority), errors.As(err, &hostname), errors.As(err, &invalid):
 		return SSFPushRejected
 	default:
@@ -335,12 +346,16 @@ func (f *Fosite) ssfPushHTTPClient(ctx context.Context, config *SSFConfig, recei
 	var base *resilient.Client
 
 	if isOpenIDFederationFetchClient(ctx, f.Config, receiver) {
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests must be protected against SSRF. The guarded client of the
+		// federation is used for its clients.
 		base, err = openIDFederationHTTPClient(ctx, f.Config)
 	} else {
 		if base = config.HTTPClient; base == nil {
 			base = f.Config.GetHTTPClient(ctx)
 		}
 
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests must be protected against SSRF. The endpoint is chosen by
+		// the client, so the guarded client is used.
 		base, err = SpecialUseAddressGuardHTTPClient(ctx, f.Config, base)
 	}
 
@@ -353,6 +368,8 @@ func (f *Fosite) ssfPushHTTPClient(ctx context.Context, config *SSFConfig, recei
 	}
 
 	// The caller owns retries and a log hook would see the secret request.
+	// ASVS v5.0.0-15.3.2, v5.0.0-16.2.5: Redirects must not be followed and secrets not logged. The client has neither
+	// redirects, retries nor log hooks.
 	return secretHTTPClient(base), nil
 }
 

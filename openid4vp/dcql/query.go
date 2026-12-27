@@ -219,6 +219,8 @@ func (q *CredentialQuery) HolderBindingRequired() bool {
 type members map[string]json.RawMessage
 
 func decodeMembers(data []byte) (m members, err error) {
+	// ASVS v5.0.0-1.5.3: parsers must read the same data in the same way, so members have their exact names and
+	// repeated ones are refused.
 	if string(bytes.TrimSpace(data)) == jsonNull {
 		return nil, errors.New("must be an object")
 	}

@@ -105,18 +105,24 @@ func hasSessionBinding(session Session) (dpop, mtls, attestation bool) {
 func validateSessionBindingCarry(restored, session Session) (err error) {
 	dpop, mtls, attestation := hasSessionBinding(restored)
 
+	// ASVS v5.0.0-10.4.14, v5.0.0-16.5.3: tokens must stay sender-constrained and failures be secure; a session that
+	// would drop the DPoP binding is refused.
 	if _, ok := session.(DPoPBoundSession); dpop && !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The request is DPoP bound but the replacement session cannot carry a DPoP binding."))
 	}
 
+	// ASVS v5.0.0-10.4.14, v5.0.0-16.5.3: tokens must stay sender-constrained and failures be secure; a session that
+	// would drop the certificate binding is refused.
 	if _, ok := session.(MTLSBoundSession); mtls && !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The request is certificate bound but the replacement session cannot carry a certificate binding."))
 	}
 
+	// ASVS v5.0.0-16.5.3: fail securely; a session that would drop the client attestation binding is refused.
 	if _, ok := session.(ClientAttestationBoundSession); attestation && !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The request is bound to a client instance key but the replacement session cannot carry a client attestation binding."))
 	}
 
+	// ASVS v5.0.0-16.5.3: fail securely; a session that would drop the grant management fields is refused.
 	if _, ok := session.(GrantManagementSession); hasSessionGrantManagement(restored) && !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The request is bound to a grant but the replacement session cannot carry the grant management fields."))
 	}

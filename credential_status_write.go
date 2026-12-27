@@ -37,6 +37,7 @@ func (f *Fosite) WriteStatusListResponse(ctx context.Context, rw http.ResponseWr
 		f.writeErrorJSONRFC(ctx, rw, errCredentialStatusNotFound("The Status List endpoint is not available.", ErrNotFound))
 
 		return
+	// ASVS v5.0.0-4.1.4: Only the supported HTTP method may be used.
 	case r.Method != http.MethodGet:
 		f.writeErrorJSONRFC(ctx, rw, ErrInvalidRequest.WithHint("The HTTP method must be 'GET'.").WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodGet))
 
@@ -81,6 +82,9 @@ func (f *Fosite) WriteStatusListResponse(ctx context.Context, rw http.ResponseWr
 		return
 	}
 
+	// ASVS v5.0.0-4.1.1: A response with a body must have the matching Content-Type.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, statuslist.MediaType)
 	rw.WriteHeader(http.StatusOK)
 	_, _ = rw.Write([]byte(compact)) //nolint:gosec // G705: a compact JWS served as application/statuslist+jwt.
@@ -102,6 +106,7 @@ func (f *Fosite) WriteStatusListAggregationResponse(ctx context.Context, rw http
 		f.writeErrorJSONRFC(ctx, rw, errCredentialStatusNotFound("The Status List Aggregation endpoint is not available.", ErrNotFound))
 
 		return
+	// ASVS v5.0.0-4.1.4: Only the supported HTTP method may be used.
 	case r.Method != http.MethodGet:
 		f.writeErrorJSONRFC(ctx, rw, ErrInvalidRequest.WithHint("The HTTP method must be 'GET'.").WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodGet))
 
@@ -123,6 +128,9 @@ func (f *Fosite) WriteStatusListAggregationResponse(ctx context.Context, rw http
 
 	slices.Sort(aggregation.StatusLists)
 
+	// ASVS v5.0.0-4.1.1: A response with a body must have the matching Content-Type.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	f.writeJSON(ctx, rw, http.StatusOK, aggregation)
@@ -152,6 +160,7 @@ func (f *Fosite) credentialStatusListToken(ctx context.Context, status *Credenti
 		return "", err
 	}
 
+	// ASVS v5.0.0-9.2.1: A token must carry its validity time span. A Status List Token always has an expiration.
 	token := &statuslist.Token{
 		URI:            uri,
 		IssuedAt:       now,

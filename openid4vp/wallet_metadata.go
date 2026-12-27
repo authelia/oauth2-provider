@@ -30,12 +30,16 @@ type walletMetadata struct {
 func parseWalletMetadata(value string) (metadata *walletMetadata, err error) {
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+	// members are refused.
 	if err = strictjson.Unmarshal([]byte(value), &members); err != nil || members == nil {
 		return nil, fmt.Errorf("%w: the wallet metadata is not a json object", ErrRequestObject)
 	}
 
 	metadata = &walletMetadata{}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely, so the members are decoded strictly to
+	// their defined types.
 	if err = strictjson.Unmarshal([]byte(value), metadata); err != nil {
 		return nil, fmt.Errorf("%w: the wallet metadata has a member of the wrong type", ErrRequestObject)
 	}

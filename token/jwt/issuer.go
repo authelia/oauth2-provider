@@ -41,6 +41,9 @@ func NewDefaultIssuer(keys ...jose.JSONWebKey) (issuer *DefaultIssuer, err error
 		hasRS256 = true
 	}
 
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is not one.
+	// This constructor requires an RS256 key, as OpenID Connect does. NewDefaultIssuerUnverifiedFromJWKS has no such
+	// requirement.
 	if !hasRS256 {
 		return nil, errors.New("no RS256 signature algorithm found")
 	}
@@ -56,6 +59,9 @@ func NewDefaultIssuerFromJWKS(jwks *jose.JSONWebKeySet) (issuer *DefaultIssuer, 
 			continue
 		}
 
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is not
+		// one. This constructor requires an RS256 key, as OpenID Connect does. NewDefaultIssuerUnverifiedFromJWKS has
+		// no such requirement.
 		if key.Algorithm != string(jose.RS256) {
 			continue
 		}
@@ -86,6 +92,9 @@ func MustNewDefaultIssuerRS256(key any) (issuer *DefaultIssuer) {
 func NewDefaultIssuerRS256(key any) (issuer *DefaultIssuer, err error) {
 	switch k := key.(type) {
 	case *rsa.PrivateKey:
+		// MISS ASVS v5.0.0-11.2.3: Keys must provide at least 128 bits of security, which for RSA is 3072 bits. A 2048
+		// bit key, about 112 bits, is accepted, as RFC 7518 Section 3.3 permits it. The application should supply a
+		// larger key.
 		if n := k.Size(); n < 256 {
 			return nil, fmt.Errorf("key must be an *rsa.PrivateKey with at least 2048 bits but got %d", n*8)
 		}
@@ -102,6 +111,9 @@ func NewDefaultIssuerRS256Unverified(key any) (issuer *DefaultIssuer) {
 		jwks: &jose.JSONWebKeySet{
 			Keys: []jose.JSONWebKey{
 				{
+					// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and
+					// RSASSA-PKCS1-v1_5 is not one. This constructor signs with RS256. Another algorithm needs
+					// NewDefaultIssuerUnverifiedFromJWKS.
 					Key:       key,
 					KeyID:     "default",
 					Algorithm: string(jose.RS256),
@@ -114,6 +126,8 @@ func NewDefaultIssuerRS256Unverified(key any) (issuer *DefaultIssuer) {
 
 // GenDefaultIssuer generates a *DefaultIssuer with a random RSA key.
 func GenDefaultIssuer() (issuer *DefaultIssuer, err error) {
+	// MISS ASVS v5.0.0-11.2.3: Keys must provide at least 128 bits of security, which for RSA is 3072 bits. The
+	// generated key has 2048 bits and the size is not configurable. The application should supply its own key.
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, err
@@ -151,6 +165,8 @@ func (i *DefaultIssuer) WithVerificationOnlyKeys(keys ...jose.JSONWebKey) (issue
 		issuer.jwks = i.jwks
 	}
 
+	// ASVS v5.0.0-11.2.2: Keys can be replaced. A retired key still verifies the tokens it signed, but signs no new
+	// one.
 	if len(keys) != 0 {
 		issuer.verification = &jose.JSONWebKeySet{Keys: slices.Clone(keys)}
 	}
@@ -169,6 +185,8 @@ func (i *DefaultIssuer) GetIssuerJWK(ctx context.Context, kid, alg, use string) 
 // is not empty. It returns an error when more than one key matches. A verification only key is never returned. The
 // error is a *JWKLookupError.
 func (i *DefaultIssuer) GetIssuerStrictJWK(ctx context.Context, kid, alg, use string) (jwk *jose.JSONWebKey, err error) {
+	// ASVS v5.0.0-9.1.3: Keys come from a configured source. The key must match the 'kid', 'alg' and 'use', and an
+	// ambiguous match is an error.
 	return searchJWKS(i.issuingKeys(), kid, alg, use, true, false)
 }
 
@@ -177,6 +195,8 @@ func (i *DefaultIssuer) GetIssuerStrictJWK(ctx context.Context, kid, alg, use st
 // so a verification only key must not share the kid, alg, and use values of another key. The error is a
 // *JWKLookupError.
 func (i *DefaultIssuer) GetIssuerVerificationJWK(ctx context.Context, kid, alg, use string) (jwk *jose.JSONWebKey, err error) {
+	// ASVS v5.0.0-9.1.3: Keys come from a configured source. The key must match the 'kid', 'alg' and 'use', and an
+	// ambiguous match is an error.
 	return searchJWKS(i.verificationKeys(), kid, alg, use, true, false)
 }
 
@@ -226,6 +246,8 @@ func keyAlgValues(jwks *jose.JSONWebKeySet, use string) (algs []string) {
 			continue
 		}
 
+		// ASVS v5.0.0-9.1.2: The 'none' algorithm is not permitted, so it is never advertised as an algorithm of the
+		// issuer.
 		if key.Algorithm == "" || key.Algorithm == JSONWebTokenAlgNone || !isOptInJWKUsable(key) {
 			continue
 		}

@@ -15,10 +15,15 @@ import (
 // WriteAccessResponse writes the successful token endpoint response per RFC 6749 Section 5.1 as JSON with the required
 // cache-control headers. Use WriteAccessError to send error responses.
 func (f *Fosite) WriteAccessResponse(ctx context.Context, rw http.ResponseWriter, request AccessRequester, response AccessResponder) {
+	// ASVS v5.0.0-14.3.2, v5.0.0-14.2.2: Tokens are returned with no-store so that browsers and caches do not keep
+	// them.
 	setNoStoreHeaders(rw.Header())
 
 	f.writeDPoPNonceOnSuccess(ctx, rw, request)
 
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	f.writeJSON(ctx, rw, http.StatusOK, response.ToMap())

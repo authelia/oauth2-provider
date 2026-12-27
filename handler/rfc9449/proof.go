@@ -30,6 +30,8 @@ func ParseProof(proof string, algorithms []jose.SignatureAlgorithm) (parsed *oau
 
 	var jws *jose.JSONWebSignature
 
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may verify a token, so a proof with any other is refused when
+	// parsed.
 	if jws, err = jose.ParseSignedCompact(proof, algorithms); err != nil {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHintf("The DPoP proof could not be parsed: %s.", err).WithWrap(err))
 	}
@@ -42,11 +44,14 @@ func ParseProof(proof string, algorithms []jose.SignatureAlgorithm) (parsed *oau
 
 	// RFC 9449 Section 4.3 and RFC 7515 Section 4.1.9: 'application/dpop+jwt' is the same media type as 'dpop+jwt'.
 	typ, _ := header.ExtraHeaders[jose.HeaderType].(string)
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so only one with the 'dpop+jwt' type is accepted.
 	if !jwt.IsTokenType(typ, jwt.JSONWebTokenTypeDPoP) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHintf("The DPoP proof has an invalid 'typ' header value of '%s'.", typ))
 	}
 
 	jwk := header.JSONWebKey
+	// ASVS v5.0.0-9.1.3: a key in the token header must not be trusted by itself, so it must be a public key and only
+	// proves possession. The caller compares its thumbprint with the bound key.
 	if jwk == nil || !jwk.Valid() || !jwk.IsPublic() {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof must contain a valid public 'jwk' header."))
 	}
@@ -58,12 +63,15 @@ func ParseProof(proof string, algorithms []jose.SignatureAlgorithm) (parsed *oau
 
 	var payload []byte
 
+	// ASVS v5.0.0-9.1.1: a token must be verified before its contents are accepted, so the signature is checked before
+	// the claims are read.
 	if payload, err = jws.Verify(jwk); err != nil {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof signature is invalid.").WithWrap(err))
 	}
 
 	claims := map[string]any{}
 
+	// ASVS v5.0.0-1.5.3: JSON must be parsed consistently, so duplicate member names in the claims are refused.
 	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof claims could not be parsed.").WithWrap(err))
 	}
@@ -74,6 +82,7 @@ func ParseProof(proof string, algorithms []jose.SignatureAlgorithm) (parsed *oau
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof is missing the required 'jti' claim."))
 	}
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a long 'jti' cannot fill the replay store.
 	if len(parsed.ID) > JTIMaxLength {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHintf("The DPoP proof 'jti' claim must not be longer than %d characters.", JTIMaxLength))
 	}
@@ -93,6 +102,7 @@ func ParseProof(proof string, algorithms []jose.SignatureAlgorithm) (parsed *oau
 
 	parsed.IssuedAt = time.Unix(int64(iat), 0).UTC()
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a long 'nonce' is refused.
 	if parsed.Nonce, _ = claims[consts.ClaimNonce].(string); len(parsed.Nonce) > NonceMaxLength {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHintf("The DPoP proof 'nonce' claim must not be longer than %d characters.", NonceMaxLength))
 	}

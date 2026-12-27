@@ -74,9 +74,12 @@ func (r *Resolver) limiter(t tier) (l *limiter) {
 }
 
 func (l *limiter) acquire(domain string, t tier, now time.Time) (reached string) {
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: excessive calls to costly functions must be limited, so concurrent resolutions
+	// are limited for each domain.
 	if l.domains[domain] >= l.domain-t.reserved(l.domain) {
 		return "concurrent resolutions of its domain"
 	}
@@ -87,6 +90,8 @@ func (l *limiter) acquire(domain string, t tier, now time.Time) (reached string)
 
 	b := l.bucket(domain, now)
 
+	// ASVS v5.0.0-2.4.1: excessive calls to costly functions must be limited, so resolutions of a domain have a rate
+	// limit.
 	if b.tokens < float64(1+t.reserved(l.burst)) {
 		return "resolutions per second of its domain"
 	}
@@ -167,11 +172,13 @@ func newMemory[T any](lifespan time.Duration, size, domain int) (m *memory[T]) {
 func (m *memory[T]) add(id, domain string, value T, now time.Time) {
 	entry := &remembered[T]{key: sha256.Sum256([]byte(id)), domain: sha256.Sum256([]byte(domain)), value: value, at: now}
 
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	m.drop(m.entries[entry.key])
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the oldest entry of a domain is dropped at its limit.
 	if m.domains[entry.domain] >= m.domain {
 		for e := m.order.Front(); e != nil; e = e.Next() {
 			if e.Value.(*remembered[T]).domain == entry.domain {
@@ -259,6 +266,8 @@ func isDomainAllowed(id string, suffixes []string) (allowed bool) {
 
 		restricted = true
 
+		// ASVS v5.0.0-13.2.4: outbound communication should be limited by an allowlist, which this enforces when
+		// suffixes are configured, which is not the default.
 		if !literal && (strings.HasSuffix(host, "."+suffix) || (!subdomains && host == suffix)) {
 			return true
 		}

@@ -50,16 +50,23 @@ func checkSessionIFrameHTMLTemplate(ctx context.Context, c Configurator) *templa
 //
 // See: https://openid.net/specs/openid-connect-session-1_0.html#OPiframe
 func (f *Fosite) WriteCheckSessionIFrame(ctx context.Context, rw http.ResponseWriter, data CheckSessionIFrameData) {
+	// ASVS v5.0.0-14.3.2: responses about the session must not be cached in browsers; Cache-Control: no-store is set.
 	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
 
 	var buf bytes.Buffer
 
+	// ASVS v5.0.0-1.1.2, v5.0.0-1.2.1: output must be encoded for its context as the final step; html/template escapes
+	// the data where it is placed in the page.
 	if err := checkSessionIFrameHTMLTemplate(ctx, f.Config).Execute(&buf, data); err != nil {
+		// ASVS v5.0.0-16.5.1: a generic message must be returned for an unexpected error; only the status code is sent.
 		rw.WriteHeader(http.StatusInternalServerError)
 
 		return
 	}
 
+	// ASVS v5.0.0-4.1.1: a response must declare a Content-Type matching its body; HTML with a UTF-8 charset.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeTextHTML)
 
 	_, _ = rw.Write(buf.Bytes())
@@ -73,11 +80,15 @@ func (f *Fosite) WriteCheckSessionIFrame(ctx context.Context, rw http.ResponseWr
 // See: https://openid.net/specs/openid-connect-session-1_0.html#Security
 func (f *Fosite) ValidateCheckSessionOrigin(ctx context.Context, clientID, origin string) (err error) {
 	parsed, perr := url.Parse(origin)
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; an origin with more than a scheme, host and port is
+	// refused.
 	if perr != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The origin '%s' is not a serialized origin.", origin))
 	}
 
 	expected, ok := SessionStateOrigin(parsed)
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; an origin that is not in its serialized form is
+	// refused.
 	if !ok || expected != origin {
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The origin '%s' is not a serialized origin.", origin))
 	}
@@ -94,6 +105,8 @@ func (f *Fosite) ValidateCheckSessionOrigin(ctx context.Context, clientID, origi
 
 	for _, raw := range client.GetRedirectURIs() {
 		if redirect, rerr := url.Parse(raw); rerr == nil {
+			// ASVS v5.0.0-3.5.5: a postMessage from an untrusted origin must be discarded; the origin must be that of a
+			// redirect URI registered for the client.
 			if other, ok := SessionStateOrigin(redirect); ok && other == origin {
 				return nil
 			}

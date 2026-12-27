@@ -41,6 +41,8 @@ func (date *NumericDate) clone() *NumericDate {
 func newNumericDateFromSeconds(f float64) *NumericDate {
 	// Converting a float64 outside the range of an int64 gives a result which differs between platforms, and a time.Time
 	// near the limits of an int64 does not compare correctly, so a value beyond the limit is treated as the limit.
+	// ASVS v5.0.0-1.4.2: Integer overflow is prevented. The date is limited to a safe range before it is converted to
+	// an int64.
 	f = max(min(f, numericDateSecondsLimit), -numericDateSecondsLimit)
 
 	round, frac := math.Modf(f)
@@ -109,6 +111,7 @@ func (s ClaimStrings) Valid(cmp string, required bool) (valid bool) {
 	}
 
 	for _, str := range s {
+		// ASVS v5.0.0-11.2.4: Values are compared in constant time.
 		if subtle.ConstantTimeCompare([]byte(str), []byte(cmp)) == 1 {
 			return true
 		}
@@ -126,6 +129,7 @@ func (s ClaimStrings) ValidAny(cmp ClaimStrings, required bool) (valid bool) {
 
 	for _, strCmp := range cmp {
 		for _, str := range s {
+			// ASVS v5.0.0-11.2.4: Values are compared in constant time.
 			if subtle.ConstantTimeCompare([]byte(str), []byte(strCmp)) == 1 {
 				return true
 			}
@@ -145,6 +149,7 @@ func (s ClaimStrings) ValidAll(cmp ClaimStrings, required bool) (valid bool) {
 outer:
 	for _, strCmp := range cmp {
 		for _, str := range s {
+			// ASVS v5.0.0-11.2.4: Values are compared in constant time.
 			if subtle.ConstantTimeCompare([]byte(str), []byte(strCmp)) == 1 {
 				continue outer
 			}
@@ -174,6 +179,8 @@ func (s *ClaimStrings) UnmarshalJSON(data []byte) (err error) {
 		aud = ClaimStrings(v)
 	case []any:
 		for _, vv := range v {
+			// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. An audience which is not a string is an
+			// error.
 			vs, ok := vv.(string)
 			if !ok {
 				return ErrInvalidType

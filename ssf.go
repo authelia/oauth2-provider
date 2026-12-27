@@ -138,6 +138,8 @@ type SSFConfig struct {
 	// MinVerificationInterval is the minimum interval between verification events on a stream. It applies to existing
 	// streams as well as new ones, and is reported as 'min_verification_interval' in whole seconds, rounded up. Zero or
 	// less disables the limit.
+	// DEFAULT MISS ASVS v5.0.0-2.4.1: Excessive calls must be prevented. Zero, the default, does not limit verification
+	// events. An interval greater than zero meets this.
 	MinVerificationInterval time.Duration
 }
 
@@ -146,6 +148,8 @@ func (c SSFConfig) WithDefaults() (config SSFConfig) {
 	config = c
 
 	if config.MaxRequestBytes <= 0 {
+		// ASVS v5.0.0-15.2.2, v5.0.0-2.4.1: Costly work must be bounded. The size of a request has a safe default, so
+		// an unset value never means unlimited.
 		config.MaxRequestBytes = defaultSSFMaxRequestBytes
 	}
 
@@ -161,6 +165,8 @@ func (c *SSFConfig) minVerificationIntervalSeconds() (seconds int) {
 }
 
 func (c *SSFConfig) isVerificationThrottled(stream *SSFStream, now time.Time) (throttled bool) {
+	// ASVS v5.0.0-2.4.1: Excessive calls must be prevented. Verification events are limited when
+	// MinVerificationInterval is set, which is not the default.
 	return c.MinVerificationInterval > 0 && !stream.LastVerificationAt.IsZero() && now.Sub(stream.LastVerificationAt) < c.MinVerificationInterval
 }
 

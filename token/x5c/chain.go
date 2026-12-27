@@ -31,6 +31,7 @@ func ChainFromCompactJWS(token string) (chain []*x509.Certificate, err error) {
 
 	var header map[string]any
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. A header with repeated names or invalid UTF-8 is refused.
 	if err = strictjson.Unmarshal(decoded, &header); err != nil {
 		return nil, fmt.Errorf("%w: protected header: %w", ErrMalformedChain, err)
 	}
@@ -47,6 +48,7 @@ func ChainFromHeader(header map[string]any) (chain []*x509.Certificate, err erro
 	}
 
 	values, ok := raw.([]any)
+	// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. The chain is an array which is not empty.
 	if !ok || len(values) == 0 {
 		return nil, fmt.Errorf("%w: not a non-empty array", ErrMalformedChain)
 	}

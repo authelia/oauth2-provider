@@ -47,6 +47,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the refresh token
+	// grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeRefreshToken) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not allowed to use authorization grant 'refresh_token'."))
 	}
@@ -57,6 +59,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	switch {
 	case err == nil:
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.2.1: a token must be authentic and within its validity period, so the MAC and
+		// expiry of the refresh token are verified.
 		if err = c.RefreshTokenStrategy.ValidateRefreshToken(ctx, orequest, refresh); err != nil {
 			if !IsTokenRejection(err) {
 				return errorsx.WithStack(oauth2.ServerFailureError(err))
@@ -83,6 +87,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 			return e
 		}
 
+		// ASVS v5.0.0-10.4.5: replay of a refresh token must be mitigated, so using one which was already rotated
+		// revokes every token of the grant.
 		if e := c.handleRefreshTokenReuse(ctx, signature, orequest); e != nil {
 			return errorsx.WithStack(e)
 		}
@@ -101,6 +107,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hint))
 	}
 
+	// ASVS v5.0.0-8.2.2: access to a specific object must be authorized, so a refresh token can only be used by the
+	// client it was issued to.
 	if err = validateRefreshTokenClient(orequest, request); err != nil {
 		return err
 	}
@@ -145,6 +153,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 	var granted oauth2.Arguments
 
 	for _, scope := range request.GetRequestedScopes() {
+		// ASVS v5.0.0-8.2.1: access needs an explicit permission, so a refresh cannot request a scope which was not
+		// granted.
 		if !oscopes && !scopes.Has(scope) {
 			if client, ok := client.(oauth2.RefreshFlowScopeClient); ok && client.GetRefreshFlowIgnoreOriginalGrantedScopes(ctx) {
 				// Skips addressing point 2 of the text in RFC 6749 Section 6 and instead just prevents the scope
@@ -156,6 +166,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The requested scope '%s' was not originally granted by the resource owner.", scope))
 		}
 
+		// ASVS v5.0.0-10.4.11, v5.0.0-8.3.2: a client must only hold the scopes it needs and changes must apply at
+		// once, so a scope the client is no longer registered for is refused.
 		if !strategy(client.GetScopes(), scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 		}
@@ -163,10 +175,13 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		granted = append(granted, scope)
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so only an audience the client is still registered
+	// for can be requested.
 	if err = oauth2.GetAudienceStrategy(ctx, c.Config, client)(client.GetAudience(), withoutCredentialIssuerAudience(ctx, c.Config, orequest, request.GetRequestedAudience())); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, which can only be one the user authorized.
 	if err = oauth2.GetAudienceStrategy(ctx, c.Config, client)(orequest.GetGrantedAudience(), request.GetRequestedAudience()); err != nil {
 		return err
 	}
@@ -175,10 +190,14 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 		request.GrantAudience(audience)
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so only a resource the client is still registered
+	// for can be requested.
 	if err = oauth2.GetResourceStrategy(ctx, c.Config, client)(client.GetResource(), request.GetRequestedResource()); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so only a resource the user authorized can be
+	// requested.
 	if err = oauth2.GetResourceStrategy(ctx, c.Config, client)(orequest.GetGrantedResource(), request.GetRequestedResource()); err != nil {
 		return err
 	}
@@ -212,12 +231,16 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	// RFC 10017 Section 6.3.2.3: a grant issued without a deadline, such as before the maximum lifespan was set, is
 	// limited from its first refresh.
+	// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration also when they slide, which is recorded when
+	// RefreshTokenMaximumLifespan is set, which is not the default.
 	if err = oauth2.RecordRefreshTokenExpiryDeadline(ctx, c.Config, client, request.GetSession(), now); err != nil {
 		return err
 	}
 
 	// RFC 10017 Section 6.3.2.3: no token is issued once the grant's deadline has passed. An unrotated refresh token
 	// keeps the expiry it was issued with, which the deadline may precede.
+	// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration also when they slide, so none is issued once the
+	// recorded deadline of the grant has passed.
 	if bounded, ok := request.GetSession().(oauth2.ExpiryDeadlineSession); ok {
 		if deadline := bounded.GetExpiryDeadline(); !deadline.IsZero() && !deadline.After(now) {
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The refresh token has reached the maximum lifespan of the grant."))
@@ -229,6 +252,9 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	// Decided here, before the token endpoint binding handlers can bind the restored session, so the decision reflects
 	// the presented refresh token. An unrotated refresh token keeps the expiry it was issued with.
+	// ASVS v5.0.0-10.4.5: replay of a refresh token must be mitigated, so it is rotated on every use.
+	// DisableRefreshTokenRotation turns this off, but never for a public client whose tokens are not
+	// sender-constrained.
 	rotate := !oauth2.IsRefreshTokenRotationDisabledForRequest(ctx, c.Config, request)
 
 	// RFC 9700 Section 4.14.2: the grace period is likewise decided for the presented refresh token, and ends no later
@@ -237,6 +263,8 @@ func (c *RefreshTokenGrantHandler) HandleTokenEndpointRequest(ctx context.Contex
 
 	// Neither decision is made again once the binding handlers have run, so a request which cannot record them is
 	// refused.
+	// ASVS v5.0.0-16.5.3: errors must not cause a fail-open, so the request is refused when the rotation decision was
+	// not recorded.
 	if _, _, ok := recordedRefreshTokenRotation(request); !ok {
 		return errorsx.WithStack(errRefreshTokenRotationNotRecorded)
 	}
@@ -298,6 +326,8 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 
 	parent := ctx
 
+	// ASVS v5.0.0-2.3.3: a business operation must succeed or fail as a whole, so the old token is rotated and the new
+	// ones stored in one transaction when the storage supports it.
 	if ctx, err = storage.MaybeBeginTx(ctx, c.TokenRevocationStorage); err != nil {
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
@@ -320,6 +350,8 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 		// RFC 9700 Section 4.14.2: a refresh token that another request already rotated is a replay, so the grant is
 		// revoked once this request's transaction has been rolled back.
 		if replayed != nil && !isServerFailure(err) {
+			// ASVS v5.0.0-10.4.5: replay of a refresh token must be mitigated, so one found to be used during issuance
+			// revokes every token of the grant.
 			if e := c.handleRefreshTokenReuse(parent, signature, request); e != nil {
 				err = errorsx.WithStack(e)
 			} else {
@@ -359,6 +391,8 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 	srtrequester := refreshTokenRequester(request, orequest)
 	srtrequester.SetSession(request.GetSession().Clone())
 
+	// ASVS v5.0.0-10.4.5, v5.0.0-15.4.2: a refresh token can only be used once, so rotating it is atomic and only one
+	// of two concurrent requests succeeds.
 	if err = c.rotateRefreshToken(ctx, request, signature, deadline); oauth2.IsOutermostError(err, oauth2.ErrInactiveToken) {
 		replayed = err
 
@@ -397,6 +431,8 @@ func (c *RefreshTokenGrantHandler) PopulateTokenEndpointResponse(ctx context.Con
 func (c *RefreshTokenGrantHandler) populateTokenEndpointResponseWithoutRotation(ctx context.Context, request oauth2.AccessRequester, response oauth2.AccessResponder, accessToken, accessSignature string) (err error) {
 	var revoked error
 
+	// ASVS v5.0.0-2.3.3: a business operation must succeed or fail as a whole, so the new access token is stored in one
+	// transaction when the storage supports it.
 	if ctx, err = storage.MaybeBeginTx(ctx, c.TokenRevocationStorage); err != nil {
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	}
@@ -458,6 +494,8 @@ func (c *RefreshTokenGrantHandler) setAccessTokenResponse(ctx context.Context, r
 }
 
 func (c *RefreshTokenGrantHandler) rotateRefreshToken(ctx context.Context, request oauth2.AccessRequester, signature string, deadline time.Time) (err error) {
+	// ASVS v5.0.0-10.4.5: replay of a refresh token must be mitigated, so a rotated token stays usable only for a
+	// configured grace period, which is off by default.
 	if !deadline.IsZero() {
 		if store, ok := c.TokenRevocationStorage.(RefreshTokenGracePeriodStorage); ok {
 			return store.RotateRefreshTokenWithGracePeriod(ctx, request.GetID(), signature, deadline)
@@ -507,6 +545,8 @@ func (c *RefreshTokenGrantHandler) handleRefreshTokenEndpointStorageError(ctx co
 // See: https://datatracker.ietf.org/doc/html/rfc6819#section-5.2.2.3
 // See: https://datatracker.ietf.org/doc/html/rfc9700#section-4.14.2
 func RevokeRefreshTokenFamily(ctx context.Context, store TokenRevocationStorage, signature string, request oauth2.Requester) (err error) {
+	// ASVS v5.0.0-2.3.3: a business operation must succeed or fail as a whole, so the family is revoked in one
+	// transaction when the storage supports it.
 	ctx, err = storage.MaybeBeginTx(ctx, store)
 	if err != nil {
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
@@ -515,6 +555,8 @@ func RevokeRefreshTokenFamily(ctx context.Context, store TokenRevocationStorage,
 		err = handleRefreshTokenStorageError(ctx, store, err)
 	}()
 
+	// ASVS v5.0.0-10.4.5: replay of a refresh token must be mitigated by revoking every token of the grant, which this
+	// does for its refresh tokens.
 	if err = store.RevokeRefreshToken(
 		ctx, request.GetID(),
 	); err != nil && !oauth2.IsOutermostError(err, oauth2.ErrNotFound) {
@@ -568,6 +610,8 @@ func (c *RefreshTokenGrantHandler) CanHandleAuthorizationDetails(_ context.Conte
 
 // CanSkipClientAuth always returns false, client authentication is never skipped for the refresh token grant.
 func (c *RefreshTokenGrantHandler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

@@ -34,6 +34,8 @@ func RemoveEmpty(args []string) (ret []string) {
 //
 // See: https://datatracker.ietf.org/doc/html/rfc8259#section-7
 func EscapeJSONString(str string) string {
+	// ASVS v5.0.0-1.2.3: output must be escaped when building JSON; the reverse solidus, control characters and
+	// quotation mark are escaped.
 	// Escape reverse solidus.
 	str = strings.ReplaceAll(str, `\`, `\\`)
 
@@ -70,6 +72,7 @@ func DeviceAuthorizeStatusToString(status DeviceAuthorizeStatus) string {
 // A response which asks with a 'Retry-After' header for a wait which ends after the deadline of the request, or is longer
 // than the RetryAfterMax of client, ends the retries at once.
 func HTTPClientWithoutRedirects(client *resilient.Client) (scoped *resilient.Client) {
+	// ASVS v5.0.0-15.3.2: backend calls to external URLs must not follow redirects; the returned client refuses them.
 	return client.Clone(resilient.WithoutRedirects())
 }
 
@@ -82,6 +85,8 @@ func HTTPClientWithoutRedirects(client *resilient.Client) (scoped *resilient.Cli
 // a bounded part of the body, and a response which is larger would otherwise be an error without a status code, also when
 // the request was accepted.
 func secretHTTPClient(client *resilient.Client) (secret *resilient.Client) {
+	// ASVS v5.0.0-16.2.5: credentials must not be logged; the client used for requests that have a secret does not log
+	// them.
 	secret = httpguard.Unlogged(httpguard.SingleAttempt(client))
 	secret.MaxResponseBodySize = 0
 
@@ -101,6 +106,8 @@ func positiveOr[T ~int | ~int64](value, fallback T) T {
 }
 
 func setNoStoreHeaders(header http.Header) {
+	// ASVS v5.0.0-14.2.2, v5.0.0-14.3.2: sensitive responses must not be cached; Cache-Control: no-store and Pragma:
+	// no-cache are set.
 	header.Set(consts.HeaderCacheControl, consts.CacheControlNoStore)
 	header.Set(consts.HeaderPragma, consts.PragmaNoCache)
 }

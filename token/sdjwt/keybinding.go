@@ -39,6 +39,8 @@ type KeyBindingOptions struct {
 // The sd_hash uses the hash algorithm of the Issuer-signed JWT _sd_alg claim, or sha-256 when it is absent. RFC 9901
 // Section 4.3 and Section 4.3.1.
 func CreateKeyBinding(sdjwt string, opts *KeyBindingOptions) (token string, err error) {
+	// ASVS v5.0.0-9.2.4: A token is restricted to its audience. A key binding JWT is not created without an 'aud' and a
+	// 'nonce'.
 	if opts == nil || opts.Audience == "" || opts.Nonce == "" {
 		return "", fmt.Errorf("%w: aud and nonce are required", ErrKeyBindingInvalid)
 	}
@@ -98,6 +100,7 @@ func HolderKeyFromConfirmation(_ context.Context, payload map[string]any) (key *
 		return nil, fmt.Errorf("%w: %w", ErrHolderKey, err)
 	}
 
+	// ASVS v5.0.0-11.6.1: Only valid keys verify a signature. The key of the holder must be a valid public key.
 	if !key.Valid() || !key.IsPublic() {
 		return nil, fmt.Errorf("%w: cnf.jwk is not a valid public key", ErrHolderKey)
 	}
@@ -122,21 +125,26 @@ func verifyKeyBinding(ctx context.Context, sdjwt *SDJWT, payload map[string]any,
 	}
 
 	// RFC 9901 Section 7.3 step 5.a.
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. The key of the holder is the one the issuer signed in 'cnf',
+	// and not one from the header of the key binding JWT.
 	if key, err = holderKey(ctx, payload); err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrHolderKey, err)
 	}
 
 	// RFC 9901 Section 7.3 steps 5.b and 5.c.
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a token. The default is ES256 alone.
 	jws, header, claims, err := parseSigned(sdjwt.KeyBindingJWT, algorithms)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrKeyBindingInvalid, err)
 	}
 
+	// ASVS v5.0.0-9.1.1: The signature is verified before the contents of the token are accepted.
 	if _, err = jws.Verify(key); err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrKeyBindingInvalid, err)
 	}
 
 	// RFC 9901 Section 7.3 step 5.d.
+	// ASVS v5.0.0-9.2.2: The type of a token is checked. Only 'kb+jwt' is a key binding JWT.
 	if !jwt.IsTokenType(header[headerType], TypeKeyBinding) {
 		return nil, nil, fmt.Errorf("%w: typ is not %s", ErrKeyBindingInvalid, TypeKeyBinding)
 	}
@@ -152,6 +160,7 @@ func verifyKeyBinding(ctx context.Context, sdjwt *SDJWT, payload map[string]any,
 // that a replayed Key Binding JWT, whose iat is usually stale as well, is always reported as ErrKeyBindingNonce. RFC
 // 9901 Section 4.3 and Section 7.3 steps 5.e to 5.h.
 func validateKeyBindingClaims(sdjwt *SDJWT, claims map[string]any, hashAlgorithm string, policy *KeyBindingPolicy, t time.Time, skew time.Duration) error {
+	// ASVS v5.0.0-2.2.1: The token must be for this transaction. One with another 'nonce' is a replay and is refused.
 	if nonce, ok := claims[claimNonce].(string); !ok || nonce != policy.Nonce {
 		return ErrKeyBindingNonce
 	}
@@ -167,12 +176,15 @@ func validateKeyBindingClaims(sdjwt *SDJWT, claims map[string]any, hashAlgorithm
 	}
 
 	switch {
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'iat' in the future is refused.
 	case issuedAt.After(t.Add(skew)):
 		return fmt.Errorf("iat is in the future")
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. One older than the maximum age is refused.
 	case t.Sub(issuedAt)-skew > maxAge:
 		return fmt.Errorf("iat is older than %s", maxAge)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience. The 'aud' is one string which the verifier accepts.
 	if audience, ok := claims[claimAudience].(string); !ok || !slices.Contains(policy.audiences(), audience) {
 		return fmt.Errorf("aud is not a single accepted string")
 	}
@@ -182,6 +194,8 @@ func validateKeyBindingClaims(sdjwt *SDJWT, claims map[string]any, hashAlgorithm
 		return err
 	}
 
+	// ASVS v5.0.0-11.4.3: Data is bound by a collision resistant hash. The JWT is only valid for exactly the
+	// disclosures presented.
 	if digest, ok := claims[ClaimSDHash].(string); !ok || digest != expected {
 		return fmt.Errorf("sd_hash does not match the presented SD-JWT")
 	}

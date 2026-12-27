@@ -35,6 +35,8 @@ func IsValidRedirectURI(uri *url.URL) bool {
 	// RFC 9700 Section 4.11: the user agent must never be redirected to a URI which executes in the origin it is sent from.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.11
+	// ASVS v5.0.0-1.2.2: only safe URL protocols may be permitted; a redirect URI with a scheme that executes content
+	// is refused.
 	return !IsExecutableURIScheme(uri.Scheme)
 }
 
@@ -42,6 +44,8 @@ func IsValidRedirectURI(uri *url.URL) bool {
 // as 'javascript', 'data' and 'vbscript', so it must never be a redirect target.
 func IsExecutableURIScheme(scheme string) bool {
 	switch strings.ToLower(scheme) {
+	// ASVS v5.0.0-1.2.2: only safe URL protocols may be permitted; javascript, data and vbscript are the schemes
+	// refused.
 	case "javascript", "data", "vbscript":
 		return true
 	default:
@@ -68,6 +72,8 @@ func IsRedirectURISecureForClient(ctx context.Context, client Client, uri *url.U
 		return false
 	}
 
+	// ASVS v5.0.0-12.2.1: TLS must be used for external connectivity; http is only accepted for a loopback redirect URI
+	// of a native client, which does not leave the device.
 	return uri.Scheme != consts.SchemeHTTP || (client != nil && isNativeLoopbackClient(client))
 }
 
@@ -88,12 +94,16 @@ func ValidateRedirectURISecurity(ctx context.Context, config RedirectURISecurity
 		return nil
 	}
 
+	// ASVS v5.0.0-12.2.1: TLS must be used for external connectivity; a client held to a FAPI 1.0 profile may only use
+	// an https redirect URI.
 	if GetFAPI1SecurityProfile(ctx, config, client) != FAPI1SecurityProfileNone && uri.Scheme != consts.SchemeHTTPS {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("Redirect URL is using an insecure protocol, only https is allowed for this client."))
 	}
 
 	fapi2 := IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client)
 
+	// ASVS v5.0.0-12.2.1: TLS must be used for external connectivity; the check is only skipped for a public client
+	// when AllowInsecureRedirectURIForPublicClients is set, which is not the default.
 	if !fapi2 && isInsecureRedirectURIAllowed(ctx, config, client) {
 		return nil
 	}
@@ -107,6 +117,8 @@ func ValidateRedirectURISecurity(ctx context.Context, config RedirectURISecurity
 	}
 
 	// RFC 8252 Section 7.3: a loopback redirect URI is constructed with the loopback IP literal.
+	// ASVS v5.0.0-12.2.1: TLS must be used for external connectivity; under FAPI 2.0 http also requires a loopback IP
+	// literal, as a name such as localhost can resolve elsewhere.
 	if fapi2 && uri.Scheme == consts.SchemeHTTP && !isLoopbackAddress(uri) {
 		secure = false
 	}
@@ -129,6 +141,8 @@ func isInsecureRedirectURIAllowed(ctx context.Context, config RedirectURISecurit
 func IsPublicClientIdentityAssured(_ context.Context, request AuthorizeRequester) (assured bool) {
 	uri := request.GetRedirectURI()
 
+	// ASVS v5.0.0-10.7.1: consent must always be prompted for when the identity of the client cannot be assured; only a
+	// claimed https redirect URI that is not on the local host assures that of a public client.
 	return uri != nil && uri.Scheme == consts.SchemeHTTPS && !IsLocalhost(uri)
 }
 
@@ -177,6 +191,8 @@ func MatchRedirectURIWithClientRedirectURIs(raw string, client Client) (*url.URL
 	strategy := GetClientRedirectURIComparisonStrategy(client)
 
 	if raw == "" && len(client.GetRedirectURIs()) == 1 {
+		// ASVS v5.0.0-10.4.1: redirect URIs must come from the pre-registered allowlist of the client; an omitted one
+		// is only resolved when exactly one is registered.
 		if redirectURIFromClient, err := url.Parse(client.GetRedirectURIs()[0]); err == nil && IsValidRedirectURI(redirectURIFromClient) {
 			// If no redirect_uri was given and the client has exactly one valid redirect_uri registered, use that instead.
 			return checkRedirectURIAuthorizationResponseParameters(redirectURIFromClient, client)
@@ -195,6 +211,8 @@ func MatchRedirectURIWithClientRedirectURIs(raw string, client Client) (*url.URL
 }
 
 func checkRedirectURIAuthorizationResponseParameters(uri *url.URL, client Client) (*url.URL, error) {
+	// ASVS v5.0.0-15.3.7: defend against parameter pollution; a redirect URI whose query has a parameter of the
+	// authorization response is refused.
 	if name, found := GetRedirectURIAuthorizationResponseParameter(uri); found {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'redirect_uri' parameter must not include the '%s' query parameter as it is defined for use in the authorization response.", name).WithDebugf("The 'redirect_uri' value '%s' registered with OAuth 2.0 Client with id '%s' includes the authorization response parameter '%s'.", uri, client.GetID(), name))
 	}
@@ -286,9 +304,13 @@ func isMatchingRedirectURI(needle string, haystack []string, strategy URICompari
 
 	if strategy.UseSimpleStringComparison() {
 		for _, raw := range haystack {
+			// ASVS v5.0.0-10.4.1: redirect URIs must be validated against the pre-registered allowlist of the client
+			// using exact string comparison.
 			if raw == needle {
 				return needle, true
 			} else if loopback && isMatchingLoopbackURI(requested, needle, raw) {
+				// ASVS v5.0.0-10.4.1: redirect URIs must match a pre-registered one exactly; RFC 8252 Section 7.3
+				// requires the exception made here, which is the port of a loopback redirect URI of a native client.
 				return needle, true
 			}
 		}
@@ -327,6 +349,8 @@ func GetClientRedirectURIComparisonStrategy(client Client) (strategy URIComparis
 	}
 
 	if strategy == nil {
+		// ASVS v5.0.0-10.4.1: redirect URIs must be compared as exact strings; that strategy is used unless the client
+		// selects another through RedirectURICustomComparisonClient.
 		return &BestPracticeURIComparisonStrategy{}
 	}
 
@@ -391,6 +415,9 @@ func (OriginURIComparisonStrategy) Compare(pair *uriPair) bool {
 		return pair.uri.Scheme == pair.registeredURI.Scheme && pair.uri.Hostname() == pair.registeredURI.Hostname()
 	}
 
+	// MISS ASVS v5.0.0-10.4.1: redirect URIs must be compared as exact strings; this strategy accepts any path and
+	// query on a registered origin. It is only used by a client that selects it through
+	// RedirectURICustomComparisonClient.
 	return pair.uri.Scheme == pair.registeredURI.Scheme && pair.uri.Host == pair.registeredURI.Host
 }
 
@@ -420,6 +447,8 @@ func isMatchingLoopbackURI(requested *url.URL, raw, registeredRaw string) bool {
 		return false
 	}
 
+	// ASVS v5.0.0-10.4.1: redirect URIs must match a pre-registered one exactly; everything but the port, and the case
+	// of the scheme, is compared as a string.
 	return isURIStringEqual(withoutURIPort(raw), withoutURIPort(registeredRaw))
 }
 

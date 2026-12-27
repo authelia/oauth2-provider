@@ -44,6 +44,8 @@ func (e *Entity) SubordinateStatement(ctx context.Context, subject string) (comp
 	}
 
 	switch {
+	// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. The storage is not called for a subject
+	// which is not an Entity Identifier or is the Entity.
 	case !federation.IsEntityIdentifier(subject):
 		return "", federation.ErrInvalidRequest.WithDescription("The parameter '%s' is not an Entity Identifier.", parameterSubject)
 	case subject == e.config.EntityID:
@@ -61,6 +63,8 @@ func (e *Entity) SubordinateStatement(ctx context.Context, subject string) (comp
 		return "", fault("the Subordinate %q could not be obtained: %w", subject, err)
 	case subordinate == nil:
 		return "", fault("the Subordinates returned nil and no error for the Subordinate %q", subject)
+	// ASVS v5.0.0-16.5.3: The application fails securely. Nothing is signed when the storage returns another Entity
+	// than the one which was asked for.
 	case subordinate.EntityID != subject:
 		return "", fault("the Subordinates returned a Subordinate with the Entity Identifier %q for the Subordinate %q", subordinate.EntityID, subject)
 	}

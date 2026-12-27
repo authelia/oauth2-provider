@@ -18,6 +18,8 @@ import (
 
 // IsSpecialUseAddress reports whether addr is a special-use address.
 func IsSpecialUseAddress(addr netip.Addr) (special bool) {
+	// ASVS v5.0.0-1.3.6: SSRF protection. Loopback, private, link-local and other special-use addresses are not
+	// permitted destinations.
 	return !resilient.IsPublicAddr(addr)
 }
 
@@ -73,6 +75,8 @@ func (g *Guard) option() (option resilient.Option) {
 		allowed = append(allowed[:len(allowed):len(allowed)], netip.PrefixFrom(g.Loopback, g.Loopback.BitLen()))
 	}
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: SSRF protection. Each connection is checked after name resolution, no proxy can
+	// bypass the check, and only the networks which are listed are exempt.
 	opts := []resilient.SSRFOption{
 		resilient.WithSSRFKeepGuard(),
 		resilient.WithSSRFNoProxy(),
@@ -97,6 +101,9 @@ func (g *Guard) NewHTTPClient(config *tls.Config) (client *resilient.Client) {
 // an option guards it.
 func NewBackChannelHTTPClient(config *tls.Config, opts ...resilient.Option) (client *resilient.Client) {
 	dialer := &net.Dialer{
+		// ASVS v5.0.0-13.2.6, v5.0.0-15.2.2: Connections to other services have limits. The dial, TLS handshake and
+		// response header each have a five second timeout, a host has at most four connections, and the request ends
+		// after ten seconds.
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
 	}
@@ -104,6 +111,9 @@ func NewBackChannelHTTPClient(config *tls.Config, opts ...resilient.Option) (cli
 	return resilient.New(append([]resilient.Option{
 		resilient.WithHTTPClient(&http.Client{
 			Transport: &http.Transport{
+				// ASVS v5.0.0-12.1.1, v5.0.0-12.3.2: TLS clients use current protocol versions and validate the
+				// certificate of the server. A nil TLSClientConfig has the Go defaults, which are TLS 1.2 or later, 1.3
+				// preferred, and full validation. The config is otherwise that of the caller.
 				DialContext:           dialer.DialContext,
 				ForceAttemptHTTP2:     true,
 				MaxIdleConns:          16,
@@ -115,8 +125,10 @@ func NewBackChannelHTTPClient(config *tls.Config, opts ...resilient.Option) (cli
 			},
 		}),
 		resilient.WithTimeout(10 * time.Second),
+		// ASVS v5.0.0-13.2.6: The retry behavior of outbound connections is defined. This client does not retry.
 		resilient.WithRetryMax(0),
 		resilient.WithErrorHandler(resilient.PassthroughErrorHandler),
+		// ASVS v5.0.0-15.3.2: Outbound requests do not follow redirects.
 		resilient.WithoutRedirects(),
 	}, opts...)...)
 }
@@ -124,6 +136,8 @@ func NewBackChannelHTTPClient(config *tls.Config, opts ...resilient.Option) (cli
 // GuardHTTPClient returns a copy of base which connects to what the guard permits, and to nothing that a guard base
 // already has refuses.
 func (g *Guard) GuardHTTPClient(base *resilient.Client) (client *resilient.Client, err error) {
+	// ASVS v5.0.0-16.5.3: Fail closed. A client which cannot be guarded is an error and is never replaced with one that
+	// has no guard.
 	if base == nil {
 		return nil, fmt.Errorf("%w: the HTTP client is nil", ErrSpecialUseAddress)
 	}
@@ -141,6 +155,7 @@ func (g *Guard) GuardHTTPClient(base *resilient.Client) (client *resilient.Clien
 // following it, and has no cookies.
 func SingleAttempt(client *resilient.Client) (single *resilient.Client) {
 	single = client.Clone(
+		// ASVS v5.0.0-15.3.2: Outbound requests do not follow redirects. A redirect is returned to the caller.
 		resilient.WithoutRedirects(),
 		resilient.WithCheckRetry(func(context.Context, *http.Response, error) (retry bool, err error) { return false, nil }),
 	)
@@ -157,6 +172,8 @@ func SingleAttempt(client *resilient.Client) (single *resilient.Client) {
 // from resilient.WithETagCache is kept, and logs the URL of a request, without its header, when the cache fails.
 func Unlogged(client *resilient.Client) (unlogged *resilient.Client) {
 	unlogged = client.Clone()
+	// ASVS v5.0.0-16.2.5: Credentials are not logged. A request which carries one is hidden from the logger and the log
+	// hooks of the client.
 	unlogged.Logger, unlogged.RequestLogHook, unlogged.ResponseLogHook = nil, nil, nil
 
 	return unlogged

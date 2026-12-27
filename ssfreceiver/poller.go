@@ -114,6 +114,7 @@ func (p *Poller) Run(ctx context.Context) (err error) {
 		limit = p.Receiver.maxPollSets()
 	}
 
+	// ASVS v5.0.0-15.2.2: Resource use is limited. The Transmitter is asked for a limited number of SETs.
 	request.MaxEvents = &limit
 
 	for {
@@ -130,6 +131,8 @@ func (p *Poller) Run(ctx context.Context) (err error) {
 			switch {
 			case ctx.Err() != nil:
 				continue
+			// ASVS v5.0.0-13.2.6: Outbound connections have a retry strategy. An error which will not go away ends the
+			// polling.
 			case isPollPermanent(err):
 				return err
 			case isLongPollEnd(err):
@@ -142,6 +145,7 @@ func (p *Poller) Run(ctx context.Context) (err error) {
 			state.failures++
 			state.idle = false
 
+			// ASVS v5.0.0-13.2.6: Outbound connections have a retry strategy. Failures back off exponentially.
 			delay = p.backoff(state.failures, err)
 
 			if p.Failure != nil {
@@ -246,6 +250,7 @@ func (p *Poller) flush(ctx context.Context, request PollRequest) {
 		return
 	}
 
+	// ASVS v5.0.0-13.2.6: Outbound connections have a timeout.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), oauth2.FetchTimeout)
 	defer cancel()
 
@@ -277,6 +282,7 @@ func (p *Poller) backoff(failures int, err error) (delay time.Duration) {
 	limit = max(limit, delay)
 
 	for i := 1; i < failures && delay < limit; i++ {
+		// ASVS v5.0.0-1.4.2: Integer overflow is prevented. The delay is not doubled past the limit.
 		if delay > limit/2 {
 			delay = limit
 		} else {
@@ -284,6 +290,7 @@ func (p *Poller) backoff(failures int, err error) (delay time.Duration) {
 		}
 	}
 
+	// ASVS v5.0.0-13.2.6: Outbound connections have a retry strategy. The 'Retry-After' of the Transmitter is followed.
 	return max(delay, retryAfter(err))
 }
 

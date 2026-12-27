@@ -18,6 +18,8 @@ import (
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-8.3
 func CheckAttestationStatus(ctx context.Context, checker statuslist.Checker, status map[string]any, allowUnchecked, allowUnresolved bool) (err error) {
+	// ASVS v5.0.0-16.5.3: Validation must fail closed. A status which can not be checked or resolved is refused unless
+	// the caller allows it.
 	_, _, err = statuslist.Check(ctx, checker, status, allowUnchecked, allowUnresolved, nil)
 
 	return err

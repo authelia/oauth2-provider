@@ -50,6 +50,8 @@ func (d *jwksURIDiscovery) resolve(ctx context.Context, config oauth2.HTTPClient
 
 	clock := oauth2.GetClock(ctx, config)
 
+	// ASVS v5.0.0-15.4.1: Objects shared between goroutines are accessed safely. The cache of discovered locations is
+	// guarded by a mutex.
 	d.mu.Lock()
 
 	entry, ok := d.entries[trusted.Issuer]
@@ -66,6 +68,7 @@ func (d *jwksURIDiscovery) resolve(ctx context.Context, config oauth2.HTTPClient
 
 		// The fetch is shared by every waiting request, so it is bounded by its own timeout rather than the
 		// cancellation of the request which happened to start it.
+		// ASVS v5.0.0-15.2.2: Slow functionality must not exhaust the service. The fetch has a deadline.
 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoveryTimeout)
 
 		entry.uri, entry.err = discoverJWKSURI(fetchCtx, config, trusted.Issuer)
@@ -142,6 +145,8 @@ func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, is
 
 	req.Header.Set(consts.HeaderAccept, consts.MediaTypeApplicationJSON)
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-15.3.2: Redirects are not followed, so the issuer can not redirect the request to an
+	// internal address.
 	if response, err = oauth2.HTTPClientWithoutRedirects(config.GetHTTPClient(ctx)).Do(req); err != nil {
 		// Neither an address which is refused nor a response which is larger than the HTTP client permits is transient.
 		if errors.Is(err, oauth2.ErrSpecialUseAddress) || errors.Is(err, resilient.ErrBodyTooLarge) {
@@ -168,6 +173,8 @@ func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, is
 
 	var body []byte
 
+	// ASVS v5.0.0-15.2.2: Resource-demanding functionality is limited. No more than the maximum number of bytes is
+	// read.
 	if body, err = io.ReadAll(io.LimitReader(response.Body, oauth2.MaxFetchedBodyBytes)); err != nil {
 		if errors.Is(err, resilient.ErrBodyTooLarge) {
 			return "", fmt.Errorf("unable to read the discovery metadata of the issuer '%s' from '%s': %w", issuer, location, err)
@@ -176,10 +183,14 @@ func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, is
 		return "", oauth2.ErrTemporarilyUnavailable.WithWrap(err).WithDebugf("Unable to read the discovery metadata of the issuer '%s' from '%s': %s.", issuer, location, err)
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON is decoded strictly into a fixed type, so it can not be read
+	// differently by another parser.
 	if err = strictjson.Unmarshal(body, &metadata); err != nil {
 		return "", fmt.Errorf("unable to decode the discovery metadata of the issuer '%s' at '%s': %w", issuer, location, err)
 	}
 
+	// ASVS v5.0.0-10.5.3: Metadata which impersonates another authorization server is rejected. The issuer must exactly
+	// match the configured one.
 	if metadata.Issuer != issuer {
 		return "", fmt.Errorf("the discovery metadata of the issuer '%s' at '%s' names the issuer '%s'", issuer, location, metadata.Issuer)
 	}
@@ -188,5 +199,8 @@ func discoverJWKSURIAt(ctx context.Context, config oauth2.HTTPClientProvider, is
 		return "", fmt.Errorf("the discovery metadata of the issuer '%s' at '%s' has no 'jwks_uri'", issuer, location)
 	}
 
+	// MISS ASVS v5.0.0-12.2.1: TLS should be used for all connections. The scheme of the discovered 'jwks_uri' is not
+	// checked, so an issuer which publishes an 'http' location has its keys fetched without TLS. Setting JSONWebKeysURI
+	// of the trusted issuer to an 'https' URL avoids this.
 	return metadata.JSONWebKeysURI, nil
 }

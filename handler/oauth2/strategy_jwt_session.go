@@ -127,10 +127,14 @@ func (j *JWTSession) GetJWTHeader() *jwt.Headers {
 	if j.JWTHeader == nil {
 		j.JWTHeader = &jwt.Headers{
 			Extra: map[string]any{
+				// ASVS v5.0.0-9.2.2: a token must be identifiable as the correct type, so an access token is issued
+				// with the 'at+jwt' type.
 				jwt.JSONWebTokenHeaderType: jwt.JSONWebTokenTypeAccessToken,
 			},
 		}
 	} else if j.JWTHeader.Get(jwt.JSONWebTokenHeaderType) == nil {
+		// ASVS v5.0.0-9.2.2: a token must be identifiable as the correct type, so an access token is issued with the
+		// 'at+jwt' type.
 		j.JWTHeader.Add(jwt.JSONWebTokenHeaderType, jwt.JSONWebTokenTypeAccessToken)
 	}
 

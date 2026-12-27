@@ -58,6 +58,8 @@ func assignAuthorizationDetails(ctx context.Context, config oauth2.RFC8693Config
 
 func requestableAuthorizationDetails(ctx context.Context, config oauth2.RFC8693ConfigProvider, client oauth2.Client, details oauth2.AuthorizationDetails) (requestable oauth2.AuthorizationDetails) {
 	for _, detail := range details {
+		// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. Details of a type which the client may not
+		// request are left out.
 		if oauth2.ValidateAuthorizationDetailsTypes(ctx, config, client, oauth2.AuthorizationDetails{detail}) == nil {
 			requestable = append(requestable, detail)
 		}

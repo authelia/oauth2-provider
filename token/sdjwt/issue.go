@@ -85,10 +85,12 @@ func Issue(_ context.Context, opts *IssueOptions) (sdjwt *SDJWT, err error) {
 		hashAlgorithm = HashSHA256
 	}
 
+	// ASVS v5.0.0-11.4.1: Only approved hash functions are used. One which is not listed is refused.
 	if _, ok := hashAlgorithms[hashAlgorithm]; !ok {
 		return nil, fmt.Errorf("%w: %q", ErrHashAlgorithm, hashAlgorithm)
 	}
 
+	// ASVS v5.0.0-9.1.2: The 'none' algorithm is not permitted, and neither is a symmetric one.
 	if isSymmetricOrNone(opts.Algorithm) {
 		return nil, fmt.Errorf("%w: algorithm %q is not a digital signature algorithm", ErrSignature, opts.Algorithm)
 	}
@@ -111,6 +113,8 @@ func Issue(_ context.Context, opts *IssueOptions) (sdjwt *SDJWT, err error) {
 	i := &issuer{hashAlgorithm: hashAlgorithm, random: opts.Rand, decoysMin: lower, decoysMax: upper}
 
 	if i.random == nil {
+		// ASVS v5.0.0-11.5.1: Values which must not be guessed come from a cryptographically secure random number
+		// generator, unless Rand is set.
 		i.random = rand.Reader
 	}
 
@@ -158,6 +162,7 @@ func normalizeClaims(claims map[string]any) (normalized map[string]any, err erro
 func checkReserved(value any, depth int) error {
 	switch v := value.(type) {
 	case map[string]any:
+		// ASVS v5.0.0-15.2.2: Recursion is bounded. Claims nested deeper than the limit are refused.
 		if depth >= MaxDepth {
 			return errDepth()
 		}
@@ -172,6 +177,7 @@ func checkReserved(value any, depth int) error {
 			}
 		}
 	case []any:
+		// ASVS v5.0.0-15.2.2: Recursion is bounded. Claims nested deeper than the limit are refused.
 		if depth >= MaxDepth {
 			return errDepth()
 		}
@@ -208,6 +214,8 @@ func newMarks(claims map[string]any, pointers []claimspath.Pointer) (root *mark,
 			}
 		}
 
+		// ASVS v5.0.0-9.2.1: The validity period can be verified. A claim such as 'exp' cannot be made one the holder
+		// may withhold.
 		if err = checkProtected(pointer); err != nil {
 			return nil, err
 		}
@@ -462,6 +470,8 @@ func (i *issuer) array(array []any, node *mark) (out []any, err error) {
 
 // disclose creates a Disclosure with a fresh 128-bit salt. RFC 9901 Section 4.2.1 and Section 9.3.
 func (i *issuer) disclose(name *string, value any) (disclosure *Disclosure, err error) {
+	// ASVS v5.0.0-11.5.1: Values which must not be guessed have at least 128 bits of entropy. Each disclosure has its
+	// own salt of 16 random bytes.
 	salt, err := i.randomString(saltBytes)
 	if err != nil {
 		return nil, err
@@ -513,6 +523,8 @@ func (i *issuer) decoys() (decoys []string, err error) {
 func (i *issuer) randomString(size int) (string, error) {
 	value := make([]byte, size)
 
+	// ASVS v5.0.0-11.5.1, v5.0.0-16.5.3: Random values come from a secure generator, and a failed read is an error and
+	// not a weak value.
 	if _, err := io.ReadFull(i.random, value); err != nil {
 		return "", fmt.Errorf("random: %w", err)
 	}

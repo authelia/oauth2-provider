@@ -362,12 +362,16 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 
 	// OpenID Connect Dynamic Client Registration 1.0 Section 2: the 'auth_time' Claim is REQUIRED in every ID Token
 	// issued to a client which registered 'require_auth_time'.
+	// ASVS v5.0.0-7.6.1: re-authentication must happen when required, so no ID Token is issued without the login time
+	// when the client requires it.
 	if isAuthTimeRequired(request.GetClient()) && (claims.AuthTime == nil || claims.AuthTime.IsZero()) {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because authentication time claim is required when the client registered require_auth_time."))
 	}
 
 	// OpenID Connect Core 1.0 Section 2: the 'auth_time' Claim is REQUIRED when the 'claims' parameter requested it as
 	// an Essential Claim.
+	// ASVS v5.0.0-7.6.1: re-authentication must happen when required, so no ID Token is issued without the login time
+	// when it was requested as essential and EnforceClaimsParameter is set, which is not the default.
 	if isClaimsParameterEnforced(ctx, h.Config) && isAuthTimeEssential(request) && isAuthTimeUnknown(claims) {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because authentication time claim is required when the 'claims' parameter requests it as an Essential Claim."))
 	}
@@ -392,6 +396,7 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		}
 
 		// Adds a bit of wiggle room for timing issues.
+		// ASVS v5.0.0-7.6.1: the time of the login must be reliable, so one in the future is refused.
 		if claims.GetAuthTimeSafe().After(clock.NowUTC().Add(time.Second * 5)) {
 			return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because authentication time is in the future."))
 		}
@@ -400,6 +405,8 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		rat := session.GetRequestedAt().Truncate(jwt.TimePrecision)
 
 		if hasMaxAge {
+			// ASVS v5.0.0-7.6.1: re-authentication must happen when the maximum time since the last login is reached,
+			// so 'max_age' is enforced.
 			switch {
 			case claims.AuthTime == nil, claims.AuthTime.IsZero():
 				return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because authentication time claim is required when max_age is set."))
@@ -418,11 +425,15 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 			}
 		}
 
+		// ASVS v5.0.0-7.6.1: session behavior must be as documented, so 'prompt=none' is refused when the user logged
+		// in during the request.
 		if slices.Contains(prompts, consts.PromptTypeNone) && !claims.GetAuthTimeSafe().Equal(rat) && claims.GetAuthTimeSafe().After(rat) {
 			return "", errorsx.WithStack(oauth2.ErrServerError.
 				WithDebugf("Failed to generate ID Token because prompt was set to 'none' but auth_time ('%s') happened after the authorization request ('%s') was registered, indicating that the user was logged in during this request which is not allowed.", claims.GetAuthTimeSafe(), rat))
 		}
 
+		// ASVS v5.0.0-7.6.1: re-authentication must happen when requested, so 'prompt=login' is refused when the login
+		// is older than the request.
 		if slices.Contains(prompts, consts.PromptTypeLogin) && !claims.GetAuthTimeSafe().Equal(rat) && claims.GetAuthTimeSafe().Before(rat) {
 			return "", errorsx.WithStack(oauth2.ErrServerError.
 				WithDebugf("Failed to generate ID Token because prompt was set to 'login' but auth_time ('%s') happened before the authorization request ('%s') was registered, indicating that the user was not re-authenticated which is forbidden.", claims.GetAuthTimeSafe(), rat))
@@ -431,6 +442,8 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		// OpenID Connect Core 1.0 Section 2: an ID Token for an authentication which was requested Authentication Context
 		// Class References but recorded none carries the 'acr' value of the least confidence. It is set on the issued
 		// token only, so the session does not record an authentication context the End-User did not perform.
+		// ASVS v5.0.0-6.8.4: authentication strength must be reported to the relying party and assumed to be minimal
+		// when unknown, so 'acr' is the lowest value when none was recorded.
 		if claims.AuthenticationContextClassReference == "" && len(oauth2.GetRequestedACRValues(request)) != 0 {
 			acr = oauth2.ACRMinimum
 		}
@@ -438,9 +451,13 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		if tokenHintString := request.GetRequestForm().Get(consts.FormParameterIDTokenHint); tokenHintString != "" {
 			var subHint string
 
+			// ASVS v5.0.0-9.1.1: a token must be verified before its contents are accepted, so the 'id_token_hint' must
+			// be one this server signed.
 			if subHint, err = validateIDTokenHint(ctx, h.Strategy, h.Config, h.Config.GetIssuer(ctx), request.GetClient(), tokenHintString); err != nil {
 				return "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("Unable to validate the ID Token from the 'id_token_hint' parameter because %s.", err.Error()))
 			} else if subHint != claims.Subject {
+				// ASVS v5.0.0-2.2.3: related values must be consistent, so the user of the 'id_token_hint' must be the
+				// current one.
 				return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Subject from authorization mismatches ID Token subject from 'id_token_hint'."))
 			}
 		}
@@ -450,6 +467,7 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		claims.ExpirationTime = jwt.NewNumericDate(clock.NowUTC().Add(lifespan))
 	}
 
+	// ASVS v5.0.0-9.2.1: a token needs a valid time span, so no ID Token is issued which has already expired.
 	if claims.ExpirationTime.Before(clock.NowUTC()) {
 		return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because expiry claim can not be in the past."))
 	}
@@ -469,12 +487,15 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		claims.Nonce = ""
 	} else if nonce := request.GetRequestForm().Get(consts.FormParameterNonce); len(nonce) == 0 {
 	} else if len(nonce) > 0 && len(nonce) < h.Config.GetMinParameterEntropy(ctx) {
+		// ASVS v5.0.0-10.1.2: the 'nonce' must not be guessable, so one which is too short is refused. Only its length
+		// can be checked here.
 		// We're assuming that using less then, by default, 8 characters for the state can not be considered "unguessable".
 		return "", errorsx.WithStack(oauth2.ErrInsufficientEntropy.WithHintf("Parameter 'nonce' is set but does not satisfy the minimum entropy of %d characters.", h.Config.GetMinParameterEntropy(ctx)))
 	} else if len(nonce) > 0 {
 		claims.Nonce = nonce
 	}
 
+	// ASVS v5.0.0-9.2.4: a token must identify its audience, so the client is always in 'aud'.
 	claims.Audience = slicesx.Unique(append(claims.Audience, request.GetClient().GetID()))
 	claims.IssuedAt = jwt.NewNumericDate(clock.NowUTC())
 
@@ -506,6 +527,8 @@ func (h DefaultStrategy) GenerateBackChannelLogoutToken(ctx context.Context, cli
 	clock := oauth2.GetClock(ctx, h.Config)
 
 	if lifespan == 0 {
+		// ASVS v5.0.0-10.5.5: a logout token should expire within about 2 minutes to limit forced logout, which is the
+		// default used here.
 		lifespan = defaultBackChannelLogoutExpiryTime
 	}
 
@@ -535,6 +558,8 @@ func (h DefaultStrategy) GenerateBackChannelLogoutToken(ctx context.Context, cli
 		claims.ToMapClaims(),
 		append(
 			oauth2.SecurityProfileEncodeOptions(ctx, h.Config, client),
+			// ASVS v5.0.0-9.2.2: a token must be identifiable as the correct type, so a logout token is issued with the
+			// 'logout+jwt' type.
 			jwt.WithHeaders(&jwt.Headers{Extra: map[string]any{jwt.JSONWebTokenHeaderType: jwt.JSONWebTokenTypeLogoutToken}}),
 			jwt.WithHeadersJWE(&jwt.Headers{Extra: map[string]any{consts.ClaimIssuer: claims.Issuer}}),
 			jwt.WithClient(jwt.NewIDTokenClient(client)),

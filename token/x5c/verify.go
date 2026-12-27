@@ -41,20 +41,27 @@ func Verify(ctx context.Context, chain []*x509.Certificate, policy *Policy) (res
 
 	leaf := chain[0]
 
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. The chain must be valid, at this time, up to a configured
+	// trust anchor.
 	candidates, err := leaf.Verify(verifyOptions(chain, anchors, policy))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrChainInvalid, err)
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. The path must be the chain in its order and end at a
+	// configured trust anchor.
 	if result = ordered(chain, candidates, anchors); result == nil {
 		return nil, ErrChainOrder
 	}
 
 	// RFC 5280 Section 4.2.1.3.
+	// ASVS v5.0.0-9.1.3: Keys are used for their purpose. The certificate must permit digital signatures.
 	if leaf.KeyUsage != 0 && leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
 		return nil, ErrKeyUsage
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. A revoked certificate is refused when Revocation is set,
+	// which is not the default.
 	if policy.Revocation != nil {
 		if err = policy.Revocation.CheckRevocation(ctx, result.Chain); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrRevoked, err)
@@ -73,6 +80,8 @@ func restrict(chain, anchors []*x509.Certificate, policy *Policy) (err error) {
 			return err
 		}
 
+		// ASVS v5.0.0-9.1.3: Trust comes from a configured anchor. A self-signed certificate is refused unless
+		// AllowSelfSignedLeaf is set, which is not the default.
 		if selfSigned {
 			return ErrSelfSignedLeaf
 		}
@@ -86,6 +95,8 @@ func restrict(chain, anchors []*x509.Certificate, policy *Policy) (err error) {
 }
 
 func trustAnchors(ctx context.Context, policy *Policy) (anchors []*x509.Certificate, err error) {
+	// ASVS v5.0.0-9.1.3, v5.0.0-16.5.3: Fail closed. Without trust anchors no certificate is trusted, and the roots of
+	// the system are not used.
 	if policy == nil || policy.Anchors == nil {
 		return nil, ErrNoAnchors
 	}
@@ -94,6 +105,8 @@ func trustAnchors(ctx context.Context, policy *Policy) (anchors []*x509.Certific
 		return nil, fmt.Errorf("%w: %w: %w", ErrNoAnchors, ErrAnchorProvider, err)
 	}
 
+	// ASVS v5.0.0-9.1.3, v5.0.0-16.5.3: Fail closed. An empty list of trust anchors trusts no certificate, and the
+	// roots of the system are not used.
 	if len(anchors) == 0 {
 		return nil, ErrNoAnchors
 	}
@@ -113,6 +126,8 @@ func verifyOptions(chain, anchors []*x509.Certificate, policy *Policy) x509.Veri
 		opts.KeyUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageAny}
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. Only the configured anchors are roots, and the certificates a
+	// token brings are only intermediates.
 	for _, anchor := range anchors {
 		opts.Roots.AddCert(anchor)
 	}

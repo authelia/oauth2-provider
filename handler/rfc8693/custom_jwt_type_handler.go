@@ -147,6 +147,8 @@ func (c *CustomJWTTypeHandler) PopulateTokenEndpointResponse(ctx context.Context
 
 // CanSkipClientAuth indicates if client auth can be skipped.
 func (c *CustomJWTTypeHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A token exchange is never made without client
+	// authentication.
 	return false
 }
 
@@ -185,9 +187,14 @@ func optInSignatureAlgorithms(ctx context.Context, config any) (algs []jose.Sign
 
 func customJWTAlgorithms(ctx context.Context, config any, client oauth2.Client, validation *JWTValidationConfig) (algs []jose.SignatureAlgorithm) {
 	if len(validation.SigningAlgValues) == 0 {
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used. RSASSA-PKCS1-v1_5 is not
+		// approved by ASVS but is accepted for interoperability. Set JWTValidationConfig.SigningAlgValues to leave it
+		// out.
 		algs = slices.Concat([]jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA, jose.Ed25519}, optInSignatureAlgorithms(ctx, config))
 	} else {
 		for _, alg := range validation.SigningAlgValues {
+			// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. The algorithm 'none' is removed even
+			// when configured.
 			if alg != jwt.JSONWebTokenAlgNone {
 				algs = append(algs, jose.SignatureAlgorithm(alg))
 			}
@@ -238,6 +245,8 @@ func (c *CustomJWTTypeHandler) validate(ctx context.Context, request oauth2.Acce
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.12
+	// ASVS v5.0.0-9.2.2: A token must be meant for the purpose it is used for. A JWT authorization grant can not be
+	// exchanged for another token.
 	if jwtType.Issue != nil && jwtType.Issue.AuthorizationGrant {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("A JWT authorization grant of the type '%s' cannot be exchanged.", jwtType.GetName(ctx)))
 	}
@@ -267,11 +276,14 @@ func (c *CustomJWTTypeHandler) validate(ctx context.Context, request oauth2.Acce
 	claims := ftoken.Claims.ToMapClaims()
 
 	if issued, exists := claims[consts.ClaimIssuedAt]; exists {
+		// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span. One issued longer ago than the
+		// window is refused.
 		if iat, _ := claimvalue.Number[int64](issued); time.Unix(iat, 0).Add(window).Before(clock.NowUTC()) {
 			return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'iat' from token is too far in the past."))
 		}
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span. The 'exp' claim is required.
 	if _, exists := claims[consts.ClaimExpirationTime]; !exists {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'exp' from token is missing."))
 	}
@@ -282,6 +294,8 @@ func (c *CustomJWTTypeHandler) validate(ctx context.Context, request oauth2.Acce
 	// See: https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.4
 	expiry, ok := numericDate(claims[consts.ClaimExpirationTime])
 
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span. An 'exp' which is not valid, or which
+	// is too far in the future, is refused.
 	switch {
 	case !ok || expiry < 1:
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'exp' from token is not a valid expiration time."))
@@ -292,6 +306,8 @@ func (c *CustomJWTTypeHandler) validate(ctx context.Context, request oauth2.Acce
 	iss, _ := claims[consts.ClaimIssuer].(string)
 
 	// See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.12
+	// ASVS v5.0.0-9.2.2: A token must be meant for the purpose it is used for. A JWT authorization grant which this
+	// server issued can not be exchanged as another type.
 	if oauth2.IsAuthorizationGrantIssuer(ctx, c.Config.GetRFC8693TokenTypes(ctx), iss) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("A JWT authorization grant issued by this authorization server cannot be used as %s.", role.hint()))
 	}
@@ -380,10 +396,12 @@ func (c *CustomJWTTypeHandler) validateCustomJWTOwner(ctx context.Context, reque
 func validateCustomJWTType(ctx context.Context, jwtType *JWTType, token *jwt.Token) error {
 	typ, _ := token.Header[jwt.JSONWebTokenHeaderType].(string)
 
+	// ASVS v5.0.0-9.2.2: A token must be the correct type. An Identity Assertion JWT Authorization Grant is refused.
 	if oauth2.IsIDJAGTokenType(typ) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("A '%s' cannot be exchanged.", consts.TokenTypeRFC8693IDJAG))
 	}
 
+	// ASVS v5.0.0-9.2.2: A token must be the correct type. A Transaction Token is refused.
 	if oauth2.IsTxnTokenType(typ) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("A '%s' cannot be exchanged.", consts.TokenTypeRFC8693TxnToken))
 	}
@@ -392,6 +410,8 @@ func validateCustomJWTType(ctx context.Context, jwtType *JWTType, token *jwt.Tok
 	// access token or a Logout Token, from being accepted as this type.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.11
+	// ASVS v5.0.0-9.2.2: A token must be the correct type. A 'typ' which is not permitted for the token type, such as
+	// that of an access token, is refused.
 	if err := token.Valid(jwt.ValidateTypes(jwtType.GetTypes()...), jwt.ValidateAllowEmptyType(true)); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'typ' header '%s' is not permitted for the token type '%s'.", typ, jwtType.GetName(ctx)).WithWrap(err).WithDebugError(err))
 	}
@@ -405,6 +425,8 @@ func (c *CustomJWTTypeHandler) validateIssuerIsNotIDTokenIssuer(ctx context.Cont
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc8725#section-3.12
 	if provider, ok := c.Config.(oauth2.IssuerProvider); ok {
+		// ASVS v5.0.0-9.2.2: A token must be the correct type. A JWT with the issuer of this server must be exchanged
+		// as an ID Token.
 		if issuer := provider.GetIssuer(ctx); issuer != "" && iss == issuer {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'iss' from token is the issuer of this server, so the token must be exchanged as '%s'.", consts.TokenTypeRFC8693IDToken))
 		}
@@ -474,10 +496,14 @@ func (c *CustomJWTTypeHandler) issue(ctx context.Context, request oauth2.AccessR
 	// any audience that happened to be on the session from a prior OIDC flow. Replace rather than append.
 	switch {
 	case len(request.GetGrantedAudience()) > 0 || len(request.GetGrantedResource()) > 0:
+		// ASVS v5.0.0-9.2.4: A key which signs tokens for different audiences needs each to name its own. The audience
+		// is that of this exchange.
 		claims.Audience = oauth2.JoinGrantedAudienceAndResource(request.GetGrantedAudience(), request.GetGrantedResource())
 	case len(jwtType.Issue.Audience) > 0:
 		claims.Audience = append([]string(nil), jwtType.Issue.Audience...)
 	default:
+		// ASVS v5.0.0-9.2.4, v5.0.0-16.5.3: A token must name its audience. One is not issued when the audience can not
+		// be determined.
 		return errorsx.WithStack(oauth2.ErrInvalidTarget.
 			WithHint("Unable to determine the audience for the issued JSON Web Token.").
 			WithDebugf("The token exchange request did not include an 'audience' or 'resource' parameter and the JSON Web Token type '%s' has no default audience configured.", jwtType.GetName(ctx)))
@@ -539,6 +565,8 @@ func (c *CustomJWTTypeHandler) issueAuthorizationGrant(ctx context.Context, requ
 	}
 
 	targets := oauth2.JoinGrantedAudienceAndResource(request.GetGrantedAudience(), request.GetGrantedResource())
+	// ASVS v5.0.0-9.2.4: A token must name its audience. A JWT authorization grant is only for a single authorization
+	// server.
 	if len(targets) != 1 {
 		return errorsx.WithStack(oauth2.ErrInvalidTarget.WithHint("A JWT authorization grant must identify a single authorization server."))
 	}
@@ -654,6 +682,8 @@ func (c *CustomJWTTypeHandler) validateIDTokenIssuerConfigured(ctx context.Conte
 
 func (c *CustomJWTTypeHandler) validateIssuedIssuer(ctx context.Context, jwtType *JWTType, iss string) error {
 	if provider, ok := c.Config.(oauth2.IssuerProvider); ok {
+		// ASVS v5.0.0-9.2.2: The type of a token must be identifiable. The issuer of this server is refused, as the JWT
+		// would be valid as an ID Token.
 		if issuer := provider.GetIssuer(ctx); issuer != "" && iss == issuer {
 			return errorsx.WithStack(oauth2.ErrServerError.
 				WithDebugf("The JSON Web Token type '%s' has the issuer '%s' which is the issuer of this server, so the issued token would be accepted as an ID Token.", jwtType.GetName(ctx), iss))
@@ -773,10 +803,14 @@ func numericDate(claim any) (date float64, ok bool) {
 func validateCustomJWTAudience(request oauth2.AccessRequester, validation *JWTValidationConfig, claims jwt.MapClaims) error {
 	clientID := request.GetClient().GetID()
 
+	// ASVS v5.0.0-9.2.3: A token must be intended for the service. The 'aud' claim must have the client which presents
+	// it.
 	if claims.VerifyAudience(clientID, true) {
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.3: A token must be intended for the service. Otherwise the 'aud' claim must have an audience the
+	// token type is configured with.
 	if slices.ContainsFunc(validation.ExpectedAudience, func(audience string) bool { return claims.VerifyAudience(audience, true) }) {
 		return nil
 	}

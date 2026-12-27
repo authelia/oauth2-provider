@@ -16,6 +16,8 @@ import (
 // another selected Disclosure. RFC 9901 Section 7.2.
 func (s *SDJWT) Present(selected []*Disclosure, kb *KeyBindingOptions) (presentation string, err error) {
 	// RFC 9901 Section 7.2.
+	// ASVS v5.0.0-9.2.2: A token is used for its purpose. An SD-JWT which already has a key binding JWT is not
+	// presented again.
 	if s.KeyBindingJWT != "" {
 		return "", ErrKeyBindingUnexpected
 	}

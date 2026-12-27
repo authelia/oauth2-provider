@@ -13,11 +13,14 @@ func newWalletError(code, description string) *WalletError {
 }
 
 func walletErrorCode(code string) string {
+	// ASVS v5.0.0-1.3.3: untrusted text must be limited to a safe length.
 	if len(code) == 0 || len(code) > maxWalletErrorCodeBytes {
 		return WalletErrorUnknown
 	}
 
 	for i := range len(code) {
+		// ASVS v5.0.0-1.3.3, v5.0.0-16.4.1: data which can be logged must be safe from log injection, so a code with
+		// another character is replaced.
 		if !isErrorCharacter(code[i]) {
 			return WalletErrorUnknown
 		}
@@ -30,6 +33,8 @@ func walletErrorDescription(description string) string {
 	kept := make([]byte, 0, min(len(description), maxWalletErrorDescriptionBytes))
 
 	for i := 0; i < len(description) && len(kept) < maxWalletErrorDescriptionBytes; i++ {
+		// ASVS v5.0.0-1.3.3, v5.0.0-16.4.1: data which can be logged must be safe from log injection, so other
+		// characters are removed and the length is limited.
 		if isErrorCharacter(description[i]) {
 			kept = append(kept, description[i])
 		}

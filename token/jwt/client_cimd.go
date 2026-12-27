@@ -41,6 +41,8 @@ func ClientJWKSFetcherStrategy(ctx context.Context, config StrategyConfig, clien
 
 	switch {
 	case OpenIDFederationRegistrationType(client) != "":
+		// ASVS v5.0.0-1.3.6, v5.0.0-16.5.3: SSRF protection fails closed. The 'jwks_uri' of a federation client is
+		// never fetched by the general fetcher, and without its own fetcher every fetch fails.
 		if reflection.IsNil(fetcher) {
 			return &unavailableJWKSFetcherStrategy{clients: "registered through OpenID Federation"}
 		}
@@ -48,6 +50,8 @@ func ClientJWKSFetcherStrategy(ctx context.Context, config StrategyConfig, clien
 		return fetcher
 	case fetcher != nil:
 		return fetcher
+	// ASVS v5.0.0-1.3.6, v5.0.0-16.5.3: SSRF protection fails closed. The 'jwks_uri' of a client which registered
+	// itself through its metadata document is not fetched unless a fetcher is configured for it.
 	case IsClientIDMetadataDocumentClient(client):
 		return &unavailableJWKSFetcherStrategy{clients: "resolved from a Client ID Metadata Document"}
 	default:

@@ -19,6 +19,8 @@ func verifyDecoy(token *jwt.JSONWebToken) {
 		return
 	}
 
+	// ASVS v5.0.0-16.5.1: Internal data is not exposed by a security-sensitive error. A signature is verified for an
+	// unknown issuer too, so the response time does not reveal which issuers are trusted.
 	if key := decoyKey(jose.SignatureAlgorithm(token.Headers[0].Algorithm)); key != nil {
 		_ = token.Claims(key, &jwt.Claims{})
 	}

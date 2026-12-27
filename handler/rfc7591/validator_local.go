@@ -79,6 +79,8 @@ func (unsupportedSectorIdentifierValidator) ValidateClientRegistrationMetadata(c
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.7: Registered URIs are validated. A 'sector_identifier_uri' is refused when no validator can
+	// check it.
 	return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' is not supported as it cannot be validated by this authorization server.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI))
 }
 
@@ -231,6 +233,8 @@ func validateTLSClientAuth(metadata *oauth2.ClientRegistrationMetadata) (err err
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must be a valid IP address.", consts.ClientMetadataTLSClientAuthSANIP, metadata.TLSClientAuthSANIP))
 	}
 
+	// ASVS v5.0.0-10.4.10: Confidential clients are authenticated. A self-signed certificate must be verifiable using
+	// registered keys.
 	if selfSigned && !hasJSONWebKeys(metadata) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' authentication method requires either the '%s' or '%s' value to be registered.", consts.ClientAuthMethodSelfSignedTLSClientAuth, consts.ClientMetadataJSONWebKeys, consts.ClientMetadataJSONWebKeysURI))
 	}
@@ -305,10 +309,14 @@ func validateEndpointAuthMethodCredentials(metadata *oauth2.ClientRegistrationMe
 
 	switch endpoint.method {
 	case consts.ClientAuthMethodPrivateKeyJWT:
+		// ASVS v5.0.0-10.4.10: Confidential clients are authenticated. A client which uses 'private_key_jwt' must
+		// register the keys which verify it.
 		if !hasJSONWebKeys(metadata) {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' requires either the '%s' or '%s' value to be registered.", endpoint.methodName, endpoint.method, consts.ClientMetadataJSONWebKeys, consts.ClientMetadataJSONWebKeysURI))
 		}
 
+		// ASVS v5.0.0-9.1.2: Key confusion is prevented. A client which uses 'private_key_jwt' can not register a
+		// symmetric algorithm.
 		if jwt.IsSignedJWTClientSecretAlgStr(endpoint.alg) {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' is a symmetric algorithm which the '%s' value '%s' can not use.", endpoint.algName, endpoint.alg, endpoint.methodName, endpoint.method))
 		}
@@ -404,6 +412,8 @@ func validateRedirectURIs(metadata *oauth2.ClientRegistrationMetadata) (err erro
 
 		parsed, _ := url.Parse(raw)
 
+		// ASVS v5.0.0-10.4.7, v5.0.0-15.3.7: Registered URIs are validated. A redirect URI can not have a parameter
+		// which the authorization response adds.
 		if name, found := oauth2.GetRedirectURIAuthorizationResponseParameter(parsed); found {
 			return errorsx.WithStack(oauth2.ErrInvalidRedirectURI.WithHintf("The '%s' value '%s' must not include the '%s' query parameter as it is defined for use in the authorization response.", consts.ClientMetadataRedirectURIs, raw, name))
 		}
@@ -430,22 +440,28 @@ func validateRedirectURI(rfc *oauth2.RFC6749Error, name, raw, applicationType st
 		case parsed.Scheme != consts.SchemeHTTP:
 			// A private-use URI scheme is permitted for native clients, but only in the reverse-DNS form RFC 8252
 			// Section 7.1 requires.
+			// ASVS v5.0.0-1.2.2, v5.0.0-10.4.7: Registered URIs are validated. A private-use scheme must be a reversed
+			// domain name, which excludes 'javascript' and 'data'.
 			if !isPrivateUseURIScheme(parsed.Scheme) {
 				return errorsx.WithStack(rfc.WithHintf("The '%s' value '%s' must use a private-use URI scheme based on a domain name under the client's control, expressed in reverse order.", name, raw))
 			}
 
 			return nil
 		case !isLoopbackHost(parsed.Hostname()):
+			// ASVS v5.0.0-10.4.7: Registered URIs are validated. A native client may only use 'http' for a loopback
+			// address.
 			return errorsx.WithStack(rfc.WithHintf("The '%s' value '%s' must use the 'https' scheme, a loopback address (127.0.0.1 or [::1]), or a non-HTTP custom scheme for the 'native' '%s'.", name, raw, consts.ClientMetadataApplicationType))
 		default:
 			return nil
 		}
 	}
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-10.4.7: Registered URIs are validated. A web client may only use 'https'.
 	if parsed.Scheme != consts.SchemeHTTPS {
 		return errorsx.WithStack(rfc.WithHintf("The '%s' value '%s' must use the 'https' scheme.", name, raw))
 	}
 
+	// ASVS v5.0.0-10.4.7: Registered URIs are validated. A web client can not use a loopback address.
 	if oauth2.IsLocalhost(parsed) {
 		return errorsx.WithStack(rfc.WithHintf("The '%s' value '%s' must not target the loopback interface for the 'web' '%s'.", name, raw, consts.ClientMetadataApplicationType))
 	}
@@ -532,11 +548,15 @@ func validateFrontChannelLogoutURI(metadata *oauth2.ClientRegistrationMetadata) 
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must have an application/x-www-form-urlencoded query component.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI))
 	}
 
+	// ASVS v5.0.0-10.4.7, v5.0.0-15.3.7: Registered URIs are validated. A logout URI can not have a parameter which
+	// this server adds.
 	if query.Has(consts.FormParameterIssuer) || query.Has(consts.ClaimSessionID) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must not include the '%s' or '%s' query parameter as they are added by the authorization server.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI, consts.FormParameterIssuer, consts.ClaimSessionID))
 	}
 
 	for _, raw := range metadata.RedirectURIs {
+		// ASVS v5.0.0-10.4.7: Registered URIs are validated. A front-channel logout URI must have the origin of a
+		// redirect URI.
 		if redirect, perr := url.Parse(raw); perr == nil && isSameOrigin(uri, redirect) {
 			return nil
 		}
@@ -591,6 +611,8 @@ func validateURI(name, value string) (err error) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must not contain a fragment component.", name, value))
 	}
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-10.4.7, v5.0.0-12.2.1: Registered URIs are validated. Only 'https' is permitted, so the
+	// connection uses TLS.
 	if parsed.Scheme != consts.SchemeHTTPS {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must use the 'https' scheme.", name, value))
 	}
@@ -734,6 +756,8 @@ func validateJSONWebKeys(metadata *oauth2.ClientRegistrationMetadata) (err error
 	}
 
 	for i := range metadata.JSONWebKeys.Keys {
+		// ASVS v5.0.0-10.4.7: Client metadata is validated. A private or symmetric key is refused, so it is never
+		// stored or published.
 		if !metadata.JSONWebKeys.Keys[i].IsPublic() {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' parameter must not contain private or symmetric key values.", consts.ClientMetadataJSONWebKeys))
 		}
@@ -757,6 +781,8 @@ func validateNativeImplicitGrant(ctx context.Context, config LocalValidatorConfi
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.4: The implicit grant must no longer be used. It is refused for a native client unless
+	// RFC7591AllowNativeImplicitGrant is set, which is not the default.
 	if config.GetRFC7591AllowNativeImplicitGrant(ctx) {
 		return nil
 	}
@@ -795,10 +821,14 @@ func validateGrantResponseTypeCoherence(metadata *oauth2.ClientRegistrationMetad
 		return slices.Contains(grantTypes, grantType)
 	}
 
+	// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. The 'code' response type requires the grant to be
+	// registered.
 	if slices.Contains(responseTypeTokens, consts.ResponseTypeAuthorizationCodeFlow) && !hasGrantType(consts.GrantTypeAuthorizationCode) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' response type requires the '%s' grant type to be present in '%s'.", consts.ResponseTypeAuthorizationCodeFlow, consts.GrantTypeAuthorizationCode, consts.ClientMetadataGrantTypes))
 	}
 
+	// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. The implicit response types require the grant to
+	// be registered.
 	if (slices.Contains(responseTypeTokens, consts.ResponseTypeImplicitFlowToken) || slices.Contains(responseTypeTokens, consts.ResponseTypeImplicitFlowIDToken)) && !hasGrantType(consts.GrantTypeImplicit) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("A '%s' or '%s' response type requires the '%s' grant type to be present in '%s'.", consts.ResponseTypeImplicitFlowToken, consts.ResponseTypeImplicitFlowIDToken, consts.GrantTypeImplicit, consts.ClientMetadataGrantTypes))
 	}
@@ -830,6 +860,7 @@ func validateAlgorithms(metadata *oauth2.ClientRegistrationMetadata) (err error)
 		{consts.ClientMetadataAccessTokenSignedResponseAlg, metadata.AccessTokenSignedResponseAlg},
 		{consts.ClientMetadataIntrospectionSignedResponseAlg, metadata.IntrospectionSignedResponseAlg},
 	} {
+		// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a JWT. The algorithm 'none' is refused.
 		if algorithm.value == consts.JSONWebTokenAlgNone {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value must not be '%s'.", algorithm.name, consts.JSONWebTokenAlgNone))
 		}
@@ -898,6 +929,8 @@ func validatePublicClientAlgorithms(metadata *oauth2.ClientRegistrationMetadata)
 		{consts.ClientMetadataIntrospectionSignedResponseAlg, metadata.IntrospectionSignedResponseAlg},
 		{consts.ClientMetadataAccessTokenSignedResponseAlg, metadata.AccessTokenSignedResponseAlg},
 	} {
+		// ASVS v5.0.0-9.1.2: Key confusion is prevented. A client without a secret can not register a symmetric
+		// algorithm.
 		if jwt.IsSignedJWTClientSecretAlgStr(algorithm.value) {
 			return errPublicClientAlgorithm(algorithm)
 		}
@@ -911,6 +944,8 @@ func validatePublicClientAlgorithms(metadata *oauth2.ClientRegistrationMetadata)
 		{consts.ClientMetadataIntrospectionEncryptedResponseAlg, metadata.IntrospectionEncryptedResponseAlg},
 		{consts.ClientMetadataAccessTokenEncryptedResponseAlg, metadata.AccessTokenEncryptedResponseAlg},
 	} {
+		// ASVS v5.0.0-9.1.2: Key confusion is prevented. A client without a secret can not register a symmetric
+		// encryption algorithm.
 		if jwt.IsEncryptedJWTClientSecretAlgStr(algorithm.value) {
 			return errPublicClientAlgorithm(algorithm)
 		}
@@ -960,6 +995,8 @@ func isToken(s string) bool {
 // See: https://datatracker.ietf.org/doc/html/rfc6749#section-3.3
 func validateScopes(metadata *oauth2.ClientRegistrationMetadata) (err error) {
 	for _, scope := range metadata.GetScopes() {
+		// ASVS v5.0.0-2.2.1: Input is validated against the characters which are permitted. A scope must be a valid RFC
+		// 6749 scope token.
 		if !isValidScopeToken(scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' contains characters that are not permitted in a scope token.", consts.ClientMetadataScope, scope))
 		}
@@ -1025,10 +1062,16 @@ func validateGrantTypesSupported(ctx context.Context, config LocalValidatorConfi
 	}
 
 	for _, grantType := range grantTypes {
+		// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. One which this server does not support is
+		// refused.
 		if !slices.Contains(supported, grantType) {
 			return errUnsupportedEffectiveValue(consts.ClientMetadataGrantTypes, grantType, defaulted)
 		}
 
+		// DEFAULT MISS ASVS v5.0.0-10.4.4: A client may only use the grants it needs, and the implicit and password
+		// grants must no longer be used. A client may register for either when the server supports it, unless
+		// RFC7591ClientRegistrationGrantTypes lists the grants permitted. Only the cross-device grants must be listed
+		// by default.
 		if registration && (len(permitted) != 0 || isCrossDeviceGrantType(grantType)) && !slices.Contains(permitted, grantType) {
 			if defaulted {
 				return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s', which applies by default when '%s' is omitted, is not permitted for registration.", consts.ClientMetadataGrantTypes, grantType, consts.ClientMetadataGrantTypes))
@@ -1204,6 +1247,8 @@ func validateAlgorithmsSupported(ctx context.Context, config LocalValidatorConfi
 			continue
 		}
 
+		// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist are used. A client can not register one which this server
+		// does not support.
 		if err = validateValueSupported(algorithm.name, algorithm.value, algorithm.supported()); err != nil {
 			return err
 		}

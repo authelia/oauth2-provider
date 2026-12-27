@@ -129,6 +129,7 @@ type ssfStreamJSON struct {
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.1
 func (s SSFStream) MarshalJSON() (data []byte, err error) {
+	// ASVS v5.0.0-15.3.1: Only the required data may be returned. The owner, the status and the secret are left out.
 	return json.Marshal(ssfStreamJSON{
 		StreamID:                s.StreamID,
 		Issuer:                  s.Issuer,

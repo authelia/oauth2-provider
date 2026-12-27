@@ -28,21 +28,26 @@ func (f *Fosite) NewRFC862DeviceAuthorizeRequest(ctx context.Context, r *http.Re
 	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: The device authorization endpoint accepts only the POST method.
 	if r.Method != http.MethodPost {
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method))
 	}
 
+	// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, DeviceAuthorizeRequestMaxLengthProvider.GetDeviceAuthorizeRequestMaxLength, defaultDeviceAuthorizeRequestMaxLength), http.StatusBadRequest); err != nil {
 		return request, err
 	}
 
+	// ASVS v5.0.0-15.3.7: A repeated parameter is refused as its value would be ambiguous.
 	if err = ValidateRequestParametersNotRepeated(r.PostForm); err != nil {
 		return request, err
 	}
 
+	// ASVS v5.0.0-14.2.4: The client credentials are not kept with the request.
 	request.Form = withoutClientCredentials(r.PostForm)
 
 	// Authenticate the client in the same way as at the token endpoint (Section 2.3 of [RFC6749]).
+	// ASVS v5.0.0-10.4.10: The client is authenticated before the request is processed.
 	client, _, err := f.AuthenticateClientWithAuthHandler(ctx, r, r.PostForm, &AudienceEndpointClientAuthStrategy{EndpointClientAuthStrategy: f.Config.GetTokenEndpointClientAuthStrategy(ctx), AudienceEndpoint: EndpointDeviceAuthorization})
 	if err != nil {
 		return request, f.clientAuthenticationEndpointError(ctx, r, err)
@@ -50,10 +55,12 @@ func (f *Fosite) NewRFC862DeviceAuthorizeRequest(ctx context.Context, r *http.Re
 
 	request.Client = client
 
+	// ASVS v5.0.0-10.4.4: The client must be registered for the device code grant type.
 	if !client.GetGrantTypes().Has(string(GrantTypeDeviceCode)) {
 		return request, errorsx.WithStack(ErrUnauthorizedClient.WithHint("The requested OAuth 2.0 Client does not have the 'urn:ietf:params:oauth:grant-type:device_code' grant."))
 	}
 
+	// ASVS v5.0.0-10.4.11: The client can only request scopes which are registered for it.
 	if err = f.validateScope(ctx, r, request); err != nil {
 		return request, err
 	}

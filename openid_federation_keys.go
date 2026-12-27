@@ -85,10 +85,14 @@ func resolveOpenIDFederationClientKeys(ctx context.Context, config any, client C
 		return nil, false
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys must come from a trusted source. The client which was resolved again must be the same
+	// client.
 	if checkOpenIDFederationClient(resolved, id) != nil || !isOpenIDFederationAutomaticClient(resolved) {
 		return nil, false
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys must come from a trusted source. The key must be one the federation resolved for the
+	// client.
 	if keys := openIDFederationClientKeys(resolved); keys == nil || len(keys.Key(token.KeyID)) == 0 {
 		return nil, false
 	}
@@ -107,6 +111,8 @@ func isOpenIDFederationUnknownKey(client Client, token *jwt.Token, cause error) 
 		return false
 	}
 
+	// ASVS v5.0.0-9.1.3, v5.0.0-2.4.1: Costly work must be bounded. Only an unknown key is resolved again, never one
+	// which did not verify the signature.
 	if _, ok = errors.AsType[*jwt.JWKLookupError](verr.Inner); !ok {
 		return false
 	}

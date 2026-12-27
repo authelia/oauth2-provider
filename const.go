@@ -87,8 +87,10 @@ const (
 
 // backChannelLogoutResponseBodyLimit bounds how much of a Relying Party's response body is drained. The body is
 // discarded, but draining it lets the connection be reused.
+// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most this much of the response of a client is read.
 const backChannelLogoutResponseBodyLimit = 1 << 16
 
+// ASVS v5.0.0-2.2.1: input must be held to its logical limits, being 1024 characters for this token.
 const cibaClientNotificationTokenMaximumLength = 1024
 
 const cibaSignedRequestJTIPrefix = "ciba-request:"
@@ -114,6 +116,8 @@ const (
 const hintClientKeySet = "The JSON Web Key Set of the client could not be retrieved."
 
 // DefaultBCryptWorkFactor is the default bcrypt cost used to hash client secrets.
+// ASVS v5.0.0-11.4.2: secrets must be stored with a computationally intensive hash, and 12 is over the approved minimum
+// bcrypt cost of 10.
 const DefaultBCryptWorkFactor = 12
 
 // ClientIDMetadataDocumentSupportedMetadataName is the authorization server metadata name an authorization server
@@ -125,69 +129,104 @@ const DefaultBCryptWorkFactor = 12
 const ClientIDMetadataDocumentSupportedMetadataName = consts.DiscoveryClientIDMetadataDocumentSupported
 
 const (
-	defaultPARPrefix                      = consts.PrefixRequestURI
-	defaultPARContextLifetime             = 5 * time.Minute
-	defaultBackChannelLogoutLifespan      = 2 * time.Minute
-	defaultBackChannelLogoutConcurrency   = 10
-	defaultDPoPClockSkew                  = 10 * time.Second
-	defaultDPoPProofLifespan              = 10 * time.Second
-	defaultJWTClockSkew                   = 10 * time.Second
-	maxJWTClockSkew                       = 60 * time.Second
-	defaultRequestObjectMaximumLifetime   = 60 * time.Minute
+	defaultPARPrefix = consts.PrefixRequestURI
+	// ASVS v5.0.0-2.3.2: business limits must be implemented, so a pushed request is only usable for a short time.
+	defaultPARContextLifetime = 5 * time.Minute
+	// ASVS v5.0.0-10.5.5: a logout token should expire within about 2 minutes.
+	defaultBackChannelLogoutLifespan = 2 * time.Minute
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most this many logout tokens are delivered at once.
+	defaultBackChannelLogoutConcurrency = 10
+	// ASVS v5.0.0-9.2.1: a proof may only be accepted within its validity time span, give or take this difference
+	// between clocks.
+	defaultDPoPClockSkew = 10 * time.Second
+	// ASVS v5.0.0-9.2.1: a proof may only be accepted within its validity time span, which is this long.
+	defaultDPoPProofLifespan = 10 * time.Second
+	// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, give or take this difference
+	// between clocks.
+	defaultJWTClockSkew = 10 * time.Second
+	// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, so the tolerance can not be
+	// configured higher than this.
+	maxJWTClockSkew = 60 * time.Second
+	// ASVS v5.0.0-9.2.1: the validity time span of a token must be verified, and this is the longest one accepted.
+	defaultRequestObjectMaximumLifetime = 60 * time.Minute
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a request has at most this many authorization details.
 	defaultAuthorizationDetailsMaxObjects = 32
-	defaultRFC8693MaxActorChainDepth      = 8
-	defaultClaimsParameterMaxLength       = 8192
-	defaultCIBAAuthRequestLifespan        = 5 * time.Minute
-	defaultCIBARequestedExpiryMinimum     = 30 * time.Second
-	defaultCIBARequestedExpiryMaximum     = 30 * time.Minute
-	defaultCIBAPollingInterval            = 5 * time.Second
-	maxCIBALongPollingTimeout             = 30 * time.Second
-	defaultCIBAIDTokenHintMaximumAge      = 24 * time.Hour
-	defaultCIBAMaximumBindingMessageLen   = 64
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so 'act' claims nest at most this deep.
+	defaultRFC8693MaxActorChainDepth = 8
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the 'claims' parameter is at most this long.
+	defaultClaimsParameterMaxLength = 8192
+	// ASVS v5.0.0-6.5.5: an out-of-band request may last at most 10 minutes.
+	defaultCIBAAuthRequestLifespan    = 5 * time.Minute
+	defaultCIBARequestedExpiryMinimum = 30 * time.Second
+	// DEFAULT MISS ASVS v5.0.0-6.5.5: an out-of-band request may last at most 10 minutes, and this lets a client ask
+	// for 30.
+	defaultCIBARequestedExpiryMaximum = 30 * time.Minute
+	// ASVS v5.0.0-2.4.1: excessive calls must be limited, so a client polls at most this often.
+	defaultCIBAPollingInterval = 5 * time.Second
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a poll is held for at most this long.
+	maxCIBALongPollingTimeout = 30 * time.Second
+	// DEFAULT MISS ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, and this accepts an
+	// 'id_token_hint' for a day after it expired.
+	defaultCIBAIDTokenHintMaximumAge = 24 * time.Hour
+	// ASVS v5.0.0-2.2.1: input must be held to its logical limits, being a message a user can compare on two devices.
+	defaultCIBAMaximumBindingMessageLen = 64
 )
 
 // The default maximum lengths in bytes of the requests, each for the largest parameters the operation has a use for.
 const (
 	// A front-channel request, which browsers, proxies and servers commonly limit to 8 KiB in a URL. A larger one is pushed.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultAuthorizeRequestMaxLength = 10 << 10
 
 	// Carries a Request Object, authorization details and a client assertion.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultPushedAuthorizeRequestMaxLength = 64 << 10
 
 	// The largest which can be pushed, and the same when it is fetched.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultRequestObjectMaxLength = 64 << 10
 
 	// Carries authorization details and a client assertion.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultDeviceAuthorizeRequestMaxLength = 32 << 10
 
 	// Carries a user code and the fields of the form of the application.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultDeviceUserAuthorizeRequestMaxLength = 8 << 10
 
 	// Carries a signed request, a hint and a client assertion.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultBackChannelAuthenticationRequestMaxLength = 64 << 10
 
 	// Carries up to two tokens to exchange, or an assertion, and a client assertion.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultAccessRequestMaxLength = 64 << 10
 
 	// Carries one token and a client assertion.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultRevocationRequestMaxLength = 32 << 10
 
 	// Carries one token and a client assertion.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultIntrospectionRequestMaxLength = 32 << 10
 
 	// Carries one access token.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultUserinfoRequestMaxLength = 16 << 10
 
 	// Carries one access token, as a UserInfo request does.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultAccessTokenFromRequestMaxLength = 16 << 10
 
 	// Carries an ID Token hint, a redirect URI and a state.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer one is refused.
 	defaultRPInitiatedLogoutRequestMaxLength = 16 << 10
 )
 
 // queryCharacters are the characters other than letters and digits which a query can have without percent-encoding.
 //
 // See: https://www.rfc-editor.org/rfc/rfc3986#section-3.4
+// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, which this is for the characters of a query.
 const queryCharacters = "-._~!$&'()*+,;=:@/?"
 
 // queryFormCharacters are the characters other than letters and digits which a query in the
@@ -195,20 +234,26 @@ const queryCharacters = "-._~!$&'()*+,;=:@/?"
 // ones which the common encoders of it do not encode.
 //
 // See: https://www.rfc-editor.org/rfc/rfc6749#appendix-B
+// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, which this is for a query in the form encoding.
 const queryFormCharacters = "&=+-._~*"
 
 const (
-	defaultClientAttestationPoPMaxAge         = 5 * time.Minute
+	// ASVS v5.0.0-9.2.1: a proof may only be accepted within its validity time span, which is this long.
+	defaultClientAttestationPoPMaxAge = 5 * time.Minute
+	// ASVS v5.0.0-6.7.2: a challenge nonce must be unique and is only valid for a short time.
 	defaultClientAttestationChallengeLifespan = 5 * time.Minute
 
 	// clientAttestationHeaderMaxLength limits each attestation header value; neither draft sets a limit.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a longer header is refused.
 	clientAttestationHeaderMaxLength = 16384
 
-	clientAttestationChallengeKeyInfo      = "authelia.com/provider/oauth2 client attestation challenge"
-	clientAttestationChallengeVersion      = byte(1)
-	clientAttestationChallengeTimeLength   = 8
-	clientAttestationChallengeLength       = 1 + clientAttestationChallengeTimeLength + 32
-	clientAttestationChallengeKeyLength    = 32
+	clientAttestationChallengeKeyInfo    = "authelia.com/provider/oauth2 client attestation challenge"
+	clientAttestationChallengeVersion    = byte(1)
+	clientAttestationChallengeTimeLength = 8
+	clientAttestationChallengeLength     = 1 + clientAttestationChallengeTimeLength + 32
+	clientAttestationChallengeKeyLength  = 32
+	// ASVS v5.0.0-11.2.3: cryptography needs at least 128 bits of security, so a key is derived from no fewer than 32
+	// bytes.
 	clientAttestationChallengeSecretLength = 32
 
 	claimClientAttestationStatus     = "status"
@@ -373,6 +418,8 @@ const (
 	// its 'exp' claim, and the furthest in the past its 'nbf' claim may be, under FAPI 1.0 Advanced.
 	//
 	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
+	// ASVS v5.0.0-9.2.1: the validity time span of a token must be verified, and this is the longest one the profile
+	// permits.
 	FAPI1AdvancedMaximumRequestObjectLifetime = 60 * time.Minute
 )
 
@@ -388,12 +435,15 @@ const (
 	// for an authorization code.
 	//
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+	// ASVS v5.0.0-10.4.3: an authorization code may last at most 1 minute for Level 3.
 	FAPI2SecurityProfileMaximumAuthorizeCodeLifespan = time.Minute
 
 	// FAPI2SecurityProfileMaximumPushedAuthorizeContextLifespan is the longest pushed authorization request lifetime
 	// below the 600 second 'expires_in' the FAPI 2.0 Security Profile requires it to be less than.
 	//
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.2
+	// ASVS v5.0.0-2.3.2: business limits must be implemented, so a pushed request is only usable for less than 10
+	// minutes.
 	FAPI2SecurityProfileMaximumPushedAuthorizeContextLifespan = 10*time.Minute - time.Second
 
 	// FAPI2SecurityProfileMinimumClockSkew is the shortest time into the future the FAPI 2.0 Security Profile requires
@@ -406,12 +456,16 @@ const (
 	// requires an 'iat' or 'nbf' claim to be rejected.
 	//
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+	// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, give or take at most this
+	// difference between clocks.
 	FAPI2SecurityProfileMaximumClockSkew = time.Minute
 )
 
 const fapi2SecurityProfileContextKey = ContextKey("fapi2SecurityProfile")
 
 // MinParameterEntropy is the default minimum length of the state and nonce parameters.
+// DEFAULT MISS ASVS v5.0.0-11.5.1: non-guessable values need 128 bits of entropy, which 8 characters of the 'state' or
+// 'nonce' of a client can not have.
 const MinParameterEntropy = 8
 
 const (
@@ -428,6 +482,8 @@ const (
 )
 
 const (
+	// ASVS v5.0.0-15.4.3: code must not retry endlessly for a contended resource, so an update is tried at most this
+	// often.
 	grantUpdateAttempts = 16
 	grantUpdateMaxDelay = 50 * time.Millisecond
 )
@@ -438,6 +494,7 @@ const (
 // RequestObjectMaxLengthProvider instead.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
+// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most this much of a fetched document is read.
 const MaxFetchedBodyBytes = 1 << 20
 
 // FetchTimeout limits an outbound request for a location supplied by a client, including its retries and reading the
@@ -445,11 +502,15 @@ const MaxFetchedBodyBytes = 1 << 20
 // 'jwks_uri', a 'sector_identifier_uri' and a 'backchannel_logout_uri'.
 //
 // See: https://www.rfc-editor.org/rfc/rfc9101#section-10.4.1
+// ASVS v5.0.0-13.2.6, v5.0.0-15.2.2: connections must have timeouts, so an outbound request takes at most this long
+// with its retries.
 const FetchTimeout = 30 * time.Second
 
 // DefaultFetchAttemptTimeout is the time each attempt of a request of a default HTTP client of this library has for the
 // header of its response, which is less than FetchTimeout so that a server which does not answer leaves time for
 // another attempt. It is not applied to an HTTP client which the application supplies.
+// ASVS v5.0.0-13.2.6, v5.0.0-15.2.2: connections must have timeouts, so an attempt waits at most this long for a
+// response.
 const DefaultFetchAttemptTimeout = 10 * time.Second
 
 const (
@@ -492,8 +553,10 @@ const (
 
 // maxClientRegistrationRequestBodyBytes bounds the size of the JSON request body read at the client registration
 // (RFC 7591) and client configuration (RFC 7592) endpoints, both of which read it before the caller is authenticated.
+// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most this much of a registration request is read.
 const maxClientRegistrationRequestBodyBytes = 1 << 20
 
+// ASVS v5.0.0-4.1.4: only the methods an endpoint supports may be used, and these are the ones it does.
 const clientConfigurationAllowedMethods = http.MethodGet + ", " + http.MethodPut + ", " + http.MethodDelete
 
 // WellKnownOAuthProtectedResourceSuffix is the well-known URI suffix of the protected resource metadata.
@@ -593,10 +656,13 @@ const (
 	vciClaimIssuedAt                         = "iat"
 
 	// credentialRequestMaxBodySize is the largest Credential Request body read.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most this much of a Credential Request is read.
 	credentialRequestMaxBodySize = 1 << 20
 
 	// credentialBearerAccessTokenMaxLifespan is the longest lifetime of an access token which is not
 	// sender-constrained accepted at the Credential Endpoint. OpenID4VCI 1.0 Section 13.10.
+	// ASVS v5.0.0-10.3.5: the use of stolen access tokens must be prevented, so one which is not sender-constrained is
+	// only accepted when it is short-lived.
 	credentialBearerAccessTokenMaxLifespan = 5 * time.Minute
 )
 
@@ -625,6 +691,8 @@ var (
 	credentialIssuerMetadataSignerProbe = []byte(`{}`)
 
 	// regexMediaRangeWeight matches a qvalue. RFC 9110 Section 12.4.2.
+	// ASVS v5.0.0-1.3.12: regular expressions must be free of exponential backtracking, which the linear time engine of
+	// Go does not have.
 	regexMediaRangeWeight = regexp.MustCompile(`^(0(\.[0-9]{0,3})?|1(\.0{0,3})?)$`)
 )
 
@@ -635,6 +703,8 @@ const (
 
 	// credentialEncryptionRSAMinimumBits is the smallest RSA modulus accepted for 'RSA-OAEP-256', 'RSA-OAEP-384' and
 	// 'RSA-OAEP-512'.
+	// MISS ASVS v5.0.0-11.2.3: cryptography needs at least 128 bits of security, which takes a 3072-bit RSA key, and
+	// this minimum of 2048 bits has 112.
 	credentialEncryptionRSAMinimumBits = 2048
 )
 
@@ -644,15 +714,22 @@ var (
 	// value is required.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-10
+	// ASVS v5.0.0-11.3.1, v5.0.0-11.6.2: key exchange must use approved algorithms, so this allowlist has ECDH and
+	// RSA-OAEP and never 'RSA1_5'.
 	credentialEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A256KW, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512}
 
 	// credentialEncryptionContentEncryptions is the allowlist of JWE 'enc' values of the Credential Issuer.
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: only approved authenticated encryption may be used, so this allowlist has only
+	// AES-GCM.
 	credentialEncryptionContentEncryptions = []jose.ContentEncryption{jose.A128GCM, jose.A256GCM}
 
 	// defaultCredentialEncryptionKeyAlgorithms is the default JWE 'alg' values, after HAIP Section 5.1.
+	// ASVS v5.0.0-11.6.2: key exchange must use approved algorithms, and the default is ECDH.
 	defaultCredentialEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.ECDH_ES}
 
 	// defaultCredentialEncryptionContentEncryptions is the default JWE 'enc' values, after HAIP Section 5.1.
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.3.3: only approved authenticated encryption may be used, and the default is
+	// AES-GCM.
 	defaultCredentialEncryptionContentEncryptions = []jose.ContentEncryption{jose.A128GCM, jose.A256GCM}
 
 	// credentialEncryptionPrivateJWKMembers is the JWK members which carry private or symmetric key material.
@@ -669,13 +746,16 @@ const (
 	credentialOfferParameterReference = "credential_offer_uri" //nolint:gosec // G101: parameter name, not a credential.
 
 	// credentialOfferIDLength is the number of random bytes of a Credential Offer identifier.
+	// ASVS v5.0.0-11.5.1: non-guessable values need at least 128 bits of entropy, and this is 256.
 	credentialOfferIDLength = 32
 
 	// credentialOfferTxCodeDescriptionMaxLength is the most characters of a tx_code description.
 	//
 	// See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1.1
+	// ASVS v5.0.0-2.2.1: input must be held to its logical limits, being 300 characters for this text.
 	credentialOfferTxCodeDescriptionMaxLength = 300
 
+	// ASVS v5.0.0-6.5.5: an out-of-band code may last at most 10 minutes.
 	defaultCredentialOfferLifespan = 5 * time.Minute
 
 	// credentialOfferTxCodeInputModeNumeric is the input mode of the tx_code the library generates.
@@ -689,7 +769,10 @@ const (
 	// credentialOfferTxCodeMinLength is the fewest digits of a tx_code.
 	credentialOfferTxCodeMinLength = 4
 
-	defaultCredentialOfferTxCodeLength      = 6
+	// ASVS v5.0.0-6.5.4: an out-of-band code needs about 20 bits of entropy, which ASVS deems 6 random digits to have;
+	// the application can configure as few as 4, which do not.
+	defaultCredentialOfferTxCodeLength = 6
+	// ASVS v5.0.0-6.6.3: an out-of-band code must be protected against brute force, so it has this many attempts.
 	defaultCredentialOfferTxCodeMaxAttempts = 5
 )
 
@@ -708,15 +791,21 @@ const (
 	defaultCredentialStatusTTL      = time.Hour
 
 	// credentialStatusListIDBytes is the number of random bytes of a Status List identifier.
+	// ASVS v5.0.0-11.5.1: non-guessable values need at least 128 bits of entropy, which this is.
 	credentialStatusListIDBytes = 16
 
 	// credentialStatusMaxDraws is the most index draws on one list before a server error.
+	// ASVS v5.0.0-15.4.3: code must not retry endlessly for a contended resource, so an index is drawn at most this
+	// often.
 	credentialStatusMaxDraws = 32
 
 	// credentialStatusMaxListAttempts is the most lists tried for one entry before a server error.
+	// ASVS v5.0.0-15.4.3: code must not retry endlessly for a contended resource, so at most this many lists are tried.
 	credentialStatusMaxListAttempts = 8
 
 	// statusListFetchTimeout is the timeout of a Status List Token request of NewStatusListHTTPFetcher.
+	// ASVS v5.0.0-13.2.6, v5.0.0-15.2.2: connections must have timeouts, so fetching a Status List Token takes at most
+	// this long.
 	statusListFetchTimeout = 10 * time.Second
 
 	// statusListParameterTime is the historical resolution query parameter. Token Status List Section 8.4.
@@ -731,6 +820,7 @@ const (
 	ScopeSSFManage = consts.ScopeSSFManage
 )
 
+// ASVS v5.0.0-15.2.2: resource use must be bounded, so at most this much of a request is read.
 const defaultSSFMaxRequestBytes int64 = 1 << 16
 
 // SSFSpecVersion is the 'spec_version' of the implemented final specification.
@@ -809,12 +899,15 @@ const (
 	SSFStreamStatusDisabled = jwt.SSFStreamStatusDisabled
 )
 
+// ASVS v5.0.0-4.1.4: only the methods an endpoint supports may be used, and these are the ones it does.
 const ssfStreamAllowedMethods = http.MethodGet + ", " + http.MethodPost + ", " + http.MethodPut + ", " + http.MethodPatch + ", " + http.MethodDelete
 
 const ssfStreamQueryStreamID = "stream_id"
 
+// ASVS v5.0.0-4.1.4: only the methods an endpoint supports may be used, and these are the ones it does.
 const ssfStatusAllowedMethods = http.MethodGet + ", " + http.MethodPost
 
+// ASVS v5.0.0-4.1.4: only the methods an endpoint supports may be used, and these are the ones it does.
 const ssfVerificationAllowedMethods = http.MethodPost
 
 const ssfInteroperabilityProfileSignatureBytes = 2048 / 8
@@ -827,6 +920,8 @@ const (
 const hostLocalhost = "localhost"
 
 // DefaultFormPostTemplate is the HTML template used for the form_post response mode.
+// ASVS v5.0.0-1.2.1, v5.0.0-1.2.2, v5.0.0-1.3.7: output must be encoded for its context, which html/template does for
+// each value and URL, and the template itself is not built from input.
 var DefaultFormPostTemplate = template.Must(template.New("form_post").Parse(`<html>
    <head>
       <title>Submit This Form</title>
@@ -846,11 +941,14 @@ var (
 	// regexCIBAClientNotificationToken matches the RFC 6750 Section 2.1 b64token syntax.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
+	// ASVS v5.0.0-1.3.12, v5.0.0-2.2.1: input must match its expected structure, without exponential backtracking,
+	// which the linear time engine of Go does not have.
 	regexCIBAClientNotificationToken = regexp.MustCompile(`^[A-Za-z0-9\-._~+/]+=*$`)
 
 	// cibaRecognizedParameters are the parameters of a CIBA authentication request this endpoint recognizes.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
+	// ASVS v5.0.0-15.3.7: parameter pollution must be prevented, so a request which repeats one of these is refused.
 	cibaRecognizedParameters = append(slices.Clone(cibaAuthenticationRequestParameters),
 		consts.FormParameterRequest,
 		consts.FormParameterClientID,
@@ -863,6 +961,7 @@ var (
 	// parameters but which ID Token issuance or the authorization code grant read from the request form.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.2
+	// ASVS v5.0.0-15.3.3: only the fields meant for an action may be set, so these are removed from a CIBA request.
 	cibaIgnoredParameters = []string{
 		consts.FormParameterPrompt,
 		consts.FormParameterMaximumAge,
@@ -875,6 +974,8 @@ var (
 	// request itself and the parameters of the client authentication method.
 	//
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1.1
+	// ASVS v5.0.0-15.3.3, v5.0.0-15.3.7: the source of a parameter must be unambiguous, so only these may be outside of
+	// a signed request.
 	cibaSignedRequestFormParameters = []string{
 		consts.FormParameterRequest,
 		consts.FormParameterClientID,
@@ -956,12 +1057,26 @@ var (
 )
 
 var (
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may verify a token, and these exclude 'none' and are asymmetric
+	// only.
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved signatures may be used, and these include RSA PKCS#1 v1.5, which
+	// ASVS disallows.
 	defaultDPoPAllowedJWSAlgorithms = []string{"ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "RS256", "RS384", "RS512", "EdDSA", "Ed25519"}
 
+	// DEFAULT MISS ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: an allowlist should be either symmetric or asymmetric and only
+	// have approved signatures, and this has HMAC with public key algorithms and RSA PKCS#1 v1.5; 'none' is excluded.
 	defaultRFC7523AssertionSigningAlgValues = []string{"HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
 
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may verify a token, and these exclude 'none' and are asymmetric
+	// only.
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved signatures may be used, and these include RSA PKCS#1 v1.5, which
+	// ASVS disallows.
 	defaultIDJAGRedeemSigningAlgValues = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
 
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may verify a token, and these exclude 'none' and are asymmetric
+	// only.
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved signatures may be used, and these include RSA PKCS#1 v1.5, which
+	// ASVS disallows.
 	defaultRFC7591TrustedIssuerSigningAlgValues = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
 )
 
@@ -1026,17 +1141,23 @@ var (
 	// FAPI1AdvancedSigningAlgValues are the JWS algorithms FAPI 1.0 Advanced permits: PS256 and ES256.
 	//
 	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-8.6
+	// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: only allowlisted, approved algorithms may be used, and these are all asymmetric
+	// without RSA PKCS#1 v1.5.
 	FAPI1AdvancedSigningAlgValues = []string{string(jose.PS256), string(jose.ES256)}
 
 	// FAPI1BaselineClientAuthMethods are the methods FAPI 1.0 Baseline permits a confidential client to authenticate
 	// with.
 	//
 	// See: https://openid.net/specs/openid-financial-api-part-1-1_0.html#section-5.2.2
+	// ASVS v5.0.0-10.4.10: a confidential client must be authenticated; this includes 'client_secret_jwt', which does
+	// not meet the public key cryptography Level 3 requires.
 	FAPI1BaselineClientAuthMethods = []string{consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth, consts.ClientAuthMethodClientSecretJWT, consts.ClientAuthMethodPrivateKeyJWT}
 
 	// FAPI1AdvancedClientAuthMethods are the methods FAPI 1.0 Advanced permits a client to authenticate with.
 	//
 	// See: https://openid.net/specs/openid-financial-api-part-2-1_0.html#section-5.2.2
+	// ASVS v5.0.0-10.4.16: Level 3 requires client authentication with public key cryptography which resists replay,
+	// and these all are.
 	FAPI1AdvancedClientAuthMethods = []string{consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth, consts.ClientAuthMethodPrivateKeyJWT}
 )
 
@@ -1045,23 +1166,30 @@ var (
 	// and EdDSA using the Ed25519 variant, also identified by the fully-specified Ed25519 of RFC 9864.
 	//
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.4.1
+	// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: only allowlisted, approved algorithms may be used, and these are all asymmetric
+	// without RSA PKCS#1 v1.5.
 	FAPI2SecurityProfileSigningAlgValues = []string{string(jose.PS256), string(jose.ES256), string(jose.EdDSA), string(jose.Ed25519)}
 
 	// FAPI2SecurityProfileClientAuthMethods are the client authentication methods the FAPI 2.0 Security Profile
 	// permits.
 	//
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+	// ASVS v5.0.0-10.4.16: Level 3 requires client authentication with public key cryptography which resists replay,
+	// and these all are.
 	FAPI2SecurityProfileClientAuthMethods = []string{consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth}
 
 	// HAIPProfileClientAuthMethods are the client authentication methods permitted to a HAIPProfileClient: those of the
 	// FAPI 2.0 Security Profile and Wallet Attestation.
 	//
 	// See: https://openid.net/specs/openid4vc-high-assurance-interoperability-profile-1_0-final.html#section-4
+	// ASVS v5.0.0-10.4.16: Level 3 requires client authentication with public key cryptography which resists replay,
+	// and these all are.
 	HAIPProfileClientAuthMethods = []string{consts.ClientAuthMethodAttestJWTClientAuth, consts.ClientAuthMethodPrivateKeyJWT, consts.ClientAuthMethodTLSClientAuth, consts.ClientAuthMethodSelfSignedTLSClientAuth}
 )
 
 var scopesWithoutTarget = Arguments{consts.ScopeOpenID, consts.ScopeBoundKey, consts.ScopeOfflineAccess, consts.ScopeOffline}
 
+// ASVS v5.0.0-15.4.1: shared objects must be accessed safely, so this cache is a concurrent map.
 var guardedHTTPClients sync.Map
 
 // credentialOfferTxCodeAlphabetSize is the number of characters a numeric tx_code is drawn from.
@@ -1086,6 +1214,7 @@ var authorizeRedirectRequestParameters = []string{
 	consts.FormParameterRequestURI,
 }
 
+// ASVS v5.0.0-15.3.7: parameter pollution must be prevented, so a request which repeats one of these is refused.
 var singleValuedRequestParameters = append(append([]string{}, authorizeRedirectRequestParameters...),
 	consts.FormParameterScope,
 	consts.FormParameterNonce,
@@ -1166,6 +1295,13 @@ var clientAttestationResponseErrors = map[string]*RFC6749Error{
 //
 // See: https://openid.net/specs/openid-connect-session-1_0.html#OPiframe
 // See: https://openid.net/specs/openid-connect-session-1_0.html#ThirdPartyContent
+// ASVS v5.0.0-1.2.1, v5.0.0-1.2.3, v5.0.0-1.3.7: output must be encoded for its context, which html/template does for
+// each value within the script, and the template itself is not built from input.
+// ASVS v5.0.0-3.4.3: scripts should be limited by a Content-Security-Policy, so the inline script has a nonce when one
+// is given.
+// ASVS v5.0.0-3.5.5: messages from an origin which is not trusted must not be acted on, so each origin is checked to be
+// one of the client before the state is compared.
+// ASVS v5.0.0-15.3.6: prototype pollution must be prevented, so origins are kept in a Map rather than an object.
 var DefaultCheckSessionIFrameTemplate = template.Must(template.New("check_session_iframe").Parse(`<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>Check Session</title></head>
@@ -1299,24 +1435,32 @@ var (
 	// characters and the space.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A
+	// ASVS v5.0.0-1.3.12, v5.0.0-2.2.1: input must match an allowlist of characters, without exponential backtracking,
+	// which the linear time engine of Go does not have.
 	RegexSpecificationVSCHAR = regexp.MustCompile(`^[\x20-\x7E]+$`)
 
 	// RegexSpecificationNQCHAR matches a non-empty string of NQCHAR, the ASCII characters %x21 / %x23-5B / %x5D-7E,
 	// being the visible characters other than the quotation mark and the backslash.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A
+	// ASVS v5.0.0-1.3.12, v5.0.0-2.2.1: input must match an allowlist of characters, without exponential backtracking,
+	// which the linear time engine of Go does not have.
 	RegexSpecificationNQCHAR = regexp.MustCompile(`^[\x21\x23-\x5B\x5D-\x7E]+$`)
 
 	// RegexSpecificationNQSCHAR matches a non-empty string of NQSCHAR, the ASCII characters %x20-21 / %x23-5B /
 	// %x5D-7E, being the NQCHAR characters and the space.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A
+	// ASVS v5.0.0-1.3.12, v5.0.0-2.2.1: input must match an allowlist of characters, without exponential backtracking,
+	// which the linear time engine of Go does not have.
 	RegexSpecificationNQSCHAR = regexp.MustCompile(`^[\x20\x21\x23-\x5B\x5D-\x7E]+$`)
 )
 
 const (
 	openIDFederationRequestObjectJTIPrefix = "federation-request:"
 
+	// ASVS v5.0.0-9.2.1: the validity time span of a token must be verified, and a Request Object which is valid for
+	// longer than this is refused.
 	openIDFederationMaximumLifetime = 24 * time.Hour
 
 	openIDFederationRequestObjectParameter = "openid_federation_request_object"
@@ -1325,18 +1469,22 @@ const (
 
 	// The largest Trust Chain package federation accepts: 10 Intermediate Entities, the Entity Configurations at both
 	// ends, and the Subordinate Statement about the subject.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so nothing larger is decoded before it is verified.
 	openIDFederationHintMaximumStatements = 13
 
 	openIDFederationHintTrustChain     = "trust_chain"
 	openIDFederationHintPeerTrustChain = "peer_trust_chain"
 
 	// The largest statement package federation accepts by default.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so nothing larger is decoded before it is verified.
 	openIDFederationHintMaximumStatementBytes = 64 << 10
 
 	// Each of the two Trust Chains at its largest, and as much as one statement for every other member.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so nothing larger is decoded before it is verified.
 	openIDFederationHintMaximumPartBytes = (2*openIDFederationHintMaximumStatements + 1) * openIDFederationHintMaximumStatementBytes
 
 	// The header and the payload at their largest in base64url, and a signature.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so nothing larger is decoded before it is verified.
 	openIDFederationHintMaximumObjectBytes = 2*((openIDFederationHintMaximumPartBytes+2)/3*4) + openIDFederationHintMaximumStatementBytes
 
 	hintOpenIDFederationClientAuthMethod = "A client of OpenID Federation automatic registration must authenticate with one of its keys."

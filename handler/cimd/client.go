@@ -50,6 +50,8 @@ func (DefaultClientStrategy) NewClient(ctx context.Context, record *oauth2.Clien
 	}
 
 	registered.ClientIDIssuedAt = record.FetchedAt
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The client is given an empty list rather than
+	// none, so it may use no authorization details type.
 	if registered.AuthorizationDetailsTypes == nil {
 		registered.AuthorizationDetailsTypes = []string{}
 	}

@@ -102,6 +102,8 @@ func (f *Fosite) NewGrantManagementRequest(ctx context.Context, r *http.Request,
 
 	var scope string
 
+	// ASVS v5.0.0-4.1.4, v5.0.0-8.2.1: Only the methods of the supported actions are accepted, and each requires its
+	// own scope.
 	if scope, err = grantManagementMethodScope(config, r.Method); err != nil {
 		return nil, err
 	}
@@ -121,12 +123,15 @@ func (f *Fosite) NewGrantManagementRequest(ctx context.Context, r *http.Request,
 		ar    AccessRequester
 	)
 
+	// ASVS v5.0.0-9.1.1: The access token is validated before any of its content is used.
 	if token, ar, err = f.introspectBearerCredential(ctx, r, session); err != nil {
 		return nil, err
 	}
 
 	var client Client
 
+	// ASVS v5.0.0-10.3.1, v5.0.0-10.3.2: The access token must have the scope of the action and be intended for this
+	// endpoint.
 	if client, err = ValidateBearerAuthorization(ctx, f.Config, f.Store, r, ar, token, BearerAuthorization{
 		Audiences: []string{audience},
 		Scopes:    []string{scope},
@@ -134,6 +139,7 @@ func (f *Fosite) NewGrantManagementRequest(ctx context.Context, r *http.Request,
 		return nil, err
 	}
 
+	// ASVS v5.0.0-8.2.2, v5.0.0-16.5.3: The request is refused when the client can not be identified.
 	if client == nil {
 		return nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
 	}

@@ -38,6 +38,7 @@ func NewSecurityEventTokenClaims(issuer string, audience []string, subject *Subj
 		return nil, fmt.Errorf("%w: the 'iss' claim value '%s' has a ':' and is not a URI", ErrInvalidSecurityEvent, issuer)
 	}
 
+	// ASVS v5.0.0-9.2.4: A token is restricted to its audience. A security event token is not issued without an 'aud'.
 	if len(audience) == 0 || slices.Contains(audience, "") {
 		return nil, fmt.Errorf("%w: the 'aud' claim is required", ErrInvalidSecurityEvent)
 	}
@@ -179,6 +180,8 @@ func securityEventRat(literal string) (r *big.Rat, ok bool) {
 	if i := strings.IndexAny(literal, "eE"); i >= 0 {
 		var err error
 
+		// ASVS v5.0.0-15.2.2: Expensive work is bounded. The size of the exact value grows with the exponent, so a
+		// large one is refused.
 		if exponent, err = strconv.Atoi(literal[i+1:]); err != nil || exponent > securityEventMaxExponent || exponent < -securityEventMaxExponent {
 			return nil, false
 		}
@@ -276,14 +279,19 @@ func (c SecurityEventTokenClaims) Valid(opts ...ClaimValidationOption) (err erro
 
 	vErr := new(ValidationError)
 
+	// ASVS v5.0.0-9.2.2: Token types are not confused. A security event token has no 'sub', so an access token or ID
+	// Token is refused.
 	if c.hasSubject {
 		vErr.add("Token has a prohibited sub claim", ValidationErrorSubject)
 	}
 
+	// ASVS v5.0.0-9.2.2: Token types are not confused. A security event token has no 'exp', so an access token or ID
+	// Token is refused.
 	if c.hasExpiration {
 		vErr.add("Token has a prohibited exp claim", ValidationErrorExpired)
 	}
 
+	// ASVS v5.0.0-9.2.2: Token types are not confused. A security event token has exactly one event.
 	if len(c.Events) != 1 {
 		vErr.add("Token must have exactly one event", ValidationErrorClaimsInvalid)
 	}
@@ -320,6 +328,7 @@ func (c SecurityEventTokenClaims) Valid(opts ...ClaimValidationOption) (err erro
 		vErr.add("Token has invalid issuer", ValidationErrorIssuer)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token names its audience. An empty or invalid 'aud' is refused.
 	if len(c.Audience) == 0 || slices.ContainsFunc(c.Audience, func(aud string) bool { return aud == "" || !isStringOrURI(aud) }) {
 		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
@@ -328,8 +337,11 @@ func (c SecurityEventTokenClaims) Valid(opts ...ClaimValidationOption) (err erro
 		vErr.add("Token has invalid jti", ValidationErrorId)
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'iat' is required, and one in the future
+	// is refused.
 	vopts.validateIssuedAt(vErr, now, true, c.IssuedAt, nil)
 	vopts.validateIssuer(vErr, c.Issuer)
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience, with ValidateAudienceAny or ValidateAudienceAll.
 	vopts.validateAudience(vErr, c.Audience)
 
 	return vErr.result()
@@ -373,6 +385,7 @@ func (c *SecurityEventTokenClaims) decode(data []byte, receiver bool) (err error
 		unmarshal = strictjson.UnmarshalUseNumber
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. Claims with repeated names or invalid UTF-8 are refused.
 	if err = unmarshal(data, &claims); err != nil {
 		return errorsx.WithStack(err)
 	}
@@ -421,6 +434,7 @@ func (c *SecurityEventTokenClaims) decode(data []byte, receiver bool) (err error
 			c.hasExpiration = true
 		}
 
+		// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. A claim of the wrong type is an error.
 		if !ok {
 			return fmt.Errorf("claim %s with value %v could not be decoded", claim, value)
 		}

@@ -132,6 +132,8 @@ func ErrorToRFC6749Error(err error) *RFC6749Error {
 		return e
 	}
 
+	// ASVS v5.0.0-16.5.1: a generic message must be returned for an unexpected error; the cause is only kept in the
+	// debug field.
 	return &RFC6749Error{
 		ErrorField:       errUnknownErrorName,
 		DescriptionField: "The error is unrecognizable",
@@ -429,6 +431,8 @@ func (e *RFC6749Error) GetDescription() string {
 		description += " " + hint
 	}
 
+	// ASVS v5.0.0-16.5.1: internal error detail must not reach the consumer; the debug field is only described when it
+	// is exposed, which is not the default.
 	if e.exposeDebug && e.DebugField != "" {
 		description += " " + e.DebugField
 	}
@@ -479,6 +483,8 @@ func (e RFC6749Error) MarshalJSON() ([]byte, error) {
 	}
 
 	var debug string
+	// ASVS v5.0.0-16.5.1: internal error detail must not reach the consumer; the debug field is only serialized when it
+	// is exposed, which is not the default.
 	if e.exposeDebug {
 		debug = e.DebugField
 	}
@@ -531,6 +537,8 @@ func (e *RFC6749Error) ToValues() url.Values {
 			values.Set("error_hint", sanitizeErrorDescription(e.HintField))
 		}
 
+		// ASVS v5.0.0-16.5.1: internal error detail must not reach the consumer; the debug parameter is only added when
+		// it is exposed, which is not the default.
 		if e.DebugField != "" && e.exposeDebug {
 			values.Set("error_debug", sanitizeErrorDescription(e.DebugField))
 		}
@@ -558,6 +566,8 @@ func isErrorDescriptionRepresentable(description string) bool {
 }
 
 func sanitizeErrorDescription(description string) string {
+	// ASVS v5.0.0-1.2.1: output must be encoded for its context; characters outside those RFC 6749 permits in an error
+	// description are replaced.
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '"':
@@ -618,6 +628,7 @@ func (f *Fosite) writeFallbackJSONError(ctx context.Context, rw http.ResponseWri
 }
 
 func (f *Fosite) writeJSON(ctx context.Context, rw http.ResponseWriter, code int, value any) {
+	// ASVS v5.0.0-1.2.3: output must be escaped when building JSON; the body is produced by the JSON encoder.
 	data, err := json.Marshal(value)
 	if err != nil {
 		f.writeFallbackJSONError(ctx, rw, err)
@@ -630,9 +641,17 @@ func (f *Fosite) writeJSON(ctx context.Context, rw http.ResponseWriter, code int
 }
 
 func writeFallbackJSONError(ctx context.Context, config SendDebugMessagesToClientsProvider, rw http.ResponseWriter, err error) {
+	// ASVS v5.0.0-16.5.1: internal error detail must not reach the consumer; the debug field is withheld unless
+	// SendDebugMessagesToClients is set, which is not the default.
 	if config.GetSendDebugMessagesToClients(ctx) {
+		// ASVS v5.0.0-1.2.3: output must be escaped when building JSON; the error is escaped before it is placed in the
+		// template.
+		// MISS ASVS v5.0.0-4.1.1: a response must declare a Content-Type matching its body; http.Error sets text/plain
+		// although the body is JSON.
 		http.Error(rw, fmt.Sprintf(errJSONFormatDebug, errServerErrorName, errServerErrorDescription, EscapeJSONString(err.Error())), http.StatusInternalServerError)
 	} else {
+		// MISS ASVS v5.0.0-4.1.1: a response must declare a Content-Type matching its body; http.Error sets text/plain
+		// although the body is JSON.
 		http.Error(rw, fmt.Sprintf(errJSONFormat, errServerErrorName, errServerErrorDescription), http.StatusInternalServerError)
 	}
 }

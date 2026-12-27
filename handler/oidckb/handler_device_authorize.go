@@ -36,10 +36,13 @@ func (h *DeviceAuthorizeHandler) BindRFC8628DeviceAuthorizeRequest(ctx context.C
 
 	// Section 3.1: the scope parameter MUST contain both 'openid' and 'bound_key'. Without 'openid' no ID Token is
 	// issued at all, so there is nothing for a 'cnf' claim to bind.
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so a key bound ID Token can only be requested with the
+	// 'openid' scope.
 	if !request.GetRequestedScopes().Has(consts.ScopeOpenID) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The scope 'bound_key' must not be requested without the scope 'openid' because no ID Token would be issued to bind."))
 	}
 
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so key binding requires the key to be named in the request.
 	if request.GetRequestForm().Get(consts.FormParameterDPoPJKT) == "" {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'dpop_jkt' parameter is required when the 'bound_key' scope is requested."))
 	}

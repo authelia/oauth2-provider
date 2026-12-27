@@ -62,12 +62,15 @@ func (r *FederationKeyAttestationResolver) ResolveKeyAttestationKey(ctx context.
 
 	now := clock.GetClock(ctx, r.Clock)
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, so the chain is validated to a
+	// configured Trust Anchor.
 	chain, err := r.Chains.ValidateTrustChain(raw, federation.WithClock(now))
 	if err != nil {
 		return nil, fmt.Errorf("the key attestation trust chain is not valid: %w", err)
 	}
 
 	// OpenID4VCI 1.0 Appendix D.1: the issuer of the key attestation is its signer, the subject of the chain.
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the issuer must be the subject of the Trust Chain.
 	if iss, present := claims[consts.ClaimIssuer]; present && iss != chain.Subject {
 		return nil, errors.New("the key attestation 'iss' claim is not the subject of its trust chain")
 	}
@@ -126,6 +129,8 @@ func trustChainKey(chain *federation.TrustChain, entityTypes []string, kid, alg 
 		}
 
 		for _, candidate := range keys.Key(kid) {
+			// ASVS v5.0.0-9.1.3: key material must come from a trusted source, so the key must be a signing key for the
+			// algorithm in the validated metadata.
 			if (alg == "" || candidate.Algorithm == "" || candidate.Algorithm == alg) && (candidate.Use == "" || candidate.Use == consts.JSONWebTokenUseSignature) {
 				return &candidate
 			}

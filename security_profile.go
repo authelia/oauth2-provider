@@ -29,6 +29,8 @@ func SecurityProfileSigningAlgValues(ctx context.Context, config any, client Cli
 	fapi2 := IsFAPI2SecurityProfile(ctx, config) || isFAPI2SecurityProfileMarkedClient(client)
 	fapi1 := GetFAPI1SecurityProfile(ctx, config, client) == FAPI1SecurityProfileAdvanced
 
+	// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: only allowlisted, approved algorithms may be used, and these exclude 'none',
+	// HMAC and RSA PKCS#1 v1.5 when a profile applies.
 	switch {
 	case fapi2 && fapi1:
 		return slices.DeleteFunc(slices.Clone(FAPI2SecurityProfileSigningAlgValues), func(alg string) bool { return !slices.Contains(FAPI1AdvancedSigningAlgValues, alg) })
@@ -58,12 +60,14 @@ func FilterSecurityProfileSigningAlgValues(ctx context.Context, config any, clie
 	allowed := SecurityProfileSigningAlgValues(ctx, config, client)
 	if allowed == nil {
 		if IsHAIPProfileClient(client) && slices.Contains(algs, consts.JSONWebTokenAlgNone) {
+			// ASVS v5.0.0-9.1.2: an allowlist must not include 'none', so it is removed for a client held to HAIP.
 			return slices.DeleteFunc(slices.Clone(algs), func(alg string) bool { return alg == consts.JSONWebTokenAlgNone })
 		}
 
 		return algs
 	}
 
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may be used, so any the profile does not permit is removed.
 	return slices.DeleteFunc(slices.Clone(algs), func(alg string) bool { return !slices.Contains(allowed, alg) })
 }
 
@@ -78,12 +82,15 @@ func SecurityProfileEncodeOptions(ctx context.Context, config any, client Client
 	allowed := SecurityProfileSigningAlgValues(ctx, config, client)
 	if allowed == nil {
 		if IsHAIPProfileClient(client) {
+			// ASVS v5.0.0-9.1.2: 'none' must not create a token, so an unsigned one is not issued to a client held to
+			// HAIP.
 			return []jwt.StrategyOpt{jwt.WithRefuseUnsigned()}
 		}
 
 		return nil
 	}
 
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may create a token, so one signed otherwise is not issued.
 	return []jwt.StrategyOpt{jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(allowed)...)}
 }
 
@@ -98,6 +105,8 @@ func ResponseEncryptionEncodeOptions(ctx context.Context, config any, target Res
 		return nil
 	}
 
+	// ASVS v5.0.0-11.3.2: only approved ciphers may be used, so a response is only encrypted with the configured
+	// algorithms.
 	return []jwt.StrategyOpt{
 		jwt.WithKeyAlgorithm(append([]jose.KeyAlgorithm{}, jwt.ToKeyAlgorithms(provider.GetResponseEncryptionAlgValues(ctx, target))...)...),
 		jwt.WithContentEncryption(append([]jose.ContentEncryption{}, jwt.ToContentEncryptions(provider.GetResponseEncryptionEncValues(ctx, target))...)...),
@@ -120,9 +129,12 @@ func IDTokenValidationClientOpts(ctx context.Context, config any, client Client)
 		skew = p.GetJWTClockSkew(ctx)
 	}
 
+	// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, give or take the configured clock
+	// skew.
 	opts = append(opts, WithIDTokenClock(GetClock(ctx, config)), WithIDTokenClockSkew(fapi2ClockSkew(IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client), skew)))
 
 	if algs := SecurityProfileSigningAlgValues(ctx, config, client); algs != nil {
+		// ASVS v5.0.0-9.1.2: only allowlisted algorithms may verify a token, being those of the profile which applies.
 		opts = append(opts, WithIDTokenSigningAlgValues(algs...))
 	}
 

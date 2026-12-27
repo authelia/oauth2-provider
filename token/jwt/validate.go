@@ -55,6 +55,8 @@ func ValidateTimeFunc(timef func() time.Time) ClaimValidationOption {
 //
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 func ValidateClockSkew(skew time.Duration) ClaimValidationOption {
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. A negative clock skew is zero, and 'exp'
+	// never has any.
 	return func(opts *ClaimValidationOptions) {
 		opts.clockSkew = max(skew, 0)
 	}
@@ -131,6 +133,8 @@ func ValidateRequireExpiresAt() ClaimValidationOption {
 // 'id_token_hint' of an OpenID Connect RP-Initiated Logout request. 'iat' and 'nbf' are still enforced when present.
 // This option takes precedence over ValidateRequireExpiresAt.
 func ValidateIgnoreExpiration() ClaimValidationOption {
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period, unless this option is given, which is not
+	// the default. It is for an ID Token hint, which may have expired.
 	return func(opts *ClaimValidationOptions) {
 		opts.expIgnored = true
 	}
@@ -155,6 +159,7 @@ func validInt64Future(value, now int64, required bool) bool {
 		return !required
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. It is refused from the second of its 'exp'.
 	return now < value
 }
 
@@ -163,6 +168,7 @@ func validInt64Past(value, now int64, required bool) bool {
 		return !required
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. It is refused before its 'nbf' or 'iat'.
 	return now >= value
 }
 
@@ -174,6 +180,8 @@ func validLifetime(nbf, exp *NumericDate, now int64, lifetime time.Duration) boo
 
 	seconds, n := uint64(lifetime/time.Second), nbf.Int64()
 
+	// ASVS v5.0.0-1.4.2, v5.0.0-9.2.1: The validity period of a token is limited, and the difference is unsigned so
+	// that it cannot overflow.
 	if now > n && uint64(now)-uint64(n) > seconds { //nolint:gosec // G115: now > n, so the unsigned difference is exact.
 		return false
 	}
@@ -192,12 +200,14 @@ func validString(value, cmp string, required bool) bool {
 		return !required
 	}
 
+	// ASVS v5.0.0-11.2.4: Values are compared in constant time.
 	return subtle.ConstantTimeCompare([]byte(value), []byte(cmp)) == 1
 }
 
 type validDateFunc func(value, now int64, required bool) bool
 
 func validDate(valid validDateFunc, now int64, required bool, date *NumericDate, err error) bool {
+	// ASVS v5.0.0-9.2.1, v5.0.0-16.5.3: Fail closed. A date which is not valid is not treated as absent.
 	if err != nil || valid == nil {
 		return false
 	}
@@ -234,6 +244,7 @@ func (opts *ClaimValidationOptions) skewed(now int64) int64 {
 }
 
 func (opts *ClaimValidationOptions) validateIssuer(vErr *ValidationError, iss string) {
+	// ASVS v5.0.0-9.1.3: A token is only accepted from the issuer whose keys verify it, when an issuer is given.
 	if len(opts.iss) != 0 && !validString(iss, opts.iss, !opts.issNotRequired) {
 		vErr.add("Token has invalid issuer", ValidationErrorIssuer)
 	}
@@ -246,10 +257,14 @@ func (opts *ClaimValidationOptions) validateSubject(vErr *ValidationError, sub s
 }
 
 func (opts *ClaimValidationOptions) validateAudience(vErr *ValidationError, aud ClaimStrings) {
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience, when any is given. A missing 'aud' is refused by
+	// default.
 	if len(opts.aud) != 0 && !aud.ValidAny(opts.aud, !opts.audNotRequired) {
 		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience, when all are given. A missing 'aud' is refused by
+	// default.
 	if len(opts.audAll) != 0 && !aud.ValidAll(opts.audAll, !opts.audNotRequired) {
 		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}

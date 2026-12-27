@@ -68,6 +68,8 @@ func Compose(config *oauth2.Config, storage any, strategy any, factories ...Fact
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.1
 	// See: https://www.rfc-editor.org/rfc/rfc9207#section-2
+	// ASVS v5.0.0-10.2.2: clients need a defence against mix-up attacks, so the 'iss' authorization response parameter
+	// is returned.
 	config.ResponseModeParameterHandlers.Append(&oauth2.RFC9207ResponseModeParameterHandler{Config: config})
 
 	// The 'session_state' authorization response parameter is returned when SessionStateStrategy is set.
@@ -75,10 +77,14 @@ func Compose(config *oauth2.Config, storage any, strategy any, factories ...Fact
 	// See: https://openid.net/specs/openid-connect-session-1_0.html#CreatingUpdatingSessions
 	config.ResponseModeParameterHandlers.Append(&oauth2.SessionStateResponseModeParameterHandler{Config: config})
 
+	// ASVS v5.0.0-16.5.3: a control which can not work must not fail open, so handlers in an order which skips a check
+	// stop the provider from starting.
 	if err := ValidateHandlerOrder(config); err != nil {
 		panic(err)
 	}
 
+	// ASVS v5.0.0-16.5.3: a control which can not work must not fail open, so signed authorization responses without an
+	// issuer stop the provider from starting.
 	if err := ValidateJWTSecuredAuthorizeResponseMode(config); err != nil {
 		panic(err)
 	}
@@ -103,6 +109,8 @@ func ComposeAllEnabled(config *oauth2.Config, storage any, key any) oauth2.Provi
 
 	strategy := &jwt.DefaultStrategy{
 		Config: config,
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: only approved signatures may be used, and this helper signs with RS256,
+		// which is RSA PKCS#1 v1.5; use Compose with another jwt.Issuer to sign with ES256 or PS256.
 		Issuer: jwt.NewDefaultIssuerRS256Unverified(key),
 	}
 
@@ -114,6 +122,8 @@ func ComposeAllEnabled(config *oauth2.Config, storage any, key any) oauth2.Provi
 			OpenIDConnectTokenStrategy: NewOpenIDConnectStrategy(keyGetter, strategy, config),
 			Strategy:                   strategy,
 		},
+		// ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: the implicit and 'password' grants must no longer be used, so their
+		// handlers are left out of this list.
 		OAuth2AuthorizeExplicitFactory,
 		OAuth2AuthorizeNoneFactory,
 		OAuth2ClientCredentialsGrantFactory,
@@ -137,9 +147,14 @@ func ComposeAllEnabled(config *oauth2.Config, storage any, key any) oauth2.Provi
 		RFC8628UserAuthorizeFactory,
 
 		OAuth2TokenIntrospectionFactory,
+		// ASVS v5.0.0-10.4.9: refresh tokens and reference access tokens must be revocable, which this handler does for
+		// the client.
 		OAuth2TokenRevocationFactory,
 
+		// ASVS v5.0.0-10.4.6: authorization code interception must be mitigated, which this handler does by verifying
+		// PKCE.
 		OAuth2PKCEFactory,
+		// ASVS v5.0.0-10.4.13: Level 3 requires pushed authorization requests, which this handler supports.
 		PushedAuthorizeHandlerFactory,
 
 		RFC7591ClientRegistrationFactory,
@@ -147,8 +162,12 @@ func ComposeAllEnabled(config *oauth2.Config, storage any, key any) oauth2.Provi
 
 		DPoPAuthorizeFactory,
 		DPoPDeviceAuthorizeFactory,
+		// ASVS v5.0.0-10.4.14: Level 3 requires sender-constrained access tokens, which this handler issues when DPoP
+		// is enabled.
 		DPoPTokenFactory,
 		IDJAGRedeemFactory,
+		// ASVS v5.0.0-10.4.14: Level 3 requires sender-constrained access tokens, which this handler issues when mutual
+		// TLS is enabled.
 		RFC8705Factory,
 	)
 }

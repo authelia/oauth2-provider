@@ -56,6 +56,8 @@ func applySoftwareStatement(ctx context.Context, config softwareStatementConfig,
 
 	var token *jwt.Token
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.2, v5.0.0-9.1.3: The signature is verified before the contents are accepted, using
+	// an algorithm on an allowlist and a key of the approved issuer.
 	if token, err = strategy.Decode(ctx, statement, jwt.WithSigAlgorithm(trustedIssuerSigningAlgs(ctx, config)...), jwt.WithKeyFunc(jwksKeyFunc(config, limiter, approved.JSONWebKeysURI))); err != nil {
 		if failure, ok := isKeySourceFailure(err); ok {
 			return errKeySourceFailure(failure, "The keys of the software statement issuer could not be retrieved.")
@@ -64,6 +66,8 @@ func applySoftwareStatement(ctx context.Context, config softwareStatementConfig,
 		return errInvalidSoftwareStatement(err)
 	}
 
+	// ASVS v5.0.0-9.2.2: A token must be the correct type. The 'typ' must be 'software-statement+jwt' unless configured
+	// otherwise.
 	if err = token.Valid(
 		jwt.ValidateTypes(config.GetRFC7591SoftwareStatementJWTValidationHeaderAllowTypes(ctx)...),
 		jwt.ValidateAllowEmptyType(config.GetRFC7591SoftwareStatementJWTValidationHeaderAllowEmptyType(ctx)),
@@ -71,6 +75,7 @@ func applySoftwareStatement(ctx context.Context, config softwareStatementConfig,
 		return errInvalidSoftwareStatement(err)
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span, when it has one.
 	if err = token.Claims.Valid(jwt.ValidateTimeFunc(oauth2.GetClock(ctx, config).NowUTC), jwt.ValidateIssuer(approved.Issuer)); err != nil {
 		return errInvalidSoftwareStatement(err)
 	}
@@ -105,6 +110,8 @@ func applyStoredSoftwareStatement(metadata *oauth2.ClientRegistrationMetadata) (
 }
 
 func isStoredSoftwareStatement(stored, metadata *oauth2.ClientRegistrationMetadata) bool {
+	// ASVS v5.0.0-9.1.1: The signature is verified before the contents are accepted. It is only skipped for a statement
+	// identical to the stored one, which was verified when it was registered.
 	return metadata.SoftwareStatement != "" && metadata.SoftwareStatement == stored.SoftwareStatement && len(stored.SoftwareStatementMembers) != 0
 }
 
@@ -178,6 +185,8 @@ func approvedSoftwareStatementIssuer(ctx context.Context, config softwareStateme
 	}
 
 	for _, issuer := range config.GetRFC7591SoftwareStatementIssuers(ctx) {
+		// ASVS v5.0.0-9.1.3: Keys are from trusted sources. Only an approved issuer is accepted, and its key set
+		// location is configured rather than taken from the token.
 		if issuer.Issuer == "" || issuer.JSONWebKeysURI == "" || issuer.Issuer != claims.Issuer {
 			continue
 		}
@@ -207,6 +216,8 @@ func mergeSoftwareStatement(metadata *oauth2.ClientRegistrationMetadata, claims 
 	preserveEmptyMetadataArrays(metadata, values)
 
 	for name := range claims {
+		// ASVS v5.0.0-15.3.3: Mass assignment is prevented. Claims of the statement which are not client metadata can
+		// not set a member.
 		if slices.Contains(softwareStatementExcludedClaims, name) {
 			continue
 		}
@@ -215,6 +226,8 @@ func mergeSoftwareStatement(metadata *oauth2.ClientRegistrationMetadata, claims 
 		maps.DeleteFunc(values, func(key string, _ any) bool {
 			_, unregistered := metadata.Extra[key]
 
+			// ASVS v5.0.0-1.5.3: Parsers must agree on the same data. A member which differs only by case is removed,
+			// so it can not override that of the statement.
 			return key == name || (unregistered && strings.EqualFold(key, name))
 		})
 

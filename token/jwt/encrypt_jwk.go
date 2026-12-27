@@ -27,6 +27,7 @@ func EncryptCompactJWK(plaintext []byte, recipient *jose.JSONWebKey, enc jose.Co
 
 	var encrypter jose.Encrypter
 
+	// ASVS v5.0.0-11.3.3: Encrypted data is authenticated. Every JWE content encryption is authenticated encryption.
 	if encrypter, err = jose.NewEncrypter(enc, jose.Recipient{Algorithm: jose.KeyAlgorithm(recipient.Algorithm), Key: recipient}, nil); err != nil {
 		return "", fmt.Errorf("the JWE encrypter could not be created: %w", err)
 	}
@@ -49,6 +50,7 @@ func EncryptCompactJWK(plaintext []byte, recipient *jose.JSONWebKey, enc jose.Co
 func DecryptCompactJSON(token string, keys []jose.JSONWebKey, algs []jose.KeyAlgorithm, encs []jose.ContentEncryption) (header jose.Header, plaintext []byte, err error) {
 	var object *jose.JSONWebEncryption
 
+	// ASVS v5.0.0-11.3.2: Only approved ciphers are used. A JWE whose 'alg' or 'enc' is not listed is refused.
 	if object, err = jose.ParseEncryptedCompact(token, algs, encs); err != nil {
 		return jose.Header{}, nil, fmt.Errorf("the JWE could not be parsed: %w", err)
 	}
@@ -56,6 +58,7 @@ func DecryptCompactJSON(token string, keys []jose.JSONWebKey, algs []jose.KeyAlg
 	header = object.Header
 
 	// OpenID4VCI 1.0 Section 10: compression is not supported.
+	// ASVS v5.0.0-15.2.2: Decompression cannot exhaust memory. A compressed JWE is refused.
 	if _, ok := header.ExtraHeaders[jose.HeaderKey("zip")]; ok {
 		return header, nil, errJWECompression
 	}
@@ -86,6 +89,7 @@ func DecryptCompactJSON(token string, keys []jose.JSONWebKey, algs []jose.KeyAlg
 	switch {
 	case key == nil:
 		return header, nil, fmt.Errorf("the JWE 'kid' '%s' matches no decryption key", header.KeyID)
+	// ASVS v5.0.0-11.3.2: Only approved ciphers are used. A key only decrypts with the algorithm it is labeled for.
 	case key.Algorithm != header.Algorithm:
 		// OpenID4VCI 1.0 Section 10.
 		return header, nil, fmt.Errorf("the JWE 'alg' '%s' is not the 'alg' '%s' of the decryption key '%s'", header.Algorithm, key.Algorithm, key.KeyID)

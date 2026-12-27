@@ -291,6 +291,8 @@ func (e *Entity) ServeResolve(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-2.4.1: Server-side request forgery and excessive use of costly resources are prevented.
+	// An anonymous request causes no outbound request unless AllowDiscovery is set, which is not the default.
 	if !e.discovers(x) {
 		x.refuse(federation.ErrNotFound.WithDescription("The resolver has not resolved the subject, and does not resolve it for this request."))
 
@@ -363,8 +365,12 @@ func (x *exchange) resolution() (subject string, anchors, types []string, err er
 	switch {
 	case !present || subject == "":
 		return "", nil, nil, federation.ErrInvalidRequest.WithDescription("The parameter '%s' is required.", parameterSubject)
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A subject which is too long
+	// is refused.
 	case len(subject) > MaxResolveIdentifierLength:
 		return "", nil, nil, federation.ErrInvalidRequest.WithDescription("The parameter '%s' is longer than %d bytes.", parameterSubject, MaxResolveIdentifierLength)
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented by validating untrusted URLs. A subject which is not
+	// a canonical https Entity Identifier is refused before anything is requested.
 	case !federation.IsEntityIdentifier(subject):
 		return "", nil, nil, federation.ErrInvalidRequest.WithDescription("The parameter '%s' is not an Entity Identifier.", parameterSubject)
 	}
@@ -376,6 +382,8 @@ func (x *exchange) resolution() (subject string, anchors, types []string, err er
 	switch {
 	case !slices.ContainsFunc(values, func(value string) bool { return value != "" }):
 		return "", nil, nil, federation.ErrInvalidRequest.WithDescription("The parameter '%s' is required.", parameterTrustAnchor)
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The Trust Anchors of a
+	// request are bounded in number, and in length below.
 	case len(values) > MaxResolveTrustAnchors:
 		return "", nil, nil, federation.ErrInvalidRequest.WithDescription("The parameter '%s' is in the request more than %d times.", parameterTrustAnchor, MaxResolveTrustAnchors)
 	case slices.ContainsFunc(values, func(value string) bool { return len(value) > MaxResolveIdentifierLength }):
@@ -385,6 +393,8 @@ func (x *exchange) resolution() (subject string, anchors, types []string, err er
 	configured := x.entity.config.Resolver.Chains.TrustAnchors()
 
 	for _, value := range values {
+		// ASVS v5.0.0-9.1.3: Trust comes from preconfigured sources. Only the Trust Anchors of the configuration are
+		// resolved, whatever the request names.
 		if slices.Contains(configured, value) && !slices.Contains(anchors, value) {
 			anchors = append(anchors, value)
 		}
@@ -408,6 +418,8 @@ func (x *exchange) resolved(resolution *Resolution, types []string, now time.Tim
 
 	signed.Audience = nil
 
+	// ASVS v5.0.0-9.2.4: Tokens which one key issues for several audiences name the audience. A response to an
+	// authenticated client is for that client, whose identifier was verified.
 	if x.caller != "" {
 		signed.Audience = []string{x.caller}
 	}
@@ -450,6 +462,7 @@ func (x *exchange) resolved(resolution *Resolution, types []string, now time.Tim
 }
 
 func (x *exchange) reject(refused *federation.Error) {
+	// ASVS v5.0.0-14.3.2: Sensitive data is not cached. The refusal has 'no-store'.
 	x.rw.Header().Set(headerCacheControl, cacheControlNoStore)
 
 	federation.WriteError(x.rw, refused)
@@ -477,6 +490,8 @@ func (e *Entity) usable(resolution *Resolution, subject, anchor string, now time
 	switch {
 	case response.Issuer != e.config.EntityID, response.Subject != subject, response.Metadata == nil, len(response.TrustChain) == 0:
 		return false
+	// ASVS v5.0.0-9.2.1: A token is used only within its validity time span. A resolution of the cache is not answered
+	// before its 'iat' or after its 'exp', whatever the cache returns.
 	case issued.After(now), !now.Before(issued.Add(e.config.Resolver.MaxAge)), !now.Before(time.Unix(response.ExpiresAt, 0)), !now.Before(resolution.UsableUntil):
 		return false
 	}
@@ -487,8 +502,12 @@ func (e *Entity) usable(resolution *Resolution, subject, anchor string, now time
 		statement, err := federation.ParseEntityStatement(compact, federation.KindEntityStatement, opts)
 
 		switch {
+		// ASVS v5.0.0-9.2.1: A token is used only within its validity time span. A resolution which outlives a
+		// statement of its chain, or has one which is no longer valid, is not answered.
 		case err != nil, response.ExpiresAt > statement.ExpiresAt:
 			return false
+		// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. The chain begins with the subject and ends
+		// with the Trust Anchor of the request.
 		case i == 0 && (statement.Issuer != subject || statement.Subject != subject):
 			return false
 		case i == len(response.TrustChain)-1 && statement.Issuer != anchor:
@@ -553,11 +572,15 @@ func (k resolveKey) authenticates() (authenticates bool) {
 func (e *Entity) discover(ctx context.Context, key resolveKey, known bool, member string) (found discovery, refused *federation.Error) {
 	r, now := &e.resolving, e.now(ctx)
 
+	// ASVS v5.0.0-15.4.1, v5.0.0-15.4.2: Shared objects are accessed safely, and a check and its action are one atomic
+	// operation. Whether a discovery runs is checked and one is started while this lock is held.
 	r.mu.Lock()
 
 	f := r.flights[key]
 
 	if f == nil {
+		// ASVS v5.0.0-15.2.2, v5.0.0-16.5.2: The application stays available when an external resource fails. A subject
+		// which failed a moment ago is answered without another discovery.
 		if refused = r.remembered(key, now); refused != nil {
 			r.mu.Unlock()
 
@@ -595,6 +618,8 @@ func (r *resolving) start(key resolveKey, known bool, member string) (f *resolve
 		open = held || r.members >= r.reserve-1
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-15.4.4: Demanding functionality is limited and resources are shared fairly. No more
+	// than the maximum of discoveries run, and unknown clients only use the part which is not reserved.
 	if r.running >= r.limit || (open && r.open >= r.limit-r.reserve) {
 		return nil
 	}
@@ -624,6 +649,8 @@ func (r *resolving) start(key resolveKey, known bool, member string) (f *resolve
 }
 
 func (e *Entity) fly(shared context.Context, key resolveKey, f *resolveFlight) {
+	// ASVS v5.0.0-15.2.2, v5.0.0-16.5.2: The application stays available when external resources are slow or fail. A
+	// discovery ends after its maximum duration.
 	ctx, cancel := context.WithTimeout(shared, e.resolving.duration)
 	defer cancel()
 
@@ -655,6 +682,8 @@ func (e *Entity) land(ctx context.Context, key resolveKey, f *resolveFlight, fou
 		err = failed
 	}
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The running discoveries are only
+	// touched while this lock is held.
 	r.mu.Lock()
 
 	if returned {
@@ -708,6 +737,8 @@ func (e *Entity) land(ctx context.Context, key resolveKey, f *resolveFlight, fou
 
 func (e *Entity) landed(ctx context.Context) (now time.Time, err error) {
 	defer func() {
+		// ASVS v5.0.0-16.5.4: A last resort handler catches an unhandled exception. A panic of the clock fails the
+		// discovery and does not end the process.
 		if cause := recover(); cause != nil {
 			now, err = time.Time{}, fault("the Clock panicked: %v", cause)
 		}
@@ -742,6 +773,8 @@ func (r *resolving) remember(key resolveKey, refused *federation.Error, now time
 		r.forget(element)
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The failure which was
+	// remembered first is forgotten at the limit.
 	for len(r.failures) >= ResolveFailureLimit {
 		r.forget(r.failed.Front())
 	}
@@ -758,6 +791,8 @@ func resolveRefusal(key resolveKey, err error) (refused *federation.Error, repor
 		return own.refused, nil
 	}
 
+	// ASVS v5.0.0-16.5.1: A generic message is returned for an error. The description is a fixed text, which does not
+	// name the Entities and endpoints that the discovery asked.
 	switch codeOf(err) {
 	case federation.ErrNotFound.Code:
 		return federation.ErrNotFound.WithDescription("The subject does not publish an Entity Configuration."), nil
@@ -786,6 +821,8 @@ func codeOf(err error) (code string) {
 
 func (e *Entity) attemptResolution(ctx context.Context, key resolveKey) (resolution *Resolution, err error) {
 	defer func() {
+		// ASVS v5.0.0-16.5.4: A last resort handler catches an unhandled exception. A panic of the resolver or the
+		// cache fails the discovery and does not end the process.
 		if cause := recover(); cause != nil {
 			resolution, err = nil, fault("the Resolver panicked: %v", cause)
 		}
@@ -841,6 +878,8 @@ func (e *Entity) resolve(ctx context.Context, key resolveKey) (resolution *Resol
 		return nil, federation.ErrInvalidTrustChain.WithDescription("The Trust Chain of the subject has expired.")
 	case err != nil:
 		return nil, fault("the resolve response could not be marshaled: %w", err)
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A resolution which is too
+	// large is refused and is not kept.
 	case size > MaxResolveResponseBytes:
 		return nil, &resolveError{federation.ErrInvalidSubject.WithDescription("The resolve response about the subject is larger than the resolver permits.")}
 	}
@@ -885,6 +924,8 @@ func (e *Entity) chain(ctx context.Context, subject, anchor string) (chain *fede
 		return nil, err
 	}
 
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A Trust Chain of another subject or to another Trust Anchor is an
+	// error.
 	if chain == nil || len(chain.Statements) == 0 || chain.Subject != subject || chain.TrustAnchor != anchor {
 		return nil, fault("the Chains returned a Trust Chain which is not that of %q to the Trust Anchor %q", subject, anchor)
 	}
@@ -931,6 +972,8 @@ func (e *Entity) verifiedMarks(ctx context.Context, chain *federation.TrustChain
 
 	end = end.Add(-e.config.Resolver.MaxDuration / 5)
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The Trust Anchor and each
+	// Trust Mark have a part of the time, so that one which does not answer does not take all of it.
 	part, cancel := context.WithTimeout(ctx, time.Until(end)/time.Duration(min(len(entries), MaxResolveTrustMarks)+1))
 
 	configuration, err = e.anchor(part, chain)
@@ -992,6 +1035,8 @@ func resolveMarks(entries []federation.TrustMarkEntry, anchor *federation.Entity
 			continue
 		}
 
+		// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A subject with more
+		// recognized Trust Marks than the maximum is refused.
 		if len(marks) == MaxResolveTrustMarks {
 			return nil, false
 		}
@@ -1025,6 +1070,8 @@ func (e *Entity) verifiedMark(ctx context.Context, budget time.Duration, compact
 
 	cancel()
 
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A Trust Mark which was refused, or could not be validated, is left
+	// out of the response.
 	switch {
 	case err == nil:
 	case ended, errors.Is(err, federation.ErrTemporarilyUnavailable):
@@ -1067,6 +1114,8 @@ func (c *Config) resolver() (err error) {
 		return errors.New("entity: the MaxDuration of the Resolver is negative")
 	case resolver.TrustMarks == nil:
 		return nil
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A validator which could not learn that a Trust Mark was revoked is
+	// refused when the Entity is made.
 	case resolver.TrustMarks.Status == nil:
 		return errors.New("entity: the TrustMarks of the Resolver have no Status, without which a Trust Mark is not verified to be active")
 	}
@@ -1106,6 +1155,8 @@ func (r *ResolverConfig) clone() (cloned *ResolverConfig) {
 	if r.TrustMarks != nil {
 		validator := *r.TrustMarks
 
+		// ASVS v5.0.0-9.1.3: Tokens are accepted from trusted sources only. The resolver always asks for the status and
+		// never accepts a type which the Trust Anchor does not list, whatever was configured.
 		validator.AlwaysCheckStatus, validator.AcceptUnlistedTypes = true, false
 
 		cloned.TrustMarks = &validator
@@ -1131,6 +1182,8 @@ func newMemoryResolveCache(c clock.Provider, limit, maximum int) (cache *MemoryR
 func (c *MemoryResolveCache) Get(ctx context.Context, subject, anchor string) (resolution *Resolution, ok bool) {
 	now := providedNow(ctx, c.clock)
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The resolutions are only touched while
+	// this lock is held.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -1141,6 +1194,8 @@ func (c *MemoryResolveCache) Get(ctx context.Context, subject, anchor string) (r
 
 	entry := element.Value.(*memoryResolution)
 
+	// ASVS v5.0.0-9.2.1: A token is used only within its validity time span. A resolution whose time has passed is
+	// removed and is not returned.
 	if !entry.resolution.UsableUntil.After(now) {
 		c.remove(element)
 
@@ -1162,6 +1217,8 @@ func (c *MemoryResolveCache) Get(ctx context.Context, subject, anchor string) (r
 func (c *MemoryResolveCache) Set(ctx context.Context, subject, anchor string, resolution *Resolution) {
 	now := providedNow(ctx, c.clock)
 
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The resolutions are only touched while
+	// this lock is held.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -1181,6 +1238,8 @@ func (c *MemoryResolveCache) Set(ctx context.Context, subject, anchor string, re
 		return
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. At a limit of the number or
+	// the size the outdated resolutions are evicted, and then those which were used least recently.
 	if len(c.entries) >= c.limit || c.bytes+size > c.maximum {
 		for element := c.recent.Back(); element != nil; {
 			previous := element.Prev()

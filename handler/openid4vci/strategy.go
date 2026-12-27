@@ -60,6 +60,7 @@ func (s *DefaultStrategy) NewCredentialOfferHandle(ctx context.Context) (value, 
 
 	raw := make([]byte, credentialOfferHandleRandomLength, credentialOfferHandleLength)
 
+	// ASVS v5.0.0-11.5.1: a code needs at least 128 bits of entropy from a CSPRNG; the handle has 256.
 	if _, err = rand.Read(raw); err != nil {
 		return "", "", errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
@@ -72,6 +73,7 @@ func (s *DefaultStrategy) NewCredentialOfferHandle(ctx context.Context) (value, 
 // CredentialOfferHandleSignature implements oauth2.CredentialIssuerStrategy. Rotated global secrets are accepted.
 func (s *DefaultStrategy) CredentialOfferHandleSignature(ctx context.Context, value string) (signature string, err error) {
 	raw, err := base64.RawURLEncoding.DecodeString(value)
+	// ASVS v5.0.0-2.2.1: input must be validated against the expected structure, so only the exact length is accepted.
 	if err != nil || len(raw) != credentialOfferHandleLength {
 		return "", errorsx.WithStack(oauth2.ErrNotFound)
 	}
@@ -97,6 +99,7 @@ func (s *DefaultStrategy) CredentialOfferHandleSignature(ctx context.Context, va
 			continue
 		}
 
+		// ASVS v5.0.0-11.2.4: cryptographic comparisons must be constant time.
 		if hmac.Equal(tag, statelessNonceMAC(key, payload)) {
 			return base64.RawURLEncoding.EncodeToString(tag), nil
 		}
@@ -121,6 +124,8 @@ func (s *DefaultStrategy) CredentialOfferTxCodeSignatures(ctx context.Context, c
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-6.6.2: an out-of-band code must be bound to its request, so the MAC of a tx_code also covers its
+	// pre-authorized code.
 	payload := binary.BigEndian.AppendUint32(nil, uint32(len(code))) //nolint:gosec // G115: a signature is far shorter than 4 GiB.
 	payload = append(append(payload, code...), txCode...)
 

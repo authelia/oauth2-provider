@@ -22,6 +22,7 @@ import (
 //
 // See: https://www.rfc-editor.org/rfc/rfc9449#section-10
 func IsValidDPoPJWKThumbprint(jkt string) bool {
+	// ASVS v5.0.0-2.2.1: The thumbprint must have the length of a SHA-256 hash.
 	if len(jkt) != DPoPJWKThumbprintLength {
 		return false
 	}
@@ -53,6 +54,9 @@ func RequestURL(r *http.Request) string {
 	scheme := consts.SchemeHTTPS
 
 	if r.TLS == nil {
+		// MISS ASVS v5.0.0-4.1.3: A header set by a proxy must not be controlled by the client. The header is used
+		// without any check that a trusted proxy set it, so the proxy must overwrite it. This only affects the scheme,
+		// and is not used for the endpoints set in EndpointURLs.
 		proto, _, _ := strings.Cut(r.Header.Get(consts.HeaderXForwardedProto), ",")
 
 		if proto = strings.TrimSpace(proto); proto != "" {

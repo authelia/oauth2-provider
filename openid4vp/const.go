@@ -61,12 +61,15 @@ const (
 	DefaultTransactionLifespan = 5 * time.Minute
 
 	// DefaultMaxResponseBytes is the default limit on the body of a response.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a response is limited to 1 MiB by default.
 	DefaultMaxResponseBytes int64 = 1048576
 
 	// DefaultMaxPresentationBytes is the default limit on each presentation.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a presentation is limited to 256 KiB by default.
 	DefaultMaxPresentationBytes = 262144
 
 	// DefaultMaxPresentations is the default limit on the presentations of one VP Token.
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a response is limited to 16 presentations by default.
 	DefaultMaxPresentations = 16
 )
 
@@ -169,9 +172,12 @@ const (
 )
 
 var (
+	// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: only approved algorithms of an allowlist may sign a token, which is ES256 by
+	// default.
 	defaultAlgorithms = []jose.SignatureAlgorithm{jose.ES256}
 
 	// responseEncryptionValues are the JWE enc values of the response, always both. HAIP 1.0 Section 5.
+	// ASVS v5.0.0-11.3.2: only approved ciphers and modes may be used, which AES-GCM is.
 	responseEncryptionValues = []string{string(jose.A128GCM), string(jose.A256GCM)}
 
 	// discardReasons are the sentinels whose text makes up Discarded.Reason, so that no presentation content is kept.
@@ -191,5 +197,7 @@ var (
 	}
 
 	// forbiddenWalletSchemes are schemes a browser would execute or read locally instead of handing to a Wallet.
+	// ASVS v5.0.0-1.2.2: only safe URL schemes are permitted, so those which a browser executes or reads locally are
+	// refused.
 	forbiddenWalletSchemes = []string{"javascript", "data", "vbscript", "file"}
 )

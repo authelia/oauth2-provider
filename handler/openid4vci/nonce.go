@@ -45,6 +45,8 @@ func (s *DefaultStrategy) validateStatelessNonce(ctx context.Context, nonce stri
 	}
 
 	raw, err := base64.RawURLEncoding.DecodeString(nonce)
+	// ASVS v5.0.0-2.2.1: input must be validated against the expected structure, so only the exact length and version
+	// are accepted.
 	if err != nil || len(raw) != statelessNonceLength || raw[0] != statelessNonceVersion {
 		return errorsx.WithStack(oauth2.ErrInvalidNonce)
 	}
@@ -64,6 +66,7 @@ func (s *DefaultStrategy) validateStatelessNonce(ctx context.Context, nonce stri
 
 	payload, tag := raw[:1+statelessNonceTimeLength], raw[1+statelessNonceTimeLength:]
 
+	// ASVS v5.0.0-9.1.1: a self-contained token must be validated by its MAC before its content is trusted.
 	if !statelessNonceAuthentic(payload, tag, append([][]byte{secret}, rotated...)) {
 		return errorsx.WithStack(oauth2.ErrInvalidNonce)
 	}
@@ -75,6 +78,7 @@ func (s *DefaultStrategy) validateStatelessNonce(ctx context.Context, nonce stri
 		lifespan = defaultNonceLifespan
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period.
 	if issued.After(now.Add(s.clockSkew(ctx))) || now.After(issued.Add(lifespan)) {
 		return errorsx.WithStack(oauth2.ErrInvalidNonce)
 	}
@@ -94,6 +98,7 @@ func statelessNonceAuthentic(payload, tag []byte, secrets [][]byte) bool {
 			continue
 		}
 
+		// ASVS v5.0.0-11.2.4: cryptographic comparisons must be constant time.
 		if hmac.Equal(tag, statelessNonceMAC(key, payload)) {
 			return true
 		}
@@ -108,14 +113,18 @@ func statelessNonceKey(secret []byte) (key []byte, err error) {
 
 // deriveKey derives the key for the purpose named by info from a global secret.
 func deriveKey(secret []byte, info string) (key []byte, err error) {
+	// ASVS v5.0.0-11.2.3: a cryptographic primitive must have at least 128 bits of security, so a global secret of less
+	// than 32 bytes is refused.
 	if len(secret) < statelessNonceSecretMinLength {
 		return nil, fmt.Errorf("the global secret must be at least %d bytes to derive the openid4vci keys but it is %d bytes", statelessNonceSecretMinLength, len(secret))
 	}
 
+	// ASVS v5.0.0-11.4.1: only approved hash functions may be used for a KDF, which HKDF with SHA-256 is.
 	return hkdf.Key(sha256.New, secret, nil, info, statelessNonceKeyLength)
 }
 
 func statelessNonceMAC(key, payload []byte) []byte {
+	// ASVS v5.0.0-11.4.1: only approved hash functions may be used for an HMAC, which SHA-256 is.
 	mac := hmac.New(sha256.New, key)
 	mac.Write(payload)
 

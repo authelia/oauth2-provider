@@ -104,6 +104,8 @@ func ApplyAuthenticationContext(claims map[string]any, session Session, recipien
 		conveyed = append(slices.Clone(conveyed), client.GetAuthenticationContextClaims()...)
 	}
 
+	// ASVS v5.0.0-14.2.6: only the minimum required data may be returned; authentication claims are only conveyed when
+	// they are required.
 	if len(conveyed) == 0 {
 		return
 	}

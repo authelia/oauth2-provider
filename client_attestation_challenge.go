@@ -39,6 +39,8 @@ func newClientAttestationChallenge(ctx context.Context, config any, now time.Tim
 	raw[0] = clientAttestationChallengeVersion
 	binary.BigEndian.PutUint64(raw[1:], uint64(now.UnixNano()))
 
+	// ASVS v5.0.0-6.7.2: The challenge has a 256-bit MAC over a nanosecond timestamp, so it is longer than 64 bits and
+	// can not be guessed.
 	return base64.RawURLEncoding.EncodeToString(append(raw, clientAttestationChallengeMAC(key, raw)...)), nil
 }
 
@@ -66,6 +68,7 @@ func validClientAttestationChallenge(ctx context.Context, config any, challenge 
 			continue
 		}
 
+		// ASVS v5.0.0-9.1.1, v5.0.0-11.2.4: The MAC of the challenge is verified in constant time.
 		if hmac.Equal(tag, clientAttestationChallengeMAC(key, payload)) {
 			authentic = true
 
@@ -79,6 +82,7 @@ func validClientAttestationChallenge(ctx context.Context, config any, challenge 
 
 	issued := time.Unix(0, int64(binary.BigEndian.Uint64(payload[1:]))) //nolint:gosec // Authenticated above.
 
+	// ASVS v5.0.0-9.2.1: A challenge is only accepted within its lifetime.
 	return !issued.After(now.Add(skew)) && !now.After(issued.Add(lifespan)), nil
 }
 
@@ -94,6 +98,7 @@ func clientAttestationChallengeSecrets(ctx context.Context, config any) (secrets
 		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-11.2.3: The secret must be long enough for at least 128 bits of security.
 	if len(secret) < clientAttestationChallengeSecretLength {
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The global secret must be at least %d bytes to derive the client attestation challenge key but it is %d bytes.", clientAttestationChallengeSecretLength, len(secret)))
 	}
@@ -106,20 +111,26 @@ func clientAttestationChallengeSecrets(ctx context.Context, config any) (secrets
 
 	secrets = make([][]byte, 0, 1+len(others))
 	secrets = append(secrets, secret)
+	// ASVS v5.0.0-11.2.2, v5.0.0-13.3.4: Rotated secrets are accepted too, so the secret can be replaced without
+	// refusing live challenges.
 	secrets = append(secrets, others...)
 
 	return secrets, nil
 }
 
 func clientAttestationChallengeKey(secret []byte) (key []byte, err error) {
+	// ASVS v5.0.0-11.2.3: The secret must be long enough for at least 128 bits of security.
 	if len(secret) < clientAttestationChallengeSecretLength {
 		return nil, fmt.Errorf("the global secret must be at least %d bytes to derive the client attestation challenge key but it is %d bytes", clientAttestationChallengeSecretLength, len(secret))
 	}
 
+	// ASVS v5.0.0-11.4.1: The key is derived with HKDF-SHA-256 for this purpose only, so the global secret is not used
+	// directly.
 	return hkdf.Key(sha256.New, secret, nil, clientAttestationChallengeKeyInfo, clientAttestationChallengeKeyLength)
 }
 
 func clientAttestationChallengeMAC(key, payload []byte) []byte {
+	// ASVS v5.0.0-11.4.1: The MAC is HMAC-SHA-256.
 	mac := hmac.New(sha256.New, key)
 	mac.Write(payload)
 

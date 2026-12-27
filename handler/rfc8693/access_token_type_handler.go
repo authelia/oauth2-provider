@@ -191,6 +191,8 @@ func (c *AccessTokenTypeHandler) CanHandleAuthorizationDetails(ctx context.Conte
 
 // CanSkipClientAuth indicates if client auth can be skipped.
 func (c *AccessTokenTypeHandler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A token exchange is never made without client
+	// authentication.
 	return false
 }
 
@@ -369,6 +371,8 @@ func (c *AccessTokenTypeHandler) issue(ctx context.Context, request oauth2.Acces
 func (c *AccessTokenTypeHandler) getRefreshTokenMode(request oauth2.Requester) (mode oauth2.RefreshTokenMode) {
 	client := request.GetClient()
 
+	// ASVS v5.0.0-10.4.4, v5.0.0-10.4.11: A client is only assigned what it requires. A refresh token is only issued to
+	// a client which is permitted one and has the grant type.
 	if !isRefreshTokenSubject(request) || !allowsRefreshTokenIssuance(client) || !client.GetGrantTypes().Has(consts.GrantTypeRefreshToken) {
 		return oauth2.RefreshTokenModeNone
 	}

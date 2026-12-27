@@ -102,6 +102,7 @@ func (r *Resolver) register(ctx context.Context, a *admission) (registration *oa
 		expires = time.Unix(expires.Unix(), 0)
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period.
 	if !now.Before(expires) {
 		return nil, errExpired(chain.Subject)
 	}
@@ -162,7 +163,10 @@ func (r *Resolver) applyMetadataPolicy(ctx context.Context, id string, metadata 
 	}
 
 	for _, validator := range r.config.Validators {
+		// ASVS v5.0.0-10.4.7: the metadata of a client which registers itself, such as its URIs, must be validated.
 		if err = validator.ValidateClientRegistrationMetadata(ctx, nil, metadata); err != nil {
+			// ASVS v5.0.0-16.5.1: internal details must not reach the consumer, so what the sector identifier host
+			// answered is withheld.
 			if _, ok := validator.(*rfc7591.SectorIdentifierValidator); ok {
 				err = &withheldError{cause: err}
 			}
@@ -228,6 +232,8 @@ func (r *Resolver) validateTrustMarks(ctx context.Context, a *admission) (marks 
 	)
 
 	for i, entry := range entries {
+		// ASVS v5.0.0-15.2.2: resource demanding work must be bounded, so the number of Trust Marks which are validated
+		// is limited.
 		if i == r.config.MaxTrustMarks || (r.config.Policy == nil && (!isRequired(entry) || !until.IsZero())) {
 			break
 		}
@@ -242,6 +248,8 @@ func (r *Resolver) validateTrustMarks(ctx context.Context, a *admission) (marks 
 
 		validator.AcceptUnlistedTypes = validator.AcceptUnlistedTypes && !isRequired(entry)
 
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature of a token must be verified with trusted keys, so a Trust Mark
+		// is validated against the Trust Anchor.
 		mark, merr := validator.Validate(ctx, entry.TrustMark, chain.Subject, anchor, federation.WithTrustMarkClock(r.provided(ctx)))
 
 		switch {
@@ -280,6 +288,8 @@ func (r *Resolver) validateTrustMarks(ctx context.Context, a *admission) (marks 
 		return nil, time.Time{}, errTemporary("A required Trust Mark of the Federation Entity %q could not be validated at this time: %s.", chain.Subject, quote(transient))
 	}
 
+	// ASVS v5.0.0-16.5.3: a failed validation must not fail open, so an entity without a valid required Trust Mark is
+	// refused.
 	return nil, time.Time{}, errorsx.WithStack(oauth2.ErrInvalidTrustChain.WithHint(hintEntity).WithDebugf("The Federation Entity %q has no valid Trust Mark of a required type.", chain.Subject))
 }
 
@@ -302,6 +312,7 @@ func (r *Resolver) trustAnchor(ctx context.Context, chain *federation.TrustChain
 }
 
 func (r *Resolver) store(ctx context.Context, a *admission, registration *oauth2.OpenIDFederationRegistration) (stored *oauth2.OpenIDFederationRegistration, err error) {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the number of concurrent writes to the storage is limited.
 	select {
 	case r.stores <- struct{}{}:
 		defer func() { <-r.stores }()
@@ -336,6 +347,8 @@ func (r *Resolver) replace(ctx context.Context, a *admission, registration *oaut
 
 	registration.Version = 0
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: a check and the action which depends on it must be atomic, so the version which
+	// was read is the one which the storage must replace.
 	if current != nil {
 		registration.Version = current.Version
 
@@ -362,6 +375,8 @@ func (r *Resolver) replace(ctx context.Context, a *admission, registration *oaut
 	// A registration which expired while it waited for the storage is not stored.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.2.3
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period, so it is checked again before it is
+	// stored.
 	if !r.now(ctx).Before(registration.ExpiresAt) {
 		return nil, errExpired(registration.ID)
 	}

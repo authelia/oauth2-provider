@@ -72,6 +72,8 @@ func (r *TokenRevocationHandler) RevokeToken(ctx context.Context, token string, 
 			return r.handleErrors(errs)
 		}
 
+		// ASVS v5.0.0-9.1.1: a token must be authenticated before it is acted on, so a forged one cannot revoke
+		// anything.
 		if err = r.RefreshTokenStrategy.ValidateRefreshToken(ctx, inactive, token); !IsIntactToken(err) {
 			if !IsTokenRejection(err) {
 				errs = append(errs, err)
@@ -83,6 +85,7 @@ func (r *TokenRevocationHandler) RevokeToken(ctx context.Context, token string, 
 		request, tt = inactive, oauth2.RefreshToken
 	}
 
+	// ASVS v5.0.0-8.2.2: access to a specific object must be authorized, so a client can only revoke its own tokens.
 	if request.GetClient().GetID() != client.GetID() {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient)
 	}
@@ -91,6 +94,8 @@ func (r *TokenRevocationHandler) RevokeToken(ctx context.Context, token string, 
 
 	errs = []error{}
 
+	// ASVS v5.0.0-7.4.1: an ended session must not be usable, so revoking a token also revokes the others of the same
+	// grant unless configured otherwise.
 	if !r.getRevokeRefreshTokensExplicitly(ctx, client) || tt == oauth2.RefreshToken {
 		if err = r.TokenRevocationStorage.RevokeRefreshToken(ctx, id); err != nil {
 			errs = append(errs, err)
@@ -131,6 +136,8 @@ func (r *TokenRevocationHandler) handleGetRefreshTokenRequester(ctx context.Cont
 		return request, consts.TokenTypeRefreshToken, err
 	}
 
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before it is acted on, so a forged refresh token cannot revoke
+	// anything.
 	if err = validateRevokedToken(r.RefreshTokenStrategy.ValidateRefreshToken(ctx, request, token)); err != nil {
 		return nil, consts.TokenTypeRefreshToken, err
 	}
@@ -145,6 +152,8 @@ func (r *TokenRevocationHandler) handleGetAccessTokenRequester(ctx context.Conte
 		return request, consts.TokenTypeAccessToken, err
 	}
 
+	// ASVS v5.0.0-9.1.1: a token must be authenticated before it is acted on, so a forged access token cannot revoke
+	// anything.
 	if err = validateRevokedToken(r.validateAccessToken(ctx, request, token, signature)); err != nil {
 		return nil, consts.TokenTypeAccessToken, err
 	}
@@ -178,6 +187,8 @@ func (r *TokenRevocationHandler) handleErrors(errs []error) (err error) {
 
 	for _, e := range errs {
 		if !oauth2.IsOutermostError(e, oauth2.ErrNotFound) && !oauth2.IsOutermostError(e, oauth2.ErrInactiveToken) {
+			// ASVS v5.0.0-16.5.3: errors must not be hidden, so the client is told to retry when a token could not be
+			// revoked.
 			return errorsx.WithStack(oauth2.ErrTemporarilyUnavailable)
 		}
 	}

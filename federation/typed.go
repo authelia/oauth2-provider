@@ -66,6 +66,7 @@ func (k tokenKind) open(compact string, keys *jose.JSONWebKeySet, opts *Options)
 }
 
 func (k tokenKind) openTyped(compact string, checkType func(header map[string]json.RawMessage) (err error), keys *jose.JSONWebKeySet, opts *Options) (t *tokenClaims, err error) {
+	// ASVS v5.0.0-16.5.3: Validation fails closed. A token without keys to verify it is an error and is not accepted.
 	if keys == nil || len(keys.Keys) == 0 {
 		return nil, ErrServerError.WithCause(fmt.Errorf("federation: the %s has no keys which its signature is verified with", k.name))
 	}
@@ -74,6 +75,8 @@ func (k tokenKind) openTyped(compact string, checkType func(header map[string]js
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A token which is too large
+	// is refused before it is parsed.
 	if len(compact) > k.limit {
 		return nil, k.refuse(nil, "The %s is larger than is permitted.", k.name)
 	}
@@ -82,6 +85,8 @@ func (k tokenKind) openTyped(compact string, checkType func(header map[string]js
 
 	var jws *parsedJWS
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.2.2: Self-contained tokens are validated by their signature and their type before
+	// their contents are accepted. No Claim is read until the 'typ', the 'alg' and the signature were checked.
 	if jws, err = parseTypedJWS(compact, checkType, opts); err == nil {
 		err = jws.verify(keys)
 	}
@@ -182,6 +187,8 @@ func (t *tokenClaims) expected(name, expected, what string) (err error) {
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be meant for its purpose. The issuer, the subject and the other
+	// expected Claims are compared as exact strings.
 	if value != expected {
 		return t.kind.refuse(nil, "The Claim '%s' of the %s is not %s.", name, t.kind.name, what)
 	}
@@ -220,6 +227,8 @@ func (t *tokenClaims) times(issuedRequired, expiresRequired bool) (issued, expir
 	}
 
 	switch {
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. The 'iat', 'nbf' and 'exp' are each
+	// compared with the current time when they are present.
 	case issued != nil && t.opts.issuedInFuture(*issued):
 		return nil, nil, t.kind.refuse(nil, "The Claim '%s' of the %s is in the future.", claimIssuedAt, t.kind.name)
 	case before != nil && t.opts.issuedInFuture(*before):

@@ -93,6 +93,8 @@ func New(config Config) (entity *Entity, err error) {
 	}
 
 	if entity.assertion {
+		// ASVS v5.0.0-15.4.4: Resource allocation prevents starvation. Half of the discoveries are kept for clients
+		// which are known, so that anonymous requests cannot take all of them.
 		entity.resolving.reserve = entity.resolving.limit / 2
 	}
 

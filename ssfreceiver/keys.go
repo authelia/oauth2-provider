@@ -33,6 +33,8 @@ func (r *Receiver) keyFunc(record *StreamRecord) jwt.KeyFuncJWS {
 	}
 
 	return func(ctx context.Context, token *josejwt.JSONWebToken, _ jwt.MapClaims) (key *jose.JSONWebKey, err error) {
+		// ASVS v5.0.0-9.1.3: Keys come only from a trusted source for the issuer. The key is resolved for the issuer of
+		// the stream record and never from a header such as 'jwk' or 'jku'.
 		if token == nil || len(token.Headers) != 1 {
 			return nil, fmt.Errorf("%w: the token does not have exactly one header", ErrSigningKey)
 		}
@@ -50,6 +52,7 @@ func (r *Receiver) keyFunc(record *StreamRecord) jwt.KeyFuncJWS {
 // See: https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys
 func (r *Receiver) signingKey(ctx context.Context, issuer, kid, alg string) (key *jose.JSONWebKey, err error) {
 	// RFC 8417 Section 5.1: no secret is shared with a Transmitter, so only an asymmetric signature is accepted.
+	// ASVS v5.0.0-9.1.2: Only permitted algorithms verify a token. 'none' and the symmetric algorithms are refused.
 	if alg == "" || alg == jwt.JSONWebTokenAlgNone || jwt.IsSignedJWTClientSecretAlgStr(alg) {
 		return nil, fmt.Errorf("%w: the algorithm is not an asymmetric signature algorithm", ErrSigningKey)
 	}
@@ -60,6 +63,8 @@ func (r *Receiver) signingKey(ctx context.Context, issuer, kid, alg string) (key
 		return nil, err
 	}
 
+	// ASVS v5.0.0-1.3.6: Outbound requests are protected against SSRF. The key set is fetched with the special-use
+	// address guard, except for the networks SpecialUseAddressGuard permits.
 	fetcher := oauth2.SpecialUseAddressGuardJWKSFetcherStrategy(ctx, r.Config.SpecialUseAddressGuard, r.jwksFetcher())
 
 	for _, refresh := range []bool{false, true} {
@@ -69,6 +74,8 @@ func (r *Receiver) signingKey(ctx context.Context, issuer, kid, alg string) (key
 		)
 
 		if refresher, ok := fetcher.(jwt.JWKSRefreshStrategy); ok && refresh {
+			// ASVS v5.0.0-9.1.3: Keys come only from a trusted source for the issuer. The location is the 'jwks_uri' of
+			// the validated metadata of the issuer.
 			jwks, fetched, err = refresher.Refresh(ctx, configuration.JWKSURI)
 		} else {
 			jwks, err = fetcher.Resolve(ctx, configuration.JWKSURI, refresh)
@@ -88,6 +95,8 @@ func (r *Receiver) signingKey(ctx context.Context, issuer, kid, alg string) (key
 			continue
 		}
 
+		// MISS ASVS v5.0.0-11.2.3: Cryptography needs at least 128 bits of security. Only the CAEP Interoperability
+		// Profile checks the size of an RSA key, from 2048 bits. Otherwise 1024 bits, the least Go accepts, is enough.
 		if !r.Config.EnforceCAEPInteroperabilityProfile || isInteroperabilityProfileKey(key) {
 			return key, nil
 		}
@@ -108,11 +117,15 @@ func searchSigningKey(jwks *jose.JSONWebKeySet, kid, alg string) (key *jose.JSON
 	// found.
 	unlabeled := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key.Key, KeyID: key.KeyID, KeyOps: key.KeyOps}}}
 
+	// ASVS v5.0.0-9.1.2: A key is not used with an algorithm of another type. A key labeled with the algorithm must
+	// also have the matching key type and curve.
 	if _, err = jwt.SearchJWKS(unlabeled, key.KeyID, alg, jwt.JSONWebTokenUseSignature, true); err != nil {
 		return nil, signingKeyError(err)
 	}
 
 	// RFC 7517 Section 4.3: the key is used to verify, which 'key_ops' of 'sign' alone does not permit.
+	// ASVS v5.0.0-9.1.3: Only keys meant for verification verify a token. A key whose 'key_ops' does not include
+	// 'verify' is refused.
 	if key.KeyOps != nil && !slices.Contains(key.KeyOps, "verify") {
 		return nil, fmt.Errorf("%w: the 'key_ops' of the key do not include 'verify'", ErrSigningKey)
 	}

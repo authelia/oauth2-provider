@@ -60,6 +60,8 @@ func (c *Handler) HandleAuthorizeEndpointRequest(ctx context.Context, request oa
 	// The authorization server makes a reasonable effort at detecting and preventing the use of a constant PKCE challenge.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
+	// ASVS v5.0.0-10.1.2, v5.0.0-15.4.2: a code challenge must be specific to one transaction, so its use is recorded
+	// atomically and a second use is refused.
 	if err = c.Storage.SetPKCEChallengeUsed(ctx, client.GetID(), challenge, c.getChallengeExpiresAt(ctx, request)); err != nil {
 		if oauth2.IsOutermostError(err, oauth2.ErrPKCEChallengeReused) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.
@@ -78,6 +80,8 @@ func (c *Handler) HandleAuthorizeEndpointRequest(ctx context.Context, request oa
 
 	signature := c.AuthorizeCodeStrategy.AuthorizeCodeSignature(ctx, code)
 
+	// ASVS v5.0.0-10.4.6: the code must be bound to its challenge, so the challenge and method are stored with it for
+	// the token request.
 	if err = c.Storage.CreatePKCERequestSession(ctx, signature, request.Sanitize([]string{
 		consts.FormParameterCodeChallenge,
 		consts.FormParameterCodeChallengeMethod,
@@ -105,6 +109,7 @@ func (c *Handler) ValidateAuthorizeRequest(ctx context.Context, request oauth2.A
 	}
 
 	if len(challenge) == 0 {
+		// ASVS v5.0.0-10.4.6: a valid 'code_challenge' must be required, so a method without one is refused.
 		if len(method) != 0 {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithDebug("The client requested PKCE but no challenge was provided in the authorize request."))
 		}
@@ -128,6 +133,7 @@ func (c *Handler) getChallengeExpiresAt(ctx context.Context, request oauth2.Auth
 }
 
 func validateChallengeSyntax(challenge, method string) (err error) {
+	// ASVS v5.0.0-10.4.6: a valid 'code_challenge' must be required, so its length and characters are checked.
 	switch n := len(challenge); {
 	case n < 43:
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The PKCE code challenge must be at least 43 characters."))
@@ -137,6 +143,7 @@ func validateChallengeSyntax(challenge, method string) (err error) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The PKCE code challenge must only contain [a-Z], [0-9], '-', '.', '_', '~'."))
 	}
 
+	// ASVS v5.0.0-10.4.6: a valid 'code_challenge' must be required, so an 'S256' one must be a SHA-256 hash.
 	if method == consts.PKCEChallengeMethodSHA256 {
 		if digest, err := base64.RawURLEncoding.Strict().DecodeString(challenge); err != nil || len(digest) != sha256.Size {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The PKCE code challenge for method 'S256' must be the base64url encoding of a SHA-256 hash without padding."))
@@ -163,17 +170,22 @@ func (c *Handler) validate(ctx context.Context, challenge, method string, client
 	case "":
 		fallthrough
 	case consts.PKCEChallengeMethodPlain:
+		// ASVS v5.0.0-10.4.6: the 'plain' method must not be accepted, and is not unless EnablePKCEPlainChallengeMethod
+		// is set, which is not the default.
 		if !c.Config.GetEnablePKCEPlainChallengeMethod(ctx) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.
 				WithHint("Authorization was requested with 'code_challenge_method' value 'plain', but the authorization server policy does not allow method 'plain' and requires method 'S256'.").
 				WithDebug("The authorization server is configured in a way that enforces the 'S256' PKCE 'code_challenge_method' for all clients."))
 		}
+	// ASVS v5.0.0-10.4.6: a valid challenge method must be required, so an unknown one is refused.
 	default:
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Authorization was requested with a 'code_challenge_method' value the authorization server doesn't know how to handle, try 'S256' instead.").WithDebugf("Authorization was requested with 'code_challenge_method' value '%s'.", method))
 	}
 
 	// FAPI 2.0 Security Profile Section 5.3.2.2 and FAPI 1.0 Baseline Section 5.2.2: PKCE with the S256 code challenge
 	// method.
+	// ASVS v5.0.0-10.4.6: the 'plain' method must not be accepted, so a security profile requires 'S256' whatever is
+	// configured.
 	if profile := c.securityProfile(ctx, client); method != consts.PKCEChallengeMethodSHA256 && profile != "" {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.
 			WithHintf("Authorization was requested with 'code_challenge_method' value '%s', but the authorization server policy does not allow method '%s' and requires method 'S256'.", method, method).
@@ -181,6 +193,8 @@ func (c *Handler) validate(ctx context.Context, challenge, method string, client
 	}
 
 	if pkce, ok := client.(oauth2.ProofKeyCodeExchangeClient); ok {
+		// ASVS v5.0.0-10.4.6: PKCE must be enforced, so the method the client is registered for is required when it
+		// registers one.
 		if pkce.GetEnforcePKCEChallengeMethod() && method != pkce.GetPKCEChallengeMethod() {
 			switch cmethod := pkce.GetPKCEChallengeMethod(); {
 			case method == cmethod, method == "" && cmethod == consts.PKCEChallengeMethodPlain:
@@ -223,6 +237,8 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 			// A 'code_verifier' without a 'code_challenge' in the authorization request is 'invalid_request'.
 			//
 			// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-3.2.4
+			// ASVS v5.0.0-10.4.6: the verifier must be checked against a challenge, so one without a challenge is
+			// refused, which stops a PKCE downgrade.
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The PKCE code verifier was provided but the code challenge was absent from the authorization request."))
 		}
 
@@ -264,6 +280,8 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 	// 'invalid_grant'.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc7636#section-4.6
+	// ASVS v5.0.0-10.4.6, v5.0.0-11.2.4: the 'code_verifier' must be verified in the token request, and this is
+	// compared in constant time.
 	if !oauth2.IsPKCECodeVerifierMatch(method, challenge, verifier) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The PKCE code challenge did not match the code verifier."))
 	}
@@ -317,6 +335,8 @@ func (c *Handler) CanHandleTokenEndpointRequest(ctx context.Context, request oau
 }
 
 func (c *Handler) validateNoPKCE(ctx context.Context, parameter string, client oauth2.Client) (err error) {
+	// ASVS v5.0.0-10.4.6: PKCE must be required for the code grant, and is for every client when EnforcePKCE is set,
+	// which is not the default.
 	if c.Config.GetEnforcePKCE(ctx) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.
 			WithHintf("Clients must include a '%s' when performing the authorize code flow, but it is missing.", parameter).
@@ -332,12 +352,16 @@ func (c *Handler) validateNoPKCE(ctx context.Context, parameter string, client o
 			return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The client for the request wasn't properly loaded."))
 		}
 
+		// ASVS v5.0.0-10.4.6: PKCE must be required for the code grant, and is for public clients unless
+		// AllowPublicClientsWithoutPKCE is set.
 		if client.IsPublic() {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.
 				WithHintf("Clients must include a '%s' when performing the authorize code flow, but it is missing.", parameter).
 				WithDebugf("The authorization server is configured in a way that enforces PKCE for all public client type clients and the '%s' client is using the public client type.", client.GetID()))
 		}
 
+		// ASVS v5.0.0-10.4.6: PKCE must be required for the code grant, and is for native clients unless
+		// AllowPublicClientsWithoutPKCE is set.
 		if oauth2.IsNativeClient(client) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.
 				WithHintf("Clients must include a '%s' when performing the authorize code flow, but it is missing.", parameter).
@@ -345,6 +369,7 @@ func (c *Handler) validateNoPKCE(ctx context.Context, parameter string, client o
 		}
 	}
 
+	// ASVS v5.0.0-10.4.6: PKCE must be required for the code grant, and is for a client held to a security profile.
 	if profile := c.securityProfile(ctx, client); profile != "" {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.
 			WithHintf("Clients must include a '%s' when performing the authorize code flow, but it is missing.", parameter).
@@ -352,6 +377,7 @@ func (c *Handler) validateNoPKCE(ctx context.Context, parameter string, client o
 	}
 
 	if pkce, ok := client.(oauth2.ProofKeyCodeExchangeClient); ok {
+		// ASVS v5.0.0-10.4.6: PKCE must be required for the code grant, and is for a client registered to require it.
 		if pkce.GetEnforcePKCE() {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.
 				WithHintf("Clients must include a '%s' when performing the authorize code flow, but it is missing.", parameter).
@@ -425,6 +451,8 @@ func sessionCopy(request oauth2.Requester) oauth2.Session {
 func validateVerifier(verifier, challenge string, missingInvalidRequest bool) (err error) {
 	nv, nc := len(verifier), len(challenge)
 
+	// ASVS v5.0.0-10.4.6, v5.0.0-10.1.2: the 'code_verifier' must be present and not guessable, so its length and
+	// characters are checked.
 	switch {
 	case nv == 0 && nc != 0:
 		if missingInvalidRequest {

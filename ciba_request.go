@@ -326,6 +326,7 @@ func (r *BackChannelAuthenticationRequest) Merge(requester Requester) {
 func (r *BackChannelAuthenticationRequest) Sanitize(allowedParameters []string) Requester {
 	b := *r
 
+	// ASVS v5.0.0-14.2.4: The HTTP request, which has the client credentials, is removed before the request is stored.
 	b.httpRequest = nil
 	b.AuthRequestID = ""
 	b.ClientNotificationToken = ""
@@ -338,6 +339,7 @@ func (r *BackChannelAuthenticationRequest) Sanitize(allowedParameters []string) 
 	form := url.Values{}
 
 	for k, v := range b.Form {
+		// ASVS v5.0.0-14.2.4: The notification token and the user code are not kept in the stored form.
 		if k == consts.FormParameterClientNotificationToken || k == consts.FormParameterUserCode {
 			continue
 		}
@@ -356,6 +358,7 @@ func (r *BackChannelAuthenticationRequest) Sanitize(allowedParameters []string) 
 // See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.7.1
 func GetCIBAAuthRequestLifespan(ctx context.Context, config CIBAConfigProvider, request BackChannelAuthenticationRequester) (lifespan time.Duration) {
 	if requested := request.GetRequestedExpiry(); requested > 0 {
+		// ASVS v5.0.0-6.5.5: The lifetime which the client requests is limited to the configured range.
 		return min(max(requested, config.GetCIBARequestedExpiryMinimum(ctx)), config.GetCIBARequestedExpiryMaximum(ctx))
 	}
 

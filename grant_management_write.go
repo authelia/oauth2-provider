@@ -18,6 +18,7 @@ import (
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-6.4
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-6.5
 func (f *Fosite) WriteGrantManagementResponse(ctx context.Context, rw http.ResponseWriter, requester GrantManagementRequester, responder GrantManagementResponder) {
+	// ASVS v5.0.0-14.3.2, v5.0.0-14.2.2: The details of a grant are returned with no-store.
 	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoCacheNoStore)
 
 	code, body := responder.GetStatusCode(), responder.GetBody()
@@ -28,6 +29,9 @@ func (f *Fosite) WriteGrantManagementResponse(ctx context.Context, rw http.Respo
 		return
 	}
 
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
 
 	f.writeJSON(ctx, rw, code, body)
@@ -40,6 +44,7 @@ func (f *Fosite) WriteGrantManagementResponse(ctx context.Context, rw http.Respo
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-6.6
 // See: https://www.rfc-editor.org/rfc/rfc6750#section-3
 func (f *Fosite) WriteGrantManagementError(ctx context.Context, rw http.ResponseWriter, r *http.Request, err error) {
+	// ASVS v5.0.0-14.3.2: Error responses are marked no-store.
 	rw.Header().Set(consts.HeaderCacheControl, consts.CacheControlNoCacheNoStore)
 
 	var rfc *RFC6749Error
@@ -67,6 +72,8 @@ func (f *Fosite) WriteGrantManagementError(ctx context.Context, rw http.Response
 		rw.Header().Set(consts.HeaderAllow, allow)
 	}
 
+	// ASVS v5.0.0-16.5.1: The internal cause of an error is withheld from the client unless SendDebugMessagesToClients
+	// is set, which is not the default.
 	rfc = rfc.WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx)).WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx))
 
 	if r != nil {
@@ -75,6 +82,9 @@ func (f *Fosite) WriteGrantManagementError(ctx context.Context, rw http.Response
 		rfc = rfc.WithLocalizer(catalog, i18n.GetLangFromRequest(catalog, r))
 	}
 
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
 
 	f.writeJSON(ctx, rw, rfc.CodeField, rfc)

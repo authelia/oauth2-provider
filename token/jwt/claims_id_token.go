@@ -90,20 +90,27 @@ func (c IDTokenClaims) Valid(opts ...ClaimValidationOption) (err error) {
 
 	vErr := new(ValidationError)
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An expired one is refused, and a missing
+	// 'exp' with ValidateRequireExpiresAt.
 	vopts.validateExpirationTime(vErr, now, c.ExpirationTime, nil)
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'iat' in the future is refused.
 	vopts.validateIssuedAt(vErr, now, vopts.iatRequired, c.IssuedAt, nil)
 
 	nbf, err := c.GetNotBefore()
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'nbf' in the future is refused.
 	vopts.validateNotBefore(vErr, now, nbf, err)
 	vopts.validateLifetime(vErr, now, nbf, c.ExpirationTime)
 	vopts.validateIssuer(vErr, c.Issuer)
 	vopts.validateSubject(vErr, c.Subject)
 
+	// ASVS v5.0.0-9.2.3: A token is only accepted by the party it is for. An 'azp' which is another party is refused
+	// with ValidateAuthorizedParty.
 	if len(vopts.azp) != 0 && !validString(c.AuthorizedParty, vopts.azp, false) {
 		vErr.add("Token has invalid azp claim", ValidationErrorAuthorizedParty)
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience, with ValidateAudienceAny or ValidateAudienceAll.
 	vopts.validateAudience(vErr, c.Audience)
 
 	return vErr.result()
@@ -177,6 +184,7 @@ func (c *IDTokenClaims) UnmarshalJSON(data []byte) error {
 			continue
 		}
 
+		// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. A claim of the wrong type is an error.
 		if !ok {
 			return fmt.Errorf("claim %s with value %v could not be decoded", claim, value)
 		}

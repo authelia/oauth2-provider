@@ -41,6 +41,8 @@ func (h *Handler) BindBackChannelAuthenticationRequest(ctx context.Context, requ
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The session does not support grant management."))
 	}
 
+	// ASVS v5.0.0-8.2.2: access to a specific object must be authorized, so a grant can only be changed when it belongs
+	// to the authenticated user.
 	if err = validateSubject(grant, request.GetSession()); err != nil {
 		return err
 	}
@@ -91,6 +93,8 @@ func (h *Handler) HandleBackChannelAuthenticationDecision(ctx context.Context, r
 		return err
 	}
 
+	// ASVS v5.0.0-8.2.2: access to a specific object must be authorized, so ownership of the grant is checked again
+	// before the approval is recorded.
 	if err = validateSubject(grant, request.GetSession()); err != nil {
 		return err
 	}

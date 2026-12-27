@@ -56,10 +56,13 @@ func GetRequestedACRValues(request Requester) (values []string) {
 // See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
 func GetRequestedMaxAge(request Requester) (maxAge int64, ok bool, err error) {
 	if values, present := request.GetRequestForm()[consts.FormParameterMaximumAge]; present && len(values) != 0 {
+		// ASVS v5.0.0-15.3.7: defend against parameter pollution; a repeated max_age is refused.
 		if len(values) != 1 {
 			return 0, false, fmt.Errorf("the parameter was provided %d times but must be provided exactly once", len(values))
 		}
 
+		// ASVS v5.0.0-2.2.1: input must be validated against logical limits; a max_age that is not a non-negative
+		// integer is refused.
 		if maxAge, err = strconv.ParseInt(values[0], 10, 64); err != nil || maxAge < 0 {
 			return 0, false, fmt.Errorf("the value '%s' could not be parsed as a non-negative integer", values[0])
 		}
@@ -90,6 +93,8 @@ func IsAuthenticationWithinMaxAge(authTime, at time.Time, maxAge int64) (within 
 	// age fits an int64, and is negative only for an age of more seconds than an int64 holds, which is beyond any maxAge.
 	seconds, nanoseconds := at.Unix()-authTime.Unix(), at.Nanosecond()-authTime.Nanosecond()
 
+	// ASVS v5.0.0-1.4.2: integer overflow must be prevented; an elapsed time that wrapped around is not treated as
+	// recent.
 	if seconds < 0 {
 		return false
 	}
@@ -123,6 +128,8 @@ func validateAuthenticationRequirements(request Requester, session Session) (err
 	}
 
 	// See: https://www.rfc-editor.org/rfc/rfc9470#section-5
+	// ASVS v5.0.0-7.6.1: the user must be authenticated again when required; the login must have one of the requested
+	// acr values.
 	if len(requested) != 0 && (login.AuthenticationContextClassReference == "" || !slices.Contains(requested, login.AuthenticationContextClassReference)) {
 		return errorsx.WithStack(ErrUnmetAuthenticationRequirements.WithHint("The Authentication Context Class Reference requested by the 'acr_values' parameter or the 'default_acr_values' of the client was not met."))
 	}
@@ -133,6 +140,8 @@ func validateAuthenticationRequirements(request Requester, session Session) (err
 
 	// See: https://www.rfc-editor.org/rfc/rfc9470#section-4
 	// See: https://www.rfc-editor.org/rfc/rfc9470#section-5
+	// ASVS v5.0.0-7.6.1: the user must be authenticated again when the maximum time since the last login is reached;
+	// auth_time must be within max_age.
 	if login.AuthTime == nil || login.AuthTime.IsZero() || !IsAuthenticationWithinMaxAge(login.AuthTime.Time, request.GetRequestedAt().Truncate(jwt.TimePrecision), maxAge) {
 		return errorsx.WithStack(ErrUnmetAuthenticationRequirements.WithHint("The End-User authentication is older than the 'max_age' parameter or the 'default_max_age' of the client allows."))
 	}

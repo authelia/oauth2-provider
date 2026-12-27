@@ -38,6 +38,8 @@ func validateRequestQueryAndBodyParametersNotRepeated(r *http.Request) (err erro
 	for _, parameter := range singleValuedRequestParameters {
 		inQuery, inBody, inForm := len(query[parameter]), len(r.PostForm[parameter]), len(r.Form[parameter])
 
+		// ASVS v5.0.0-15.3.7: defend against parameter pollution; a parameter repeated in the query or the body is
+		// refused, and the body takes precedence when each has it once.
 		if inQuery > 1 || inBody > 1 || (inForm > 1 && inForm > inQuery+inBody) {
 			return errorsx.WithStack(ErrInvalidRequest.WithHintf("The '%s' parameter must not be included more than once.", parameter))
 		}
@@ -54,6 +56,7 @@ func validateRequestParametersNotRepeatedWithin(form url.Values, recognized []st
 
 func validateRequestParametersNotRepeated(form url.Values, parameters []string) (err error) {
 	for _, parameter := range parameters {
+		// ASVS v5.0.0-15.3.7: defend against parameter pollution; a repeated single-valued parameter is refused.
 		if len(form[parameter]) > 1 {
 			return errorsx.WithStack(ErrInvalidRequest.WithHintf("The '%s' parameter must not be included more than once.", parameter))
 		}

@@ -219,6 +219,7 @@ func (r *Receiver) activeStream(ctx context.Context, issuer, streamID string) (r
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.1.3
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.1.4
 func (r *Receiver) changeStream(ctx context.Context, method string, record *StreamRecord, previous oauth2.SSFDelivery, body streamRequest) (changed *StreamRecord, err error) {
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. The push endpoint of another stream is refused.
 	if err = r.checkPushEndpoint(ctx, record.Delivery, previous); err != nil {
 		return nil, err
 	}
@@ -274,6 +275,9 @@ func (r *Receiver) changeStream(ctx context.Context, method string, record *Stre
 	}
 
 	// The Transmitter changed the stream, so the record is stored though the context may be done.
+	// MISS ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. The record was read before
+	// the request and is written back whole, so of two updates at the same time the last one wins. The application must
+	// make them one after another.
 	if err = r.Store.UpdateSSFReceiverStream(context.WithoutCancel(ctx), record.Issuer, streamID, record); err != nil {
 		return nil, changeAppliedError("the stream record could not be stored", err)
 	}
@@ -326,6 +330,8 @@ func (r *Receiver) offerSecret(ctx context.Context, record *StreamRecord, previo
 
 	change.secret = delivery.AuthorizationHeader
 
+	// ASVS v5.0.0-13.3.4: Secrets can be rotated. The new secret is accepted beside the current one before the
+	// Transmitter is told of it, so no delivery is lost.
 	if err = r.Store.SetSSFReceiverStreamPendingAuthorizationHeader(ctx, record.Issuer, record.StreamID, change.secret); err != nil {
 		return change, fmt.Errorf("ssfreceiver: the pending secret of the stream could not be stored: %w", err)
 	}
@@ -346,6 +352,7 @@ func (r *Receiver) withdrawSecret(ctx context.Context, record *StreamRecord, cha
 		return
 	}
 
+	// ASVS v5.0.0-13.3.4: Secrets can be rotated. A new secret which the Transmitter refused is no longer accepted.
 	_ = r.Store.SetSSFReceiverStreamPendingAuthorizationHeader(context.WithoutCancel(ctx), record.Issuer, record.StreamID, change.pending)
 }
 
@@ -357,6 +364,8 @@ func (r *Receiver) confirmSecret(ctx context.Context, record *StreamRecord, chan
 		return nil
 	}
 
+	// ASVS v5.0.0-13.3.4: Secrets can be rotated. The new secret has replaced the old one, and nothing else is
+	// accepted.
 	if err = r.Store.SetSSFReceiverStreamPendingAuthorizationHeader(context.WithoutCancel(ctx), record.Issuer, record.StreamID, ""); err != nil {
 		return changeAppliedError("the pending secret of the stream could not be cleared", err)
 	}

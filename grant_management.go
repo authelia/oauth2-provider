@@ -335,6 +335,7 @@ func GrantApprovalTime(clock Clock) (at time.Time) {
 
 // IsActive returns true if the grant is neither revoked nor expired at the given time.
 func (g *Grant) IsActive(now time.Time) bool {
+	// ASVS v5.0.0-7.4.1: A grant which was revoked or has expired is not usable.
 	return g != nil && g.RevokedAt.IsZero() && (g.ExpiresAt.IsZero() || g.ExpiresAt.After(now))
 }
 
@@ -451,6 +452,7 @@ func ModifyGrant(ctx context.Context, clock Clock, storage GrantManagementStorag
 			return nil, err
 		}
 
+		// ASVS v5.0.0-7.4.1: A revoked grant can not be updated.
 		if grant == nil || !grant.RevokedAt.IsZero() {
 			return nil, errorsx.WithStack(ErrNotFound.WithDebug("The grant does not exist or is revoked."))
 		}
@@ -471,10 +473,13 @@ func ModifyGrant(ctx context.Context, clock Clock, storage GrantManagementStorag
 			return !r.ExpiresAt.IsZero() && !r.ExpiresAt.After(now)
 		})
 
+		// ASVS v5.0.0-15.4.2: The store refuses the update when the grant has changed since it was read.
 		if err = storage.UpdateGrant(ctx, grant); err == nil {
 			return grant, nil
 		}
 
+		// ASVS v5.0.0-15.4.2, v5.0.0-15.2.2: A conflicting update is tried again from the current state for a limited
+		// number of times.
 		if !errors.Is(err, ErrSerializationFailure) || !waitGrantUpdate(ctx, attempt) {
 			return nil, err
 		}
@@ -612,6 +617,7 @@ func IsGrantManagementEnabled(ctx context.Context, config any) (enabled bool) {
 //
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.5
 func NewGrantID() (id string, err error) {
+	// ASVS v5.0.0-11.5.1: The identifier has 128 bits from the cryptographically secure generator.
 	b := make([]byte, 16)
 
 	if _, err = rand.Read(b); err != nil {

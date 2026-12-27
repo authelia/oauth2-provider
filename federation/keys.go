@@ -81,6 +81,8 @@ func NewStaticSigner(signing jose.JSONWebKey, published ...jose.JSONWebKey) (sig
 
 		key = key.Public()
 
+		// ASVS v5.0.0-15.3.1: Only the required fields of an object are returned. Only the public part of an asymmetric
+		// key is published, and a symmetric key is refused.
 		if !key.Valid() {
 			return nil, fmt.Errorf("federation: the %s is not an asymmetric key", name)
 		}
@@ -95,6 +97,8 @@ func NewStaticSigner(signing jose.JSONWebKey, published ...jose.JSONWebKey) (sig
 			key.KeyID = thumbprint
 		}
 
+		// ASVS v5.0.0-9.1.3: Tokens are verified with unambiguous key material of their issuer. Two keys with one 'kid'
+		// are refused.
 		if existing, ok := thumbprints[key.KeyID]; ok {
 			if existing == thumbprint {
 				continue
@@ -196,6 +200,8 @@ func signBounded(ctx context.Context, signer Signer, typ string, claims any, hea
 		return "", ErrServerError.WithCause(err)
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A token which would be too
+	// large is refused before it is signed.
 	if limit > 0 && compactLength(key, alg, options.ExtraHeaders, len(payload)) > limit {
 		return "", ErrServerError.WithCause(errors.New("federation: the JWS is larger than is permitted"))
 	}
@@ -205,10 +211,14 @@ func signBounded(ctx context.Context, signer Signer, typ string, claims any, hea
 		signed     *jose.JSONWebSignature
 	)
 
+	// ASVS v5.0.0-11.2.1: Cryptographic operations use industry-validated implementations. Signatures are made by the
+	// JOSE library with the Go cryptography packages.
 	if joseSigner, err = jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: *key}, options); err != nil {
 		return "", ErrServerError.WithCause(fmt.Errorf("federation: the signing key could not be used: %w", err))
 	}
 
+	// ASVS v5.0.0-9.1.1: Self-contained tokens are protected by a digital signature. Everything which an Entity issues
+	// is signed here.
 	if signed, err = joseSigner.Sign(payload); err != nil {
 		return "", ErrServerError.WithCause(fmt.Errorf("federation: the JWS could not be signed: %w", err))
 	}
@@ -228,6 +238,8 @@ func signerOptions(typ string, header map[string]any) (options *jose.SignerOptio
 	options = &jose.SignerOptions{ExtraHeaders: map[jose.HeaderKey]any{headerType: typ}}
 
 	for name, value := range header {
+		// ASVS v5.0.0-9.1.3: Tokens do not specify the keys which verify them. A caller cannot add 'jwk' or replace the
+		// 'alg', 'kid' or 'typ' of a token.
 		if slices.Contains(reservedHeaderParameters, name) {
 			return nil, ErrServerError.WithCause(fmt.Errorf("federation: the header parameter '%s' is not permitted", name))
 		}
@@ -273,6 +285,8 @@ func compactLength(key *jose.JSONWebKey, alg jose.SignatureAlgorithm, extra map[
 func signingAlgorithm(key *jose.JSONWebKey) (alg jose.SignatureAlgorithm, err error) {
 	var permitted []jose.SignatureAlgorithm
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist create self-contained tokens. Each type of private key, and
+	// each curve, has its own asymmetric algorithms.
 	switch k := key.Key.(type) {
 	case *rsa.PrivateKey:
 		permitted = []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512}
@@ -300,6 +314,9 @@ func signingAlgorithm(key *jose.JSONWebKey) (alg jose.SignatureAlgorithm, err er
 	}
 
 	if key.Algorithm == "" {
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved algorithms generate digital signatures. An RSA key without an
+		// 'alg' signs with RS256, which is RSASSA-PKCS1-v1_5 and is disallowed by ASVS Appendix C. A key with the 'alg'
+		// PS256, or an EC or Ed25519 key, meets this.
 		return permitted[0], nil
 	}
 

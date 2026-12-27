@@ -40,6 +40,7 @@ func (s *DefaultStrategy) validateAttestationProof(ctx context.Context, config *
 
 	// OpenID4VCI 1.0 Appendix F.3.
 	algorithms := credentialProofAlgorithms(ctx, s.Config, client, configuration.AttestationProofSigningAlgValuesSupported)
+	// ASVS v5.0.0-9.1.2: only algorithms of an allowlist may be used, so nothing is accepted without one.
 	if len(algorithms) == 0 {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHintf("The credential configuration '%s' does not support the '%s' proof type for the client.", configuration.ID, oauth2.CredentialProofTypeAttestation))
 	}
@@ -74,6 +75,8 @@ func (s *DefaultStrategy) validateKeyAttestation(ctx context.Context, config *oa
 		return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("Key attestations are not supported."))
 	}
 
+	// ASVS v5.0.0-9.1.2, v5.0.0-9.1.3, v5.0.0-9.2.2: a token must have an algorithm of the allowlist, a key from the
+	// configured Trust Anchors and the type of a key attestation.
 	policy := &x5c.JWSPolicy{
 		Anchors:             settings.Anchors,
 		Purpose:             x5c.PurposeKeyAttestation,
@@ -101,6 +104,7 @@ func (s *DefaultStrategy) validateKeyAttestation(ctx context.Context, config *oa
 	var verified *x5c.VerifiedJWS
 
 	// OpenID4VCI 1.0 Appendix D.1 and HAIP 1.0 Section 4.5.1.
+	// ASVS v5.0.0-9.1.1: the signature must be verified before the content of a token is trusted.
 	if verified, err = x5c.VerifyCompactJWS(ctx, token, policy); errors.Is(err, x5c.ErrAnchorProvider) {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("The trust anchors for the key attestation could not be retrieved: %s.", err))
 	} else if err != nil {
@@ -126,6 +130,8 @@ func (s *DefaultStrategy) validateKeyAttestation(ctx context.Context, config *oa
 	}
 
 	// Token Status List Section 8.3.
+	// ASVS v5.0.0-16.5.3: a failed check must not fail open, so a status which is not accepted or can not be fetched
+	// refuses the attestation unless configured otherwise.
 	if err = oauth2.CheckAttestationStatus(ctx, settings.Status, attestation.Status, settings.AllowUncheckedStatus, settings.AllowUnresolvedStatus); errors.Is(err, statuslist.ErrFetch) {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugf("The key attestation status could not be fetched: %s.", err))
 	} else if err != nil {
@@ -157,10 +163,13 @@ func (s *DefaultStrategy) validateKeyAttestationClaims(ctx context.Context, clie
 		}
 
 		// RFC 7519 Section 4.1.4.
+		// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period.
 		if !oauth2.GetClock(ctx, s.Config).NowUTC().Before(attestation.ExpiresAt.Add(oauth2.GetJWTClockSkew(ctx, s.Config, client))) {
 			return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation has expired."))
 		}
 	} else if requireExp {
+		// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period, so one used with a jwt proof must
+		// have an expiry.
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHintf("The key attestation must have the 'exp' claim when used with the '%s' proof type.", oauth2.CredentialProofTypeJWT))
 	}
 
@@ -188,6 +197,7 @@ func (s *DefaultStrategy) validateKeyAttestationClaims(ctx context.Context, clie
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation is missing or has an invalid 'nonce' claim."))
 	}
 
+	// ASVS v5.0.0-9.2.1: a replayed token must be refused, so the nonce must be one which this server issued recently.
 	if err = s.ValidateCredentialNonce(ctx, nonce); err != nil {
 		return err
 	}
@@ -209,10 +219,14 @@ func validateKeyAttestationRequirement(requirement *oauth2.KeyAttestationRequire
 		return nil
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the attestation must meet the key storage which the
+	// credential requires.
 	if len(requirement.KeyStorage) != 0 && !slices.ContainsFunc(attestation.KeyStorage, func(value string) bool { return slices.Contains(requirement.KeyStorage, value) }) {
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation does not have an accepted 'key_storage' value."))
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the attestation must meet the user authentication which
+	// the credential requires.
 	if len(requirement.UserAuthentication) != 0 && !slices.ContainsFunc(attestation.UserAuthentication, func(value string) bool { return slices.Contains(requirement.UserAuthentication, value) }) {
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation does not have an accepted 'user_authentication' value."))
 	}
@@ -245,6 +259,8 @@ func keyAttestationKeys(raw any) (keys []*jose.JSONWebKey, err error) {
 
 		key := &jose.JSONWebKey{}
 
+		// ASVS v5.0.0-2.2.1: input must be validated against the expected structure, so only valid public keys are
+		// accepted.
 		if err = json.Unmarshal(data, key); err != nil || !key.Valid() || !key.IsPublic() {
 			return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key attestation 'attested_keys' claim must contain only valid public keys."))
 		}
@@ -311,6 +327,7 @@ func keyAttestationThumbprints(attestation *oauth2.KeyAttestation) (thumbprints 
 
 // keyAttestationNumericDate returns a NumericDate claim decoded as a [json.Number].
 func keyAttestationNumericDate(raw any) (t time.Time, ok bool) {
+	// ASVS v5.0.0-15.3.5: an untrusted value must have the expected type, so a date must be a number.
 	if _, ok = raw.(json.Number); !ok {
 		return t, false
 	}
@@ -319,6 +336,8 @@ func keyAttestationNumericDate(raw any) (t time.Time, ok bool) {
 }
 
 func decodeKeyAttestationClaims(payload []byte) (claims map[string]any, err error) {
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+	// members are refused.
 	if err = strictjson.UnmarshalUseNumber(payload, &claims); err != nil {
 		return nil, err
 	}

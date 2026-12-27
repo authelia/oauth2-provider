@@ -117,6 +117,8 @@ func SignJWKS(ctx context.Context, signer Signer, issuer string, keys *jose.JSON
 	}
 
 	for i := range keys.Keys {
+		// ASVS v5.0.0-15.3.1: Only the required fields of an object are returned. A key with private or symmetric
+		// material is not published.
 		if !keys.Keys[i].IsPublic() || !keys.Keys[i].Valid() {
 			return "", kindSignedJWKS.unsigned(fmt.Errorf("the key at index %d is not a valid public key", i))
 		}
@@ -312,6 +314,8 @@ func (r *jwkRules) kid(members map[string]json.RawMessage) (kid string, err erro
 		return "", errors.New("federation: the 'kid' of the key is not a string with a value")
 	}
 
+	// ASVS v5.0.0-9.1.3: Tokens are verified with key material of trusted sources. A 'kid' names exactly one key of a
+	// set, so that the key which verifies is unambiguous.
 	if _, ok := r.kids[kid]; ok {
 		return "", errors.New("federation: the 'kid' of the key is not unique")
 	}
@@ -326,6 +330,8 @@ func (r *jwkRules) current(members map[string]json.RawMessage) (current bool, ex
 		return true, nil
 	}
 
+	// ASVS v5.0.0-9.1.3: Tokens are verified with trusted key material. A key which its owner marks as revoked is not
+	// used.
 	if _, ok := members[claimRevoked]; ok {
 		return false, nil
 	}
@@ -334,6 +340,8 @@ func (r *jwkRules) current(members map[string]json.RawMessage) (current bool, ex
 
 	if raw, ok := members[claimExpiresAt]; ok {
 		date, err := decodeNumericDate(raw)
+		// ASVS v5.0.0-9.1.3: Tokens are verified with trusted key material. A key which has expired, or whose 'exp'
+		// cannot be read, is not used.
 		if err != nil || !date.after(now.Add(-r.opts.overdue())) {
 			return false, nil
 		}
@@ -344,6 +352,8 @@ func (r *jwkRules) current(members map[string]json.RawMessage) (current bool, ex
 	}
 
 	if raw, ok := members[claimNotBefore]; ok {
+		// ASVS v5.0.0-9.1.3: Tokens are verified with trusted key material. A key which is not valid yet, or whose
+		// 'nbf' cannot be read, is not used.
 		if before, err := decodeNumericDate(raw); err != nil || before.after(now.Add(r.opts.skew())) {
 			return false, nil
 		}
@@ -383,6 +393,8 @@ func decodeJWK(raw json.RawMessage, rules *jwkRules) (key *jose.JSONWebKey, err 
 	kty, _ = decodeString(members[jwkKeyType])
 
 	switch {
+	// ASVS v5.0.0-9.1.2: Key confusion is prevented where algorithms are allowed. A set with a symmetric key is
+	// refused.
 	case kty == keyTypeOctets:
 		return nil, errors.New("federation: the key is a symmetric key")
 	case kty != "" && !slices.Contains(asymmetricKeyTypes, kty):
@@ -393,6 +405,8 @@ func decodeJWK(raw json.RawMessage, rules *jwkRules) (key *jose.JSONWebKey, err 
 
 	for name, value := range members {
 		switch {
+		// ASVS v5.0.0-2.2.1: Input is validated against its expected structure. A set which discloses private key
+		// material is refused, as the key is no longer that of its owner alone.
 		case slices.Contains(jwkPrivateMembers, name):
 			return nil, errors.New("federation: the key has private key material")
 		case slices.Contains(jwkPublicMembers, name):
@@ -422,6 +436,9 @@ func decodePublicJWK(members map[string]json.RawMessage, kid string) (key *jose.
 
 	key = &jose.JSONWebKey{}
 
+	// MISS ASVS v5.0.0-11.2.3: Cryptographic primitives have at least 128 bits of security. RSA keys from 2048 bits are
+	// used, which is about 112 bits: 3072 bits are needed. The federation specification requires no more, and no option
+	// raises the minimum.
 	if key.UnmarshalJSON(data) != nil || !jwkset.IsUsable(key) {
 		return nil, nil
 	}

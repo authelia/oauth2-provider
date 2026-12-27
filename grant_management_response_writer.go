@@ -45,6 +45,7 @@ func (f *Fosite) NewGrantManagementResponse(ctx context.Context, requester Grant
 		return nil, err
 	}
 
+	// ASVS v5.0.0-8.2.2: A client can only access its own grants.
 	if grant.ClientID != client.GetID() {
 		return nil, errorsx.WithStack(ErrNotFound.WithDebug("The grant belongs to another client."))
 	}
@@ -59,12 +60,14 @@ func (f *Fosite) NewGrantManagementResponse(ctx context.Context, requester Grant
 		return &GrantManagementResponse{StatusCode: http.StatusNoContent}, nil
 	}
 
+	// ASVS v5.0.0-7.4.1: A revoked or expired grant is answered as if it does not exist.
 	if !grant.IsActive(clock.NowUTC()) {
 		return nil, errorsx.WithStack(ErrNotFound.WithDebug("The grant has expired or is revoked."))
 	}
 
 	return &GrantManagementResponse{
 		StatusCode: http.StatusOK,
+		// ASVS v5.0.0-15.3.1: Only the members which the specification defines are returned, and not the stored grant.
 		Body: &GrantManagementResponseBody{
 			Scopes:               grantScopesWithoutAudience(grant.Permissions.Scopes),
 			Claims:               grant.Permissions.Claims,
@@ -109,12 +112,15 @@ func getGrant(ctx context.Context, storage GrantManagementStorage, id string) (g
 func revokeGrant(ctx context.Context, clock Clock, storage GrantManagementStorage, id string) (err error) {
 	var grant *Grant
 
+	// ASVS v5.0.0-10.4.9, v5.0.0-7.4.1: The grant is marked as revoked first, so it can not issue more tokens.
 	if grant, err = markGrantRevoked(ctx, clock, storage, id); err != nil {
 		return grantNotDeleted(err)
 	}
 
+	// ASVS v5.0.0-2.3.3: The revocation is completed when the caller cancels the request.
 	ctx = context.WithoutCancel(ctx)
 
+	// ASVS v5.0.0-10.4.9: The tokens of the grant are revoked with it.
 	if err = revokeGrantRequests(ctx, storage, appendDistinct(grant.RequestIDs(), grant.PendingRequestIDs)); err != nil {
 		return err
 	}

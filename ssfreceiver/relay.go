@@ -155,6 +155,7 @@ func NewRelayEvent(received *ReceivedEvent) (event *RelayEvent, err error) {
 		return nil, fmt.Errorf("%w: the received event has no claims or no event", ErrRelayEventOrigin)
 	}
 
+	// ASVS v5.0.0-9.2.2: A token is used only for its purpose. A verification or stream updated event is not relayed.
 	if isStreamEvent(received.Type) || isStreamEvent(received.Event.SecurityEventType()) {
 		return nil, ErrRelayStreamEvent
 	}
@@ -203,6 +204,8 @@ func (r *Relay) Prepare(ctx context.Context, event *RelayEvent) (tokens []RelayT
 	// SSF Section 8.1.4.1, Section 8.1.5: a verification or stream updated event is of the stream it was received
 	// on.
 	if event != nil {
+		// ASVS v5.0.0-9.2.2: A token is used only for its purpose. A verification or stream updated event is not
+		// relayed.
 		if e := relayEventValue(event.Event); e != nil && isStreamEvent(e.SecurityEventType()) {
 			return nil, nil, ErrRelayStreamEvent
 		}
@@ -280,6 +283,8 @@ func (r *Relay) validate() (err error) {
 		return nil
 	case r.TransactionModeFor == nil && r.TransactionMode != RelayTransactionPerStream:
 		return fmt.Errorf("%w: the transaction mode is not known", ErrRelayConfiguration)
+	// ASVS v5.0.0-11.2.3: Cryptography needs at least 128 bits of security. A transaction key under 256 bits is
+	// refused.
 	case len(r.TransactionKey) < relayTransactionKeyBytes:
 		// SSF Section 10.1: without the key the 'txn' of a stream could be computed by any other Receiver.
 		return fmt.Errorf("%w: the per-stream transaction mode requires a transaction key of at least %d bytes", ErrRelayConfiguration, relayTransactionKeyBytes)
@@ -347,6 +352,8 @@ func (r *Relay) markEvent(ctx context.Context, p *relayPrepared) (known bool, er
 	}
 
 	// Both types are marked at once, so a SET which conflicts on one holds no mark of the other.
+	// ASVS v5.0.0-2.3.4: An event is not relayed twice. It is marked, by an atomic call of the store, before any token
+	// is issued.
 	if err = r.Store.MarkSSFRelayedEvent(ctx, p.txn, types, p.principalKey, p.origin, p.expiry); err != nil {
 		if errors.Is(err, ErrRelayKnown) {
 			return true, nil
@@ -376,6 +383,8 @@ func (r *Relay) prepare(ctx context.Context, p *relayPrepared, stream *oauth2.SS
 		return nil, err
 	}
 
+	// ASVS v5.0.0-8.2.2, v5.0.0-16.5.3: Data is limited to permitted consumers. A stream which does not cover the
+	// subject receives nothing.
 	if subject == nil {
 		return nil, ErrRelaySubjectNotCovered
 	}
@@ -422,10 +431,14 @@ func (r *Relay) identifiers(event *RelayEvent, propagated, principalKey string, 
 
 	switch mode {
 	case RelayTransactionPropagate:
+		// ASVS v5.0.0-11.4.3: Digests which identify data are collision resistant. The 'jti' is a SHA-256 digest.
 		return relayDigest(sha256.New(), event.OriginIssuer, event.OriginJTI, stream.StreamID, principalKey), propagated, nil
 	case RelayTransactionPerStream:
 		// SSF Section 10.1: a value two streams share, or one Receiver can compute for another, correlates their
 		// subjects.
+		// ASVS v5.0.0-14.2.3: Data is not disclosed to other parties. The keyed 'jti' and 'txn' differ per stream, so
+		// receivers can not correlate them. RelayTransactionPropagate shares the 'txn', and is not the default.
+		// ASVS v5.0.0-11.4.1: Only approved hash functions are used. The identifiers are HMAC-SHA-256 values.
 		jti = relayDigest(hmac.New(sha256.New, r.TransactionKey), relayIdentifierJTI, event.OriginIssuer, event.OriginJTI, stream.StreamID, principalKey)
 		txn = relayDigest(hmac.New(sha256.New, r.TransactionKey), propagated, stream.StreamID)
 
@@ -449,15 +462,20 @@ func relayStreamFault(stream *oauth2.SSFStream, p *relayPrepared) (err error) {
 	}
 
 	// The origin of an event is not sent its own event.
+	// ASVS v5.0.0-8.2.2: Data is limited to permitted consumers. A client which the event excludes receives nothing.
 	if slices.Contains(p.event.ExcludeClientIDs, stream.ClientID) {
 		return ErrRelayStreamExcluded
 	}
 
+	// ASVS v5.0.0-8.2.2: Data is limited to permitted consumers. A stream receives only the event types it is
+	// delivered.
 	if !slices.Contains(stream.EventsDelivered, p.eventType) {
 		return ErrRelayStreamEventType
 	}
 
 	// SSF Section 8.1.2.1: a disabled stream is neither sent nor held events, and a paused one is held them.
+	// ASVS v5.0.0-8.2.2, v5.0.0-16.5.3: Failures do not fail open. Only an enabled or paused stream receives an event,
+	// so an unknown status receives nothing.
 	if stream.Status != oauth2.SSFStreamStatusEnabled && stream.Status != oauth2.SSFStreamStatusPaused {
 		return ErrRelayStreamDisabled
 	}
@@ -483,6 +501,8 @@ func relayDigest(h hash.Hash, parts ...string) (digest string) {
 	var size [8]byte
 
 	for _, part := range parts {
+		// ASVS v5.0.0-11.4.3: Digests which identify data are not ambiguous. The length of each part is hashed, so
+		// parts can not be shifted into each other.
 		binary.BigEndian.PutUint64(size[:], uint64(len(part)))
 
 		h.Write(size[:])

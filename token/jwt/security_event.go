@@ -106,6 +106,8 @@ func DecodeSecurityEvent(uri string, payload map[string]any) (event SecurityEven
 
 // decodeSecurityEventPayload returns nil for an event type this package does not define.
 func decodeSecurityEventPayload(uri string, payload map[string]any) (event SecurityEvent, err error) {
+	// ASVS v5.0.0-1.5.2: Untrusted data is only deserialized into known types. An event type which is not registered
+	// here is not decoded.
 	factory, ok := securityEventTypes[uri]
 	if !ok {
 		return nil, nil
@@ -156,6 +158,7 @@ func decodeSecurityEventPayload(uri string, payload map[string]any) (event Secur
 // decodeSecurityEventInto decodes the payload into the event. A number decoded into an interface value is converted as
 // ParseSecurityEventTokenClaims converts the numbers of an event payload (RFC 8259 Section 6).
 func decodeSecurityEventInto(data []byte, event SecurityEvent) (err error) {
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. A payload with repeated names or invalid UTF-8 is refused.
 	if err = strictjson.UnmarshalUseNumber(data, event); err != nil {
 		return err
 	}
@@ -210,6 +213,8 @@ func securityEventSeconds(literal string) (seconds int64, ok bool) {
 	}
 
 	// Past the digits and the 19 of an int64 the whole part is zero, or all of the digits and too large.
+	// ASVS v5.0.0-1.4.2, v5.0.0-15.2.2: Untrusted numbers have a range. A large exponent is resolved without building
+	// the number.
 	if limit := len(digits) + 19; exponent < -limit {
 		return 0, true
 	} else if exponent > limit {
@@ -334,6 +339,7 @@ func securityEventOneOf(claim, value string, optional bool, allowed ...string) (
 		return securityEventRequire(claim, value)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is validated against an allowlist of values.
 	if slices.Contains(allowed, value) {
 		return nil
 	}

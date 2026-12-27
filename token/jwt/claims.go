@@ -153,6 +153,7 @@ func decodeClaimNumericDate(value any) (date *NumericDate, ok bool) {
 func decodeMapClaims(data []byte) (claims MapClaims, err error) {
 	claims = MapClaims{}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. Claims with repeated names or invalid UTF-8 are refused.
 	if err = strictjson.UnmarshalIntOrFloat(data, &claims); err != nil {
 		return nil, errorsx.WithStack(err)
 	}

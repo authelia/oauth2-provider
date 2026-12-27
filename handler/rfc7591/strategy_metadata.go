@@ -121,6 +121,8 @@ func dropUnrecognizedMetadata(ctx context.Context, config Configurator, metadata
 			continue
 		}
 
+		// ASVS v5.0.0-15.3.3: Mass assignment is prevented. A member which this server does not recognize is removed
+		// rather than stored.
 		delete(metadata.Extra, name)
 	}
 

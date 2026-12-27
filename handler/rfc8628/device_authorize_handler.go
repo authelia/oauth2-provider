@@ -55,6 +55,8 @@ func (d *DeviceAuthorizeHandler) HandleRFC8628DeviceAuthorizeEndpointRequest(ctx
 	clock := oauth2.GetClock(ctx, d.Config)
 	expireAt := clock.NowUTC().Add(lifespan).Truncate(jwt.TimePrecision)
 	session.SetExpiresAt(oauth2.DeviceCode, expireAt)
+	// ASVS v5.0.0-6.5.5: an out-of-band code must have a defined lifetime of at most 10 minutes, so the user code
+	// expires with the device code, after 10 minutes by default.
 	session.SetExpiresAt(oauth2.UserCode, expireAt)
 
 	if userCode, err = d.createWithUniqueUserCode(ctx, deviceCodeSignature, request); err != nil {
@@ -74,6 +76,8 @@ func (d *DeviceAuthorizeHandler) HandleRFC8628DeviceAuthorizeEndpointRequest(ctx
 	response.SetVerificationURI(raw)
 
 	// See: https://www.rfc-editor.org/rfc/rfc10027#section-6.1.14
+	// ASVS v5.0.0-14.2.1: sensitive data must not be in a URL, so the user code is only added to one when this is
+	// enabled, which is not the default.
 	if d.isVerificationURICompleteEnabled(ctx, request.GetClient()) {
 		query := uri.Query()
 
@@ -116,6 +120,8 @@ func (d *DeviceAuthorizeHandler) createWithUniqueUserCode(ctx context.Context, d
 			return "", errorsx.WithStack(oauth2.ServerFailureError(err))
 		}
 
+		// ASVS v5.0.0-6.6.2: an out-of-band code must identify one request, so a user code which is already in use is
+		// not issued again.
 		_, err = d.Storage.GetDeviceCodeSessionByUserCode(ctx, signature, request.GetSession().Clone())
 
 		for i := 0; i < len(fallbacks) && oauth2.IsOutermostError(err, oauth2.ErrNotFound); i++ {
@@ -132,6 +138,8 @@ func (d *DeviceAuthorizeHandler) createWithUniqueUserCode(ctx context.Context, d
 
 		request.SetUserCodeSignature(signature)
 
+		// ASVS v5.0.0-6.6.2, v5.0.0-15.4.2: an out-of-band code must identify one request, so the storage must refuse a
+		// user code which became taken since the check.
 		switch err = d.Storage.CreateDeviceCodeSession(ctx, deviceCodeSignature, request); {
 		case err == nil:
 			return code, nil

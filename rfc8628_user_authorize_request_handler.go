@@ -31,10 +31,12 @@ func (f *Fosite) NewRFC8628UserAuthorizeRequest(ctx context.Context, r *http.Req
 	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
+	// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, DeviceUserAuthorizeRequestMaxLengthProvider.GetDeviceUserAuthorizeRequestMaxLength, defaultDeviceUserAuthorizeRequestMaxLength), http.StatusBadRequest); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.3.7: A repeated parameter is refused as its value would be ambiguous.
 	if err = validateRequestQueryAndBodyParametersNotRepeated(r); err != nil {
 		return nil, err
 	}

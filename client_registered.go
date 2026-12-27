@@ -320,6 +320,9 @@ func (c *DefaultRegisteredClient) GetSoftwareStatementMembers() (members []strin
 // OpenID Connect Dynamic Client Registration 1.0's stated default.
 func (c *DefaultRegisteredClient) GetIDTokenSignedResponseAlg() string {
 	if c.IDTokenSignedResponseAlg == "" {
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature schemes may be used. A client which does not
+		// register an algorithm has its ID Tokens signed with RSASSA-PKCS1-v1_5, which the ASVS disallows but OpenID
+		// Connect defines as the default.
 		return "RS256"
 	}
 
@@ -395,6 +398,8 @@ func (c *DefaultRegisteredClient) GetAuthorizationEncryptedResponseEnc() string 
 // unset per OpenID Connect Dynamic Client Registration 1.0 Section 2.
 func (c *DefaultRegisteredClient) GetTokenEndpointAuthMethod() string {
 	if c.TokenEndpointAuthMethod == "" {
+		// DEFAULT MISS ASVS v5.0.0-10.4.16: Level 3 requires client authentication based on public-key cryptography. A
+		// client which does not register a method uses a shared secret.
 		return consts.ClientAuthMethodClientSecretBasic
 	}
 
@@ -797,18 +802,22 @@ func (c *DefaultRegisteredClient) GetTokenExchangePermitted(client Client, reque
 		return false
 	}
 
+	// DEFAULT MISS ASVS v5.0.0-8.2.1: Access must require an explicit permission. An empty list permits every client to
+	// exchange the tokens of this one, although the client must still be an audience of the token.
 	return len(c.TokenExchangePermittedClientIDs) == 0 || slices.Contains(c.TokenExchangePermittedClientIDs, client.GetID())
 }
 
 // GetActorTokenExchangePermitted reports whether client is listed as permitted to present an access token issued to this
 // client as an 'actor_token'. An empty list permits no other client.
 func (c *DefaultRegisteredClient) GetActorTokenExchangePermitted(client Client, requestedTokenType RFC8693TokenType) (allowed bool) {
+	// ASVS v5.0.0-8.2.1: Another client can not present an actor token of this client unless it is listed.
 	return client != nil && slices.Contains(c.TokenExchangePermittedClientIDs, client.GetID())
 }
 
 // GetAllowActorTokenWithoutMayAct reports false: delegation on a subject token carrying no 'may_act' claim requires
 // an out-of-band authorization mechanism, which registered metadata cannot express.
 func (c *DefaultRegisteredClient) GetAllowActorTokenWithoutMayAct() (allow bool) {
+	// ASVS v5.0.0-8.2.1: Delegation requires the permission of the subject token.
 	return false
 }
 

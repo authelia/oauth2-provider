@@ -141,6 +141,7 @@ func (r *Receiver) UpdateStreamStatus(ctx context.Context, issuer, streamID, sta
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is checked against a list of permitted values.
 	if !isStreamStatus(status) {
 		return nil, streamRequestError("the status must be enabled, paused or disabled")
 	}
@@ -207,10 +208,13 @@ func (r *Receiver) statusEndpoint(ctx context.Context, issuer string) (endpoint 
 //
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.2.1
 func (r *transmitterResponse) streamStatus(streamID string) (status *StreamStatus, err error) {
+	// ASVS v5.0.0-2.2.1: Input is checked against what is expected. A response which is not served as JSON is refused.
 	if !isJSONContentType(r.header) {
 		return nil, streamStatusError("the content type is not '" + consts.MediaTypeApplicationJSON + "'")
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed in one consistent way. A repeated member name, invalid UTF-8 or trailing data
+	// is refused.
 	members, err := ssfjson.ParseObject(r.body)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the body is not a JSON object: %w", ErrStreamStatus, err)
@@ -235,14 +239,17 @@ func (r *transmitterResponse) streamStatus(streamID string) (status *StreamStatu
 
 		var ok bool
 
+		// ASVS v5.0.0-15.3.5: Values must have the correct type. A member which is not a string is refused.
 		if *member.target, ok = ssfjson.ParseString(value); !ok {
 			return nil, streamStatusError("the '" + member.name + "' is not a string")
 		}
 	}
 
 	switch {
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. The answer must be for the stream which was requested.
 	case status.StreamID != streamID:
 		return nil, streamStatusError("the 'stream_id' is not the one of the stream")
+	// ASVS v5.0.0-2.2.1: Input is checked against a list of permitted values.
 	case !isStreamStatus(status.Status):
 		return nil, streamStatusError("the 'status' is not enabled, paused or disabled")
 	}

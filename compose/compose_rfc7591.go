@@ -63,6 +63,8 @@ func mustClientRegistrationSecret(ctx context.Context, config oauth2.Configurato
 		panic(fmt.Errorf("the RFC 7591 client registration handlers require a client registration token secret but reading it returned an error: %w", err))
 	}
 
+	// ASVS v5.0.0-11.2.3, v5.0.0-16.5.3: cryptography needs at least 128 bits of security, so a secret under 32 bytes
+	// stops the provider from starting.
 	if len(secret) < minimumClientRegistrationSecretLength {
 		panic(fmt.Errorf("the RFC 7591 client registration handlers require Config.RFC7591ClientRegistrationGlobalSecret to be set to at least %d bytes, which is deliberately separate from the global secret because client management tokens never expire", minimumClientRegistrationSecretLength))
 	}
@@ -77,6 +79,8 @@ func mustClientRegistrationSecret(ctx context.Context, config oauth2.Configurato
 
 	// The client registration secret must differ from the current global secret, which rotates routinely while client
 	// management tokens never expire. RotatedGlobalSecretKeys is deliberately not checked.
+	// ASVS v5.0.0-13.3.4: secrets must be rotated, so the one for tokens which never expire has to differ from the
+	// global secret which rotates.
 	if bytes.Equal(secret, global) {
 		panic(errors.New("the RFC 7591 client registration handlers require Config.RFC7591ClientRegistrationGlobalSecret to differ from Config.GlobalSecret: reusing the global secret defeats the separation this field exists for, because the global secret is expected to rotate routinely while client management tokens never expire, so the first global secret rotation would silently and permanently lock every registered client out of its own registration"))
 	}

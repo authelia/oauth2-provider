@@ -29,6 +29,8 @@ type VerifyOptions struct {
 	HashAlgorithms []string
 
 	// Types are the accepted typ header values. Empty skips the check. RFC 9901 Section 9.11.
+	// DEFAULT MISS ASVS v5.0.0-9.2.2: The type of a token must be checked. It is not checked when this is empty, as RFC
+	// 9901 leaves the type to the profile. The sdjwtvc package always checks it.
 	Types []string
 
 	// IssuerKey returns the key verifying the Issuer-signed JWT, after validating that it belongs to the Issuer. It
@@ -113,8 +115,12 @@ func Verify(ctx context.Context, compact string, opts *VerifyOptions) (verified 
 
 	// RFC 9901 Section 4 and Section 7.3 step 2.
 	switch {
+	// ASVS v5.0.0-9.2.2: A token is used for its purpose. A key binding JWT which was not expected is refused and not
+	// ignored.
 	case opts.KeyBinding == nil && sdjwt.KeyBindingJWT != "":
 		return nil, ErrKeyBindingUnexpected
+	// ASVS v5.0.0-9.2.2, v5.0.0-16.5.3: Fail closed. A presentation without the key binding JWT the verifier requires
+	// is refused.
 	case opts.KeyBinding != nil && sdjwt.KeyBindingJWT == "":
 		return nil, ErrKeyBindingRequired
 	}
@@ -168,6 +174,8 @@ func verifyIssuerSigned(ctx context.Context, token string, opts *VerifyOptions) 
 	}
 
 	// RFC 9901 Section 7.1 step 2.c.
+	// ASVS v5.0.0-9.1.3, v5.0.0-16.5.3: Keys come from a source the verifier configured. Without one no token is
+	// accepted.
 	if opts.IssuerKey == nil {
 		return nil, nil, fmt.Errorf("%w: no issuer key resolver", ErrIssuerKey)
 	}
@@ -181,6 +189,7 @@ func verifyIssuerSigned(ctx context.Context, token string, opts *VerifyOptions) 
 		return nil, nil, fmt.Errorf("%w: %w", ErrSignature, err)
 	}
 
+	// ASVS v5.0.0-9.2.2: The type of a token is checked when Types is set, which is not the default.
 	if len(opts.Types) != 0 && !jwt.IsTokenType(header[headerType], opts.Types...) {
 		return nil, nil, fmt.Errorf("%w: %v", ErrType, header[headerType])
 	}
@@ -195,6 +204,8 @@ func validatePayload(payload map[string]any, opts *VerifyOptions, t time.Time, s
 	}
 
 	for _, claim := range opts.RequiredClaims {
+		// ASVS v5.0.0-2.2.1: Input has the structure the verifier expects. A required claim which the holder withheld
+		// is an error.
 		if _, ok := payload[claim]; !ok {
 			return fmt.Errorf("%w: %q", ErrRequiredClaim, claim)
 		}
@@ -214,22 +225,27 @@ func validateClaims(payload map[string]any, t time.Time, skew time.Duration, aud
 		return nil
 	}
 
+	// ASVS v5.0.0-9.2.3: A token is only accepted by its audience. One with an 'aud' is refused when the verifier named
+	// none.
 	if audience == "" {
 		return fmt.Errorf("%w: aud is present and no audience is accepted", ErrClaimsInvalid)
 	}
 
 	switch value := raw.(type) {
 	case string:
+		// ASVS v5.0.0-9.2.3: A token is only accepted by its audience.
 		if value == audience {
 			return nil
 		}
 	case []any:
 		for _, entry := range value {
+			// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. Every audience is a string.
 			if _, ok := entry.(string); !ok {
 				return fmt.Errorf("%w: aud is not an array of strings", ErrClaimsInvalid)
 			}
 		}
 
+		// ASVS v5.0.0-9.2.3: A token is only accepted by its audience.
 		if slices.Contains(value, any(audience)) {
 			return nil
 		}
@@ -247,16 +263,21 @@ func validateTimes(claims map[string]any, t time.Time, skew time.Duration) error
 		}
 
 		value, ok := numericDate(raw)
+		// ASVS v5.0.0-9.2.1, v5.0.0-15.3.5: Fail closed. A date which is not a number is an error and not treated as
+		// absent.
 		if !ok {
 			return fmt.Errorf("%s is not a NumericDate", name)
 		}
 
 		switch name {
 		case claimExpires:
+			// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An expired one is refused.
 			if !t.Before(value.Add(skew)) {
 				return fmt.Errorf("expired at %s", value)
 			}
 		default:
+			// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. One with an 'nbf' or 'iat' in the
+			// future is refused.
 			if t.Add(skew).Before(value) {
 				return fmt.Errorf("%s %s is in the future", name, value)
 			}
@@ -286,6 +307,7 @@ func numericDate(raw any) (value time.Time, ok bool) {
 		return time.Time{}, false
 	}
 
+	// ASVS v5.0.0-1.4.2: Integer overflow is prevented. A date is range checked before it is converted to an int64.
 	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || math.Abs(seconds) > 1<<52 {
 		return time.Time{}, false
 	}
@@ -316,6 +338,7 @@ func process(raw map[string]any, disclosures []*Disclosure, hashAlgorithm string
 			return nil, err
 		}
 
+		// ASVS v5.0.0-1.5.3: Input is interpreted in one way. A repeated disclosure is refused.
 		if _, ok := p.disclosures[disclosure.Digest]; ok {
 			return nil, fmt.Errorf("%w: disclosure %q is repeated", ErrDuplicateDigest, disclosure.Digest)
 		}
@@ -329,6 +352,8 @@ func process(raw map[string]any, disclosures []*Disclosure, hashAlgorithm string
 
 	// RFC 9901 Section 7.1 step 5.
 	for _, disclosure := range disclosures {
+		// ASVS v5.0.0-9.1.1: Only signed content is accepted. A disclosure whose digest the issuer did not sign is
+		// refused.
 		if _, ok := p.used[disclosure.Digest]; !ok {
 			return nil, fmt.Errorf("%w: %q", ErrUnreferencedDisclosure, disclosure.Digest)
 		}
@@ -340,12 +365,14 @@ func process(raw map[string]any, disclosures []*Disclosure, hashAlgorithm string
 func (p *processor) value(value any, path claimspath.Pointer) (any, error) {
 	switch v := value.(type) {
 	case map[string]any:
+		// ASVS v5.0.0-15.2.2: Recursion is bounded, also through disclosures within disclosures.
 		if len(path) >= MaxDepth {
 			return nil, errDepth()
 		}
 
 		return p.object(v, path, false)
 	case []any:
+		// ASVS v5.0.0-15.2.2: Recursion is bounded, also through disclosures within disclosures.
 		if len(path) >= MaxDepth {
 			return nil, errDepth()
 		}
@@ -424,14 +451,17 @@ func (p *processor) insert(object, out map[string]any, disclosure *Disclosure, p
 	switch {
 	case disclosure.IsArrayElement:
 		return fmt.Errorf("%w: array element disclosure %q referenced by %s", ErrInvalidDisclosure, disclosure.Digest, ClaimSD)
+	// ASVS v5.0.0-2.2.1: Input is validated. A disclosure cannot have a name which SD-JWT reserves for digests.
 	case isReservedName(disclosure.Name) || disclosure.Name == ClaimSDAlg:
 		return fmt.Errorf("%w: %q", ErrReservedClaimName, disclosure.Name)
 	}
 
+	// ASVS v5.0.0-1.5.3: Input is interpreted in one way. A disclosure cannot replace a claim which is already present.
 	if _, ok := out[disclosure.Name]; ok {
 		return fmt.Errorf("%w: %q", ErrClaimNameConflict, disclosure.Name)
 	}
 
+	// ASVS v5.0.0-1.5.3: Input is interpreted in one way. A disclosure cannot replace a claim which is already present.
 	if _, ok := object[disclosure.Name]; ok {
 		return fmt.Errorf("%w: %q", ErrClaimNameConflict, disclosure.Name)
 	}
@@ -494,6 +524,7 @@ func (p *processor) array(array []any, path claimspath.Pointer) (out []any, err 
 // resolve records an embedded digest and returns its Disclosure, or nil for a digest without one. RFC 9901 Section
 // 7.1 step 3.c.i and step 4.
 func (p *processor) resolve(digest string) (disclosure *Disclosure, err error) {
+	// ASVS v5.0.0-1.5.3: Input is interpreted in one way. A digest which is used twice is refused.
 	if _, ok := p.seen[digest]; ok {
 		return nil, fmt.Errorf("%w: %q", ErrDuplicateDigest, digest)
 	}

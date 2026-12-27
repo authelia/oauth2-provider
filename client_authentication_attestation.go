@@ -91,6 +91,7 @@ func (r *clientAttestationRequest) subject() (sub string) {
 		Subject string `json:"sub"`
 	}
 
+	// ASVS v5.0.0-1.5.3: Duplicate members are refused so that every parser reads the same value.
 	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return ""
 	}
@@ -104,12 +105,14 @@ func (r *clientAttestationRequest) validate() (err error) {
 	switch {
 	case len(r.attestations) == 0:
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The request did not include the '%s' header.", consts.HeaderOAuthClientAttestation))
+	// ASVS v5.0.0-15.3.7: A repeated attestation header is refused.
 	case len(r.attestations) > 1:
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The request included more than one '%s' header.", consts.HeaderOAuthClientAttestation))
 	case len(r.proofs) == 0 && r.dpop:
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The request included the '%s' header and a DPoP proof without the '%s' header, which is the DPoP combined mode the authorization server does not support.", consts.HeaderOAuthClientAttestation, consts.HeaderOAuthClientAttestationPoP))
 	case len(r.proofs) == 0:
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The request did not include the '%s' header.", consts.HeaderOAuthClientAttestationPoP))
+	// ASVS v5.0.0-15.3.7: A repeated proof header is refused.
 	case len(r.proofs) > 1:
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The request included more than one '%s' header.", consts.HeaderOAuthClientAttestationPoP))
 	case !isClientAttestationHeaderValue(r.attestations[0]):
@@ -124,6 +127,7 @@ func (r *clientAttestationRequest) validate() (err error) {
 // isClientAttestationHeaderValue reports whether value is one compact JWS of three non-empty base64url segments, which
 // is both a Structured Field Token without parameters (draft 12 Section 4) and a token68 (draft 07 Section 6.1).
 func isClientAttestationHeaderValue(value string) bool {
+	// ASVS v5.0.0-15.2.2, v5.0.0-2.2.1: The size and the structure of the header are limited before it is parsed.
 	if len(value) == 0 || len(value) > clientAttestationHeaderMaxLength {
 		return false
 	}
@@ -228,6 +232,8 @@ func (s *DefaultClientAuthenticationStrategy) verifyClientAttestation(ctx contex
 		}
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3, v5.0.0-9.1.2: The signature of the attestation is verified with a permitted
+	// algorithm and a key which chains to the configured trust anchors or comes from the configured resolver.
 	verified, err := x5c.VerifyCompactJWS(ctx, request.attestations[0], policy)
 	if errors.Is(err, x5c.ErrAnchorProvider) {
 		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The trust anchors for the client attestation could not be retrieved: %s.", err.Error()))
@@ -267,6 +273,7 @@ func checkClientAttestationClaims(config *ClientAttestationConfig, client Client
 		return invalid("does not have a 'sub' claim.")
 	}
 
+	// ASVS v5.0.0-10.4.10, v5.0.0-11.2.4: The attestation must be for the client which is authenticating.
 	if subtle.ConstantTimeCompare([]byte(attestation.Subject), []byte(client.GetID())) != 1 || (request.clientID != "" && subtle.ConstantTimeCompare([]byte(attestation.Subject), []byte(request.clientID)) != 1) {
 		return invalid("has a 'sub' claim which is not the 'client_id' of the client.")
 	}
@@ -281,11 +288,13 @@ func checkClientAttestationClaims(config *ClientAttestationConfig, client Client
 	}
 
 	// Draft 12 Section 4; draft 07 Section 5.1.
+	// ASVS v5.0.0-9.2.1: The attestation must have an expiry.
 	if attestation.ExpiresAt, present, err = clientAttestationNumericDate(claims, consts.ClaimExpirationTime); err != nil || !present {
 		return invalid("does not have a valid 'exp' claim.")
 	}
 
 	// Draft 12 Section 7.1 (6) and Section 7.4; draft 07 Section 6.2 and Section 9 (11).
+	// ASVS v5.0.0-9.2.1: An expired attestation is refused.
 	if !now.Before(attestation.ExpiresAt.Add(skew)) {
 		return errorsx.WithStack(ErrUseFreshAttestation.WithDebug("The client attestation has expired according to its 'exp' claim."))
 	}
@@ -295,6 +304,7 @@ func checkClientAttestationClaims(config *ClientAttestationConfig, client Client
 		return invalid("has an invalid 'nbf' claim.")
 	}
 
+	// ASVS v5.0.0-9.2.1: An attestation which is not valid yet is refused.
 	if attestation.NotBefore.After(now.Add(skew)) {
 		return invalid("is not yet valid according to its 'nbf' claim.")
 	}
@@ -319,6 +329,8 @@ func checkClientAttestationClaims(config *ClientAttestationConfig, client Client
 	}
 
 	// Draft 12 Section 7.1 (6) and Section 7.4; draft 07 Section 6.2 and Section 9 (11).
+	// ASVS v5.0.0-9.2.1: The age of the attestation is limited when MaxAge is set, which is not the default. The expiry
+	// always applies.
 	if config.MaxAge > 0 && !attestation.IssuedAt.IsZero() && now.Sub(attestation.IssuedAt) > config.MaxAge {
 		return errorsx.WithStack(ErrUseFreshAttestation.WithDebugf("The client attestation was issued more than %s ago.", config.MaxAge))
 	}
@@ -337,6 +349,7 @@ func clientAttestationConfirmationKey(claims map[string]any) (key *jose.JSONWebK
 		return nil, "", errors.New("the 'jwk' member is missing or is not an object")
 	}
 
+	// ASVS v5.0.0-16.5.3: An attestation which discloses the private key of the instance is refused.
 	if _, private := raw["d"]; private {
 		return nil, "", errors.New("the key is a private key")
 	}
@@ -353,6 +366,7 @@ func clientAttestationConfirmationKey(claims map[string]any) (key *jose.JSONWebK
 		return nil, "", err
 	}
 
+	// ASVS v5.0.0-2.2.1: The key of the instance must be a valid public key.
 	if !key.Valid() || !key.IsPublic() {
 		return nil, "", errors.New("the key is not a valid public key")
 	}
@@ -382,6 +396,7 @@ func (s *DefaultClientAuthenticationStrategy) verifyClientAttestationPoP(ctx con
 	token := request.proofs[0]
 
 	// Draft 12 Section 5.1 rule 2 and Section 7.2 (3).
+	// ASVS v5.0.0-9.1.2: Only the permitted algorithms are accepted for the proof.
 	jws, err := jose.ParseSignedCompact(token, s.clientAttestationSigningAlgs(ctx, client, config.getPoPSigningAlgs()))
 	if err != nil {
 		return nil, invalid("is malformed or uses an algorithm which is not permitted: %s.", err.Error())
@@ -392,11 +407,14 @@ func (s *DefaultClientAuthenticationStrategy) verifyClientAttestationPoP(ctx con
 		return nil, invalid("has a protected header which could not be decoded.")
 	}
 
+	// ASVS v5.0.0-9.2.2: The proof must have its own type so that another JWT of the instance is not accepted.
 	if !jwt.IsTokenType(header[consts.JSONWebTokenHeaderType], consts.JSONWebTokenTypeClientAttestationPoP) {
 		return nil, invalid("does not have the 'typ' header value '%s'.", consts.JSONWebTokenTypeClientAttestationPoP)
 	}
 
 	// Draft 12 Section 5.1 rule 3 and Section 7.2 (4).
+	// ASVS v5.0.0-9.1.1, v5.0.0-10.4.16: The proof is verified with the key which the attestation names, which shows
+	// possession of that key.
 	payload, err := jws.Verify(attestation.Key)
 	if err != nil {
 		return nil, invalid("has a signature which does not verify under the 'cnf' key of the client attestation.")
@@ -408,6 +426,7 @@ func (s *DefaultClientAuthenticationStrategy) verifyClientAttestationPoP(ctx con
 	}
 
 	// Draft 12 Section 7.2 (7); draft 07 Section 5.2 and Section 9 (10).
+	// ASVS v5.0.0-9.2.3: The proof must be intended for this issuer.
 	if !isClientAttestationPoPAudience(claims[consts.ClaimAudience], s.Config.GetIssuer(ctx), config.Profile == ClientAttestationDraft07) {
 		return nil, invalid("does not have an 'aud' claim which identifies the issuer identifier as the profile requires.")
 	}
@@ -429,26 +448,32 @@ func (s *DefaultClientAuthenticationStrategy) verifyClientAttestationPoP(ctx con
 	}
 
 	// Draft 12 Section 10.7.
+	// ASVS v5.0.0-9.2.1: The age of the proof is limited.
 	if !pop.issuedAt.After(now.Add(-(config.getPoPMaxAge() + skew))) || pop.issuedAt.After(now.Add(skew)) {
 		return nil, invalid("has an 'iat' claim outside the acceptance window.")
 	}
 
 	// Draft 12 Section 5.1 rule 4; draft 07 Section 5.2.
+	// ASVS v5.0.0-9.2.1: A proof which is not valid yet is refused.
 	if limit, _, err = clientAttestationNumericDate(claims, consts.ClaimNotBefore); err != nil || limit.After(now.Add(skew)) {
 		return nil, invalid("is not yet valid according to its 'nbf' claim.")
 	}
 
+	// ASVS v5.0.0-9.2.1: An expired proof is refused.
 	if limit, present, err = clientAttestationNumericDate(claims, consts.ClaimExpirationTime); err != nil || (present && !now.Before(limit.Add(skew))) {
 		return nil, invalid("has expired according to its 'exp' claim.")
 	}
 
 	// Draft 07 Section 5.2 rule 4 and Section 9 (13).
 	if config.Profile == ClientAttestationDraft07 {
+		// ASVS v5.0.0-10.4.10, v5.0.0-11.2.4: The issuer of the proof must be the client.
 		if iss, _ := claims[consts.ClaimIssuer].(string); iss == "" || subtle.ConstantTimeCompare([]byte(iss), []byte(attestation.Subject)) != 1 {
 			return nil, invalid("does not have the 'iss' claim equal to the 'sub' claim of the client attestation which draft 07 requires.")
 		}
 	}
 
+	// ASVS v5.0.0-6.7.2: The proof must have a live challenge of this server when challenges are configured, which is
+	// not the default.
 	if err = s.checkClientAttestationChallenge(ctx, config, claims, now, skew); err != nil {
 		return nil, err
 	}
@@ -490,6 +515,7 @@ func (s *DefaultClientAuthenticationStrategy) recordClientAttestationPoP(ctx con
 
 	// The window closes at the deadline on the current clock, and the marker outlives it by the maximum age so a
 	// request verified before the deadline still finds it. Draft 12 Section 10.7 and Section 12.1.
+	// ASVS v5.0.0-15.4.2: The deadline is checked before the proof is recorded.
 	if err = s.validClientAttestationPoPDeadline(ctx, deadline); err != nil {
 		return err
 	}
@@ -497,6 +523,7 @@ func (s *DefaultClientAuthenticationStrategy) recordClientAttestationPoP(ctx con
 	sum := sha256.Sum256([]byte(attestation.Thumbprint + "." + pop.jti))
 	marker := base64.RawURLEncoding.EncodeToString(sum[:])
 
+	// ASVS v5.0.0-10.4.16: A proof can only be used once.
 	if err = s.Store.ClientAssertionJWTValid(ctx, client.GetID(), marker); err != nil {
 		if failure, ok := IntrospectionServerFailure(err); ok {
 			return errorsx.WithStack(failure)
@@ -505,6 +532,7 @@ func (s *DefaultClientAuthenticationStrategy) recordClientAttestationPoP(ctx con
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The 'jti' claim of the client attestation proof of possession MUST only be used once.").WithWrap(err))
 	}
 
+	// ASVS v5.0.0-10.4.16, v5.0.0-15.4.2: Recording the proof fails when a concurrent request already used it.
 	if err = s.Store.SetClientAssertionJWT(ctx, client.GetID(), marker, deadline.Add(config.getPoPMaxAge())); IsOutermostError(err, ErrJTIKnown) {
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The 'jti' claim of the client attestation proof of possession MUST only be used once.").WithWrap(err))
 	} else if err != nil {
@@ -516,6 +544,7 @@ func (s *DefaultClientAuthenticationStrategy) recordClientAttestationPoP(ctx con
 	}
 
 	// A reservation which completes after the deadline does not authenticate, whatever delayed it.
+	// ASVS v5.0.0-15.4.2: The deadline is checked again after the proof is recorded, so a delay can not extend it.
 	return s.validClientAttestationPoPDeadline(ctx, deadline)
 }
 
@@ -532,12 +561,16 @@ func (s *DefaultClientAuthenticationStrategy) validClientAttestationPoPDeadline(
 // checkClientAttestationHooks runs the revocation checker, checks the status, and runs the policy.
 func checkClientAttestationHooks(ctx context.Context, config *ClientAttestationConfig, client Client, attestation *ClientAttestation) (err error) {
 	if config.Revocation != nil && attestation.Chain != nil {
+		// ASVS v5.0.0-12.1.4: The revocation of the certificates is checked when a revocation checker is configured,
+		// which is not the default.
 		if err = config.Revocation.CheckRevocation(ctx, attestation.Chain); err != nil {
 			return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithWrap(err).WithDebugf("The client attestation failed the revocation check: %s.", err.Error()))
 		}
 	}
 
 	// Token Status List Section 8.3.
+	// ASVS v5.0.0-9.2.1, v5.0.0-16.5.3: A revoked attestation is refused. One whose status can not be determined is
+	// refused too unless AllowUncheckedStatus or AllowUnresolvedStatus is set, which is not the default.
 	if err = CheckAttestationStatus(ctx, config.Status, attestation.Status, config.AllowUncheckedStatus, config.AllowUnresolvedStatus); errors.Is(err, statuslist.ErrFetch) {
 		return errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugf("The client attestation status could not be fetched: %s.", err.Error()))
 	} else if err != nil {
@@ -572,6 +605,7 @@ func (s *DefaultClientAuthenticationStrategy) clientAttestationSigningAlgValues(
 
 	for _, alg := range algs {
 		switch alg {
+		// ASVS v5.0.0-9.1.2: The 'none' and symmetric algorithms are never permitted, even when they are configured.
 		case jose.HS256, jose.HS384, jose.HS512, consts.JSONWebTokenAlgNone:
 			continue
 		default:
@@ -585,6 +619,7 @@ func (s *DefaultClientAuthenticationStrategy) clientAttestationSigningAlgValues(
 // isClientAttestationPoPAudience reports whether aud is the issuer identifier, as a string or as an array of that one
 // value (draft 12 Section 5.1), or with multiple an array of strings which contains it (draft 07 Section 5.2).
 func isClientAttestationPoPAudience(aud any, issuer string, multiple bool) bool {
+	// ASVS v5.0.0-9.2.3, v5.0.0-16.5.3: No audience matches when the issuer is not known.
 	if issuer == "" {
 		return false
 	}
@@ -601,6 +636,7 @@ func isClientAttestationPoPAudience(aud any, issuer string, multiple bool) bool 
 
 		for _, item := range value {
 			single, ok := item.(string)
+			// ASVS v5.0.0-15.3.5: The type of each audience value is checked.
 			if !ok {
 				return false
 			}
@@ -635,6 +671,7 @@ func clientAttestationNumericDate(claims map[string]any, name string) (t time.Ti
 	}
 
 	// RFC 7519 Section 2: a NumericDate may be a non-integer value.
+	// ASVS v5.0.0-1.4.2: The value is range checked before it is converted to an integer.
 	if value < math.MinInt64 || value >= math.MaxInt64 {
 		return time.Time{}, true, fmt.Errorf("the '%s' claim is out of range", name)
 	}
@@ -645,6 +682,7 @@ func clientAttestationNumericDate(claims map[string]any, name string) (t time.Ti
 }
 
 func decodeClientAttestationClaims(payload []byte) (claims map[string]any, err error) {
+	// ASVS v5.0.0-1.5.3: Duplicate members are refused so that every parser reads the same value.
 	if err = strictjson.UnmarshalUseNumber(payload, &claims); err != nil {
 		return nil, err
 	}

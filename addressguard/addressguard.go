@@ -50,6 +50,8 @@ func WithAllowedNetworks(networks ...*net.IPNet) (option Option) {
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.7
 func NewHTTPClient(opts ...Option) (client *resilient.Client) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests are protected against SSRF. The returned client connects only
+	// to public addresses and to the networks the options allow.
 	return newGuard(opts).NewHTTPClient(nil)
 }
 
@@ -67,6 +69,8 @@ func NewHTTPClient(opts ...Option) (client *resilient.Client) {
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
 func GuardHTTPClient(base *resilient.Client, opts ...Option) (client *resilient.Client, err error) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests are protected against SSRF. The copy of the client of the
+	// application connects only to public addresses and to the networks the options allow.
 	return newGuard(opts).GuardHTTPClient(base)
 }
 

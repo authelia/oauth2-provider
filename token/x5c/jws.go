@@ -56,6 +56,7 @@ type VerifiedJWS struct {
 // See: https://www.rfc-editor.org/rfc/rfc7515#section-5.2
 // See: https://www.rfc-editor.org/rfc/rfc7515#section-4.1.6
 func VerifyCompactJWS(ctx context.Context, token string, policy *JWSPolicy) (verified *VerifiedJWS, err error) {
+	// ASVS v5.0.0-16.5.3: Fail closed. Without a policy no token is accepted.
 	if policy == nil {
 		return nil, ErrNoAnchors
 	}
@@ -66,10 +67,13 @@ func VerifyCompactJWS(ctx context.Context, token string, policy *JWSPolicy) (ver
 	}
 
 	algs := asymmetricAlgorithms(policy.SignatureAlgorithms)
+	// ASVS v5.0.0-9.1.2, v5.0.0-16.5.3: Fail closed. Without a permitted algorithm no token is accepted.
 	if len(algs) == 0 {
 		return nil, fmt.Errorf("%w: no asymmetric algorithm is permitted", ErrAlgorithm)
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a token. The token is not parsed when its 'alg' is not
+	// one of them.
 	jws, err := jose.ParseSignedCompact(token, algs)
 	if err != nil {
 		if _, ok := errors.AsType[*jose.ErrUnexpectedSignatureAlgorithm](err); ok {
@@ -85,6 +89,7 @@ func VerifyCompactJWS(ctx context.Context, token string, policy *JWSPolicy) (ver
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.2.2: The type of a token is checked. The 'typ' must be the one the caller expects.
 	if !jwt.IsTokenType(verified.Header[headerTyp], policy.Type) {
 		return nil, ErrType
 	}
@@ -93,10 +98,13 @@ func VerifyCompactJWS(ctx context.Context, token string, policy *JWSPolicy) (ver
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.1.1: The signature is verified before the contents of the token are returned.
 	if _, err = jws.Verify(verified.Key); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrSignature, err)
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. A revoked certificate is refused when Revocation is set,
+	// which is not the default.
 	if verified.Chain != nil && policy.Revocation != nil {
 		if err = policy.Revocation.CheckRevocation(ctx, verified.Chain.Chain); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrRevoked, err)
@@ -107,6 +115,8 @@ func VerifyCompactJWS(ctx context.Context, token string, policy *JWSPolicy) (ver
 }
 
 func verifyJWSKey(ctx context.Context, verified *VerifiedJWS, policy *JWSPolicy) (err error) {
+	// ASVS v5.0.0-9.1.3: Keys come from a source the verifier configured. A token without 'x5c' is only accepted with a
+	// Resolver, and a key or URL in the header is never used.
 	if _, ok := verified.Header[headerX5C]; !ok && policy.Resolver != nil {
 		if verified.Key, err = policy.Resolver(ctx, verified.Header, verified.Payload); err != nil {
 			return fmt.Errorf("jws key could not be resolved: %w", err)
@@ -123,6 +133,8 @@ func verifyJWSKey(ctx context.Context, verified *VerifiedJWS, policy *JWSPolicy)
 	path := policy.Policy
 	path.Revocation = nil
 
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. The key in the 'x5c' header is only used when its chain ends
+	// at a trust anchor.
 	if verified.Chain, err = Verify(ctx, chain, &path); err != nil {
 		return err
 	}
@@ -138,6 +150,7 @@ func decodeProtectedHeader(encoded string) (header map[string]any, err error) {
 		return nil, fmt.Errorf("%w: protected header: %w", ErrMalformedChain, err)
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. A header with repeated names or invalid UTF-8 is refused.
 	if err = strictjson.UnmarshalUseNumber(decoded, &header); err != nil {
 		return nil, fmt.Errorf("%w: protected header: %w", ErrMalformedChain, err)
 	}
@@ -149,6 +162,7 @@ func decodeProtectedHeader(encoded string) (header map[string]any, err error) {
 func asymmetricAlgorithms(algs []jose.SignatureAlgorithm) (permitted []jose.SignatureAlgorithm) {
 	for _, alg := range algs {
 		switch alg {
+		// ASVS v5.0.0-9.1.2: The allowlist never has 'none' or a symmetric algorithm, also when the caller lists one.
 		case jose.HS256, jose.HS384, jose.HS512, "none", "":
 			continue
 		default:

@@ -40,6 +40,8 @@ type SessionStateStrategy interface {
 // See: https://openid.net/specs/openid-connect-session-1_0.html#CreatingUpdatingSessions
 // See: https://openid.net/specs/openid-connect-session-1_0.html#OPiframe
 func NewSessionState(clientID, origin, state string) (sessionState string) {
+	// ASVS v5.0.0-11.5.1: non-guessable values must have at least 128 bits of entropy from a CSPRNG; the salt is
+	// crypto/rand text with that much.
 	return newSessionState(clientID, origin, state, rand.Text())
 }
 
@@ -51,6 +53,8 @@ func VerifySessionState(clientID, origin, state, sessionState string) (valid boo
 		return false
 	}
 
+	// ASVS v5.0.0-11.2.4: cryptographic comparisons must be constant-time; the session state is compared without a
+	// short circuit.
 	return subtle.ConstantTimeCompare([]byte(newSessionState(clientID, origin, state, sessionState[i+1:])), []byte(sessionState)) == 1
 }
 
@@ -64,6 +68,8 @@ func SessionStateOrigin(uri *url.URL) (origin string, ok bool) {
 }
 
 func newSessionState(clientID, origin, state, salt string) string {
+	// ASVS v5.0.0-11.4.3: a hash used for data integrity must be collision resistant with a 256-bit output; SHA-256
+	// binds the client, origin and state.
 	sum := sha256.Sum256([]byte(clientID + " " + origin + " " + state + " " + salt))
 
 	return hex.EncodeToString(sum[:]) + "." + salt

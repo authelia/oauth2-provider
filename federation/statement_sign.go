@@ -116,6 +116,8 @@ func SignEntityStatement(ctx context.Context, signer Signer, statement *EntitySt
 	}
 
 	if kind != KindExplicitRegistrationResponse && parsed.IsEntityConfiguration() {
+		// ASVS v5.0.0-9.1.3: Tokens are verified with key material of the issuer. An Entity Configuration is not issued
+		// when the key which signed it is not one of the keys which it publishes.
 		if err = parsed.jws.verify(parsed.JWKS); err != nil {
 			return "", ErrServerError.WithCause(fmt.Errorf("federation: the key which signs is not a key of the Claim '%s' of the Entity Statement: %w", claimJWKS, withoutCode(err)))
 		}
@@ -194,6 +196,8 @@ func (s *EntityStatement) signedKeys() (err error) {
 		}
 
 		for _, name := range jwkPrivateMembers {
+			// ASVS v5.0.0-15.3.1: Only the required fields of an object are returned. A statement whose keys have a
+			// member of a private or symmetric key is not signed or published.
 			if _, ok = members[name]; ok {
 				return fmt.Errorf("the key at index %d of the Claim '%s' has the member '%s' of a private or symmetric key", i, claimJWKS, name)
 			}
@@ -227,6 +231,8 @@ func keyVerifies(members map[string]json.RawMessage) (verifies bool) {
 	if raw, ok := members[jwkAlgorithm]; ok {
 		alg, err := decodeString(raw)
 
+		// ASVS v5.0.0-9.1.2: Only asymmetric algorithms verify self-contained tokens. A key for 'none' or for an HMAC
+		// algorithm does not count as one which verifies.
 		if err != nil || alg == algorithmNone || strings.HasPrefix(alg, algorithmPrefixSymmetric) {
 			return false
 		}

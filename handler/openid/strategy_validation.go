@@ -42,6 +42,8 @@ func (s *DefaultIDTokenValidationStrategy) ValidateIDToken(ctx context.Context, 
 
 	var sopts []jwt.StrategyOpt
 
+	// ASVS v5.0.0-9.1.1: a token must be verified before its contents are accepted, and is unless the caller explicitly
+	// allows an unverified one, which is not the default.
 	if o.AllowUnverified {
 		// The client must NOT be supplied here: jwt.DefaultStrategy.Decode verifies whenever a client is present,
 		// regardless of jwt.WithAllowUnverified.
@@ -56,12 +58,14 @@ func (s *DefaultIDTokenValidationStrategy) ValidateIDToken(ctx context.Context, 
 		}
 	}
 
+	// ASVS v5.0.0-9.1.2: only allowlisted algorithms may verify a token, so the decoder is limited to those given.
 	if len(o.SigningAlgValues) != 0 {
 		sopts = append(sopts, jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(o.SigningAlgValues)...))
 	}
 
 	var decoded *jwt.Token
 
+	// ASVS v5.0.0-9.1.1: a token must be verified before its contents are accepted, so its signature is checked here.
 	if decoded, err = s.Decode(ctx, token, sopts...); err != nil {
 		return nil, err
 	}
@@ -76,6 +80,8 @@ func (s *DefaultIDTokenValidationStrategy) ValidateIDToken(ctx context.Context, 
 		return claims, nil
 	}
 
+	// ASVS v5.0.0-9.2.2: a token must be of the correct type, so one with a 'typ' of another kind is refused. A missing
+	// 'typ' is allowed, as OpenID Connect does not require it.
 	if err = decoded.Valid(jwt.ValidateTypes(jwt.JSONWebTokenTypeJWT, jwt.JSONWebTokenTypeDPoPIDToken), jwt.ValidateAllowEmptyType(true)); err != nil {
 		return nil, errorsx.WithStack(err)
 	}
@@ -90,15 +96,19 @@ func (s *DefaultIDTokenValidationStrategy) ValidateIDToken(ctx context.Context, 
 	// OpenID Connect Core 1.0 Section 2: the 'exp' and 'iat' claims are REQUIRED. An expired ID Token must still have
 	// one, so a JWT of another kind without it is not accepted, per RFC 8725 Section 3.12.
 	if o.AllowExpired {
+		// ASVS v5.0.0-9.2.2: a token must be of the correct type, so one without 'exp' is not accepted as an ID Token
+		// even where an expired one is.
 		if exp, _ := claims.GetExpirationTime(); exp == nil {
 			return nil, errorsx.WithStack(&jwt.ValidationError{Errors: jwt.ValidationErrorExpired, Inner: errors.New("token is missing the 'exp' claim")})
 		}
 
 		copts = append(copts, jwt.ValidateIgnoreExpiration())
 	} else {
+		// ASVS v5.0.0-9.2.1: a token is only valid within its validity period, so 'exp' is required.
 		copts = append(copts, jwt.ValidateRequireExpiresAt())
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only valid within its validity period, so 'exp', 'nbf' and 'iat' are verified.
 	if err = claims.Valid(copts...); err != nil {
 		return nil, errorsx.WithStack(err)
 	}
@@ -130,10 +140,13 @@ func validateIDTokenHint(ctx context.Context, strategy jwt.Strategy, config any,
 		return "", err
 	}
 
+	// ASVS v5.0.0-9.2.3: a token must be intended for its use, so the hint must be issued by this server for this
+	// client.
 	if err = claims.Valid(jwt.ValidateTimeFunc(oauth2.GetClock(ctx, config).NowUTC), jwt.ValidateIgnoreExpiration(), jwt.ValidateClockSkew(oauth2.NewIDTokenValidationOpts(opts...).ClockSkew), jwt.ValidateIssuer(issuer), jwt.ValidateAudienceAny(client.GetID())); err != nil {
 		return "", err
 	}
 
+	// ASVS v5.0.0-9.2.3: a token must be intended for its use, so a hint with another authorized party is refused.
 	if azp, present := claims[consts.ClaimAuthorizedParty]; present && azp != client.GetID() {
 		return "", errors.New("the 'azp' claim is not the client")
 	}

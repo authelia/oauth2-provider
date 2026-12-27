@@ -20,6 +20,7 @@ const (
 	statelessNonceTimeLength           = 8
 	statelessNonceLength               = 1 + statelessNonceTimeLength + sha256.Size
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within a limited time, which is 5 minutes for a nonce.
 	defaultNonceLifespan = 5 * time.Minute
 
 	credentialOfferHandleKeyInfo      = "authelia.com/provider/oauth2 openid4vci credential offer handle" //nolint:gosec // G101: key derivation label, not a credential.
@@ -30,6 +31,8 @@ const (
 
 	// credentialProofRSAMinimumKeySize is the smallest accepted modulus for an RSA key proof key, per RFC 7518
 	// Sections 3.3 and 3.5.
+	// MISS ASVS v5.0.0-11.2.3: a cryptographic primitive must have at least 128 bits of security. An RSA key of 2048
+	// bits, which has about 112, is accepted as RFC 7518 permits it, and the minimum is not configurable.
 	credentialProofRSAMinimumKeySize = 2048
 
 	// credentialProofHeaderKeyAttestation is the key proof header carrying a key attestation, refused unless key

@@ -18,9 +18,15 @@ import (
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-8.2
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-11.4
 func NewStatusListHTTPFetcher(opts ...SpecialUseAddressGuardOption) (fetcher *statuslist.HTTPFetcher) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests must be protected against SSRF. The guarded client is used,
+	// as the URI comes from the credential.
 	client := NewSpecialUseAddressGuardedHTTPClient(opts...)
+	// ASVS v5.0.0-13.2.6, v5.0.0-15.2.2: An outbound connection must have a timeout.
 	client.Timeout = statusListFetchTimeout
 
+	// ASVS v5.0.0-15.2.2: Costly work must be bounded. The size of the response is limited.
+	// ASVS v5.0.0-15.3.2: Redirects must only be followed when intended. The specification permits them, so a few are
+	// followed, each to an https URL through the guarded client.
 	return &statuslist.HTTPFetcher{
 		Client:       client,
 		MaxBytes:     statuslist.DefaultMaxFetchBytes,

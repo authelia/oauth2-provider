@@ -17,6 +17,8 @@ func RuneSequence(l int, allowedRunes []rune) (seq []rune, err error) {
 	var r *big.Int
 
 	for i := range l {
+		// ASVS v5.0.0-11.5.1, v5.0.0-6.5.3: Each rune is chosen by a cryptographically secure generator, without modulo
+		// bias. The length and the alphabet of the caller decide the entropy.
 		if r, err = rand.Int(rander, c); err != nil {
 			return seq, err
 		}

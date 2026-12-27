@@ -88,6 +88,8 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The assertion request parameter must be set when using grant_type of '%s'.", consts.GrantTypeOAuthJWTBearer))
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. The assertion is parsed with those configured,
+	// and never with 'none' or an HMAC algorithm.
 	token, issuer, err := jwtgrant.Parse(grantName, c.assertionSigningAlgs(ctx, request.GetClient()), assertion)
 	if err != nil {
 		return err
@@ -110,6 +112,8 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 
 	keys := jwtgrant.Keys{Issuer: trusted.Issuer, JSONWebKeys: trusted.JSONWebKeys, JSONWebKeysURI: trusted.JSONWebKeysURI, SigningAlgs: trusted.SigningAlgs}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: The signature is verified with a key of the trusted issuer before the claims are
+	// accepted.
 	claims, raw, keyID, err := jwtgrant.Verify(ctx, grantName, token, keys, c.Config.GetJWKSFetcherStrategy)
 	if err != nil {
 		return unverifiedError(err)
@@ -122,6 +126,8 @@ func (c *Handler) HandleTokenEndpointRequest(ctx context.Context, request oauth2
 	// A bearer assertion has no proof of possession, so a key bound assertion is never accepted as one.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-parecki-oauth-jwt-dpop-grant-02#section-5.2
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. An assertion bound to a key is not accepted as a bearer
+	// assertion.
 	if _, bound := raw[consts.ClaimConfirmation]; bound {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The JWT in 'assertion' request parameter contains a '%s' (confirmation) claim, which cannot be used with authorization grant '%s'.", consts.ClaimConfirmation, consts.GrantTypeOAuthJWTBearer))
 	}
@@ -185,6 +191,8 @@ func (c *Handler) PopulateTokenEndpointResponse(ctx context.Context, request oau
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
+	// ASVS v5.0.0-2.3.4: A limited resource can not be used twice. The assertion is marked as used before the access
+	// token is issued.
 	if err = c.consume(ctx, request.GetClient(), assertion); err != nil {
 		return err
 	}
@@ -197,6 +205,8 @@ func (c *Handler) PopulateTokenEndpointResponse(ctx context.Context, request oau
 }
 
 func (c *Handler) assertionSigningAlgs(ctx context.Context, client oauth2.Client) []jose.SignatureAlgorithm {
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. Symmetric algorithms and 'none' are removed
+	// even when configured, which prevents key confusion.
 	return oauth2jwt.ToAsymmetricSignatureAlgorithms(oauth2.FilterSecurityProfileSigningAlgValues(ctx, c.Config, client, c.Config.GetRFC7523AssertionSigningAlgValues(ctx)))
 }
 
@@ -217,6 +227,8 @@ func (c *Handler) consume(ctx context.Context, client oauth2.Client, assertion s
 
 // CanSkipClientAuth reports whether the configuration permits the JWT bearer grant without client authentication.
 func (c *Handler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests, unless GrantTypeJWTBearerCanSkipClientAuth is
+	// set, which is not the default.
 	return c.Config.GetGrantTypeJWTBearerCanSkipClientAuth(ctx)
 }
 
@@ -240,6 +252,8 @@ func (c *Handler) CheckRequest(ctx context.Context, request oauth2.AccessRequest
 	// See: https://www.rfc-editor.org/rfc/rfc7523#section-2.1
 
 	// if client is authenticated, check grant types.
+	// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. An authenticated client must be registered for the
+	// grant type.
 	if (!c.CanSkipClientAuth(ctx, request) || isAuthenticatedClient(request.GetClient())) && !request.GetClient().GetGrantTypes().Has(consts.GrantTypeOAuthJWTBearer) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client is not allowed to use authorization grant '%s'.", consts.GrantTypeOAuthJWTBearer))
 	}
@@ -258,10 +272,14 @@ func (c *Handler) validateTokenType(token *jwt.JSONWebToken) error {
 			continue
 		}
 
+		// ASVS v5.0.0-9.2.2: A token must be of the correct type for its purpose. A transaction token is not accepted
+		// as an assertion.
 		if oauth2.IsTxnTokenType(typ) {
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The JWT in 'assertion' request parameter is a transaction token, which cannot be used as an assertion."))
 		}
 
+		// ASVS v5.0.0-9.2.2: A token must be of the correct type for its purpose. A 'typ' header other than that of a
+		// JWT is refused.
 		if !strings.EqualFold(typ, consts.JSONWebTokenTypeJWT) && !strings.EqualFold(typ, "application/jwt") {
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The JWT in 'assertion' request parameter has an invalid 'typ' header value '%s'; expected 'JWT'.", typ))
 		}
@@ -291,6 +309,8 @@ func (c *Handler) trust(ctx context.Context, token *jwt.JSONWebToken, issuer str
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("The storage returned no trusted issuer and no error."))
 	}
 
+	// ASVS v5.0.0-6.8.1, v5.0.0-9.1.3: One issuer can not be used to impersonate another. The keys must be those of the
+	// issuer the assertion names.
 	if trusted.Issuer != issuer {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("The storage returned a trusted issuer whose issuer is not the one requested."))
 	}
@@ -303,6 +323,8 @@ func (c *Handler) validateClient(request oauth2.AccessRequester, trusted *oauth2
 		return nil
 	}
 
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. When the trusted issuer lists clients, only
+	// those may use it, after authenticating.
 	if client := request.GetClient(); !isAuthenticatedClient(client) || client.IsPublic() || !slices.Contains(trusted.Clients, client.GetID()) {
 		return errorsx.WithStack(oauth2.ErrAccessDenied.WithHint("The OAuth 2.0 Client is not allowed to use an authorization grant from this issuer."))
 	}
@@ -314,6 +336,7 @@ func (c *Handler) validateTokenClaims(ctx context.Context, client oauth2.Client,
 	// See: https://www.rfc-editor.org/rfc/rfc10070#section-4
 	audiences := oauth2.JWTBearerGrantAudiences(ctx, c.Config)
 
+	// ASVS v5.0.0-16.5.3: Failures are handled securely. When no audience is configured every assertion is refused.
 	if len(audiences) == 0 {
 		return errorsx.WithStack(oauth2.ErrServerError.WithHint("The JWT in 'assertion' request parameter can't be validated as the authorization server isn't configured to accept JWT assertions."))
 	}
@@ -322,6 +345,8 @@ func (c *Handler) validateTokenClaims(ctx context.Context, client oauth2.Client,
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The JWT in 'assertion' request parameter MUST contain an 'aud' (audience) claim."))
 	}
 
+	// ASVS v5.0.0-9.2.3, v5.0.0-11.2.4: A token must be intended for the service. An audience must identify this
+	// server, compared in constant time.
 	validAudience := slices.ContainsFunc(claims.Audience, func(unverified string) bool {
 		return slices.ContainsFunc(audiences, func(aud string) bool {
 			return subtle.ConstantTimeCompare([]byte(aud), []byte(unverified)) == 1
@@ -341,6 +366,7 @@ func (c *Handler) validateTokenClaims(ctx context.Context, client oauth2.Client,
 	}
 
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span, which has a maximum.
 	if err = jwtgrant.ValidateTime(grantName, claims, jwtgrant.TimeOptions{Skew: max(oauth2.GetJWTClockSkew(ctx, c.Config, client), 0), MaxDuration: c.Config.GetJWTMaxDuration(ctx), Now: oauth2.GetClock(ctx, c.Config).NowUTC()}); err != nil {
 		return err
 	}
@@ -353,12 +379,15 @@ func (c *Handler) validateTokenClaims(ctx context.Context, client oauth2.Client,
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The JWT in 'assertion' request parameter MUST contain an 'jti' (JWT ID) claim."))
 	}
 
+	// ASVS v5.0.0-2.3.4: A limited resource can not be used twice. An assertion which was already used is refused.
 	return jwtgrant.CheckUnused(ctx, grantName, func(ctx context.Context) (bool, error) {
 		return c.Storage.IsRFC7523JWTUsed(ctx, claims.Issuer, claims.ID)
 	})
 }
 
 func (c *Handler) resolve(ctx context.Context, request oauth2.AccessRequester, trusted *oauth2.RFC7523TrustedIssuer, keyID string, claims jwt.Claims, raw map[string]any) (subject string, err error) {
+	// ASVS v5.0.0-6.8.1: One issuer can not be used to impersonate the users of another. When the trusted issuer lists
+	// subjects, only those are accepted from it.
 	if len(trusted.Subjects) != 0 && !slices.Contains(trusted.Subjects, claims.Subject) {
 		return "", errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The subject of the JWT in 'assertion' request parameter is not accepted from its issuer."))
 	}
@@ -374,6 +403,8 @@ func (c *Handler) resolve(ctx context.Context, request oauth2.AccessRequester, t
 	switch {
 	case err == nil && subject != "":
 		return subject, nil
+	// ASVS v5.0.0-16.5.3: Failures are handled securely. A subject which is not resolved is refused rather than used as
+	// it is.
 	case err == nil:
 		return "", errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hintSubjectUnresolved))
 	case oauth2.IsOutermostError(err, oauth2.ErrNotFound):
@@ -393,6 +424,8 @@ func (c *Handler) resolve(ctx context.Context, request oauth2.AccessRequester, t
 
 func unverifiedError(err error) error {
 	if oauth2.IsOutermostError(err, oauth2.ErrInvalidGrant) {
+		// ASVS v5.0.0-16.5.1: A generic message is returned for a security-sensitive error, so it does not say which
+		// issuers are trusted.
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint(hintAssertionUnverified).WithWrap(err).WithDebugError(err))
 	}
 
@@ -401,6 +434,8 @@ func unverifiedError(err error) error {
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc7523#section-3.1
 	if rfc, ok := oauth2.AsRFC6749Error(err); ok && (rfc.CodeField == http.StatusServiceUnavailable || rfc.CodeField == http.StatusTooManyRequests) {
+		// ASVS v5.0.0-16.5.1: A generic message is returned for a security-sensitive error, so a failure to fetch keys
+		// does not say which issuers are trusted.
 		return errorsx.WithStack((&oauth2.RFC6749Error{ErrorField: rfc.ErrorField, DescriptionField: rfc.DescriptionField, CodeField: rfc.CodeField}).WithHint(hintTryAgainLater).WithWrap(err).WithDebugError(err))
 	}
 
@@ -429,6 +464,7 @@ func (c *Handler) grantScopes(ctx context.Context, request oauth2.AccessRequeste
 	value, present := raw[consts.ClaimScope]
 
 	if present {
+		// ASVS v5.0.0-15.3.5: Types are checked explicitly. A 'scope' claim which is not a string is refused.
 		scope, ok := value.(string)
 		if !ok {
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The JWT in 'assertion' request parameter contains a '%s' claim which is not a string.", consts.ClaimScope))
@@ -478,10 +514,15 @@ func (c *Handler) scopeRefusal(ctx context.Context, client oauth2.Client, truste
 		switch {
 		case scope == consts.ScopeOffline || scope == consts.ScopeOfflineAccess:
 			return fmt.Sprintf("The scope '%s' is not available with authorization grant '%s' as it does not issue a refresh token.", scope, consts.GrantTypeOAuthJWTBearer)
+		// ASVS v5.0.0-10.4.11: Only the required scopes are assigned. A scope the assertion does not have is refused.
 		case present && !slices.Contains(claim, scope):
 			return fmt.Sprintf("The JWT in 'assertion' request parameter does not grant scope '%s'.", scope)
+		// ASVS v5.0.0-10.4.11: Only the required scopes are assigned. A scope the trusted issuer may not grant is
+		// refused.
 		case !issuerStrategy(trusted.Scopes, scope):
 			return fmt.Sprintf("The issuer '%s' is not allowed to grant scope '%s'.", trusted.Issuer, scope)
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. A scope the client is not registered
+		// for is refused.
 		case authenticated && !clientStrategy(client.GetScopes(), scope):
 			return fmt.Sprintf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope)
 		default:
@@ -491,6 +532,8 @@ func (c *Handler) scopeRefusal(ctx context.Context, client oauth2.Client, truste
 }
 
 func (c *Handler) validateRequestedAudience(ctx context.Context, request oauth2.AccessRequester, audience []string) (err error) {
+	// ASVS v5.0.0-9.2.4: A dynamically provided audience is validated. The audiences and resources must be ones the
+	// trusted issuer permits, by exact comparison.
 	if err = oauth2.ExactAudienceStrategy(audience, request.GetRequestedAudience()); err != nil {
 		return err
 	}

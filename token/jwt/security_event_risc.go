@@ -214,6 +214,8 @@ func riscIdentifierSubject(uri string, subject *SubjectIdentifier) (err error) {
 		return fmt.Errorf("%w: the '%s' event requires a subject", ErrInvalidSecurityEvent, uri)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is validated against an allowlist. The event only applies to a subject which is an email
+	// address or a phone number.
 	switch subject.Format {
 	case SubjectIdentifierFormatEmail, SubjectIdentifierFormatPhoneNumber:
 		return nil

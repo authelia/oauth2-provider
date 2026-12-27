@@ -19,6 +19,8 @@ func ReadLimited(reader io.Reader, limit int64) (data []byte, large bool, err er
 	}
 
 	if limit < math.MaxInt64 {
+		// ASVS v5.0.0-15.2.2: Resource use is bounded. No more than the limit plus one byte is read, whatever length
+		// the sender claims.
 		reader = io.LimitReader(reader, limit+1)
 	}
 

@@ -140,6 +140,8 @@ func (f *Fosite) NewCredentialOffer(ctx context.Context, params *CredentialOffer
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The Credential Issuer has no strategy."))
 	}
 
+	// ASVS v5.0.0-6.5.5: An out-of-band code must expire within 10 minutes. The default is 5 minutes, and a longer
+	// OfferLifespan does not meet this.
 	state := &CredentialOfferState{
 		ConfigurationIDs: slices.Clone(params.ConfigurationIDs),
 		Scopes:           slices.Clone(params.Scopes),
@@ -161,6 +163,8 @@ func (f *Fosite) NewCredentialOffer(ctx context.Context, params *CredentialOffer
 	if params.AuthorizationCode {
 		var issuerState string
 
+		// ASVS v5.0.0-11.5.1: A value which must not be guessed needs at least 128 random bits. The issuer state of the
+		// default strategy has 256 bits, and only its signature is stored.
 		if issuerState, state.IssuerStateSignature, err = config.Strategy.NewCredentialOfferHandle(ctx); err != nil {
 			return nil, credentialStrategyError(err)
 		}
@@ -193,6 +197,9 @@ func (f *Fosite) NewCredentialOffer(ctx context.Context, params *CredentialOffer
 
 	// OpenID4VCI 1.0 Section 4.1.3.
 	if config.CredentialOfferEndpoint != "" {
+		// MISS ASVS v5.0.0-14.2.4: Sensitive data must have controls such as encryption for its protection level. The
+		// offer is stored as it is sent, with the issuer state and the pre-authorized code in plain text, as it is
+		// served by reference. It is only stored when CredentialOfferEndpoint is set, which is not the default.
 		state.OfferJSON = data
 		result.ByReferenceURI = credentialOfferURI(credentialOfferParameterReference, strings.TrimSuffix(config.CredentialOfferEndpoint, "/")+"/"+state.ID)
 	}
@@ -219,6 +226,7 @@ func (f *Fosite) NewCredentialOfferResponse(ctx context.Context, r *http.Request
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The Credential Offer Endpoint is not available.").WithCode(http.StatusNotFound))
 	}
 
+	// ASVS v5.0.0-4.1.4: Only the supported HTTP method may be used.
 	if r.Method != http.MethodGet {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The HTTP method must be 'GET'.").WithDebugf("The HTTP method is '%s'.", r.Method).WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodGet))
 	}
@@ -238,6 +246,8 @@ func (f *Fosite) NewCredentialOfferResponse(ctx context.Context, r *http.Request
 		return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-6.5.1, v5.0.0-6.5.5: An out-of-band code must be used once and expire. An expired or used offer is no
+	// longer served.
 	if !credentialOfferServable(state, GetClock(ctx, f.Config).NowUTC()) {
 		return nil, errCredentialOfferNotFound(ErrNotFound)
 	}
@@ -298,6 +308,8 @@ func (f *Fosite) CredentialOfferForAuthorizeRequest(ctx context.Context, request
 	}
 
 	state = state.Clone()
+	// ASVS v5.0.0-15.3.1: Only the required data may be returned. The signatures and the offer, which has secrets, are
+	// removed.
 	state.IssuerStateSignature = ""
 	state.PreAuthorizedCodeSignature = ""
 	state.TxCodeSignature = ""
@@ -313,11 +325,15 @@ func (f *Fosite) CredentialOfferForAuthorizeRequest(ctx context.Context, request
 func (f *Fosite) newCredentialOfferPreAuthorizedCode(ctx context.Context, config *CredentialIssuerConfig, params *CredentialOfferParams, state *CredentialOfferState, offer *CredentialOffer) (requester Requester, txCode string, err error) {
 	grant := &CredentialOfferPreAuthorizedCodeGrant{}
 
+	// ASVS v5.0.0-11.5.1: A value which must not be guessed needs at least 128 random bits. The pre-authorized code of
+	// the default strategy has 256 bits.
 	if grant.PreAuthorizedCode, state.PreAuthorizedCodeSignature, err = config.Strategy.NewCredentialOfferHandle(ctx); err != nil {
 		return nil, "", credentialStrategyError(err)
 	}
 
 	// OpenID4VCI 1.0 Section 13.6.
+	// ASVS v5.0.0-6.6.2: An out-of-band code must be bound to its request. The transaction code protects an offer which
+	// was intercepted, and is required unless the caller sets TxCode to false.
 	if params.TxCode == nil || *params.TxCode {
 		strategy, ok := config.Strategy.(CredentialOfferTxCodeStrategy)
 		if !ok {
@@ -327,6 +343,8 @@ func (f *Fosite) newCredentialOfferPreAuthorizedCode(ctx context.Context, config
 		length := config.TxCodeLength
 
 		// OpenID4VCI 1.0 Section 13.6.
+		// ASVS v5.0.0-6.5.4: An out-of-band code needs 20 bits of entropy, which 6 digits are accepted for. The default
+		// is 6 digits. TxCodeLength also permits 4 and 5, which do not meet this.
 		if length < credentialOfferTxCodeMinLength {
 			return nil, "", errorsx.WithStack(ErrServerError.WithDebugf("The Credential Offer 'tx_code' length %d must be %d or greater.", length, credentialOfferTxCodeMinLength))
 		}
@@ -337,6 +355,9 @@ func (f *Fosite) newCredentialOfferPreAuthorizedCode(ctx context.Context, config
 
 		var signatures []string
 
+		// ASVS v5.0.0-11.4.1: Only approved hash functions may be used. The transaction code is stored as an HMAC under
+		// a key of the global secret, bound to its pre-authorized code, so it can not be guessed offline without that
+		// secret.
 		if signatures, err = strategy.CredentialOfferTxCodeSignatures(ctx, state.PreAuthorizedCodeSignature, txCode); err != nil {
 			return nil, "", credentialStrategyError(err)
 		}
@@ -400,6 +421,8 @@ func validateCredentialOfferParams(config *CredentialIssuerConfig, params *Crede
 			return errorsx.WithStack(ErrInvalidRequest.WithHint("The Credential Offer must not offer a credential configuration more than once.").WithDebugf("The credential configuration '%s' is offered more than once.", id))
 		}
 
+		// ASVS v5.0.0-2.2.1: Input must be checked against an allowlist. Only a configured credential configuration can
+		// be offered.
 		if config.Configuration(id) == nil {
 			return errorsx.WithStack(ErrInvalidRequest.WithHint("The Credential Offer offers an unknown credential configuration.").WithDebugf("The credential configuration '%s' is unknown.", id))
 		}
@@ -410,6 +433,7 @@ func validateCredentialOfferParams(config *CredentialIssuerConfig, params *Crede
 	}
 
 	// OpenID4VCI 1.0 Section 4.1.1.
+	// ASVS v5.0.0-2.2.1: Input must be within its limits. The description has a maximum length.
 	if utf8.RuneCountInString(params.TxCodeDescription) > credentialOfferTxCodeDescriptionMaxLength {
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'tx_code' description must not exceed %d characters.", credentialOfferTxCodeDescriptionMaxLength))
 	}
@@ -423,6 +447,8 @@ func validateCredentialOfferParams(config *CredentialIssuerConfig, params *Crede
 
 func validateCredentialOfferPreAuthorizedParams(config *CredentialIssuerConfig, params *CredentialOfferParams) (err error) {
 	// OpenID4VCI 1.0 Section 3.5.
+	// ASVS v5.0.0-8.2.1: Functions must be restricted to those permitted. The pre-authorized code grant is refused
+	// unless PreAuthorizedCode is set, which is not the default.
 	if !config.PreAuthorizedCode {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The pre-authorized code grant is not enabled."))
 	}
@@ -431,6 +457,8 @@ func validateCredentialOfferPreAuthorizedParams(config *CredentialIssuerConfig, 
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The pre-authorized code grant requires a session."))
 	}
 
+	// ASVS v5.0.0-2.2.3: Combined values must be consistent. The subject of the offer must be the subject of the
+	// session.
 	if params.Subject != "" && params.Session.GetSubject() != params.Subject {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The subject of the pre-authorized code grant session must be the subject of the Credential Offer."))
 	}
@@ -440,6 +468,8 @@ func validateCredentialOfferPreAuthorizedParams(config *CredentialIssuerConfig, 
 			return errorsx.WithStack(ErrInvalidRequest.WithHint("The Credential Offer scopes must not be empty or contain whitespace."))
 		}
 
+		// ASVS v5.0.0-8.2.1: Access must be granted explicitly. The scope of a credential can not be added without
+		// offering that credential.
 		if config.ConfigurationByScope(scope) != nil {
 			return errorsx.WithStack(ErrInvalidRequest.WithHint("The Credential Offer scopes must not contain the scope of a credential configuration.").WithDebugf("The scope '%s' is the scope of a credential configuration.", scope))
 		}
@@ -451,10 +481,12 @@ func validateCredentialOfferPreAuthorizedParams(config *CredentialIssuerConfig, 
 // credentialOfferServable reports whether the offer can still be served by reference: it is unexpired, stored by
 // reference, and has a grant left to redeem.
 func credentialOfferServable(state *CredentialOfferState, now time.Time) bool {
+	// ASVS v5.0.0-6.5.5: An out-of-band code must have a lifetime. An expired offer is not served.
 	if !now.Before(state.ExpiresAt) || len(state.OfferJSON) == 0 {
 		return false
 	}
 
+	// ASVS v5.0.0-6.5.1: An out-of-band code must be used once. An offer is not served after its codes are used.
 	issuerState := state.IssuerStateSignature != "" && !state.IssuerStateConsumed
 	code := state.PreAuthorizedCodeSignature != "" && !state.PreAuthorizedCodeConsumed
 
@@ -470,6 +502,8 @@ func newCredentialOfferTxCode(length int) (txCode string, err error) {
 	for i := range digits {
 		var digit *big.Int
 
+		// ASVS v5.0.0-6.5.3: An out-of-band code must come from a CSPRNG. Each digit is drawn uniformly with
+		// crypto/rand.
 		if digit, err = rand.Int(rand.Reader, credentialOfferTxCodeAlphabetSize); err != nil {
 			return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 		}
@@ -483,6 +517,8 @@ func newCredentialOfferTxCode(length int) (txCode string, err error) {
 func newCredentialOfferID() (id string, err error) {
 	raw := make([]byte, credentialOfferIDLength)
 
+	// ASVS v5.0.0-11.5.1: A value which must not be guessed needs at least 128 random bits. The offer identifier has
+	// 256.
 	if _, err = rand.Read(raw); err != nil {
 		return "", errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	}
@@ -495,6 +531,8 @@ func newCredentialOfferID() (id string, err error) {
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1
 func credentialOfferURI(parameter, value string) string {
+	// ASVS v5.0.0-1.2.2: Data in a URL must be encoded for its context. The value is percent-encoded as a query
+	// parameter.
 	return credentialOfferURIScheme + "?" + parameter + "=" + strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
 }
 
@@ -509,5 +547,6 @@ func credentialStrategyError(err error) error {
 }
 
 func errCredentialOfferNotFound(cause error) error {
+	// ASVS v5.0.0-16.5.1: Error messages must be generic. Unknown, expired and used offers get the same answer.
 	return errorsx.WithStack(ErrInvalidRequest.WithHint("The Credential Offer is unknown, expired, or has already been used.").WithCode(http.StatusNotFound).WithWrap(cause))
 }

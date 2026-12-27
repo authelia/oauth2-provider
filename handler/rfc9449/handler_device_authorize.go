@@ -46,6 +46,8 @@ func (h *DeviceAuthorizeHandler) BindRFC8628DeviceAuthorizeRequest(ctx context.C
 		return errorsx.WithStack(oauth2.ErrServerError.WithHint("The session does not support DPoP binding."))
 	}
 
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained, so the device code is bound to the key named in
+	// the request.
 	session.SetDPoPJWKThumbprint(jkt)
 
 	// Section 10: recorded separately from the binding itself, because the token endpoint overwrites the binding

@@ -27,6 +27,8 @@ func GetScopeStrategy(ctx context.Context, config ScopeStrategyProvider, client 
 		strategy = config.GetScopeStrategy(ctx)
 
 		if strategy == nil {
+			// ASVS v5.0.0-10.4.11: a client must only be assigned the scopes it requires; exact matching is used when
+			// no strategy is configured.
 			strategy = ExactScopeStrategy
 		}
 	}
@@ -39,6 +41,8 @@ func GetScopeStrategy(ctx context.Context, config ScopeStrategyProvider, client 
 // granting "foo.bar" does not match a request for "foo".
 func HierarchicScopeStrategy(haystack []string, needle string) bool {
 	for _, this := range haystack {
+		// ASVS v5.0.0-10.4.11: a client must only be assigned the scopes it requires; the scope must equal or be below
+		// one registered for the client.
 		if this == needle {
 			return true
 		}
@@ -69,6 +73,8 @@ func HierarchicScopeStrategy(haystack []string, needle string) bool {
 // ExactScopeStrategy is a ScopeStrategy that requires a granted scope to match the requested scope exactly. No
 // hierarchical or wildcard expansion is performed.
 func ExactScopeStrategy(haystack []string, needle string) bool {
+	// ASVS v5.0.0-10.4.11: a client must only be assigned the scopes it requires; the scope must equal one registered
+	// for the client.
 	return slices.Contains(haystack, needle)
 }
 
@@ -95,6 +101,8 @@ func WildcardScopeStrategy(matchers []string, needle string) bool {
 				}
 			}
 
+			// ASVS v5.0.0-10.4.11: a client must only be assigned the scopes it requires; a wildcard stands for
+			// non-empty parts only.
 			if c == "*" && len(needleParts[k]) > 0 {
 				continue
 			} else if c != needleParts[k] {

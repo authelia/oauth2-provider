@@ -107,6 +107,8 @@ func (h *Handler) issuedUnder(ctx context.Context, id, requestID string, refresh
 		return nil, nil
 	case err != nil:
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
+	// ASVS v5.0.0-7.4.1, v5.0.0-8.3.2: revocation must take effect at once, so no token is issued from a grant which
+	// was revoked, expired or no longer includes the request.
 	case !grant.IsActive(oauth2.GetClock(ctx, h.Config).NowUTC()), !grant.HasRequest(requestID), refresh && !grant.CanRefresh(requestID):
 		return nil, nil
 	}
@@ -189,14 +191,20 @@ func (h *Handler) resolveExisting(ctx context.Context, request oauth2.AccessRequ
 // See: https://openid.net/specs/oauth-v2-grant-management.html#section-5.2
 func validateCurrent(grant *oauth2.Grant, requestID string, session oauth2.GrantManagementSession, now time.Time) (err error) {
 	switch {
+	// ASVS v5.0.0-7.4.1, v5.0.0-8.3.2: revocation must take effect at once, so an authorization cannot be applied to a
+	// grant which has since ended.
 	case !grant.IsActive(now):
 		return errGrantUnavailable("The grant has expired or is revoked.")
 	case grant.HasRequest(requestID):
 		return nil
 	case session.GetGrantManagementAction() == oauth2.GrantManagementActionReplace:
+		// ASVS v5.0.0-15.4.2: state must not change between check and use, so a replacement approved before the latest
+		// change of the grant is refused.
 		if !session.GetGrantApprovedAt().After(grant.ApprovedAt) {
 			return errGrantUnavailable("The grant reflects an approval or removal of permissions later than the authorization to replace it.")
 		}
+	// ASVS v5.0.0-15.4.2: state must not change between check and use, so a merge is refused when permissions were
+	// removed after it was approved.
 	case grant.Generation != session.GetGrantGeneration():
 		return errGrantUnavailable("Permissions were removed from the grant after the authorization to merge with it.")
 	}
@@ -245,6 +253,8 @@ func (h *Handler) PopulateBoundTokenEndpointResponse(ctx context.Context, reques
 		}
 	}
 
+	// ASVS v5.0.0-15.4.2: state must not change between check and use, so the grant is looked up again after issuance
+	// and the new tokens are revoked when it has ended.
 	if grant == nil {
 		return h.refuseIssued(ctx, request, exchange)
 	}
@@ -343,6 +353,8 @@ func (h *Handler) mergeGrant(ctx context.Context, request oauth2.AccessRequester
 
 	var grant *oauth2.Grant
 
+	// ASVS v5.0.0-15.4.2, v5.0.0-2.3.4: a check and the change which depends on it must be atomic, so the grant is
+	// validated and updated as one versioned write which is retried on conflict.
 	if grant, err = h.modifyGrant(ctx, id, func(grant *oauth2.Grant) (changed bool, err error) {
 		if err = validateCurrent(grant, current, session, clock.NowUTC()); err != nil || grant.HasRequest(current) {
 			return false, err
@@ -360,6 +372,8 @@ func (h *Handler) mergeGrant(ctx context.Context, request oauth2.AccessRequester
 			grant.ApprovedAt = at
 		}
 
+		// ASVS v5.0.0-8.3.2: authorization changes must apply at once, so earlier requests can no longer be refreshed
+		// with the permissions they had.
 		for i := range grant.Requests {
 			grant.Requests[i].Refreshable = false
 		}
@@ -394,6 +408,8 @@ func (h *Handler) replaceGrant(ctx context.Context, request oauth2.AccessRequest
 
 	var grant *oauth2.Grant
 
+	// ASVS v5.0.0-15.4.2, v5.0.0-2.3.4: a check and the change which depends on it must be atomic, so the grant is
+	// validated and replaced as one versioned write which is retried on conflict.
 	if grant, err = h.modifyGrant(ctx, id, func(grant *oauth2.Grant) (changed bool, err error) {
 		if err = validateCurrent(grant, current, session, clock.NowUTC()); err != nil || grant.HasRequest(current) {
 			return false, err
@@ -431,6 +447,8 @@ func (h *Handler) revokePending(ctx context.Context, grant *oauth2.Grant) (err e
 
 	prior := grant.PendingRequestIDs
 
+	// ASVS v5.0.0-8.3.2: authorization changes must apply at once, so the tokens issued under the replaced permissions
+	// are revoked.
 	if err = h.revokeRequests(ctx, prior, true); err != nil {
 		return err
 	}

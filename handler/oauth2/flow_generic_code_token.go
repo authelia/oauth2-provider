@@ -100,6 +100,8 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 				WithDebug(`getCodeSession must return a value for "oauth2.Requester" when returning "ErrInvalidatedAuthorizeCode", "ErrInvalidatedDeviceCode" or "ErrInvalidatedCIBASession".`)
 		}
 
+		// ASVS v5.0.0-9.1.1: a token must be authenticated before it is acted on, so a forged code which only shares a
+		// signature cannot revoke anything.
 		if verr := c.ValidateCodeAndSession(ctx, request, deviceRequester, code); !IsIntactToken(verr) {
 			// A replayed code which is not intact, or which could not be validated, does not revoke the grant.
 			//
@@ -110,10 +112,14 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 		// A replayed code with invalid parameters does not revoke the grant.
 		//
 		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18#section-7.5.3
+		// ASVS v5.0.0-6.6.2, v5.0.0-8.2.2: an out-of-band code must only be usable for the request it was made for, so
+		// another client cannot use a replay to revoke the tokens.
 		if deviceRequester.GetClient().GetID() != request.GetClient().GetID() {
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client ID from this request does not match the one from the authorize request."))
 		}
 
+		// ASVS v5.0.0-6.5.1: an out-of-band code must only be usable once, so a replay is refused and revokes the
+		// tokens already issued.
 		return revokeCodeGrant(ctx, c.TokenRevocationStorage, deviceRequester.GetID())
 	case isPassThroughCodeError(err):
 		return errorsx.WithStack(err)
@@ -132,6 +138,8 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 
 	// See: https://datatracker.ietf.org/doc/html/rfc8628#section-3.5
 	// See: https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html#rfc.section.11
+	// ASVS v5.0.0-6.5.5: an out-of-band code must have a defined lifetime, so the device code or authentication request
+	// ID is refused once expired.
 	if err = c.ValidateCodeAndSession(ctx, request, deviceRequester, code); err != nil {
 		if isPassThroughCodeError(err) {
 			return errorsx.WithStack(err)
@@ -147,6 +155,7 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc8707#section-2
 	// See: https://www.rfc-editor.org/rfc/rfc8707#section-2.2
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, which can only be one the user authorized.
 	if err = restrictAudienceAndResource(ctx, c.Config, request, deviceRequester); err != nil {
 		return err
 	}
@@ -154,10 +163,13 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 	// The code must have been issued to this client.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.3
+	// ASVS v5.0.0-6.6.2, v5.0.0-8.2.2: an out-of-band code must only be usable for the request it was made for, so only
+	// the client which started it can redeem it.
 	if deviceRequester.GetClient().GetID() != request.GetClient().GetID() {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The OAuth 2.0 Client ID from this request does not match the one from the authorize request."))
 	}
 
+	// ASVS v5.0.0-8.2.1: access needs an explicit permission, so only scopes which were granted are issued.
 	if _, err = grantedScopes(ctx, c.Config, request, deviceRequester); err != nil {
 		return err
 	}
@@ -175,6 +187,8 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.3
 	forcedRedirectURI := deviceRequester.GetRequestForm().Get(consts.FormParameterRedirectURI)
+	// ASVS v5.0.0-10.4.1: redirect URIs must be compared as exact strings, so one bound to the request must be repeated
+	// exactly.
 	if forcedRedirectURI != "" && forcedRedirectURI != request.GetRequestForm().Get(consts.FormParameterRedirectURI) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("The 'redirect_uri' from this request does not match the one from the authorize request."))
 	}
@@ -210,6 +224,8 @@ func (c *GenericCodeTokenEndpointHandler) HandleTokenEndpointRequest(ctx context
 
 	oauth2.RecordRefreshTokenMode(request.GetSession(), mode)
 
+	// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration, which is recorded for the grant when
+	// RefreshTokenMaximumLifespan is set, which is not the default.
 	if mode != oauth2.RefreshTokenModeNone {
 		if err = oauth2.RecordRefreshTokenExpiryDeadline(ctx, c.Config, request.GetClient(), request.GetSession(), now); err != nil {
 			return err
@@ -300,6 +316,8 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 					WithDebug(`getCodeSession must return a value for "oauth2.Requester" when returning "ErrInvalidatedAuthorizeCode", "ErrInvalidatedDeviceCode" or "ErrInvalidatedCIBASession".`))
 			}
 
+			// ASVS v5.0.0-6.5.1: an out-of-band code must only be usable once, so one invalidated since it was
+			// validated is refused and its tokens revoked.
 			return c.overlappedOrRevoke(ctx, request, ar.GetID())
 		case isPassThroughCodeError(err):
 			return errorsx.WithStack(err)
@@ -394,6 +412,8 @@ func (c *GenericCodeTokenEndpointHandler) PopulateTokenEndpointResponse(ctx cont
 		}
 	}()
 
+	// ASVS v5.0.0-6.5.1, v5.0.0-15.4.2: an out-of-band code must only be usable once, so invalidating it is atomic and
+	// only one of two concurrent requests succeeds.
 	if err = c.InvalidateSession(ctx, signature, ar); isInvalidatedCode(err) {
 		replayed = true
 

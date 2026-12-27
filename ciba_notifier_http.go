@@ -63,6 +63,8 @@ type HTTPBackChannelNotifier struct {
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.2.1
 func NewHTTPBackChannelNotifier(client *resilient.Client) (notifier *HTTPBackChannelNotifier) {
 	if client == nil {
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: The default client refuses special-use addresses so that a registered
+		// endpoint can not reach internal services.
 		client = (&httpguard.Guard{}).NewHTTPClient(newBackChannelTLSConfig())
 	}
 
@@ -94,8 +96,12 @@ func (n *HTTPBackChannelNotifier) deliveryClient(ctx context.Context, notificati
 	case n.Client != nil:
 		return n.Client, nil
 	case !configured, document:
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: The guard is always applied without exceptions for the endpoint of a Client
+		// ID Metadata Document client, as anyone can choose it.
 		hc, err = guardedHTTPClient(n.base, nil)
 	default:
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: The client refuses special-use addresses unless
+		// DisableSpecialUseAddressGuard is set, which is not the default.
 		hc, err = SpecialUseAddressGuardHTTPClient(ctx, n.Config, n.base)
 	}
 
@@ -110,6 +116,7 @@ func boundedBackChannelHTTPClient(hc *resilient.Client, failure error) (client *
 	bounded := hc.Clone()
 
 	// The default of the client is for a call of any kind, and is not a choice of the application.
+	// ASVS v5.0.0-15.2.2: A notification has a timeout even when the application did not choose one.
 	if hc.HTTPClient.Timeout <= 0 && (hc.Timeout <= 0 || hc.Timeout >= resilient.DefaultTimeout) {
 		bounded.Timeout = FetchTimeout
 	}
@@ -131,7 +138,10 @@ func newBackChannelBaseHTTPClient() (client *resilient.Client) {
 
 func newBackChannelTLSConfig() *tls.Config {
 	return &tls.Config{
+		// ASVS v5.0.0-12.1.1: TLS 1.2 is the minimum version and TLS 1.3 is preferred.
 		MinVersion: tls.VersionTLS12,
+		// ASVS v5.0.0-12.1.2: Only cipher suites with forward secrecy and authenticated encryption are enabled for TLS
+		// 1.2.
 		CipherSuites: []uint16{
 			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
 			tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
@@ -152,6 +162,7 @@ func (n *HTTPBackChannelNotifier) NotifyBackChannelClient(ctx context.Context, n
 		return errors.New("the notification is nil")
 	}
 
+	// ASVS v5.0.0-12.2.1, v5.0.0-1.2.2: The endpoint must be an https URL with a host.
 	if u, perr := url.Parse(notification.Endpoint); perr != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
 		return fmt.Errorf("the notification endpoint must be an https URL")
 	}
@@ -173,12 +184,15 @@ func (n *HTTPBackChannelNotifier) NotifyBackChannelClient(ctx context.Context, n
 
 	var resp *http.Response
 
+	// ASVS v5.0.0-16.2.5: The request has a bearer token and possibly tokens, so it is not given to the logger or the
+	// log hooks of the client.
 	if resp, err = secretHTTPClient(client).Do(req); err != nil {
 		return fmt.Errorf("could not deliver the notification: %w", err)
 	}
 
 	defer resp.Body.Close()
 
+	// ASVS v5.0.0-15.2.2: Only a bounded part of the response is read.
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
 	switch {

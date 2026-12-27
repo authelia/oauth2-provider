@@ -50,10 +50,13 @@ func (f *Fosite) ExpireBackChannelAuthentication(ctx context.Context, request Ba
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The backchannel authentication request and its session must not be nil."))
 	}
 
+	// ASVS v5.0.0-2.3.1: Only a request which uses the push mode can be answered by pushing tokens.
 	if request.GetDeliveryMode() != consts.CIBAModePush {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("Only a backchannel authentication request in the 'push' token delivery mode is notified of its expiry."))
 	}
 
+	// ASVS v5.0.0-2.3.1, v5.0.0-6.5.1: Tokens are only pushed for a request which is still undecided and has not
+	// expired.
 	switch err = f.validateBackChannelAuthenticationDecision(ctx, request); {
 	case err == nil:
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("The backchannel authentication request has not expired."))
@@ -95,6 +98,8 @@ func (f *Fosite) approveBackChannelAuthenticationPush(ctx context.Context, reque
 		recorded, committing bool
 	)
 
+	// ASVS v5.0.0-2.3.3: The decision and the tokens are recorded in one transaction when the store supports
+	// transactions.
 	if result, err = f.runBackChannelAuthenticationDecisionHandlers(txCtx, request, CIBAStatusApproved, ""); err == nil {
 		recorded = true
 
@@ -126,6 +131,7 @@ func (f *Fosite) approveBackChannelAuthenticationPush(ctx context.Context, reque
 			return f.failBackChannelAuthenticationPushCommit(ctx, request, restored, err)
 		}
 
+		// ASVS v5.0.0-2.3.3: A failure rolls the decision and the tokens back together.
 		if rollbackErr := transaction.Rollback(txCtx, f.Store); rollbackErr != nil {
 			err = errors.Join(err, rollbackErr)
 		}
@@ -232,6 +238,7 @@ func (f *Fosite) issueBackChannelPushAccessResponse(ctx context.Context, request
 		return nil, err
 	}
 
+	// ASVS v5.0.0-16.5.3: A push without an ID Token is refused, as the client could not verify the delivery.
 	if token, _ := response.GetExtra(consts.AccessResponseIDToken).(string); token == "" {
 		return nil, errorsx.WithStack(ErrServerError.WithDebug("The token response of the 'push' token delivery mode has no ID Token."))
 	}

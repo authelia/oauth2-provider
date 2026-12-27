@@ -65,6 +65,8 @@ func PrefixResourceStrategy(haystack, needle []string) (err error) {
 				continue
 			}
 
+			// ASVS v5.0.0-9.2.4: a token must be restricted to a validated audience; the requested resource must match
+			// one registered for the client.
 			if IsMatchingResourceIndicator(hu, nu) {
 				found = true
 
@@ -84,6 +86,8 @@ func PrefixResourceStrategy(haystack, needle []string) (err error) {
 // exact string comparison. It applies only when configured as the ResourceStrategy.
 func ExactResourceStrategy(haystack, needle []string) (err error) {
 	for _, n := range needle {
+		// ASVS v5.0.0-9.2.4: a token must be restricted to a validated audience; the requested resource must equal one
+		// registered for the client.
 		if !slices.Contains(haystack, n) {
 			return errorsx.WithStack(ErrInvalidTarget.WithDebugf("Requested resource '%s' has not been whitelisted by the OAuth 2.0 Client.", n))
 		}
@@ -99,6 +103,8 @@ func ExactResourceStrategy(haystack, needle []string) (err error) {
 // value with a wildcard anywhere else is compared exactly. It applies only when configured as the ResourceStrategy.
 func WildcardResourceStrategy(haystack, needle []string) (err error) {
 	for _, n := range needle {
+		// ASVS v5.0.0-9.2.4: a token must be restricted to a validated audience; the requested resource must equal or
+		// be below one registered for the client. This is only used when configured.
 		if !isMatchingWildcardTarget(haystack, n) {
 			return errorsx.WithStack(ErrInvalidTarget.WithDebugf("Requested resource '%s' has not been whitelisted by the OAuth 2.0 Client.", n))
 		}
@@ -119,6 +125,8 @@ func isMatchingWildcardTarget(haystack []string, needle string) bool {
 		}
 
 		uri, err := url.Parse(needle)
+		// ASVS v5.0.0-1.1.1, v5.0.0-2.2.1: input must be in a canonical form when it is validated; a value that could
+		// leave the prefix once normalized never matches a wildcard.
 		if err != nil || strings.Contains(needle, "#") || hasDotOrEncodedSlashSegment(uri.EscapedPath()) {
 			return false
 		}
@@ -155,14 +163,19 @@ func getWildcardTargetPrefix(resource string) (prefix string, ok bool) {
 // segment or an encoded slash never matches either: RFC 3986 Section 6.2.2.3 makes a dot segment equivalent to the path
 // it resolves to, which can lie outside haystackURL, and a decoded encoded slash would hide one.
 func IsMatchingResourceIndicator(haystackURL, needleURL *url.URL) bool {
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; the scheme, host and opaque part must equal the
+	// registered ones.
 	if needleURL.Scheme != haystackURL.Scheme || needleURL.Host != haystackURL.Host || needleURL.Opaque != haystackURL.Opaque {
 		return false
 	}
 
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; userinfo, a fragment or another query is refused.
 	if needleURL.User != nil || needleURL.Fragment != "" || needleURL.RawQuery != haystackURL.RawQuery {
 		return false
 	}
 
+	// ASVS v5.0.0-1.1.1, v5.0.0-2.2.1: input must be in a canonical form when it is validated; a path that could leave
+	// the registered one once normalized is refused.
 	if hasDotOrEncodedSlashSegment(needleURL.EscapedPath()) {
 		return false
 	}
@@ -202,14 +215,17 @@ func ValidateResourceIndicators(form url.Values) (err error) {
 func ValidateResourceIndicatorURI(resource string) (err error) {
 	var uri *url.URL
 
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; a resource that is not a URI is refused.
 	if uri, err = url.Parse(resource); err != nil {
 		return errorsx.WithStack(ErrInvalidTarget.WithDebugf("Unable to parse resource indicator '%s' from the 'resource' parameter.", resource).WithWrap(err))
 	}
 
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; a resource that is not an absolute URI is refused.
 	if !uri.IsAbs() {
 		return errorsx.WithStack(ErrInvalidTarget.WithDebugf("The 'resource' parameter must contain resource indicators that are absolute URIs but '%s' is not absolute.", resource))
 	}
 
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; a resource with a fragment is refused.
 	if strings.Contains(resource, "#") {
 		return errorsx.WithStack(ErrInvalidTarget.WithDebugf("The 'resource' parameter must contain resource indicators that do not contain a fragment but '%s' contains a fragment.", resource))
 	}

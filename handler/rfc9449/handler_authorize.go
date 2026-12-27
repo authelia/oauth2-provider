@@ -59,6 +59,8 @@ func (h *AuthorizeHandler) BindAuthorizeRequest(ctx context.Context, request oau
 	// proof key does not match it. It is recorded separately from the binding below, because the token endpoint
 	// overwrites that from the presented proof and OpenID Connect Key Binding 1.0 Section 2.3 needs to know what the
 	// authentication request asked for.
+	// ASVS v5.0.0-10.4.14: tokens must be sender-constrained, so the code is bound to the key named in the request and
+	// a stolen one cannot be redeemed with another.
 	session.SetRequestedDPoPJWKThumbprint(jkt)
 
 	// The binding itself is withheld from a hybrid flow that also issues an access token straight from the

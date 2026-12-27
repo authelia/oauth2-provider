@@ -24,6 +24,8 @@ import (
 func parseDocument(id string, body []byte) (metadata *oauth2.ClientRegistrationMetadata, err error) {
 	var raw map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted data is deserialized safely and parsed consistently. Repeated members
+	// and trailing data are refused.
 	if err = strictjson.Unmarshal(body, &raw); err != nil {
 		return nil, errDocument("The Client ID Metadata Document is not a single JSON object without repeated members: %v.", err)
 	}
@@ -49,12 +51,16 @@ func parseDocument(id string, body []byte) (metadata *oauth2.ClientRegistrationM
 
 	if metadata.JSONWebKeys != nil {
 		for i := range metadata.JSONWebKeys.Keys {
+			// ASVS v5.0.0-10.4.7: The metadata of an unauthenticated client is validated. A published key which is not
+			// a public key is refused.
 			if !metadata.JSONWebKeys.Keys[i].IsPublic() {
 				return nil, errDocument("The Client ID Metadata Document 'jwks' member contains a key which is not public at index %d.", i)
 			}
 		}
 	}
 
+	// ASVS v5.0.0-10.4.16: Client authentication must be based on public key cryptography. A method which uses a shared
+	// secret is refused.
 	if err = validateAuthMethods(metadata); err != nil {
 		return nil, err
 	}
@@ -106,6 +112,8 @@ func validateRawDocument(id string, raw map[string]json.RawMessage) (err error) 
 	// A case variant of a known name is rejected rather than ignored.
 	for member := range raw {
 		for _, known := range knownMembers {
+			// ASVS v5.0.0-1.5.3: Parsers must agree on a document. encoding/json matches names without regard to case,
+			// so a case variant of a known member is refused.
 			if member != known && strings.EqualFold(member, known) {
 				return errDocument("The Client ID Metadata Document member %q is a case variant of the member %q.", member, known)
 			}
@@ -113,12 +121,16 @@ func validateRawDocument(id string, raw map[string]json.RawMessage) (err error) 
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4
+	// ASVS v5.0.0-10.4.7: The metadata of an unauthenticated client is validated. The 'client_id' must be exactly the
+	// URL it was fetched from, so one site can not describe the client of another.
 	if err = json.Unmarshal(raw[memberClientID], &clientID); err != nil || clientID != id {
 		return errorsx.WithStack(oauth2.ErrInvalidClient.WithHint("The Client ID Metadata Document could not be used.").WithWrap(errClientIDMismatch).WithDebugf("The Client ID Metadata Document 'client_id' does not match the URL %q it was fetched from.", id))
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1
 	for _, member := range []string{memberClientSecret, memberClientSecretExpiresAt} {
+		// ASVS v5.0.0-10.4.16: Client authentication must not depend on a shared secret, so a document which publishes
+		// one is refused.
 		if _, ok := raw[member]; ok {
 			return errDocument("The Client ID Metadata Document contains the %q member which is not permitted.", member)
 		}
@@ -135,6 +147,8 @@ func validateRawDocument(id string, raw map[string]json.RawMessage) (err error) 
 			continue
 		}
 
+		// ASVS v5.0.0-10.4.16: Client authentication must not depend on a shared secret, so an algorithm which needs a
+		// client secret is refused.
 		if isSecretAlgorithm(alg) {
 			return errDocument("The Client ID Metadata Document member %q has the value %q which requires a client secret.", member, alg)
 		}
@@ -168,6 +182,8 @@ func validateRawAuthMethodsSupported(value, single json.RawMessage) (err error) 
 	}
 
 	for _, method := range methods {
+		// ASVS v5.0.0-10.4.16: Client authentication must be based on public key cryptography, so a method which uses a
+		// shared secret is refused.
 		if slicesx.ContainsFold(secretAuthMethods, method) {
 			return errDocument("The Client ID Metadata Document member %q has the value %q which requires a client secret.", memberAuthMethodsSupported, method)
 		}
@@ -225,12 +241,16 @@ func validateRawJSONWebKeys(value json.RawMessage) (err error) {
 
 				_ = json.Unmarshal(value, &kty)
 
+				// ASVS v5.0.0-9.1.2, v5.0.0-10.4.7: A symmetric key in a public document is known to everyone and
+				// allows key confusion, so it is refused.
 				if strings.EqualFold(kty, "oct") {
 					return errDocument("The Client ID Metadata Document 'jwks' member contains a symmetric key at index %d.", i)
 				}
 			}
 
 			for _, parameter := range privateJWKParameters {
+				// ASVS v5.0.0-10.4.7: The metadata of an unauthenticated client is validated. A key whose private part
+				// is published is compromised, so it is refused.
 				if strings.EqualFold(name, parameter) {
 					return errDocument("The Client ID Metadata Document 'jwks' member contains private key material at index %d.", i)
 				}
@@ -259,6 +279,8 @@ func validateAuthMethods(metadata *oauth2.ClientRegistrationMetadata) (err error
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4.1
 	for _, method := range methods {
+		// ASVS v5.0.0-10.4.16: Client authentication must be based on public key cryptography, so a method which uses a
+		// shared secret is refused.
 		if slicesx.ContainsFold(secretAuthMethods, method.value) {
 			return errDocument("The Client ID Metadata Document member %q has the value %q which requires a client secret.", method.name, method.value)
 		}
@@ -272,6 +294,8 @@ func validateAuthMethods(metadata *oauth2.ClientRegistrationMetadata) (err error
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
 func validateAuthKeys(metadata *oauth2.ClientRegistrationMetadata) (err error) {
+	// ASVS v5.0.0-10.4.10: A confidential client must be able to authenticate, so 'private_key_jwt' without a key to
+	// verify it with is refused.
 	if metadata.TokenEndpointAuthMethod == consts.ClientAuthMethodPrivateKeyJWT && metadata.JSONWebKeys == nil && metadata.JSONWebKeysURI == "" {
 		return errDocument("The Client ID Metadata Document %q member has the value %q which requires the %q or %q member.", consts.ClientMetadataTokenEndpointAuthMethod, consts.ClientAuthMethodPrivateKeyJWT, memberJSONWebKeys, consts.ClientMetadataJSONWebKeysURI)
 	}
@@ -305,6 +329,8 @@ func validateURIs(metadata *oauth2.ClientRegistrationMetadata) (err error) {
 
 			parsed, perr := url.Parse(value)
 
+			// ASVS v5.0.0-1.2.2, v5.0.0-10.4.7, v5.0.0-12.2.1: The registered URIs of an unauthenticated client are
+			// validated and only a safe protocol is permitted. Each of these must be an 'https' URL.
 			if perr != nil || parsed.Scheme != consts.SchemeHTTPS || parsed.Hostname() == "" {
 				return errDocument("The Client ID Metadata Document member %q has the value %q which is not an 'https' URL.", uri.name, value)
 			}
@@ -324,6 +350,8 @@ func validatePostLogoutRedirectURIs(metadata *oauth2.ClientRegistrationMetadata)
 	for _, value := range metadata.PostLogoutRedirectURIs {
 		parsed, perr := url.Parse(value)
 
+		// ASVS v5.0.0-1.2.2, v5.0.0-10.4.7: The registered URIs of an unauthenticated client are validated and only
+		// safe protocols are permitted, so 'javascript:' and 'data:' are refused.
 		if perr != nil || !parsed.IsAbs() || parsed.Fragment != "" || !isPermittedPostLogoutRedirectURI(parsed) {
 			return errDocument("The Client ID Metadata Document member %q has the value %q which is not a permitted redirect URI.", consts.ClientMetadataPostLogoutRedirectURIs, value)
 		}
@@ -343,6 +371,8 @@ func validateFrontChannelLogoutURI(metadata *oauth2.ClientRegistrationMetadata) 
 
 	uri, perr := url.Parse(metadata.FrontChannelLogoutURI)
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-10.4.7: The registered URIs of an unauthenticated client are validated. The URI, which
+	// is loaded in an iframe, must be an 'https' URL.
 	if perr != nil || uri.Scheme != consts.SchemeHTTPS || uri.Hostname() == "" || strings.Contains(metadata.FrontChannelLogoutURI, "#") {
 		return errDocument("The Client ID Metadata Document member %q has the value %q which is not an 'https' URL without a fragment.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI)
 	}
@@ -352,11 +382,15 @@ func validateFrontChannelLogoutURI(metadata *oauth2.ClientRegistrationMetadata) 
 		return errDocument("The Client ID Metadata Document member %q has the value %q which has a query component that is not application/x-www-form-urlencoded.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI)
 	}
 
+	// ASVS v5.0.0-10.4.7, v5.0.0-15.3.7: Parameter pollution is prevented. The URI may not already have the 'iss' or
+	// 'sid' parameter the server adds to it.
 	if query.Has(consts.FormParameterIssuer) || query.Has(consts.ClaimSessionID) {
 		return errDocument("The Client ID Metadata Document member %q has the value %q which includes the %q or %q query parameter.", consts.ClientMetadataFrontChannelLogoutURI, metadata.FrontChannelLogoutURI, consts.FormParameterIssuer, consts.ClaimSessionID)
 	}
 
 	for _, raw := range metadata.RedirectURIs {
+		// ASVS v5.0.0-10.4.7: The registered URIs of an unauthenticated client are validated. The URI must have the
+		// same origin as a redirect URI.
 		if redirect, rerr := url.Parse(raw); rerr == nil && isSameOrigin(uri, redirect) {
 			return nil
 		}

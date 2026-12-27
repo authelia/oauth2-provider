@@ -156,6 +156,8 @@ func SignHistoricalKeys(ctx context.Context, signer Signer, issuer string, keys 
 }
 
 func (t *tokenClaims) historicalKeys(entity string) (historical []HistoricalKey, err error) {
+	// ASVS v5.0.0-9.2.2: A token is validated to be of the correct type before its contents are used. A signed JWK Set
+	// of an Entity Type has the same 'typ' and is told apart by its 'sub'.
 	if _, ok := t.claims[claimSubject]; ok {
 		return nil, t.kind.refuse(nil, "The Claim '%s' of the %s is present, which makes it the signed JWK Set of the keys of an Entity Type.", claimSubject, t.kind.name)
 	}
@@ -263,6 +265,8 @@ func decodeKeyRevocation(raw json.RawMessage) (revoked *KeyRevocation, err error
 
 func (h *HistoricalKey) member() (member map[string]any, err error) {
 	switch {
+	// ASVS v5.0.0-15.3.1: Only the required fields of an object are returned. A key with private or symmetric material
+	// is not published.
 	case !h.Key.IsPublic() || !h.Key.Valid():
 		return nil, errors.New("is not a valid public key")
 	case h.Key.KeyID == "":

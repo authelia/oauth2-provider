@@ -233,6 +233,7 @@ type StreamRecord struct {
 	// PendingAuthorizationHeader is the secret of a push stream this Receiver asked the Transmitter to change to,
 	// while the Transmitter may send it or the Delivery.AuthorizationHeader. It is empty when no change is pending.
 	// It is a secret as Delivery.AuthorizationHeader is.
+	// ASVS v5.0.0-16.2.5: Secrets are kept out of logs. The pending push secret is left out of the JSON of a record.
 	PendingAuthorizationHeader string `json:"-"`
 
 	// EventsRequested and Description are the Receiver-Supplied 'events_requested' and 'description' as this
@@ -277,6 +278,8 @@ func (r StreamRecord) Format(f fmt.State, verb rune) {
 
 	record := streamRecord(r)
 
+	// ASVS v5.0.0-16.2.5: Secrets are kept out of logs. The pending push secret is redacted for every format verb.
+	// SSFDelivery does the same for the current one.
 	if record.PendingAuthorizationHeader != "" {
 		record.PendingAuthorizationHeader = "[redacted]"
 	}

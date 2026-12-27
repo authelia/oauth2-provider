@@ -233,6 +233,8 @@ func identify(keys *jose.JSONWebKeySet) (thumbprints, identities []string, err e
 	for i := range keys.Keys {
 		var thumbprint []byte
 
+		// ASVS v5.0.0-11.4.3: Hash functions of data integrity are collision resistant with at least 256 bits. Keys are
+		// compared by their SHA-256 thumbprint.
 		if thumbprint, err = keys.Keys[i].Thumbprint(crypto.SHA256); err != nil {
 			return nil, []string{}, fault("the thumbprint of the Federation Entity Key at index %d could not be computed: %w", i, err)
 		}
@@ -333,6 +335,8 @@ func separate(thumbprints []string, metadata federation.Metadata) (err error) {
 
 		for i, members := range protocol {
 			for _, member := range privateMembers {
+				// ASVS v5.0.0-15.3.1: Only the required fields of an object are returned. Metadata whose keys have a
+				// private or symmetric member is not published.
 				if _, ok = members[member]; ok {
 					return fault("the metadata parameter '%s' of the Entity Type '%s' has a key at index %d with the member '%s', which is private or symmetric", parameterJWKS, entityType, i, member)
 				}
@@ -426,6 +430,8 @@ func rawThumbprint(members map[string]json.RawMessage) (thumbprint string) {
 		return ""
 	}
 
+	// ASVS v5.0.0-11.4.3: Hash functions of data integrity are collision resistant with at least 256 bits. A key which
+	// the JOSE library cannot read is compared by its SHA-256 thumbprint as well.
 	sum := sha256.Sum256(data)
 
 	return string(sum[:])

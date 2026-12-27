@@ -69,6 +69,7 @@ func (f *Fosite) WriteUserinfoResponse(ctx context.Context, rw http.ResponseWrit
 		return
 	}
 
+	// ASVS v5.0.0-16.5.3: Claims without a subject are not returned.
 	if claims == nil || claims.Subject == "" {
 		f.WriteUserinfoError(ctx, rw, requester, errorsx.WithStack(ErrServerError.WithDebug("The UserInfo Response could not be written as it has no 'sub' claim.")))
 
@@ -109,7 +110,11 @@ func (f *Fosite) WriteUserinfoResponse(ctx context.Context, rw http.ResponseWrit
 		contentType = consts.ContentTypeApplicationJSON
 	}
 
+	// ASVS v5.0.0-14.3.2, v5.0.0-14.2.2: The claims of the End-User are returned with no-store.
 	setNoStoreHeaders(rw.Header())
+	// ASVS v5.0.0-4.1.1: The content type matches the body, which is JSON or a JWT.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, contentType)
 
 	if ar := requester.GetAccessRequester(); !reflection.IsNil(ar) {
@@ -149,6 +154,7 @@ func (f *Fosite) encodeUserinfoJWT(ctx context.Context, client Client, values ma
 	}
 
 	values[consts.ClaimIssuer] = issuer
+	// ASVS v5.0.0-9.2.4: The audience of a signed response is only the client.
 	values[consts.ClaimAudience] = []string{client.GetID()}
 	values[consts.ClaimIssuedAt] = GetClock(ctx, f.Config).NowUTC().Unix()
 	values[consts.ClaimJWTID] = jti.String()

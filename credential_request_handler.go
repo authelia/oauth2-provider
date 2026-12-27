@@ -36,6 +36,8 @@ import (
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-13.10
 func (f *Fosite) NewCredentialRequest(ctx context.Context, r *http.Request, session Session) (requester CredentialRequester, err error) {
 	// OpenID4VCI 1.0 Section 8.2.
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: Only the supported HTTP method may be used, and a safe method must not reach
+	// sensitive functionality.
 	if r.Method != http.MethodPost {
 		return nil, errorsx.WithStack(ErrInvalidRequest.WithHint("HTTP method must be 'POST'.").WithDebugf("HTTP method is '%s'.", r.Method).WithCode(http.StatusMethodNotAllowed).withAllow(http.MethodPost))
 	}
@@ -93,6 +95,8 @@ func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.R
 		return nil, false, nil, nil, err
 	}
 
+	// ASVS v5.0.0-7.4.1: A terminated session must not be usable. The access token is looked up in the storage, so a
+	// revoked JWT is refused.
 	ctx = context.WithValue(ctx, SkipStatelessIntrospectionContextKey, true)
 
 	var token string
@@ -102,6 +106,8 @@ func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.R
 	}
 
 	// OpenID4VCI 1.0 Section 13.10.
+	// ASVS v5.0.0-10.3.1, v5.0.0-10.3.5: An access token must be intended for this service and be sender-constrained. A
+	// bearer token is refused unless AllowBearerAccessTokens is set, which is not the default.
 	if client, err = ValidateBearerAuthorization(ctx, f.Config, f.Store, r, ar, token, BearerAuthorization{
 		Audiences:                []string{f.Config.GetIssuer(ctx)},
 		Endpoints:                []string{endpoint},
@@ -112,12 +118,16 @@ func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.R
 
 	// OpenID4VCI 1.0 Section 13.10.
 	if !isSenderConstrained(ctx, f.Config, ar.GetSession()) {
+		// ASVS v5.0.0-10.3.5: A stolen access token must not be usable. A bearer token, when AllowBearerAccessTokens is
+		// set, must have a short lifetime, which limits the misuse and does not prevent it.
 		if expiry := ar.GetSession().GetExpiresAt(AccessToken); expiry.IsZero() || expiry.Sub(ar.GetRequestedAt()) > credentialBearerAccessTokenMaxLifespan {
 			return nil, false, nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is not sender-constrained and is long-lived.").WithDebugf("An Access Token which is not sender-constrained must have a lifetime of %s or less.", credentialBearerAccessTokenMaxLifespan))
 		}
 	}
 
 	// OpenID4VCI 1.0 Section 6.1: only an anonymous pre-authorized code grant has an access token without a client.
+	// ASVS v5.0.0-8.2.1: Functions must be restricted to those permitted. A token without a client is refused unless
+	// anonymous access is configured.
 	if reflection.IsNil(client) || client.GetID() == "" {
 		if !isAnonymousPreAuthorizedCodeAccess(config, ar) {
 			return nil, false, nil, nil, errorsx.WithStack(ErrInvalidToken.WithHint("The Access Token is missing, malformed, or invalid.").WithDebug("The credential does not identify a client."))
@@ -134,6 +144,8 @@ func (f *Fosite) authorizeCredentialIssuerRequest(ctx context.Context, r *http.R
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.1
 func isAnonymousPreAuthorizedCodeAccess(config *CredentialIssuerConfig, ar AccessRequester) bool {
+	// ASVS v5.0.0-8.2.1: Functions must be restricted to those permitted. Anonymous access needs
+	// PreAuthorizedAnonymousAccess, which is not the default.
 	if !config.PreAuthorizedCode || !config.PreAuthorizedAnonymousAccess {
 		return false
 	}
@@ -170,6 +182,8 @@ func (f *Fosite) credentialIssuer(ctx context.Context) (config *CredentialIssuer
 func readCredentialRequestBody(r *http.Request, permitEncrypted bool) (body []byte, encrypted bool, err error) {
 	mediaType, _, perr := mime.ParseMediaType(r.Header.Get(consts.HeaderContentType))
 
+	// ASVS v5.0.0-2.2.1: Input must be checked against an allowlist. Only JSON, or a JWT when encryption is available,
+	// is accepted.
 	switch {
 	case perr == nil && mediaType == consts.MediaTypeApplicationJSON:
 	case perr == nil && permitEncrypted && mediaType == consts.ContentTypeApplicationJWT:
@@ -184,10 +198,12 @@ func readCredentialRequestBody(r *http.Request, permitEncrypted bool) (body []by
 		return nil, encrypted, nil
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-2.4.1: Costly work must be bounded. No more than 1 MiB of the body is read.
 	if body, err = io.ReadAll(io.LimitReader(r.Body, credentialRequestMaxBodySize+1)); err != nil {
 		return nil, false, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The Credential Request could not be read.").WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-2.4.1: Costly work must be bounded. A body over the limit is refused, not truncated.
 	if len(body) > credentialRequestMaxBodySize {
 		return nil, false, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The Credential Request exceeds %d bytes.", credentialRequestMaxBodySize))
 	}
@@ -221,6 +237,8 @@ func credentialRequestConfiguration(config *CredentialIssuerConfig, ar AccessReq
 	}
 
 	if len(details) != 0 {
+		// ASVS v5.0.0-2.2.3: Combined parameters must be consistent. The identifier parameter must be the one the grant
+		// requires.
 		switch {
 		case hasID:
 			return nil, "", nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'credential_configuration_id' parameter must not be used when 'credential_identifiers' were returned in the Token Response."))
@@ -238,6 +256,8 @@ func credentialRequestConfiguration(config *CredentialIssuerConfig, ar AccessReq
 		return nil, "", nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'credential_configuration_id' parameter is required."))
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must be checked against an allowlist. Only a configured credential configuration can be
+	// requested.
 	if configuration = config.Configuration(id); configuration == nil {
 		return nil, "", nil, errorsx.WithStack(ErrUnknownCredentialConfiguration.WithHint("The credential configuration is not supported.").WithDebugf("The credential configuration '%s' is not supported.", id))
 	}
@@ -255,6 +275,8 @@ func credentialRequestConfiguration(config *CredentialIssuerConfig, ar AccessReq
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2
 func credentialRequestIdentifierConfiguration(config *CredentialIssuerConfig, scopes Arguments, details AuthorizationDetails, identifier string) (configuration *CredentialConfiguration, _ string, claims []any, err error) {
 	for _, detail := range details {
+		// ASVS v5.0.0-8.2.2, v5.0.0-10.3.2: Authorization must follow the access token. The credential identifier must
+		// be in its authorization details.
 		if !slices.Contains(credentialIdentifiers(detail), identifier) {
 			continue
 		}
@@ -266,6 +288,8 @@ func credentialRequestIdentifierConfiguration(config *CredentialIssuerConfig, sc
 		}
 
 		// RFC 6749 Section 7 and OpenID4VCI 1.0 Section 5.1.2: a detail derived from a scope requires the scope.
+		// ASVS v5.0.0-8.2.2, v5.0.0-10.3.2: Authorization must follow the access token. A detail derived from a scope
+		// is only used while the scope is granted.
 		if scope, ok := detail.Extra[CredentialMemberDerivedFromScope].(string); ok && !scopes.Has(scope) {
 			return nil, "", nil, errorsx.WithStack(errCredentialDerivedScopeNotGranted(scope, identifier))
 		}
@@ -294,6 +318,8 @@ func errCredentialDerivedScopeNotGranted(scope, identifier string) *RFC6749Error
 //
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3.1.1
 func credentialConfigurationScopeGranted(ar AccessRequester, configuration *CredentialConfiguration) (err error) {
+	// ASVS v5.0.0-8.2.1, v5.0.0-10.3.2: Authorization must follow the access token. The scope of the credential
+	// configuration must be granted.
 	if ar.GetGrantedScopes().Has(configuration.Scope) {
 		return nil
 	}
@@ -314,6 +340,8 @@ func credentialRequestHolderKeys(ctx context.Context, config *CredentialIssuerCo
 	raw, ok := members[vciParameterProofs]
 
 	if !configuration.RequiresBinding() {
+		// ASVS v5.0.0-2.2.3: Combined parameters must be consistent. Proofs are refused for a credential which is not
+		// bound to a key.
 		if ok {
 			return nil, nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The credential configuration '%s' does not accept key proofs.", configuration.ID))
 		}
@@ -322,6 +350,8 @@ func credentialRequestHolderKeys(ctx context.Context, config *CredentialIssuerCo
 	}
 
 	// OpenID4VCI 1.0 Section 8.3.1.2.
+	// ASVS v5.0.0-2.2.3: Combined parameters must be consistent. Proofs are required for a credential which is bound to
+	// a key.
 	if !ok {
 		return nil, nil, errorsx.WithStack(ErrInvalidProof.WithHint("The 'proofs' parameter is required."))
 	}
@@ -367,6 +397,7 @@ func credentialProofResultKeys(result *CredentialProofResult, limit int, require
 	}
 
 	// OpenID4VCI 1.0 Section 14.6: the Credential Issuer determines the number of credentials.
+	// ASVS v5.0.0-15.2.2: Costly work must be bounded. The number of credentials issued never exceeds the batch size.
 	n := min(len(result.Keys), limit)
 
 	keys = make([]*jose.JSONWebKey, n)
@@ -376,11 +407,15 @@ func credentialProofResultKeys(result *CredentialProofResult, limit int, require
 			return nil, nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned no holder key at index %d.", i))
 		}
 
+		// ASVS v5.0.0-16.5.3: Errors must fail closed. No credential is issued when a required key attestation is
+		// missing.
 		if required && result.Attestations[i] == nil {
 			return nil, nil, errorsx.WithStack(ErrServerError.WithDebugf("The strategy returned no key attestation for the holder key at index %d, which the credential configuration requires.", i))
 		}
 
 		// RFC 7800 Section 3.2: only the key material is conveyed in 'cnf.jwk'.
+		// ASVS v5.0.0-15.3.1: Only the required data may be returned. The credential gets the bare public key without
+		// its other members.
 		public := &jose.JSONWebKey{Key: key.Public().Key}
 
 		if !public.Valid() {
@@ -401,10 +436,13 @@ func credentialProofResultKeys(result *CredentialProofResult, limit int, require
 func credentialRequestProofs(raw json.RawMessage, limit int) (proofs *CredentialProofs, err error) {
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated members are
+	// refused.
 	if members, err = decodeCredentialRequestObject(raw); err != nil {
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHint("The 'proofs' parameter must be a JSON object without repeated parameters.").WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must have the expected structure. The proofs must be of exactly one type.
 	if len(members) != 1 {
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The 'proofs' parameter must contain exactly one parameter, '%s' or '%s'.", CredentialProofTypeJWT, CredentialProofTypeAttestation))
 	}
@@ -417,12 +455,14 @@ func credentialRequestProofs(raw json.RawMessage, limit int) (proofs *Credential
 		proofs.Type, value = name, member
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must be checked against an allowlist. Only the supported proof types are accepted.
 	if proofs.Type != CredentialProofTypeJWT && proofs.Type != CredentialProofTypeAttestation {
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The 'proofs' parameter must contain exactly one parameter, '%s' or '%s'.", CredentialProofTypeJWT, CredentialProofTypeAttestation))
 	}
 
 	var elements []json.RawMessage
 
+	// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. The proofs must be an array.
 	if !isJSONKind(value, '[') || json.Unmarshal(value, &elements) != nil {
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must be an array of strings.", proofs.Type))
 	}
@@ -433,6 +473,8 @@ func credentialRequestProofs(raw json.RawMessage, limit int) (proofs *Credential
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must contain exactly one key attestation.", proofs.Type))
 	case len(elements) == 0:
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must not be empty.", proofs.Type))
+	// ASVS v5.0.0-15.2.2, v5.0.0-2.4.1: Costly work must be bounded. The number of proofs, each a signature to verify,
+	// is limited to the batch size.
 	case len(elements) > limit:
 		return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must not number more than %d.", proofs.Type, limit))
 	}
@@ -440,6 +482,7 @@ func credentialRequestProofs(raw json.RawMessage, limit int) (proofs *Credential
 	proofs.Values = make([]string, len(elements))
 
 	for i, element := range elements {
+		// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. Each proof must be a string.
 		if !isJSONKind(element, '"') || json.Unmarshal(element, &proofs.Values[i]) != nil {
 			return nil, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' key proofs must be an array of strings.", proofs.Type))
 		}
@@ -455,6 +498,7 @@ func credentialRequestString(members map[string]json.RawMessage, name string) (v
 		return "", false, nil
 	}
 
+	// ASVS v5.0.0-15.3.5: Untrusted values must have the expected type. The member must be a string.
 	if !isJSONKind(raw, '"') || json.Unmarshal(raw, &value) != nil {
 		return "", true, errorsx.WithStack(ErrInvalidCredentialRequest.WithHintf("The '%s' parameter must be a string.", name))
 	}
@@ -479,6 +523,8 @@ func credentialIdentifiers(detail AuthorizationDetail) (identifiers []string) {
 
 // decodeCredentialRequestObject decodes a JSON object, rejecting a repeated member at any depth or trailing data.
 func decodeCredentialRequestObject(data []byte) (members map[string]json.RawMessage, err error) {
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated names and
+	// invalid UTF-8 are refused, and names are case-sensitive.
 	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return nil, err
 	}

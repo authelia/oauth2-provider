@@ -69,6 +69,7 @@ func (f *Fosite) SendBackChannelLogout(ctx context.Context, requester BackChanne
 
 	var wg sync.WaitGroup
 
+	// ASVS v5.0.0-15.2.2, v5.0.0-15.4.4: The number of concurrent logout requests is bounded.
 	sem := make(chan struct{}, concurrency)
 
 	for i, c := range clients {
@@ -101,6 +102,8 @@ func newBackChannelLogoutHTTPClients(ctx context.Context, config Configurator) (
 		err error
 	)
 
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: The client refuses special-use addresses so that a registered URI can not reach
+	// internal services, unless DisableSpecialUseAddressGuard is set, which is not the default.
 	if hc, err = SpecialUseAddressGuardHTTPClient(ctx, config, config.GetHTTPClient(ctx)); err != nil {
 		clients.ordinaryErr = errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 	} else {
@@ -167,6 +170,8 @@ func (f *Fosite) sendBackChannelLogout(ctx context.Context, strategy BackChannel
 	}
 
 	// The audience names only this client, so each Relying Party receives a token with its own 'jti'.
+	// ASVS v5.0.0-9.2.4: The audience of the Logout Token is only the client it is sent to, so another client can not
+	// accept it.
 	if token, err = strategy.GenerateBackChannelLogoutToken(ctx, client, lifespan, subject, sid, []string{client.GetID()}, extra); err != nil {
 		result.Err = errorsx.WithStack(ErrServerError.WithHint("Failed to generate the Logout Token.").WithWrap(err).WithDebugError(err))
 
@@ -179,13 +184,18 @@ func (f *Fosite) sendBackChannelLogout(ctx context.Context, strategy BackChannel
 }
 
 func postBackChannelLogout(ctx context.Context, client *resilient.Client, uri, token string) (status int, err error) {
+	// ASVS v5.0.0-14.2.1: The Logout Token is sent in the body and not in the URL.
 	body := url.Values{consts.FormParameterLogoutToken: []string{token}}
 
+	// ASVS v5.0.0-15.2.2: A slow Relying Party can not hold the request open beyond the timeout.
 	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
 
 	var request *http.Request
 
+	// MISS ASVS v5.0.0-12.2.1: TLS must be used for every external connection. The scheme of a statically registered
+	// 'backchannel_logout_uri' is not checked, so the Logout Token can be sent over http. Only dynamic client
+	// registration requires https.
 	if request, err = http.NewRequestWithContext(ctx, http.MethodPost, uri, strings.NewReader(body.Encode())); err != nil {
 		return 0, errorsx.WithStack(ErrServerError.WithHint("Failed to create the Back-Channel Logout request.").WithWrap(err).WithDebugError(err))
 	}
@@ -206,6 +216,7 @@ func postBackChannelLogout(ctx context.Context, client *resilient.Client, uri, t
 	}
 
 	// Drain a bounded amount of the body so the connection can be reused; the content is not used.
+	// ASVS v5.0.0-15.2.2: Only a bounded part of the response is read.
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, backChannelLogoutResponseBodyLimit))
 
 	// The specification requires 200 on success and 400 on failure, and warns that some frameworks substitute
@@ -228,7 +239,10 @@ func postBackChannelLogout(ctx context.Context, client *resilient.Client, uri, t
 // code and a bounded part of the body are read, and a response which is larger would otherwise be reported without the
 // status code of the Relying Party. base is shared, so it is copied and never mutated.
 func backChannelLogoutHTTPClient(base *resilient.Client) (client *resilient.Client) {
+	// ASVS v5.0.0-16.2.5: The Logout Token is a credential, so the request is not given to the logger or the log hooks
+	// of the client.
 	client = httpguard.Unlogged(base.Clone(
+		// ASVS v5.0.0-15.3.2: Redirects are not followed, so the token is only sent to the registered URI.
 		resilient.WithoutRedirects(),
 		resilient.WithErrorHandler(resilient.PassthroughErrorHandler),
 		resilient.WithRetryNonIdempotent(true),

@@ -49,6 +49,7 @@ func clientAllowedIssuers(client oauth2.Client, role tokenRole) []string {
 // Returns the issuer that was matched (for diagnostics) and true on success.
 func ValidateIssuer(iss, fallbackIssuer string, allowed []string) (matched string, ok bool) {
 	if len(allowed) > 0 {
+		// ASVS v5.0.0-9.1.3: Keys are from trusted sources. The issuer must be one the client is permitted to use.
 		if slices.Contains(allowed, iss) {
 			return iss, true
 		}
@@ -56,6 +57,8 @@ func ValidateIssuer(iss, fallbackIssuer string, allowed []string) (matched strin
 		return "", false
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys are from trusted sources. The issuer must be the one configured, and none is trusted when
+	// it is empty.
 	if fallbackIssuer != "" && fallbackIssuer == iss {
 		return fallbackIssuer, true
 	}

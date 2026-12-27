@@ -280,6 +280,8 @@ func (c *Client) current(ctx context.Context, provider *Provider) (current *Prov
 		return nil, errServer(errNoProvider)
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified before the content of a token is trusted, so the
+	// chain of the provider given is validated again.
 	chain, err := c.chain(ctx, &target{id: provider.EntityID, anchors: c.config.Chains.TrustAnchors()}, provider.TrustChain)
 	if err != nil {
 		return nil, err
@@ -297,6 +299,8 @@ func (c *Client) requestHeader(ctx context.Context, provider *Provider, opts Req
 		return nil, time.Time{}, nil
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, so the own Trust Chain is
+	// validated to a configured Trust Anchor.
 	chain, err := c.config.Chains.ValidateTrustChain(opts.TrustChain, federation.WithClock(c.provided(ctx)))
 
 	switch {
@@ -304,6 +308,7 @@ func (c *Client) requestHeader(ctx context.Context, provider *Provider, opts Req
 		return nil, time.Time{}, federation.ErrInvalidTrustChain.WithDescription("The Trust Chain of the Relying Party is not valid.").WithCause(err)
 	case chain.Subject != c.config.EntityID:
 		return nil, time.Time{}, federation.ErrInvalidTrustChain.WithDescription("The Trust Chain is not the Trust Chain of the Relying Party.")
+	// ASVS v5.0.0-9.2.1: a token is only used within its validity period.
 	case c.expired(ctx, chain.ExpiresAt):
 		return nil, time.Time{}, errOwnExpired()
 	}
@@ -356,6 +361,8 @@ func (as *identity) parameter(name string, value any) (raw json.RawMessage, err 
 		if value != any(as.id) {
 			return nil, errServer(errors.New("federationclient: the Claim 'client_id' is not the Client ID of the Relying Party"))
 		}
+	// ASVS v5.0.0-15.3.3: only permitted fields may be set, so the application can not replace the Claims which the
+	// client sets.
 	case slicesx.ContainsFold(refusedParameters, name):
 		return nil, errServer(fmt.Errorf("federationclient: the Claim %q is not permitted in the Claims of a Request Object", name))
 	}
@@ -401,6 +408,8 @@ type token struct {
 func (c *Client) sign(ctx context.Context, provider *Provider, t *token) (compact string, err error) {
 	id := make([]byte, tokenIDBytes)
 
+	// ASVS v5.0.0-11.5.1: a value which must not be guessed needs at least 128 bits of entropy from a CSPRNG; the
+	// identifier has 256.
 	if _, err = rand.Read(id); err != nil {
 		return "", errServer(fmt.Errorf("federationclient: the random bytes of the Claim 'jti' could not be read: %w", err))
 	}
@@ -425,6 +434,8 @@ func (c *Client) sign(ctx context.Context, provider *Provider, t *token) (compac
 	now := c.now(ctx)
 
 	// The key can take time to obtain.
+	// ASVS v5.0.0-9.2.1: a token is only used within its validity period, so the Trust Chains are checked again after
+	// the key was obtained.
 	switch {
 	case !now.Before(provider.ExpiresAt):
 		return "", errExpired()
@@ -435,6 +446,7 @@ func (c *Client) sign(ctx context.Context, provider *Provider, t *token) (compac
 	}
 
 	t.claims[consts.ClaimIssuer] = t.client.id
+	// ASVS v5.0.0-9.2.4: a token must be restricted to its intended audience, which is the one provider.
 	t.claims[consts.ClaimAudience] = provider.EntityID
 	t.claims[consts.ClaimJWTID] = base64.RawURLEncoding.EncodeToString(id)
 	t.claims[consts.ClaimIssuedAt] = now.Unix()
@@ -449,6 +461,7 @@ func (c *Client) sign(ctx context.Context, provider *Provider, t *token) (compac
 		return "", err
 	}
 
+	// ASVS v5.0.0-9.1.2: only algorithms of an allowlist may sign a token, which is the list the provider publishes.
 	if listed && !slices.Contains(algorithms, alg) {
 		return "", errNotSupported(provider, t.supported, alg)
 	}
@@ -470,6 +483,8 @@ func (c *Client) protocolKey(ctx context.Context, request ProtocolKeyRequest) (k
 		return nil, errServer(errors.New("federationclient: the 'key_ops' of the protocol key does not have 'sign'"))
 	}
 
+	// MISS ASVS v5.0.0-11.2.3: a cryptographic primitive must have at least 128 bits of security. An RSA key of 2048
+	// bits, which has about 112, is accepted as RFC 7518 permits it, and the minimum is not configurable.
 	if err = jwkset.ValidateRSAKeySize(key); err != nil {
 		return nil, errServer(fmt.Errorf("federationclient: the protocol key is not usable: %w", err))
 	}

@@ -35,6 +35,8 @@ func newGrantedValues(request Requester) (granted grantedValues) {
 }
 
 func (g grantedValues) restore(request Requester) {
+	// ASVS v5.0.0-2.3.3: an operation must succeed entirely or be rolled back; the values granted before the failure
+	// are put back.
 	if r, ok := request.(GrantedRestorer); ok {
 		r.RestoreGranted(g.scopes, g.audience, g.resources, g.details)
 	}
@@ -48,6 +50,7 @@ func validateGrantMergeRestorable(request Requester, session Session) (err error
 		return nil
 	}
 
+	// ASVS v5.0.0-16.5.3: fail securely; a request whose granted values could not be rolled back is refused.
 	if _, ok = request.(GrantedRestorer); !ok {
 		return errorsx.WithStack(ErrServerError.WithDebug("The request merges a grant but does not implement GrantedRestorer."))
 	}

@@ -103,6 +103,8 @@ func SignTrustMarkStatusResponse(ctx context.Context, signer Signer, issuer, mar
 		return "", kindStatusResponse.unsigned(err)
 	}
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be the intended one. An issuer states the status of its own Trust
+	// Marks only.
 	if by, err := decodeString(marked[claimIssuer]); err != nil || by != issuer {
 		return "", kindStatusResponse.unsigned(errors.New("the Trust Mark is not one which the issuer issued"))
 	}
@@ -139,6 +141,8 @@ func (t *tokenClaims) statusResponse(issuer, mark string) (response *TrustMarkSt
 
 	response.IssuedAt = issued.ceil()
 
+	// ASVS v5.0.0-9.2.2: A token is validated to be meant for its purpose. The response is about exactly the Trust Mark
+	// which was asked about, so that one for another cannot be substituted.
 	if err = t.expected(claimTrustMark, mark, "the Trust Mark which the response is expected to be about"); err != nil {
 		return nil, err
 	}

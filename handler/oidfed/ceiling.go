@@ -25,6 +25,8 @@ func (r *Resolver) applyCeiling(ctx context.Context, metadata *oauth2.ClientRegi
 	}
 
 	// These are privileges at this authorization server which an entity can not assert.
+	// ASVS v5.0.0-15.3.3: only permitted fields may be set, so privileges which an entity asserts for itself are
+	// removed.
 	metadata.Audience = nil
 	metadata.Resource = nil
 	metadata.AuthorizationDetailsTypes = nil
@@ -46,10 +48,14 @@ func (r *Resolver) applyBounds(ctx context.Context, metadata *oauth2.ClientRegis
 	var scopes []string
 
 	for _, scope := range metadata.GetScopes() {
+		// ASVS v5.0.0-10.4.11: a client must only be assigned the scopes it needs, so scopes which are not configured
+		// for it are removed.
 		if !slices.Contains(r.config.Scopes, scope) || slices.Contains(scopes, scope) {
 			continue
 		}
 
+		// ASVS v5.0.0-8.2.1, v5.0.0-10.4.11: functions must be restricted to those with explicit permission, so a scope
+		// which permits client registration is never granted.
 		if r.isRegistrationScope(ctx, scope) {
 			continue
 		}
@@ -64,6 +70,8 @@ func (r *Resolver) applyBounds(ctx context.Context, metadata *oauth2.ClientRegis
 	permittedGrantTypes := r.permittedGrantTypes(ctx)
 
 	for _, grantType := range metadata.GrantTypes {
+		// ASVS v5.0.0-10.4.4: a client must only have the grants it needs, so grants which are not configured are
+		// removed.
 		if slices.Contains(permittedGrantTypes, grantType) && !slices.Contains(grantTypes, grantType) {
 			grantTypes = append(grantTypes, grantType)
 		}
@@ -100,6 +108,8 @@ func (r *Resolver) applyBounds(ctx context.Context, metadata *oauth2.ClientRegis
 
 	// See: https://www.rfc-editor.org/rfc/rfc7591#section-2.1
 	for _, responseType := range metadata.ResponseTypes {
+		// ASVS v5.0.0-10.6.1: an OpenID Provider must only permit safe response types, so those which are not
+		// configured are removed.
 		if containsResponseType(permittedResponseTypes, responseType) && isUsableResponseType(responseType, grantTypes) && !slices.ContainsFunc(responseTypes, func(rt string) bool { return isSameResponseType(rt, responseType) }) {
 			responseTypes = append(responseTypes, responseType)
 		}
@@ -125,6 +135,8 @@ func (r *Resolver) applyResponseModeBounds(ctx context.Context, metadata *oauth2
 	var responseModes []string
 
 	for _, responseMode := range metadata.ResponseModes {
+		// ASVS v5.0.0-10.4.12: a client must only use the response modes it needs, so those it registers which are not
+		// supported are removed.
 		if slices.Contains(supported, responseMode) && !slices.Contains(responseModes, responseMode) {
 			responseModes = append(responseModes, responseMode)
 		}
@@ -235,6 +247,8 @@ func checkAuthMethods(metadata *oauth2.ClientRegistrationMetadata, methods []str
 			continue
 		}
 
+		// ASVS v5.0.0-10.4.10: a confidential client must be authenticated, so a method which this server does not
+		// permit is refused.
 		if !slices.Contains(methods, endpoint.method) {
 			return errMetadata(nil, "The %q metadata parameter has the value %q which this authorization server does not permit.", endpoint.name, endpoint.method)
 		}
@@ -315,6 +329,7 @@ func isUsableResponseType(responseType string, grantTypes []string) (usable bool
 	// with another response type.
 	//
 	// See: https://openid.net/specs/oauth-v2-multiple-response-types-1_0.html#none
+	// ASVS v5.0.0-10.6.1: an OpenID Provider must only permit safe response types, so only code and none are.
 	return len(parts) == 1 && slices.Contains(grantTypes, consts.GrantTypeAuthorizationCode) &&
 		(parts[0] == consts.ResponseTypeAuthorizationCodeFlow || parts[0] == consts.ResponseTypeNone)
 }

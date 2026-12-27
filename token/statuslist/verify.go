@@ -76,6 +76,9 @@ func (v *Verifier) Verify(ctx context.Context, compact, uri string) (token *Toke
 		algs = defaultSignatureAlgorithms
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.2, v5.0.0-9.1.3, v5.0.0-9.2.2: The signature, algorithm, key and type of the token
+	// are verified before its contents are accepted. The certificate must have a chain to a trust anchor for status
+	// lists.
 	verified, err := x5c.VerifyCompactJWS(ctx, compact, &x5c.JWSPolicy{
 		Anchors:             v.Anchors,
 		Purpose:             x5c.PurposeStatusList,
@@ -102,6 +105,8 @@ func (v *Verifier) Verify(ctx context.Context, compact, uri string) (token *Toke
 	}
 
 	// Section 8.3 step 4.a.
+	// ASVS v5.0.0-9.2.2: A token is used for its purpose. One for another list is refused, so that lists cannot be
+	// exchanged.
 	if token.URI != uri {
 		return nil, ErrSubjectMismatch
 	}
@@ -118,6 +123,7 @@ func (v *Verifier) checkTimes(token *Token, claims map[string]any) (err error) {
 	now := now(v.Clock)
 	skew := max(v.Policy.ClockSkew, 0)
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An expired one is refused.
 	if !token.ExpiresAt.IsZero() && !now.Before(token.ExpiresAt.Add(skew)) {
 		return ErrExpired
 	}
@@ -128,11 +134,15 @@ func (v *Verifier) checkTimes(token *Token, claims map[string]any) (err error) {
 			return fmt.Errorf("%w: nbf is not a number", ErrTokenInvalid)
 		}
 
+		// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. One with an 'nbf' in the future is
+		// refused.
 		if now.Add(skew).Before(nbf) {
 			return fmt.Errorf("%w: not yet valid", ErrTokenInvalid)
 		}
 	}
 
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. One older than MaxAge is refused when it is
+	// set, which is not the default.
 	if v.Policy.MaxAge > 0 && now.After(token.IssuedAt.Add(v.Policy.MaxAge+skew)) {
 		return ErrStale
 	}
@@ -141,6 +151,7 @@ func (v *Verifier) checkTimes(token *Token, claims map[string]any) (err error) {
 }
 
 func decodeClaims(payload []byte) (claims map[string]any, err error) {
+	// ASVS v5.0.0-1.5.3: JSON is parsed consistently. Claims with repeated names or invalid UTF-8 are refused.
 	if err = strictjson.UnmarshalUseNumber(payload, &claims); err != nil || claims == nil {
 		return nil, fmt.Errorf("%w: claims are not a JSON object without repeated members", ErrTokenInvalid)
 	}
@@ -154,6 +165,7 @@ func parseClaims(claims map[string]any, maxListBytes int) (token *Token, err err
 
 	var ok bool
 
+	// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. The subject is a string.
 	if token.URI, ok = claims[claimSubject].(string); !ok {
 		return nil, fmt.Errorf("%w: sub is not a string", ErrTokenInvalid)
 	}
@@ -163,6 +175,8 @@ func parseClaims(claims map[string]any, maxListBytes int) (token *Token, err err
 	}
 
 	if raw, present := claims[claimExpires]; present {
+		// ASVS v5.0.0-9.2.1, v5.0.0-15.3.5: Fail closed. An 'exp' which is not a number is an error and not treated as
+		// absent.
 		if token.ExpiresAt, ok = numericDate(raw); !ok {
 			return nil, fmt.Errorf("%w: exp is not a number", ErrTokenInvalid)
 		}
@@ -195,6 +209,7 @@ func parseClaims(claims map[string]any, maxListBytes int) (token *Token, err err
 		}
 	}
 
+	// ASVS v5.0.0-15.2.2: Decompression cannot exhaust memory. The list is inflated up to MaxListBytes.
 	if token.List, err = Decode(bits, lst, maxListBytes); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTokenInvalid, err)
 	}
@@ -226,6 +241,7 @@ func claimBitsValue(raw any) (bits int, ok bool) {
 // numericDate parses a NumericDate. RFC 7519 Section 2.
 func numericDate(raw any) (date time.Time, ok bool) {
 	seconds, ok := number(raw)
+	// ASVS v5.0.0-1.4.2: Integer overflow is prevented. A date is range checked before it is converted to an int64.
 	if !ok || math.Abs(seconds) > float64(math.MaxInt64/int64(time.Second)) {
 		return time.Time{}, false
 	}
@@ -242,6 +258,7 @@ func positiveSeconds(raw any) (ttl time.Duration, ok bool) {
 		return 0, false
 	}
 
+	// ASVS v5.0.0-1.4.2: Integer overflow is prevented. A duration which is too long is the longest one.
 	if seconds >= float64(math.MaxInt64)/float64(time.Second) {
 		return time.Duration(math.MaxInt64), true
 	}

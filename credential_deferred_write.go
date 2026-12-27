@@ -38,6 +38,8 @@ func (f *Fosite) WriteDeferredCredentialResponse(ctx context.Context, rw http.Re
 		ar, encryption = request.AccessRequester, request.ResponseEncryption
 	} else if f.credentialIssuerEncryptionConfigured(ctx) {
 		// OpenID4VCI 1.0 Section 10: fail closed when the requested response encryption cannot be known.
+		// ASVS v5.0.0-16.5.3: Errors must fail closed. The response is refused, never sent in plain text, when the
+		// requested encryption is unknown.
 		f.WriteDeferredCredentialError(ctx, rw, r, errorsx.WithStack(ErrServerError.WithDebug("The Deferred Credential Request does not expose its response encryption.")))
 
 		return

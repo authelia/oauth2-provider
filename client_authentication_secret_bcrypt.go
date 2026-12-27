@@ -20,6 +20,8 @@ func NewBCryptClientSecret(hash string) *BCryptClientSecret {
 
 // NewBCryptClientSecretPlain returns a new BCryptClientSecret given a plaintext secret.
 func NewBCryptClientSecretPlain(rawSecret string, cost int) (secret *BCryptClientSecret, err error) {
+	// ASVS v5.0.0-11.4.2: The secret is stored as a bcrypt hash. The caller chooses the cost, and
+	// DefaultBCryptWorkFactor is 12.
 	hashed, err := bcrypt.GenerateFromPassword([]byte(rawSecret), cost)
 	if err != nil {
 		return nil, err
@@ -46,6 +48,7 @@ func (s *BCryptClientSecret) GetPlainTextValue() (secret []byte, err error) {
 
 // Compare returns nil if the given secret matches the bcrypt digest, otherwise it returns an error.
 func (s *BCryptClientSecret) Compare(ctx context.Context, secret []byte) (err error) {
+	// ASVS v5.0.0-11.4.2, v5.0.0-11.2.4: bcrypt compares the hashes in constant time.
 	if err = bcrypt.CompareHashAndPassword(s.value, secret); err != nil {
 		return errorsx.WithStack(err)
 	}

@@ -170,6 +170,7 @@ func (v *Verifier) CompleteDCAPI(ctx context.Context, transactionID string, data
 
 	// OpenID4VP 1.0 Appendix A.4.
 	switch {
+	// ASVS v5.0.0-2.3.1: a flow must run in its expected order, so a transaction of another flow is refused.
 	case record.Flow != FlowDCAPI:
 		return nil, fmt.Errorf("%w: the transaction is not a digital credentials api transaction", ErrTransactionState)
 	case record.Status == StatusResponded:
@@ -193,10 +194,14 @@ func (v *Verifier) CompleteDCAPI(ctx context.Context, transactionID string, data
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: only one response may be accepted, so the state is checked and changed in one
+	// atomic operation.
 	if err = v.Store.SetVPTransactionOutcome(ctx, record.IDSignature, outcome, "", now); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: a result must only be returned once, so the transaction is consumed in one
+	// atomic operation.
 	if _, err = v.Store.ConsumeVPTransaction(ctx, record.IDSignature, ""); err != nil {
 		return nil, err
 	}
@@ -226,6 +231,7 @@ func (c *Config) validateDCAPIParams(params *DCAPIParams) (validated *DCAPIParam
 	}
 
 	// OpenID4VP 1.0 Appendix A.4.
+	// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, so the origin must be a configured one.
 	if !slices.Contains(c.Origins, params.Origin) {
 		return nil, fmt.Errorf("%w: the origin is not a configured origin", ErrInvalidParams)
 	}
@@ -238,6 +244,8 @@ func (c *Config) validateDCAPIParams(params *DCAPIParams) (validated *DCAPIParam
 		validated.ResponseMode = ResponseModeDCAPIJWT
 	case ResponseModeDCAPIJWT:
 	case ResponseModeDCAPI:
+		// ASVS v5.0.0-14.2.3: sensitive data must not reach other parties, so an unencrypted response needs
+		// AllowUnencryptedResponse, which is not the default.
 		if !c.AllowUnencryptedResponse {
 			return nil, fmt.Errorf("%w: the unencrypted response mode is not allowed", ErrInvalidParams)
 		}
@@ -328,6 +336,7 @@ func (v *Verifier) dcAPIOutcome(ctx context.Context, config *Config, record *Tra
 // dcAPIResponseParameters reads the response parameters of data, decrypting the response member with decrypt, and
 // returns the fixed reason of a refusal and its cause. OpenID4VP 1.0 Section 8.3, Section 8.5 and Appendix A.4.
 func dcAPIResponseParameters(record *Transaction, data []byte, limit int64, decrypt func(token string) ([]byte, error)) (params *responseParameters, reason, cause error) {
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so a response larger than MaxResponseBytes is refused.
 	if int64(len(data)) > limit {
 		return nil, errResponseMalformed, fmt.Errorf("%w: the data is too large", errResponseMalformed)
 	}
@@ -341,6 +350,7 @@ func dcAPIResponseParameters(record *Transaction, data []byte, limit int64, decr
 	vpToken, hasVPToken := members[parameterVPToken]
 	code, hasError := members[parameterError]
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so exactly one kind of response is accepted.
 	if count(hasResponse, hasVPToken, hasError) != 1 {
 		return nil, errResponseMalformed, fmt.Errorf("%w: the data must carry exactly one of response, vp_token and error", errResponseMalformed)
 	}
@@ -349,6 +359,7 @@ func dcAPIResponseParameters(record *Transaction, data []byte, limit int64, decr
 	case hasResponse:
 		var token string
 
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so the response must use the mode of the request.
 		if record.ResponseMode != ResponseModeDCAPIJWT {
 			return nil, errResponseMode, errResponseMode
 		}
@@ -375,6 +386,8 @@ func dcAPIResponseParameters(record *Transaction, data []byte, limit int64, decr
 
 		return params, nil, nil
 	case hasVPToken:
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so an unencrypted response is refused when the request
+		// asked for encryption.
 		if record.ResponseMode != ResponseModeDCAPI {
 			return nil, errResponseMode, errResponseMode
 		}
@@ -395,6 +408,8 @@ func dcAPIResponseParameters(record *Transaction, data []byte, limit int64, decr
 
 // decodeDataMembers decodes a JSON object, refusing a repeated member at any depth and trailing data.
 func decodeDataMembers(data []byte) (members map[string]json.RawMessage, ok bool) {
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+	// members are refused.
 	if strictjson.Unmarshal(data, &members) != nil || members == nil {
 		return nil, false
 	}

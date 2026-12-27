@@ -107,8 +107,12 @@ func (i *IDTokenHandleHelper) ComputeHash(_ context.Context, client oauth2.Clien
 
 	if slices.Contains(jwt.MLDSASignatureAlgorithms, jose.SignatureAlgorithm(alg)) {
 		// OpenID Connect Token Hash Algorithm Implementer's Guide 1.0.
+		// ASVS v5.0.0-11.4.3: a hash which binds data must be collision resistant, and this binds the token or code to
+		// the ID Token with SHAKE256.
 		digest = sha3.SumSHAKE256([]byte(token), mldsaTokenHashSize)
 	} else {
+		// ASVS v5.0.0-11.4.3: a hash which binds data must be collision resistant, and this binds the token or code to
+		// the ID Token. OpenID Connect uses the left half, which leaves at least 128 bits.
 		h := hashFor(alg)
 
 		if _, err = h.Write([]byte(token)); err != nil {
@@ -237,6 +241,8 @@ func setNonceUsed(ctx context.Context, storage OpenIDConnectRequestStorage, requ
 
 	client := request.GetClient()
 
+	// ASVS v5.0.0-10.1.2, v5.0.0-15.4.2: a 'nonce' must be specific to one transaction, so its use is recorded
+	// atomically and a second use is refused.
 	if err = storage.SetOpenIDConnectNonceUsed(ctx, client.GetID(), nonce, expiresAt); err != nil {
 		if errors.Is(err, oauth2.ErrOpenIDConnectNonceReused) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.
@@ -297,6 +303,8 @@ func deleteOpenIDConnectSession(ctx context.Context, storage OpenIDConnectReques
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because subject is an empty string."))
 	}
 
+	// ASVS v5.0.0-14.2.7: data must not be kept longer than needed, so the session is deleted once the ID Token is
+	// issued.
 	if err = storage.DeleteOpenIDConnectSession(ctx, signature); err != nil {
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}

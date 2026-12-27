@@ -116,6 +116,8 @@ func (e *Entity) ServeList(rw http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// ASVS v5.0.0-1.2.3: Output is encoded when JSON is built. The identifiers are encoded and cannot change the
+	// structure of the list.
 	body, err := json.Marshal(ids)
 	if err != nil {
 		x.refuse(fault("the list of the Subordinates could not be marshaled: %w", err))

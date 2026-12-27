@@ -41,6 +41,8 @@ func DPoPTokenFactory(config oauth2.Configurator, storage any, strategy any) any
 		c.DPoPStrategy = rfc9449.NewDefaultStrategy(c, store)
 	}
 
+	// ASVS v5.0.0-11.2.3, v5.0.0-16.5.3: cryptography needs at least 128 bits of security, so a secret under 32 bytes
+	// stops the provider from starting.
 	if c.DPoPNonceStateless && len(c.GlobalSecret) < rfc9449.StatelessNonceSecretMinLength {
 		panic(fmt.Sprintf("oauth2: DPoPFactory requires Config.GlobalSecret to be at least %d bytes when Config.DPoPNonceStateless is enabled, as the stateless nonce key is derived from it", rfc9449.StatelessNonceSecretMinLength))
 	}

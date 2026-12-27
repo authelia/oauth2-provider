@@ -69,6 +69,7 @@ func (s *DefaultClientAuthenticationStrategy) AuthenticateClient(ctx context.Con
 	// The 'client_secret' is VSCHAR whichever method carries it.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc6749#appendix-A.2
+	// ASVS v5.0.0-2.2.1: The client secret may only have the characters which the specification permits.
 	if hasPost && !RegexSpecificationVSCHAR.MatchString(secretPost) {
 		return nil, "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client secret in the HTTP request had an invalid character."))
 	}
@@ -140,6 +141,7 @@ func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, 
 
 	// Only 'attest_jwt_client_auth' identifies the client by the Client Attestation; every other method still needs
 	// the 'client_id' or credentials which identify it. RFC 6749 Section 2.3.1; RFC 8705 Section 2.
+	// ASVS v5.0.0-10.4.10: An attestation only identifies a client which is registered to authenticate with one.
 	if attestation != nil && attestation.identified && !isAttestation {
 		return nil, "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client was identified only by the client attestation, but it is not registered to use the 'attest_jwt_client_auth' client authentication method."))
 	}
@@ -178,6 +180,7 @@ func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, 
 	case 0:
 		// The 0 case means no authentication information at all exists even if the client is a public client. This
 		// likely only occurs on requests where the client_id is not known.
+		// ASVS v5.0.0-16.5.3: A request without a known authentication method is refused.
 		return nil, "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("Client Authentication failed with no known authentication method."))
 	case 1:
 		// Proper authentication has occurred.
@@ -197,6 +200,7 @@ func (s *DefaultClientAuthenticationStrategy) authenticate(ctx context.Context, 
 			return nil, "", errorsx.WithStack(ErrInvalidClient.WithHint("The request uses more than one client authentication method.").WithDebugf("Client Authentication failed with more than one known authentication method included in the request, one of which is a client assertion. The registered client with id '%s' and the authorization server policy does not permit this. The `%s_endpoint_auth_method` methods determined to be used were '%s'.", client.GetID(), endpointClientAuthMetadataName(strategy), strings.Join(methods, "', '")))
 		}
 
+		// ASVS v5.0.0-10.4.10, v5.0.0-15.3.7: A request which uses more than one authentication method is refused.
 		return nil, "", errorsx.WithStack(ErrInvalidRequest.WithHint("The request uses more than one client authentication method.").WithDebugf("Client Authentication failed with more than one known authentication method included in the request which is not permitted. The registered client with id '%s' and the authorization server policy does not permit this malformed request. The `%s_endpoint_auth_method` methods determined to be used were '%s'.", client.GetID(), endpointClientAuthMetadataName(strategy), strings.Join(methods, "', '")))
 	}
 
@@ -381,15 +385,18 @@ type ClientAssertion struct {
 
 func (s *DefaultClientAuthenticationStrategy) doAuthenticateNone(_ context.Context, client Client, strategy EndpointClientAuthStrategy) (method string, err error) {
 	if c, ok := client.(AuthenticationMethodClient); ok {
+		// ASVS v5.0.0-10.4.10: A client registered with an authentication method must use it.
 		if method = strategy.GetAuthMethod(c); method != consts.ClientAuthMethodNone {
 			return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The registered client with id '%s' is configured to only support '%s_endpoint_auth_method' method '%s', but the method '%s' was determined to be used. Either the Authorization Server client registration will need to have the '%s_endpoint_auth_method' updated to '%s' or the Relying Party will need to be configured to use '%s'.", client.GetID(), endpointClientAuthMetadataName(strategy), method, consts.ClientAuthMethodNone, endpointClientAuthMetadataName(strategy), consts.ClientAuthMethodNone, method))
 		}
 	}
 
+	// ASVS v5.0.0-10.4.10: A confidential client can not be used without credentials.
 	if !client.IsPublic() {
 		return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The '%s_endpoint_auth_method' method 'none' was determined to be used, but the registered client with id '%s' is configured with a confidential client type but only client registrations with a public client type can use this '%s_endpoint_auth_method'.", endpointClientAuthMetadataName(strategy), client.GetID(), endpointClientAuthMetadataName(strategy)))
 	}
 
+	// ASVS v5.0.0-10.4.10: A public client is refused at an endpoint which requires client authentication.
 	if !strategy.AllowMethodNone() {
 		return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The '%s_endpoint_auth_method' method 'none' was determined to be used, but the %s endpoint does not permit clients to authenticate using this method.", endpointClientAuthMetadataName(strategy), strategy.Name()))
 	}
@@ -402,6 +409,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateClientSecret(ctx con
 		switch cmethod := strategy.GetAuthMethod(c); {
 		case cmethod == "" && strategy.AllowAuthMethodAny():
 			break
+		// ASVS v5.0.0-10.4.10: The client must use the method which it registered.
 		case cmethod != method:
 			return errorsx.WithStack(
 				ErrInvalidClient.
@@ -410,6 +418,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateClientSecret(ctx con
 		}
 	}
 
+	// ASVS v5.0.0-10.4.10: The client secret is verified.
 	switch err = CompareClientSecret(ctx, client, []byte(rawSecret)); {
 	case err == nil:
 		return nil
@@ -457,6 +466,8 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionJWTBearer(c
 
 	claims.FromMapClaims(token.Claims.ToMapClaims())
 
+	// ASVS v5.0.0-10.4.10, v5.0.0-11.2.4: The issuer and the subject of the assertion must be the client, and are
+	// compared in constant time.
 	issOK := subtle.ConstantTimeCompare([]byte(claims.Issuer), clientID) == 1
 	subOK := subtle.ConstantTimeCompare([]byte(claims.Subject), clientID) == 1
 
@@ -465,12 +476,14 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionJWTBearer(c
 		return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client assertion had invalid claims. Claim 'iss' from 'client_assertion' must match the 'client_id' of the OAuth 2.0 Client."))
 	case !subOK:
 		return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client assertion had invalid claims. Claim 'sub' from 'client_assertion' must match the 'client_id' of the OAuth 2.0 Client."))
+	// ASVS v5.0.0-10.4.16: A unique identifier is required so that a replay is detected.
 	case claims.JTI == "":
 		return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The client assertion had invalid claims. Claim 'jti' from 'client_assertion' must be set but is not."))
 	default:
 		switch cmethod := strategy.GetAuthMethod(c); {
 		case cmethod == "" && strategy.AllowAuthMethodAny():
 			break
+		// ASVS v5.0.0-10.4.10: The client must use the method which it registered.
 		case cmethod != method:
 			return "", errorsx.WithStack(
 				ErrInvalidClient.
@@ -485,6 +498,8 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionJWTBearer(c
 		// An assertion with an 'exp' claim which is unreasonably far in the future may be refused.
 		//
 		// See: https://www.rfc-editor.org/rfc/rfc7523#section-3
+		// ASVS v5.0.0-9.2.1: The lifetime of the assertion of an automatically registered OpenID Federation client is
+		// limited.
 		if isOpenIDFederationAutomaticClient(client) && isOpenIDFederationLifetimeExceeded(ctx, s.Config, client, claims.ExpiresAt) {
 			return "", errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The client assertion for the client with id '%s' has an 'exp' claim which is more than 24 hours in the future.", client.GetID()))
 		}
@@ -511,6 +526,7 @@ func (s *DefaultClientAuthenticationStrategy) recordClientAssertion(ctx context.
 	//
 	// See: https://www.rfc-editor.org/rfc/rfc7523#section-3
 	// See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
+	// ASVS v5.0.0-10.4.16: An assertion can only be used once.
 	if err = s.Store.ClientAssertionJWTValid(ctx, client.GetID(), claims.JTI); err != nil {
 		if failure, ok := IntrospectionServerFailure(err); ok {
 			return errorsx.WithStack(failure)
@@ -519,6 +535,7 @@ func (s *DefaultClientAuthenticationStrategy) recordClientAssertion(ctx context.
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("Claim 'jti' from 'client_assertion' MUST only be used once.").WithWrap(err))
 	}
 
+	// ASVS v5.0.0-10.4.16, v5.0.0-15.4.2: Recording the assertion fails when a concurrent request already used it.
 	if err = s.Store.SetClientAssertionJWT(ctx, client.GetID(), claims.JTI, time.Unix(claims.ExpiresAt.Unix(), 0)); IsOutermostError(err, ErrJTIKnown) {
 		return errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("Claim 'jti' from 'client_assertion' MUST only be used once.").WithWrap(err))
 	} else if err != nil {
@@ -549,6 +566,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 		return "", "", "", nil, err
 	}
 
+	// ASVS v5.0.0-9.2.3, v5.0.0-16.5.3: The assertion is refused when no audience of this server is known.
 	if len(audience) == 0 {
 		return "", "", "", nil, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebug("The authorization server does not support OAuth 2.0 JWT Profile Client Authentication RFC7523 or OpenID Connect 1.0 specific authentication methods as it could not determine any safe value for it's audience but it's required to validate the RFC7523 client assertions."))
 	}
@@ -557,6 +575,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	// '<endpoint>_endpoint_auth_signing_alg' value and of any configured signing algorithm list which contains 'none'.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc7523#section-3
+	// ASVS v5.0.0-9.1.2: The 'none' algorithm is refused.
 	if assertion.Algorithm == consts.JSONWebTokenAlgNone {
 		return "", "", "", nil, errorsx.WithStack(ErrInvalidClient.WithHint(hintClientCredentialsInvalid).WithDebugf("The client assertion for the client with id '%s' was signed with the 'alg' header value 'none' but client assertions must be signed or have a MAC applied.", client.GetID()))
 	}
@@ -566,6 +585,8 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 	if token, client, _, err = decodeOpenIDFederationClientJWT(ctx, s.Config, client, func(client AuthenticationMethodClient) (*jwt.Token, error) {
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.2, v5.0.0-9.1.3: The signature is verified with the registered key or secret of
+		// the client and the algorithms which this endpoint permits.
 		return s.Config.GetJWTStrategy(ctx).Decode(ctx, assertion.Assertion, append(clientAssertionJWEOptions(ctx, s.Config), jwt.WithClient(&EndpointClientAuthJWTClient{client: client, strategy: strategy}), jwt.WithSigAlgorithm(jwt.ToSignatureAlgorithms(FilterSecurityProfileSigningAlgValues(ctx, s.Config, client, s.clientAssertionSigningAlgValues(ctx, strategy)))...))...)
 	}); err != nil {
 		return "", "", "", nil, errClientAssertionDecode(token, client, strategy, audience, err)
@@ -573,6 +594,8 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 
 	assertion.Client = client
 
+	// ASVS v5.0.0-9.2.1, v5.0.0-9.2.3: The assertion must be within its validity period and be intended for this
+	// server.
 	optsClaims := []jwt.ClaimValidationOption{
 		jwt.ValidateAudienceAny(audience...), // Satisfies RFC7523 Section 3 Point 3.
 		jwt.ValidateRequireExpiresAt(),       // Satisfies RFC7523 Section 3 Point 4.
@@ -585,6 +608,8 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	}
 
 	if !fapi1Audience {
+		// ASVS v5.0.0-9.2.3: An assertion with another audience as well is refused. The audience must be the issuer
+		// unless DisableClientAssertionIssuerAudience is set, which is not the default.
 		if err = s.validateSoleAudience(ctx, client, token, audience, enforceIssuerAudience); err != nil {
 			return "", "", "", nil, err
 		}
@@ -595,6 +620,7 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 	claims := token.Claims.ToMapClaims()
 
 	for _, parameter := range []string{consts.FormParameterResponseType, consts.FormParameterLoginHint, consts.FormParameterLoginHintToken, consts.FormParameterIDTokenHint} {
+		// ASVS v5.0.0-9.2.2: A signed request of another kind can not be used as a client assertion.
 		if _, present := claims[parameter]; present {
 			return "", "", "", nil, errorsx.WithStack(ErrInvalidClient.WithHint("The client assertion is not valid.").WithDebugf("The client assertion of the OAuth 2.0 Client with id '%s' has the '%s' claim of an authorization request, so it is not a client assertion.", client.GetID(), parameter))
 		}
@@ -617,6 +643,8 @@ func (s *DefaultClientAuthenticationStrategy) doAuthenticateAssertionParseAssert
 		types = []string{jwt.JSONWebTokenTypeClientAuthentication, jwt.JSONWebTokenTypeJWT}
 	}
 
+	// ASVS v5.0.0-9.2.2, v5.0.0-9.1.2: The type, the key and the algorithm must match the registration of the client.
+	// An assertion without a type is accepted by default for interoperability.
 	optsHeader := []jwt.HeaderValidationOption{
 		jwt.ValidateTypes(types...),
 		jwt.ValidateAllowEmptyType(allowEmptyType),
@@ -916,6 +944,9 @@ func errClientLookup(err error, fallback *RFC6749Error) error {
 //
 // See: https://www.rfc-editor.org/rfc/rfc8414#section-2
 func (s *DefaultClientAuthenticationStrategy) AuthMethodsSupported(ctx context.Context) (methods []string) {
+	// DEFAULT MISS ASVS v5.0.0-10.4.16: Level 3 requires confidential clients which use mutual TLS or
+	// 'private_key_jwt'. The shared secret methods and 'none' are also available unless the methods of the endpoints
+	// are configured or a security profile is used.
 	methods = []string{
 		consts.ClientAuthMethodClientSecretBasic,
 		consts.ClientAuthMethodClientSecretPost,

@@ -71,6 +71,8 @@ type Options struct {
 }
 
 func (o *Options) check() (err error) {
+	// ASVS v5.0.0-9.1.2, v5.0.0-16.5.3: Only algorithms on an allowlist verify tokens, and the check fails closed. A
+	// configured allowlist without a supported algorithm is an error, and does not fall back to the default.
 	if o != nil && len(o.Algorithms) != 0 && len(o.algorithms()) == 0 {
 		return ErrServerError.WithCause(errors.New("federation: the option Algorithms has no algorithm which is a digital signature that is supported"))
 	}
@@ -102,6 +104,8 @@ func (o *Options) statementLimit(kind StatementKind) (limit int64) {
 	limit = DefaultMaxBodyBytes
 
 	if o != nil && o.MaxStatementBytes > 0 {
+		// ASVS v5.0.0-1.4.2: Range validation prevents integer overflows. The limit is capped before it is multiplied
+		// below.
 		limit = min(o.MaxStatementBytes, maxStatementBytesLimit)
 	}
 
@@ -127,6 +131,8 @@ func (o *Options) algorithms() (algorithms []jose.SignatureAlgorithm) {
 	}
 
 	for _, alg := range o.Algorithms {
+		// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify self-contained tokens. 'none' and HMAC algorithms
+		// are dropped, also when they are configured.
 		if slices.Contains(signatureAlgorithms, alg) && !slices.Contains(algorithms, alg) {
 			algorithms = append(algorithms, alg)
 		}
@@ -181,10 +187,14 @@ func (o *Options) understands(claim string) (understands bool) {
 }
 
 func (o *Options) issuedInFuture(issued numericDate) (future bool) {
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. An 'iat' or 'nbf' in the future is
+	// refused, with a leeway of ten seconds by default.
 	return issued.after(o.now().Add(o.skew()))
 }
 
 func (o *Options) expired(expires numericDate) (expired bool) {
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. An 'exp' which has passed is refused,
+	// without a leeway by default.
 	return !expires.after(o.now().Add(-o.overdue()))
 }
 

@@ -15,5 +15,6 @@ import (
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11#section-9.1
 func IsTxnTokenType(typ string) bool {
+	// ASVS v5.0.0-9.2.2: Only the type of a Transaction Token matches.
 	return strings.EqualFold(typ, consts.JSONWebTokenTypeTxnToken) || strings.EqualFold(typ, "application/"+consts.JSONWebTokenTypeTxnToken)
 }

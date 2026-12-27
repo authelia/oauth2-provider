@@ -31,6 +31,8 @@ func JoinOrBegin(ctx context.Context, storage any) (txCtx context.Context, owned
 		return ctx, false, nil
 	}
 
+	// ASVS v5.0.0-2.3.3: A business operation succeeds as a whole or is rolled back. It runs in a transaction when the
+	// storage of the application implements Transactional, and without one otherwise.
 	if txCtx, err = txnStorage.BeginTX(ctx); err != nil {
 		return ctx, false, err
 	}
@@ -40,6 +42,8 @@ func JoinOrBegin(ctx context.Context, storage any) (txCtx context.Context, owned
 
 // Commit commits the transaction of ctx when storage implements Transactional.
 func Commit(ctx context.Context, storage any) error {
+	// ASVS v5.0.0-2.3.3: A business operation succeeds as a whole. Its changes take effect together when the storage is
+	// Transactional.
 	if txnStorage, transactional := storage.(Transactional); transactional {
 		return txnStorage.Commit(ctx)
 	}
@@ -49,6 +53,8 @@ func Commit(ctx context.Context, storage any) error {
 
 // Rollback rolls back the transaction of ctx when storage implements Transactional.
 func Rollback(ctx context.Context, storage any) error {
+	// ASVS v5.0.0-2.3.3: A business operation which fails is rolled back to the previous state when the storage is
+	// Transactional.
 	if txnStorage, transactional := storage.(Transactional); transactional {
 		return txnStorage.Rollback(ctx)
 	}

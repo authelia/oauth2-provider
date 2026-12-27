@@ -25,7 +25,11 @@ func (f *Fosite) WriteBackChannelAuthenticationResponse(ctx context.Context, rw 
 		return
 	}
 
+	// ASVS v5.0.0-14.3.2, v5.0.0-14.2.2: The authentication request identifier is returned with no-store.
 	setNoStoreHeaders(rw.Header())
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	f.writeDPoPNonceOnSuccess(ctx, rw, request)
@@ -52,7 +56,11 @@ func (f *Fosite) WriteBackChannelAuthenticationError(ctx context.Context, rw htt
 		rfc = rfc.WithLocalizer(f.Config.GetMessageCatalog(ctx), getLangFromRequester(request))
 	}
 
+	// ASVS v5.0.0-14.3.2: Error responses are marked no-store.
 	setNoStoreHeaders(rw.Header())
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	// The 'use_dpop_nonce' error carries the nonce to retry with in the DPoP-Nonce header.
@@ -66,6 +74,8 @@ func (f *Fosite) WriteBackChannelAuthenticationError(ctx context.Context, rw htt
 
 	setClientAttestationChallengeHeader(rw, rfc)
 
+	// ASVS v5.0.0-16.5.1: The internal cause of an error is withheld from the client unless SendDebugMessagesToClients
+	// is set, which is not the default.
 	rfc = rfc.WithLegacyFormat(f.Config.GetUseLegacyErrorFormat(ctx)).WithExposeDebug(f.Config.GetSendDebugMessagesToClients(ctx))
 
 	data, merr := marshalSanitizedErrorJSON(rfc)
@@ -96,6 +106,7 @@ func marshalSanitizedErrorJSON(rfc *RFC6749Error) (data []byte, err error) {
 
 	for _, key := range []string{"error_description", "error_hint", "error_debug"} {
 		if value, ok := members[key].(string); ok {
+			// ASVS v5.0.0-1.3.3: The description is limited to the characters which the specification permits.
 			members[key] = sanitizeErrorDescription(value)
 		}
 	}

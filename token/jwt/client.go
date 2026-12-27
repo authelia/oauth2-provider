@@ -333,6 +333,8 @@ func (r *decoratedJARMClient) GetSigningKeyID() (kid string) {
 }
 
 func (r *decoratedJARMClient) GetSigningAlg() (alg string) {
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is not one. A
+	// JARM response is signed with RS256 when the client registered no algorithm, as the specification requires.
 	return cmp.Or(r.GetAuthorizationSignedResponseAlg(), string(jose.RS256))
 }
 
@@ -455,6 +457,8 @@ func (r *decoratedJWTProfileAccessTokenClient) GetSigningKeyID() (kid string) {
 }
 
 func (r *decoratedJWTProfileAccessTokenClient) GetSigningAlg() (alg string) {
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is not one.
+	// An access token is signed with RS256 when the client registered no algorithm, as RFC 9068 requires its support.
 	return cmp.Or(r.GetAccessTokenSignedResponseAlg(), string(jose.RS256))
 }
 
@@ -517,6 +521,8 @@ func (r *decoratedIntrospectionClient) GetSigningKeyID() (kid string) {
 }
 
 func (r *decoratedIntrospectionClient) GetSigningAlg() (alg string) {
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is not one.
+	// An introspection response is signed with RS256 when the client registered no algorithm, as RFC 9701 requires.
 	return cmp.Or(r.GetIntrospectionSignedResponseAlg(), string(jose.RS256))
 }
 
@@ -570,6 +576,8 @@ func (r *decoratedSecurityEventTokenClient) GetSigningKeyID() (kid string) {
 }
 
 func (r *decoratedSecurityEventTokenClient) GetSigningAlg() (alg string) {
+	// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is not one. A
+	// security event token is signed with RS256 when no algorithm is configured.
 	return cmp.Or(r.signingAlg, string(jose.RS256))
 }
 
@@ -621,5 +629,6 @@ unwrap:
 
 	expires := expiring.GetClientSecretExpiresAt()
 
+	// ASVS v5.0.0-13.3.4: Secrets expire. A client secret past its expiry is not used as a key.
 	return !expires.IsZero() && !expires.After(time.Now())
 }

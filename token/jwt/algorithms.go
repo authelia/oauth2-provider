@@ -32,6 +32,8 @@ func ToAsymmetricSignatureAlgorithms(algs []string) (out []jose.SignatureAlgorit
 	out = make([]jose.SignatureAlgorithm, 0, len(algs))
 
 	for _, alg := range algs {
+		// ASVS v5.0.0-9.1.2: The allowlist has no 'none' and no symmetric algorithm, so a public key cannot be used as
+		// an HMAC secret.
 		if alg == JSONWebTokenAlgNone || IsSignedJWTClientSecretAlgStr(alg) {
 			continue
 		}
@@ -81,6 +83,8 @@ func DefaultContentEncryption(alg string) (enc jose.ContentEncryption) {
 		return ""
 	}
 
+	// ASVS v5.0.0-11.3.3, v5.0.0-11.3.5: Encrypted data is authenticated. The default combines AES-CBC with HMAC in
+	// encrypt-then-MAC mode, and is the default OpenID Connect Registration requires.
 	return jose.A128CBC_HS256
 }
 

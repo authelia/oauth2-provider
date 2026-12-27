@@ -58,6 +58,8 @@ func (s *DefaultStrategy) ValidateResourceAccess(ctx context.Context, r *http.Re
 	// RFC 9449 7.2: a DPoP-bound access token MUST be presented under the DPoP authentication scheme. This reports
 	// ErrInvalidToken, not ErrInvalidDPoPProof, as the wrong scheme is not one of the Section 4.3 criteria.
 	token, dpop := AccessTokenFromRequest(r)
+	// ASVS v5.0.0-10.3.5: stolen access tokens must not be usable, so a bound token presented as a bearer token is
+	// refused.
 	if !dpop || token != accessToken {
 		// The client-facing hint stays generic so it does not reveal which sub-condition failed; the debug field (only
 		// surfaced to clients when the server opts in) records the distinction for operators.
@@ -72,6 +74,7 @@ func (s *DefaultStrategy) ValidateResourceAccess(ctx context.Context, r *http.Re
 		return nil, err
 	}
 
+	// ASVS v5.0.0-10.3.5: stolen access tokens must not be usable, so a bound token without a proof is refused.
 	if header == "" {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The request to the protected resource requires a DPoP proof but none was provided."))
 	}
@@ -81,17 +84,22 @@ func (s *DefaultStrategy) ValidateResourceAccess(ctx context.Context, r *http.Re
 	}
 
 	// RFC 9449 4.3 step 12: the 'ath' claim MUST equal the base64url SHA-256 hash of the access token's value.
+	// ASVS v5.0.0-10.3.5: stolen access tokens must not be usable, so a proof which names no access token is refused.
 	if parsed.AccessTokenHash == "" {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof is missing the required 'ath' claim."))
 	}
 
 	sum := sha256.Sum256([]byte(accessToken))
 
+	// ASVS v5.0.0-10.3.5, v5.0.0-11.2.4: stolen access tokens must not be usable, so the proof must be for this token,
+	// compared in constant time.
 	if subtle.ConstantTimeCompare([]byte(base64.RawURLEncoding.EncodeToString(sum[:])), []byte(parsed.AccessTokenHash)) != 1 {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof 'ath' claim does not match the access token."))
 	}
 
 	// RFC 9449 4.3 step 12: the proof's public key MUST match the key the access token is bound to.
+	// ASVS v5.0.0-10.3.5: stolen access tokens must not be usable, so the proof must be made with the key the token is
+	// bound to.
 	if parsed.Thumbprint != boundJKT {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidDPoPProof.WithHint("The DPoP proof key does not match the key the access token is bound to."))
 	}

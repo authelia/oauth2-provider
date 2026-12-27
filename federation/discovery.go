@@ -188,6 +188,8 @@ func (d *discovery) store(found *discovered) {
 }
 
 func (d *discovery) halted() (halted bool) {
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A discovery stops when its
+	// caller is gone or its maximum duration is reached.
 	switch {
 	case d.stop != nil || d.expired:
 		return true
@@ -212,6 +214,8 @@ func (d *discovery) walk() {
 			d.undone = true
 		}
 
+		// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. No path is followed
+		// beyond the maximum number of Intermediate Entities.
 		if d.halted() || (len(d.found) != 0 && !d.all) || level[0].depth == d.r.maxPath {
 			return
 		}
@@ -267,6 +271,8 @@ func (d *discovery) inspect(level []*branch) (complete bool) {
 func (d *discovery) extend(level []*branch) {
 	for _, b := range level {
 		for _, hint := range b.hints {
+			// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The number of paths
+			// of one attempt is bounded.
 			if d.branches >= d.r.maxFetches*d.r.maxHints {
 				d.capped = true
 
@@ -353,7 +359,11 @@ func (d *discovery) configure(b *branch) (ok bool) {
 		switch anchor := d.index[hint]; {
 		case anchor != nil:
 			b.anchors = append(b.anchors, anchor)
+		// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. A hint which names an
+		// Entity of its own path is not followed, which prevents an endless loop.
 		case b.names(hint):
+		// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The superiors of one
+		// Entity which are followed are bounded.
 		case len(b.hints) == d.r.maxHints:
 			d.dropped = true
 		default:
@@ -389,6 +399,8 @@ func (d *discovery) candidate(b *branch, anchor *TrustAnchor) (done bool) {
 		return false
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. The number of chains whose
+	// signatures one attempt verifies is bounded.
 	if d.validations >= d.r.maxFetches {
 		d.capped = true
 
@@ -501,10 +513,16 @@ func (d *discovery) subordinate(superior, subject *obtained, keys *jose.JSONWebK
 		return nil, ok, cmp.Or(subordinate, &obtained{}).err
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: Self-contained tokens are validated by their digital signature with keys of a
+	// trusted source, before their contents are used. The Subordinate Statement is verified with the keys of its
+	// superior.
 	if err = d.verify(subordinate.statement, keys); err != nil {
 		return nil, true, err
 	}
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: Self-contained tokens are validated by their digital signature with keys of a
+	// trusted source. The Entity Configuration is verified with the keys which its superior states, before an endpoint
+	// in it is requested.
 	if err = d.verify(subject.statement, subordinate.statement.JWKS); err != nil {
 		return nil, true, err
 	}
@@ -521,11 +539,15 @@ func (d *discovery) entity(id string, reserve int) (o *obtained, ok bool) {
 		return o, ok
 	}
 
+	// ASVS v5.0.0-9.1.1: Self-contained tokens are validated by their digital signature. An Entity Configuration is
+	// verified with its own keys before its 'authority_hints' are followed.
 	if o.err = d.verify(o.statement, o.statement.JWKS); o.err != nil {
 		return o, true
 	}
 
 	if anchor := d.index[id]; anchor != nil {
+		// ASVS v5.0.0-9.1.3: Tokens are verified with key material of preconfigured sources. The Entity Configuration
+		// of a Trust Anchor is verified with the keys of the configuration as well.
 		o.err = d.verify(o.statement, anchor.Keys)
 	}
 
@@ -554,6 +576,8 @@ func (d *discovery) obtain(key statementKey, reserve int, fetch func() (string, 
 
 		if d.cached && d.r.cache != nil {
 			if compact, hit := d.r.cache.Get(d.ctx, key.issuer, key.subject); hit {
+				// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A statement of the cache
+				// is parsed again and its times are compared with the time of this call.
 				if statement, err := d.parse(key, compact, KindEntityStatement); err == nil {
 					o.statement, o.source, o.pending, d.hit = statement, sourceCached, false, true
 				}
@@ -569,6 +593,8 @@ func (d *discovery) obtain(key statementKey, reserve int, fetch func() (string, 
 		return o, true
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. No request is made beyond
+	// the maximum of the call.
 	if d.halted() || d.r.maxFetches-d.fetches <= reserve {
 		return nil, false
 	}
@@ -599,6 +625,8 @@ func (d *discovery) parse(key statementKey, compact string, kind StatementKind) 
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.1.3: Tokens are bound to the trusted source of their issuer. A statement is refused unless its
+	// 'iss' and 'sub' are exactly the ones which were requested.
 	if statement.Issuer != key.issuer || statement.Subject != key.subject {
 		return nil, ErrInvalidTrustChain.WithDescription("The Entity Statement does not have the 'iss' and 'sub' Claims which were requested.").WithCause(fmt.Errorf("federation: the Entity Statement of %s about %s was requested", quoteName(key.issuer), quoteName(key.subject)))
 	}
@@ -612,6 +640,9 @@ func fetchEndpoint(configuration *EntityStatement) (endpoint string, err error) 
 		return "", ErrInvalidTrustChain.WithDescription("The Entity Configuration of a superior has no 'federation_fetch_endpoint'.")
 	}
 
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented by validating untrusted URLs before they are
+	// requested. The fetch endpoint which another Entity publishes is an https URL without userinfo, in its canonical
+	// form.
 	if _, err = parseEndpoint(endpoint, fetchParameters); err != nil {
 		return "", ErrInvalidTrustChain.WithDescription("The 'federation_fetch_endpoint' of a superior is not a URL which is requested.").WithCause(withoutCode(err))
 	}

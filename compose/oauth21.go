@@ -36,20 +36,32 @@ import (
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18
 func ApplyOAuth21Profile(config *oauth2.Config) {
+	// ASVS v5.0.0-10.4.6: PKCE must be required for every use of the code grant, which this profile sets.
 	config.EnforcePKCE = true
+	// ASVS v5.0.0-10.4.6: PKCE must be required for every use of the code grant, so public clients are not exempted.
 	config.AllowPublicClientsWithoutPKCE = false
+	// ASVS v5.0.0-10.4.6: the 'plain' code challenge method must not be accepted.
 	config.EnablePKCEPlainChallengeMethod = false
+	// ASVS v5.0.0-12.2.1: external connections must use TLS, so public clients are held to the redirect URI check.
 	config.AllowInsecureRedirectURIForPublicClients = false
+	// ASVS v5.0.0-10.2.2: clients need a defence against mix-up attacks, so the 'iss' authorization response parameter
+	// is returned.
 	config.DisableAuthorizationServerIdentification = false
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so a client assertion must have the issuer as its sole
+	// audience.
 	config.DisableClientAssertionIssuerAudience = false
 	config.TokenRequestRedirectURIOptional = true
+	// ASVS v5.0.0-14.2.1: the URL must not contain tokens, so an access token in the query is ignored.
 	config.AccessTokenURIQueryParameterEnabled = false
 
 	if config.AuthorizeCodeLifespan > oauth21MaximumAuthorizeCodeLifespan {
+		// ASVS v5.0.0-10.4.3: an authorization code may last at most 10 minutes for Levels 1 and 2.
 		config.AuthorizeCodeLifespan = oauth21MaximumAuthorizeCodeLifespan
 	}
 
 	if config.TokenEntropy < oauth21MinimumTokenEntropy {
+		// ASVS v5.0.0-11.5.1: non-guessable values need at least 128 bits of entropy, so a smaller value is replaced by
+		// the default.
 		config.TokenEntropy = 0
 	}
 
@@ -60,6 +72,7 @@ func ApplyOAuth21Profile(config *oauth2.Config) {
 	}
 
 	if config.RefreshTokenMaximumLifespan <= 0 || config.RefreshTokenMaximumLifespan > maximum {
+		// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration also when they slide, which this profile sets.
 		config.RefreshTokenMaximumLifespan = maximum
 	}
 
@@ -95,11 +108,13 @@ func ValidateOAuth21Profile(ctx context.Context, config oauth2.Configurator) (er
 }
 
 func (v *fapi2Violations) oauth21Grants(ctx context.Context, config oauth2.Configurator) {
+	// ASVS v5.0.0-14.2.1: the URL must not contain tokens, so accepting one in the query is reported.
 	if p, ok := config.(oauth2.AccessTokenURIQueryParameterEnabledProvider); ok && p.GetAccessTokenURIQueryParameterEnabled(ctx) {
 		v.fail(oauth21SectionBearerTokenRequests, "access tokens in the URI query must be ignored, but AccessTokenURIQueryParameterEnabled is set")
 	}
 
 	for _, h := range config.GetTokenEndpointHandlers(ctx) {
+		// ASVS v5.0.0-10.4.4: the 'password' grant must no longer be used, so having its handler is reported.
 		if _, ok := h.(*hoauth2.ResourceOwnerPasswordCredentialsGrantHandler); ok { //nolint:staticcheck
 			v.fail(oauth21SectionDifferences, "the resource owner password credentials grant handler must not be registered, as RFC 9700 Section 2.4 forbids the grant")
 		}
@@ -107,6 +122,8 @@ func (v *fapi2Violations) oauth21Grants(ctx context.Context, config oauth2.Confi
 
 	for _, h := range config.GetAuthorizeEndpointHandlers(ctx) {
 		switch h.(type) {
+		// ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: the implicit flow must no longer be used, so having a handler of it is
+		// reported.
 		case *hoauth2.AuthorizeImplicitGrantTypeHandler, *openid.OpenIDConnectImplicitHandler, *openid.OpenIDConnectHybridHandler:
 			v.fail(oauth21SectionImplicitGrant, "access tokens must not be issued in the authorization response, but the '%T' authorize endpoint handler is registered", h)
 		}
@@ -118,6 +135,8 @@ func (v *fapi2Violations) oauth21ClientAuthentication(ctx context.Context, confi
 		v.fail(oauth21SectionClientSecret, "the token endpoint accepts the client authentication methods '%s', but not '%s'", strings.Join(methods, "', '"), consts.ClientAuthMethodClientSecretPost)
 	}
 
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so accepting other client assertion audiences is
+	// reported.
 	if config.GetDisableClientAssertionIssuerAudience(ctx) {
 		v.fail(oauth21SectionClientAuthentication, "the issuer must be the sole client assertion audience, but DisableClientAssertionIssuerAudience is set")
 	}
@@ -126,6 +145,8 @@ func (v *fapi2Violations) oauth21ClientAuthentication(ctx context.Context, confi
 		return
 	}
 
+	// ASVS v5.0.0-11.5.1: a generated client secret needs at least 128 bits of entropy, so a smaller TokenEntropy is
+	// reported.
 	if entropy := config.GetTokenEntropy(ctx); entropy < oauth21MinimumTokenEntropy {
 		v.fail(oauth21SectionCredentialsGuessing, "the client secrets the client registration handler generates must have a guessing probability of at most 2^-128, which needs a TokenEntropy of at least %d, but it is %d", oauth21MinimumTokenEntropy, entropy)
 	}
@@ -140,22 +161,28 @@ func (v *fapi2Violations) oauth21AuthorizationCode(ctx context.Context, config o
 		}
 	}
 
+	// ASVS v5.0.0-10.4.6: PKCE must be required, so not enforcing it is reported.
 	if !config.GetEnforcePKCE(ctx) {
 		v.fail(oauth21SectionAuthorizationRequest, "PKCE must be enforced, but EnforcePKCE is not set")
 	}
 
+	// ASVS v5.0.0-10.4.6: PKCE must be required, so exempting public clients is reported.
 	if config.GetAllowPublicClientsWithoutPKCE(ctx) {
 		v.fail(oauth21SectionAuthorizationError, "requests from public clients without 'code_challenge' must be rejected, but AllowPublicClientsWithoutPKCE is set")
 	}
 
+	// ASVS v5.0.0-10.4.6: the 'plain' code challenge method must not be accepted, so permitting it is reported.
 	if config.GetEnablePKCEPlainChallengeMethod(ctx) {
 		v.fail(oauth21SectionPKCEPlain, "the 'plain' code challenge method is forbidden, but EnablePKCEPlainChallengeMethod is set")
 	}
 
+	// ASVS v5.0.0-12.2.1: external connections must use TLS, so permitting insecure redirect URIs is reported.
 	if config.GetAllowInsecureRedirectURIForPublicClients(ctx) {
 		v.fail(oauth21SectionCommunicationSecurity, "redirect URIs other than loopback interface ones must use 'https', but AllowInsecureRedirectURIForPublicClients is set")
 	}
 
+	// ASVS v5.0.0-10.4.3: an authorization code may last at most 10 minutes for Levels 1 and 2, so a longer lifespan is
+	// reported.
 	if lifespan := config.GetAuthorizeCodeLifespan(ctx); lifespan > oauth21MaximumAuthorizeCodeLifespan {
 		v.fail(oauth21SectionAuthorizationResponse, "the authorization code lifetime must be at most %s, but is %s", oauth21MaximumAuthorizeCodeLifespan, lifespan)
 	}
@@ -170,6 +197,8 @@ func (v *fapi2Violations) oauth21RefreshTokens(ctx context.Context, config oauth
 
 	maximum, lifespan := config.GetRefreshTokenMaximumLifespan(ctx), config.GetRefreshTokenLifespan(ctx)
 
+	// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration also when they slide, so not having one is
+	// reported.
 	switch {
 	case maximum <= 0:
 		v.fail(oauth21SectionBrowserRefreshTokens, "rotated refresh tokens must not outlive the first refresh token of the grant, but RefreshTokenMaximumLifespan is not set")
@@ -197,6 +226,7 @@ func ValidateOAuth21ProfileClient(ctx context.Context, config oauth2.Configurato
 
 	maximum := oauth2.GetRefreshTokenMaximumLifespan(ctx, config, client)
 
+	// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration, so a client without one is reported.
 	if maximum <= 0 {
 		v.fail(oauth21SectionBrowserRefreshTokens, "rotated refresh tokens of the client '%s' must not outlive the first refresh token of the grant, but its refresh token maximum lifespan is not set", client.GetID())
 
@@ -208,6 +238,8 @@ func ValidateOAuth21ProfileClient(ctx context.Context, config oauth2.Configurato
 			continue
 		}
 
+		// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration, so a client whose rotated ones outlive the
+		// first is reported.
 		if lifespan := oauth2.GetEffectiveLifespan(client, grant, oauth2.RefreshToken, config.GetRefreshTokenLifespan(ctx)); lifespan >= 0 && maximum > lifespan {
 			v.fail(oauth21SectionBrowserRefreshTokens, "rotated refresh tokens of the client '%s' must not outlive the first refresh token of the grant, but its refresh token maximum lifespan %s exceeds the lifespan %s of the refresh token its '%s' grant issues", client.GetID(), maximum, lifespan, grant)
 		}

@@ -87,6 +87,8 @@ func (r *Resolver) obtain(ctx context.Context, id string, h hints, lost *[]error
 func (r *Resolver) configurations(ctx context.Context, id string, supplied *federation.EntityStatement, h hints, lost *[]error) (configurations []*federation.EntityStatement, err error) {
 	published, perr := r.published(ctx, id)
 	if perr == nil {
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, which are those the entity
+		// publishes at its own location.
 		if supplied.VerifySignature(published.JWKS) != nil {
 			// Anyone can make a later Entity Configuration, and the entity publishes nothing which is not registered.
 			if h.replaces && !h.issued.IsZero() && !time.Unix(published.IssuedAt, 0).After(h.issued) {
@@ -115,6 +117,8 @@ func (r *Resolver) configurations(ctx context.Context, id string, supplied *fede
 		return nil, errUnknown(id, true, true, "it publishes no Entity Configuration, without which a 'trust_chain' is not used: "+quote(perr))
 	case !invalid && r.hasDocument(ctx, id):
 		return nil, errUnknown(id, false, true, "it may be that of a Client ID Metadata Document, and its own Entity Configuration was not obtained: "+quote(perr))
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, which are those of the earlier
+	// registration.
 	case h.stored != nil && supplied.VerifySignature(h.stored) == nil:
 		*lost = append(*lost, fmt.Errorf("oidfed: the Entity Configuration which the Federation Entity %q publishes could not be used and the one of the 'trust_chain' is used: %w", id, &quotedError{cause: perr}))
 
@@ -131,6 +135,7 @@ func (r *Resolver) configurations(ctx context.Context, id string, supplied *fede
 // known.
 func (r *Resolver) published(ctx context.Context, id string) (statement *federation.EntityStatement, err error) {
 	// The superiors are asked after an entity which does not answer.
+	// ASVS v5.0.0-15.2.2: a slow dependency must not exhaust resources, so the request has a timeout.
 	ctx, cancel := context.WithTimeout(ctx, r.config.ResolutionTimeout/2)
 	defer cancel()
 
@@ -140,14 +145,18 @@ func (r *Resolver) published(ctx context.Context, id string) (statement *federat
 		return nil, toRFC6749(err)
 	}
 
+	// ASVS v5.0.0-9.2.1, v5.0.0-9.2.2: a token must be within its validity period and of the expected type.
 	if statement, err = federation.ParseEntityStatement(compact, federation.KindEntityStatement, r.options(ctx)); err != nil {
 		return nil, errPublished(id, quote(err))
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the document must be the Entity Configuration of the
+	// entity which was asked.
 	if statement.Issuer != id || statement.Subject != id {
 		return nil, errPublished(id, "it is not an Entity Configuration of the entity")
 	}
 
+	// ASVS v5.0.0-9.1.1: the signature must be verified before the content of a token is used.
 	if err = statement.VerifySignature(statement.JWKS); err != nil {
 		return nil, errPublished(id, quote(err))
 	}
@@ -181,6 +190,8 @@ func (r *Resolver) confirmChain(ctx context.Context, supplied *federation.TrustC
 			return nil, err
 		}
 
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, which are those each
+		// Intermediate Entity publishes itself.
 		if err != nil || statement.VerifySignature(intermediate.JWKS) != nil || !slices.Contains(intermediate.AuthorityHints, chain.Statements[j+1].Issuer) {
 			return nil, errChain(chain.Subject, "The Intermediate Entity %q does not confirm its part of the 'trust_chain'.", statement.Issuer)
 		}
@@ -225,6 +236,8 @@ func (r *Resolver) storedKeys(ctx context.Context, registration *oauth2.OpenIDFe
 	opts.Clock = fixedClock{now: registration.RegisteredAt}
 
 	statement, err := federation.ParseEntityStatement(registration.TrustChain[0], kind, opts)
+	// ASVS v5.0.0-9.1.1: the signature must be verified before the content of a token is used, also for one which was
+	// stored.
 	if err != nil || statement.Subject != registration.ID || statement.VerifySignature(statement.JWKS) != nil {
 		return nil
 	}
@@ -259,6 +272,8 @@ func unexpiredKeys(keys *jose.JSONWebKeySet, raw json.RawMessage, now time.Time)
 
 		var expires *float64
 
+		// ASVS v5.0.0-9.2.1: key material is only used within its validity period, so a key without a valid exp in the
+		// future is not used.
 		if err := json.Unmarshal(member.ExpiresAt, &expires); err == nil && expires != nil && *expires > float64(now.Unix()) {
 			continue
 		}

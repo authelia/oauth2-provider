@@ -65,6 +65,8 @@ func (s *DefaultStrategy) statelessNonceExpiry(ctx context.Context, nonce string
 
 	payload, tag := raw[:1+statelessNonceTimeLength], raw[1+statelessNonceTimeLength:]
 
+	// ASVS v5.0.0-9.1.1: a self-contained value must be authenticated before its contents are accepted, so the MAC of
+	// the nonce is verified before its time is read.
 	if !statelessNonceAuthentic(payload, tag, append([][]byte{secret}, rotated...)) {
 		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
 	}
@@ -74,6 +76,8 @@ func (s *DefaultStrategy) statelessNonceExpiry(ctx context.Context, nonce string
 	expiry = issued.Add(s.Config.GetDPoPNonceLifespan(ctx))
 
 	// The nonce was issued by this or a sibling server, so the skew allowed is between server clocks.
+	// ASVS v5.0.0-9.2.1: a self-contained value is only valid within its validity period, so an expired or future nonce
+	// is refused.
 	if issued.After(now.Add(s.Config.GetDPoPClockSkew(ctx))) || now.After(expiry) {
 		return time.Time{}, errorsx.WithStack(oauth2.ErrUseDPoPNonce.WithHint("The DPoP proof 'nonce' claim is invalid or expired."))
 	}
@@ -88,6 +92,7 @@ func statelessNonceAuthentic(payload, tag []byte, secrets [][]byte) bool {
 			continue
 		}
 
+		// ASVS v5.0.0-11.2.4: cryptographic comparisons must be constant-time, as hmac.Equal is.
 		if hmac.Equal(tag, statelessNonceMAC(key, payload)) {
 			return true
 		}
@@ -97,6 +102,8 @@ func statelessNonceAuthentic(payload, tag []byte, secrets [][]byte) bool {
 }
 
 func statelessNonceKey(secret []byte) (key []byte, err error) {
+	// ASVS v5.0.0-11.2.3: cryptography needs at least 128 bits of security, so a secret shorter than 32 bytes is
+	// refused.
 	if len(secret) < StatelessNonceSecretMinLength {
 		return nil, fmt.Errorf("the global secret must be at least %d bytes to derive the stateless DPoP nonce key but it is %d bytes", StatelessNonceSecretMinLength, len(secret))
 	}

@@ -21,16 +21,20 @@ import (
 func (f *Fosite) NewRevocationRequest(ctx context.Context, r *http.Request) error {
 	ctx = context.WithValue(ctx, RequestContextKey, r)
 
+	// ASVS v5.0.0-4.1.4, v5.0.0-3.5.3: The revocation endpoint accepts only the POST method.
 	if r.Method != http.MethodPost {
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s' but expected 'POST'.", r.Method))
 	} else if err := f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, RevocationRequestMaxLengthProvider.GetRevocationRequestMaxLength, defaultRevocationRequestMaxLength), http.StatusBadRequest); err != nil {
+		// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 		return err
 	} else if len(r.PostForm) == 0 {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The POST body can not be empty."))
 	} else if err = ValidateRequestParametersNotRepeated(r.PostForm); err != nil {
+		// ASVS v5.0.0-15.3.7: A repeated parameter is refused as its value would be ambiguous.
 		return err
 	}
 
+	// ASVS v5.0.0-10.4.10: The client is authenticated before the token is revoked.
 	client, _, err := f.AuthenticateClientWithAuthHandler(ctx, r, r.PostForm, f.Config.GetRevocationEndpointClientAuthStrategy(ctx))
 	if err != nil {
 		return err
@@ -47,6 +51,7 @@ func (f *Fosite) NewRevocationRequest(ctx context.Context, r *http.Request) erro
 	var found = false
 
 	for _, loader := range f.Config.GetRevocationHandlers(ctx) {
+		// ASVS v5.0.0-10.4.9, v5.0.0-7.4.1: The client can revoke its refresh tokens and access tokens.
 		if err = loader.RevokeToken(ctx, token, tokenTypeHint, client); err == nil {
 			found = true
 		} else if IsOutermostError(err, ErrUnknownRequest) {
@@ -75,6 +80,7 @@ func (f *Fosite) NewRevocationRequest(ctx context.Context, r *http.Request) erro
 // See: https://www.rfc-editor.org/rfc/rfc7009#section-2.2.1
 // See: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
 func (f *Fosite) WriteRevocationResponse(ctx context.Context, rw http.ResponseWriter, err error) {
+	// ASVS v5.0.0-14.3.2: The response is marked no-store.
 	setNoStoreHeaders(rw.Header())
 
 	if err == nil {
@@ -86,6 +92,7 @@ func (f *Fosite) WriteRevocationResponse(ctx context.Context, rw http.ResponseWr
 	rfc, ok := AsRFC6749Error(err)
 
 	switch {
+	// ASVS v5.0.0-16.5.1: An unexpected error has a generic answer.
 	case !ok, rfc.ErrorField == "", rfc.ErrorField == errUnknownErrorName:
 		f.writeRevocationResponseError(ctx, rw, ErrServerError)
 	case rfc.ErrorField == errInvalidClientName:
@@ -112,10 +119,15 @@ func (f *Fosite) WriteRevocationResponse(ctx context.Context, rw http.ResponseWr
 
 //nolint:unparam
 func (f *Fosite) writeRevocationResponseError(ctx context.Context, rw http.ResponseWriter, rfc *RFC6749Error) {
+	// ASVS v5.0.0-4.1.1: The content type matches the JSON body.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	js, err := json.Marshal(rfc)
 	if err != nil {
+		// MISS ASVS v5.0.0-16.5.1: An unexpected error must have a generic answer. The text of the error is returned
+		// here when the response can not be encoded, without escaping it for JSON.
 		http.Error(rw, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
 		return
 	}

@@ -73,6 +73,8 @@ func (h *AuthorizeHandler) ValidateAuthorizeRequest(ctx context.Context, request
 	// Section 2.1 describes the key binding request as one whose scope already contains 'openid'. Without it no ID
 	// Token is issued at all, so there is nothing for a 'cnf' claim to bind, and a client asking to bind one has
 	// asked for something this request can never produce.
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so a key bound ID Token can only be requested with the
+	// 'openid' scope.
 	if !request.GetRequestedScopes().Has(consts.ScopeOpenID) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The scope 'bound_key' must not be requested without the scope 'openid' because no ID Token would be issued to bind."))
 	}
@@ -81,11 +83,13 @@ func (h *AuthorizeHandler) ValidateAuthorizeRequest(ctx context.Context, request
 
 	// Section 1.4: key binding is defined for the Authorization Code Flow and the Device Authorization Flow only, and
 	// the device flow binds at its own endpoint, so exactly 'code' is required here.
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so key binding is only accepted for the code flow.
 	if !types.ExactOne(consts.ResponseTypeAuthorizationCodeFlow) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The scope 'bound_key' must not be requested with the response type '%s' because only the Authorization Code Flow can produce a key-bound ID Token.", strings.Join(types, " ")))
 	}
 
 	// Section 2.1 and Section 3.1: the request MUST include the 'dpop_jkt' parameter.
+	// ASVS v5.0.0-2.2.3: related values must be consistent, so key binding requires the key to be named in the request.
 	if request.GetRequestForm().Get(consts.FormParameterDPoPJKT) == "" {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'dpop_jkt' parameter is required when the 'bound_key' scope is requested."))
 	}

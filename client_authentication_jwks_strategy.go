@@ -58,6 +58,7 @@ type jwksFetch struct {
 func NewDefaultJWKSFetcherStrategy(opts ...func(*DefaultJWKSFetcherStrategy)) jwt.JWKSFetcherStrategy {
 	dc, err := ristretto.NewCache(&ristretto.Config[string, *jose.JSONWebKeySet]{
 		NumCounters: 10000 * 10,
+		// ASVS v5.0.0-15.2.2: The size of the cache is bounded.
 		MaxCost:     10000,
 		BufferItems: 64,
 		Metrics:     false,
@@ -145,6 +146,8 @@ func (s *DefaultJWKSFetcherStrategy) resolve(ctx context.Context, location strin
 	cacheKey := defaultJWKSFetcherStrategyCachePrefix + location
 
 	if guarded != nil {
+		// ASVS v5.0.0-1.3.6: Keys fetched with the address guard are cached apart, so a guarded lookup does not use a
+		// set fetched without it.
 		cacheKey = defaultJWKSFetcherStrategyGuardedCachePrefix + allowedNetworksKey(guarded.allowed) + ":" + location
 	}
 
@@ -173,10 +176,12 @@ func (s *DefaultJWKSFetcherStrategy) resolve(ctx context.Context, location strin
 }
 
 func (s *DefaultJWKSFetcherStrategy) join(ctx context.Context, location, cacheKey string, ignoreCache bool, guarded *guardedJWKSFetcherStrategy) (fetch *jwksFetch, started bool, key *jose.JSONWebKeySet) {
+	// ASVS v5.0.0-15.4.1: The state shared between requests is protected by a mutex.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	// A fetch in flight is newer than the cached set, so it is waited for in place of it.
+	// ASVS v5.0.0-15.2.2: Concurrent requests for one location share one fetch.
 	if fetch, ok := s.fetches[cacheKey]; ok {
 		return fetch, false, nil
 	}
@@ -228,6 +233,8 @@ func jwksFetchContext(ctx context.Context) (context.Context, context.CancelFunc)
 func (s *DefaultJWKSFetcherStrategy) fetch(ctx context.Context, location, cacheKey string, guarded *guardedJWKSFetcherStrategy, fetch *jwksFetch) {
 	// The fetch runs on its own goroutine, so a panic is returned to the lookups waiting for it.
 	defer func() {
+		// ASVS v5.0.0-16.5.4: A panic of the fetch is an error for the waiting requests rather than the end of the
+		// process.
 		if r := recover(); r != nil {
 			fetch.set, fetch.err = nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to fetch JSON Web Keys from location '%s'.", location).WithDebugf("The fetch panicked: %v", r))
 		}
@@ -248,9 +255,13 @@ func (s *DefaultJWKSFetcherStrategy) fetch(ctx context.Context, location, cacheK
 }
 
 func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, guarded *guardedJWKSFetcherStrategy) (*jose.JSONWebKeySet, error) {
+	// ASVS v5.0.0-15.2.2: A slow server can not hold the fetch open beyond the timeout.
 	fetch, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
 
+	// MISS ASVS v5.0.0-12.2.1: TLS must be used for every external connection. The scheme of the location is not
+	// checked, so the keys which authenticate a statically registered client can be fetched over http. Only dynamic
+	// client registration requires https.
 	req, err := http.NewRequestWithContext(fetch, http.MethodGet, location, nil)
 	if err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to create HTTP 'GET' request to fetch JSON Web Keys from location '%s'.", location).WithWrap(err).WithDebugError(err))
@@ -262,11 +273,14 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 	}
 
 	if guarded != nil {
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: The client refuses special-use addresses so that a registered 'jwks_uri'
+		// can not reach internal services.
 		if hc, err = guardedHTTPClient(hc, guarded.allowed); err != nil {
 			return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to fetch JSON Web Keys from location '%s'. Check for typos or other network issues.", location).WithWrap(err).WithDebugError(err))
 		}
 	}
 
+	// ASVS v5.0.0-15.3.2: Redirects are not followed.
 	response, err := HTTPClientWithoutRedirects(hc).Do(req)
 	if err != nil {
 		rfc := ErrTemporarilyUnavailable
@@ -297,6 +311,7 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 
 	var body []byte
 
+	// ASVS v5.0.0-15.2.2: Only a bounded part of the response is read.
 	if body, err = io.ReadAll(io.LimitReader(response.Body, MaxFetchedBodyBytes)); err != nil {
 		rfc := ErrTemporarilyUnavailable
 
@@ -309,6 +324,7 @@ func (s *DefaultJWKSFetcherStrategy) get(ctx context.Context, location string, g
 
 	var set jose.JSONWebKeySet
 
+	// ASVS v5.0.0-1.5.3: Duplicate members are refused so that every parser reads the same keys.
 	if err = strictjson.Unmarshal(body, &set); err != nil {
 		return nil, errorsx.WithStack(ErrServerError.WithHintf("Unable to decode JSON Web Keys from location '%s'. Please check for typos and if the URL returns valid JSON.", location).WithWrap(err).WithDebugError(err))
 	}
@@ -466,6 +482,8 @@ func (s *DefaultJWKSFetcherStrategy) claimRefreshLocked(key string) bool {
 
 	now := time.Now()
 
+	// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: A forced refresh is limited to one in each interval, so requests with an
+	// unknown key can not cause a fetch each time.
 	if last, ok := s.refreshes[key]; ok && now.Sub(last) < s.refreshInterval {
 		return false
 	}

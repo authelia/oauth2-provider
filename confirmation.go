@@ -53,6 +53,8 @@ func disabledBinding(ctx context.Context, config any, session Session) (method *
 	provider, _ := config.(ConfirmationConfigProvider)
 
 	for i := range confirmationMethods {
+		// ASVS v5.0.0-10.3.5, v5.0.0-16.5.3: A binding is only ignored on purpose. One whose method is disabled is
+		// reported so that the token is refused.
 		if confirmationMethods[i].get(session) != "" && (provider == nil || !confirmationMethods[i].enabled(ctx, provider)) {
 			return &confirmationMethods[i]
 		}
@@ -81,6 +83,7 @@ func ApplyConfirmation(ctx context.Context, config ConfirmationConfigProvider, c
 		}
 
 		if value := method.get(session); value != "" {
+			// ASVS v5.0.0-10.4.14: The binding is recorded in the 'cnf' claim so that a resource server can enforce it.
 			cnf[method.name] = value
 		}
 	}

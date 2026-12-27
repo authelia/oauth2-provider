@@ -178,6 +178,7 @@ func (r *ClientRegistrationResponse) ToMap() (values map[string]any) {
 		values[consts.ClientRegistrationResponseClientIDIssuedAt] = r.ClientIDIssuedAt.Unix()
 	}
 
+	// ASVS v5.0.0-15.3.3: The client can not set its own secret through its metadata.
 	delete(values, consts.ClientRegistrationResponseClientSecret)
 	delete(values, consts.ClientRegistrationResponseClientSecretExpiresAt)
 
@@ -192,12 +193,14 @@ func (r *ClientRegistrationResponse) ToMap() (values map[string]any) {
 		values[consts.ClientRegistrationResponseClientSecretExpiresAt] = expiresAt
 	}
 
+	// ASVS v5.0.0-15.3.3: The client can not set its own registration access token through its metadata.
 	delete(values, consts.ClientRegistrationResponseRegistrationAccessToken)
 
 	if r.RegistrationAccessToken != "" {
 		values[consts.ClientRegistrationResponseRegistrationAccessToken] = r.RegistrationAccessToken
 	}
 
+	// ASVS v5.0.0-15.3.3: The client can not set its own configuration endpoint through its metadata.
 	delete(values, consts.ClientRegistrationResponseRegistrationClientURI)
 
 	if r.RegistrationClientURI != "" {

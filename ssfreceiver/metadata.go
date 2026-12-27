@@ -35,6 +35,7 @@ import (
 func (r *Receiver) Discover(ctx context.Context, issuer string) (configuration *oauth2.SSFConfiguration, err error) {
 	var location string
 
+	// ASVS v5.0.0-12.2.1: TLS is used without a fallback. An issuer which is not an https URL is refused.
 	if location, err = oauth2.SSFConfigurationURL(issuer); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the issuer of the transmitter is not valid: %w", err)
 	}
@@ -65,6 +66,7 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata could not be fetched: %w", err)
 	}
 
+	// ASVS v5.0.0-13.2.6: Outbound connections have a timeout. The fetch has a total limit, including its retries.
 	ctx, cancel := context.WithTimeout(ctx, oauth2.FetchTimeout)
 	defer cancel()
 
@@ -89,6 +91,7 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata could not be fetched: the status code is %d", response.StatusCode)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is checked against what is expected. Metadata which is not served as JSON is refused.
 	if !isJSONContentType(response.Header) {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata is not valid: the content type is not '%s'", consts.MediaTypeApplicationJSON)
 	}
@@ -100,6 +103,7 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 		large bool
 	)
 
+	// ASVS v5.0.0-15.2.2: Resource use is limited. The body is read up to MaxResponseBytes.
 	if data, large, err = iox.ReadLimited(response.Body, limit); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata could not be read: %w", err)
 	}
@@ -108,6 +112,8 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata is not valid: the body is larger than %d bytes", limit)
 	}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed in one consistent way. A repeated member name, invalid UTF-8 or trailing data
+	// is refused.
 	if _, err = ssfjson.ParseObject(data); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata is not valid: the body is not a JSON object: %w", err)
 	}
@@ -115,15 +121,19 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 	configuration = &oauth2.SSFConfiguration{}
 
 	// SSF Section 7.2.3: members that are not understood are ignored.
+	// ASVS v5.0.0-1.5.2: Untrusted data is decoded into a fixed type, strictly.
 	if err = strictjson.Unmarshal(data, configuration); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata is not valid: a member has the wrong type: %w", err)
 	}
 
 	// SSF Section 7.2.4: the 'issuer' must be identical to the issuer the location was derived from.
+	// ASVS v5.0.0-9.1.3, v5.0.0-10.5.3: Metadata of another issuer is refused. The 'issuer' must equal the configured
+	// issuer exactly before its 'jwks_uri' is used.
 	if configuration.Issuer != issuer {
 		return nil, wrapError("ssfreceiver: the transmitter configuration metadata is not valid", ErrIssuerMismatch)
 	}
 
+	// ASVS v5.0.0-12.2.1: TLS is used without a fallback. Every endpoint of the metadata must be an https URL.
 	if err = oauth2.ValidateSSFConfigurationForIssuer(configuration, issuer, r.Config.EnforceCAEPInteroperabilityProfile); err != nil {
 		return nil, fmt.Errorf("ssfreceiver: the transmitter configuration metadata is not valid: %w", err)
 	}
@@ -134,10 +144,13 @@ func (r *Receiver) fetchMetadata(ctx context.Context, issuer, location string) (
 // httpClient returns the client for a request to a Transmitter, which refuses a special-use address unless
 // Config.SpecialUseAddressGuard permits it and never follows a redirect.
 func (r *Receiver) httpClient(ctx context.Context) (client *resilient.Client, err error) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: Outbound requests are protected against SSRF. Special-use addresses are
+	// refused, except for the networks SpecialUseAddressGuard permits. The guard can be disabled.
 	if client, err = oauth2.SpecialUseAddressGuardHTTPClient(ctx, r.Config.SpecialUseAddressGuard, r.baseHTTPClient()); err != nil {
 		return nil, err
 	}
 
+	// ASVS v5.0.0-15.3.2: Redirects of an external URL are not followed.
 	return oauth2.HTTPClientWithoutRedirects(client), nil
 }
 
@@ -187,6 +200,7 @@ func (c *metadataCache) time() time.Time {
 }
 
 func (c *metadataCache) get(issuer string) (configuration *oauth2.SSFConfiguration) {
+	// ASVS v5.0.0-15.4.1: Data shared between goroutines is locked.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -205,6 +219,7 @@ func (c *metadataCache) get(issuer string) (configuration *oauth2.SSFConfigurati
 }
 
 func (c *metadataCache) set(issuer string, configuration *oauth2.SSFConfiguration, ttl time.Duration) {
+	// ASVS v5.0.0-15.4.1: Data shared between goroutines is locked.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -214,6 +229,7 @@ func (c *metadataCache) set(issuer string, configuration *oauth2.SSFConfiguratio
 		c.entries = map[string]metadataEntry{}
 	}
 
+	// ASVS v5.0.0-15.2.2: Resource use is limited. An entry is evicted when the cache is full.
 	if _, ok := c.entries[issuer]; !ok && len(c.entries) >= maxCachedIssuers {
 		c.evict(now)
 	}

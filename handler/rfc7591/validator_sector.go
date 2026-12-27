@@ -50,10 +50,13 @@ func (v *SectorIdentifierValidator) ValidateClientRegistrationMetadata(ctx conte
 
 	// OpenID Connect Dynamic Client Registration 1.0 Section 5 requires 'https'. There is no loopback exception, as
 	// the registrant chooses the URI.
+	// ASVS v5.0.0-1.3.6, v5.0.0-12.2.1: TLS is used for all connections, and the protocol of a registrant supplied URL
+	// is limited to 'https'.
 	if parsed.Scheme != consts.SchemeHTTPS {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' must use the 'https' scheme.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI))
 	}
 
+	// ASVS v5.0.0-15.2.2: Slow functionality must not exhaust the service. The fetch has a deadline.
 	ctx, cancel := context.WithTimeout(ctx, oauth2.FetchTimeout)
 	defer cancel()
 
@@ -68,6 +71,8 @@ func (v *SectorIdentifierValidator) ValidateClientRegistrationMetadata(ctx conte
 		httpClient = resilient.New(resilient.WithAttemptTimeout(oauth2.DefaultFetchAttemptTimeout))
 	}
 
+	// ASVS v5.0.0-1.3.6: Server-side request forgery is prevented. Special-use addresses, such as private ones, are
+	// refused while the special-use address guard is enabled.
 	if httpClient, err = oauth2.SpecialUseAddressGuardHTTPClient(ctx, v.config, httpClient); err != nil {
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
@@ -76,6 +81,8 @@ func (v *SectorIdentifierValidator) ValidateClientRegistrationMetadata(ctx conte
 
 	// Redirects are not followed, so a registrant-controlled server cannot steer the fetch to an internal address
 	// (SSRF). A redirect response is rejected below by the non-200 status check.
+	// ASVS v5.0.0-1.3.6, v5.0.0-15.3.2: Redirects are not followed, so the registrant can not redirect the request to
+	// an internal address.
 	if response, err = oauth2.HTTPClientWithoutRedirects(httpClient).Do(req); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' could not be fetched.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI).WithWrap(err).WithDebugError(err))
 	}
@@ -91,15 +98,21 @@ func (v *SectorIdentifierValidator) ValidateClientRegistrationMetadata(ctx conte
 		redirectURIs []string
 	)
 
+	// ASVS v5.0.0-15.2.2: Resource-demanding functionality is limited. No more than the maximum number of bytes is
+	// read.
 	if body, err = io.ReadAll(io.LimitReader(response.Body, SectorIdentifierMaxBodyBytes)); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' could not be fetched.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI).WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON is decoded strictly into a fixed type, so it can not be read
+	// differently by another parser.
 	if err = strictjson.Unmarshal(body, &redirectURIs); err != nil {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' value '%s' did not return a JSON array of redirect URI strings.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI).WithWrap(err).WithDebugError(err))
 	}
 
 	for _, redirectURI := range metadata.RedirectURIs {
+		// ASVS v5.0.0-10.4.7: Registered URIs are validated. Each redirect URI must be listed by the sector identifier
+		// document.
 		if !slices.Contains(redirectURIs, redirectURI) {
 			return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' document does not contain the '%s' value '%s'.", consts.ClientMetadataSectorIdentifierURI, consts.ClientMetadataRedirectURIs, redirectURI))
 		}
@@ -126,6 +139,8 @@ func validateCIBASectorDocument(metadata *oauth2.ClientRegistrationMetadata, doc
 		name, value = consts.ClientMetadataBackChannelClientNotificationEndpoint, metadata.BackChannelClientNotificationEndpoint
 	}
 
+	// ASVS v5.0.0-10.4.7: Registered URIs are validated. The key set or notification URI must be listed by the sector
+	// identifier document.
 	if value != "" && !slices.Contains(document, value) {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The '%s' document does not contain the '%s' value '%s'.", consts.ClientMetadataSectorIdentifierURI, name, value))
 	}

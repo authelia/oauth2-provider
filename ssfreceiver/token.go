@@ -56,6 +56,8 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 	if encrypted {
 		// RFC 8417 Section 5.1: no secret is shared with a Transmitter, so only an asymmetric key management
 		// algorithm is accepted.
+		// ASVS v5.0.0-9.1.2: Only permitted algorithms are used. The key management algorithm is checked before
+		// anything is decrypted.
 		if alg, ok := compactAlgorithm(token); !ok {
 			return reject(errSetMalformed)
 		} else if !slices.Contains(keyAlgs, jose.KeyAlgorithm(alg)) {
@@ -70,10 +72,12 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 			return reject(serr)
 		}
 
+		// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: Unsigned assertions are refused. An encrypted SET must nest a signed one.
 		if !jwt.IsSignedJWT(signed) {
 			return reject(errSetNotNested)
 		}
 	} else if !jwt.IsSignedJWT(token) {
+		// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: Unsigned assertions are refused.
 		return reject(errSetNotCompact)
 	}
 
@@ -81,6 +85,7 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 
 	// The algorithm is read here only to tell an algorithm that is not allowed from a SET that is malformed. The
 	// strategy is given the same algorithms, and enforces them.
+	// ASVS v5.0.0-9.1.2: Only permitted algorithms verify a token. The algorithm is checked before a key is fetched.
 	if alg, ok := compactAlgorithm(signed); !ok {
 		return reject(errSetMalformed)
 	} else if !slices.Contains(algs, jose.SignatureAlgorithm(alg)) {
@@ -89,6 +94,8 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 
 	var decoded *jwt.Token
 
+	// ASVS v5.0.0-6.8.2, v5.0.0-9.1.1: The signature is verified before the content is used, with a key of the
+	// Transmitter.
 	if decoded, err = r.Config.Strategy.Decode(ctx, signed, jwt.WithKeyFunc(r.keyFunc(record)), jwt.WithSigAlgorithm(algs...), jwt.WithKeyAlgorithm(keyAlgs...)); err != nil {
 		if serr, err = decodeFault(err); err != nil {
 			return nil, nil, err
@@ -98,6 +105,7 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 	}
 
 	// The strategy returns no error for a token it did not verify, such as one with an 'alg' of 'none'.
+	// ASVS v5.0.0-9.1.1, v5.0.0-16.5.3: Failures do not fail open. A token whose signature was not verified is refused.
 	if decoded == nil || !decoded.IsSignatureValid() {
 		return reject(errSetSignature)
 	}
@@ -105,6 +113,7 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 	decoded.AssignJWE(jwe)
 
 	// SSF Section 4.1.1, RFC 8417 Section 2.3: the SET is explicitly typed.
+	// ASVS v5.0.0-9.2.2: A token must be of the correct type. The 'typ' must be 'secevent+jwt'.
 	if err = decoded.Valid(jwt.ValidateTypes(jwt.JSONWebTokenTypeSecurityEventToken)); err != nil {
 		return reject(errSetHeader)
 	}
@@ -116,6 +125,7 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 
 	// The claims are parsed from the payload of the verified JWS, which keeps the numbers and the subject members the
 	// claims of the decoded token lose.
+	// ASVS v5.0.0-9.1.1: Only signed content is used. The claims are read again from the payload which was verified.
 	if payload, err = base64.RawURLEncoding.DecodeString(strings.Split(signed, ".")[1]); err != nil {
 		return reject(errSetMalformed)
 	}
@@ -131,9 +141,15 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 	// SSF Section 4.1.6: the 'iss' is the issuer of the stream and of the metadata, both the Issuer of the record. SSF
 	// Section 4.1.8, RFC 8935 Section 2: the 'aud' has a value of the stream audience.
 	if err = claims.Valid(
+		// ASVS v5.0.0-9.1.3: The token must be from the expected issuer. The 'iss' must be the issuer whose keys
+		// verified the signature.
 		jwt.ValidateIssuer(record.Issuer),
+		// ASVS v5.0.0-9.2.3: Only tokens for this service are accepted. The 'aud' must have a value of the stream
+		// record.
 		jwt.ValidateAudienceAny(record.Audience...),
 		jwt.ValidateTimeFunc(func() time.Time { return now }),
+		// ASVS v5.0.0-9.2.2: A token must be meant for this purpose. A SET with a 'sub' or 'exp' claim, or without
+		// exactly one event, is refused.
 		jwt.ValidateSecurityEventReceiver(),
 	); err != nil {
 		fault, ok := errors.AsType[*jwt.ValidationError](err)
@@ -151,6 +167,7 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 	}
 
 	// A record without an audience has no value an 'aud' could match.
+	// ASVS v5.0.0-9.2.3, v5.0.0-16.5.3: Failures do not fail open. A record without an audience accepts no token.
 	if len(record.Audience) == 0 {
 		faults |= jwt.ValidationErrorAudience
 	}
@@ -168,10 +185,14 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 	// A SET older than the time its 'jti' is remembered for could be replayed, so it is refused. A SET is accepted
 	// until its 'iat' is that old, so one issued too far ahead to be remembered until then is refused too.
 	if age, ok := r.maxTokenAge(); ok {
+		// ASVS v5.0.0-2.3.2: Limits of the flow are enforced. A SET has no 'exp', so an old 'iat' is refused. A
+		// negative MaxTokenAge disables this.
 		if now.Sub(claims.GetIssuedAtSafe()) > age {
 			return reject(errSetTooOld)
 		}
 
+		// ASVS v5.0.0-2.3.2: Limits of the flow are enforced. An 'iat' too far in the future is refused. A negative
+		// MaxTokenAhead disables this.
 		if ahead, bounded := r.maxTokenAhead(); bounded && claims.GetIssuedAtSafe().After(now.Add(ahead)) {
 			return reject(errSetTooFarAhead)
 		}
@@ -186,6 +207,8 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 	}
 
 	// The secrets of the stream are not handed to the application.
+	// ASVS v5.0.0-13.3.2: Secrets are shared only where needed. The push secrets are removed from the record given to
+	// the handler.
 	event.Stream.Delivery.AuthorizationHeader, event.Stream.PendingAuthorizationHeader = "", ""
 
 	// The claims have exactly one event, and its payload is an object.
@@ -210,6 +233,9 @@ func (r *Receiver) validate(ctx context.Context, record *StreamRecord, token str
 // See: https://www.rfc-editor.org/rfc/rfc8935#section-2
 // See: https://www.rfc-editor.org/rfc/rfc8936#section-2.4
 func (r *Receiver) deduplicate(ctx context.Context, event *ReceivedEvent, dispatch func(ctx context.Context) error) (known bool, err error) {
+	// MISS ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. A SET delivered twice at the
+	// same time can pass this check and be handled twice, as it is marked only after it is handled so that a failure is
+	// retried. The handler must be idempotent.
 	if known, err = r.isTokenKnown(ctx, event); err != nil || known {
 		return known, err
 	}
@@ -307,6 +333,8 @@ func (r *Receiver) markTokenReceived(ctx context.Context, event *ReceivedEvent) 
 		}
 	}
 
+	// ASVS v5.0.0-2.3.4: A SET which was handled is not handled again. Its 'jti' is remembered for as long as its 'iat'
+	// would be accepted.
 	if err = r.Store.MarkSSFReceiverTokenReceived(ctx, event.Stream.Issuer, event.Stream.StreamID, event.Claims.JTI, expires); err != nil && !errors.Is(err, oauth2.ErrJTIKnown) {
 		return fmt.Errorf("ssfreceiver: the security event token could not be marked as received: %w", err)
 	}
@@ -338,6 +366,7 @@ func compactAlgorithm(token string) (alg string, ok bool) {
 		Algorithm string `json:"alg"`
 	}{}
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed in one consistent way. The header is decoded strictly.
 	if err = strictjson.Unmarshal(data, &header); err != nil {
 		return "", false
 	}
@@ -354,6 +383,8 @@ func decryptFault(cause error) (serr *SetError, err error) {
 	}
 
 	if !fault.Has(jwt.ValidationErrorUnverifiable) {
+		// ASVS v5.0.0-11.2.5, v5.0.0-16.5.1: Cryptographic failures do not help an attacker. Every decryption failure
+		// has the same answer, so there is no padding oracle.
 		return errSetNotDecrypted, nil
 	}
 
@@ -408,6 +439,7 @@ func decodeFault(cause error) (serr *SetError, err error) {
 // See: https://www.rfc-editor.org/rfc/rfc8417#section-5.1
 func asymmetricKeyAlgorithms(ctx context.Context, strategy jwt.Strategy) (algs []jose.KeyAlgorithm) {
 	for _, alg := range jwt.EncryptionKeyAlgorithms {
+		// ASVS v5.0.0-9.1.2: Only permitted algorithms are used. Key management with a shared secret is left out.
 		if !jwt.IsEncryptedJWTClientSecretAlg(alg) {
 			algs = append(algs, alg)
 		}
@@ -430,13 +462,22 @@ func asymmetricKeyAlgorithms(ctx context.Context, strategy jwt.Strategy) (algs [
 func (r *Receiver) signingAlgs() (algs []jose.SignatureAlgorithm) {
 	// Profile Section 2.6: every event is signed using RS256.
 	if r.Config.EnforceCAEPInteroperabilityProfile {
+		// MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used. The CAEP Interoperability Profile,
+		// which is opt-in, requires RS256, an RSASSA-PKCS1-v1_5 signature which ASVS disallows.
 		return []jose.SignatureAlgorithm{jose.RS256}
 	}
 
 	if len(r.Config.SigningAlgs) == 0 {
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used. The default has RS256, RS384
+		// and RS512, which use RSASSA-PKCS1-v1_5 and which ASVS disallows, as Transmitters commonly use RS256.
+		// SigningAlgs can leave them out.
+		// ASVS v5.0.0-9.1.2: Only permitted algorithms verify a token. The default has no symmetric algorithm and not
+		// 'none'.
 		return []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA}
 	}
 
+	// ASVS v5.0.0-9.1.2: Only permitted algorithms verify a token. A symmetric algorithm or 'none' in SigningAlgs is
+	// dropped.
 	return jwt.ToAsymmetricSignatureAlgorithms(r.Config.SigningAlgs)
 }
 

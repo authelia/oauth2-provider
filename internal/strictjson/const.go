@@ -13,6 +13,8 @@ import (
 var (
 	options = json.JoinOptions(
 		jsonv1.DefaultOptionsV1(),
+		// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: JSON is parsed safely and consistently. Repeated names and invalid UTF-8 are
+		// errors, and a member only matches its exact name.
 		jsontext.AllowDuplicateNames(false),
 		jsontext.AllowInvalidUTF8(false),
 		json.MatchCaseInsensitiveNames(false),

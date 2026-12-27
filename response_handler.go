@@ -61,6 +61,8 @@ func (h *DefaultResponseModeHandler) ResponseModesSupported(ctx context.Context)
 func (h *DefaultResponseModeHandler) WriteAuthorizeResponse(ctx context.Context, rw http.ResponseWriter, request AuthorizeRequester, response AuthorizeResponder) {
 	header := rw.Header()
 
+	// ASVS v5.0.0-14.2.2, v5.0.0-14.3.2: sensitive responses must not be cached; Cache-Control: no-store and Pragma:
+	// no-cache are set.
 	setNoStoreHeaders(header)
 
 	setHeaders(header, response.GetHeader())
@@ -70,11 +72,15 @@ func (h *DefaultResponseModeHandler) WriteAuthorizeResponse(ctx context.Context,
 
 // WriteAuthorizeError writes authorization errors.
 func (h *DefaultResponseModeHandler) WriteAuthorizeError(ctx context.Context, rw http.ResponseWriter, request AuthorizeRequester, e error) {
+	// ASVS v5.0.0-16.5.1: internal error detail must not reach the consumer; the debug field is withheld unless
+	// SendDebugMessagesToClients is set, which is not the default.
 	rfc := ErrorToRFC6749Error(e).
 		WithLegacyFormat(h.Config.GetUseLegacyErrorFormat(ctx)).
 		WithExposeDebug(h.Config.GetSendDebugMessagesToClients(ctx)).
 		WithLocalizer(h.Config.GetMessageCatalog(ctx), getLangFromRequester(request))
 
+	// ASVS v5.0.0-3.7.2, v5.0.0-10.4.1: the user may only be redirected to a pre-registered redirect URI; without one
+	// the error is shown rather than redirected.
 	if !request.IsRedirectURIValid() {
 		h.handleWriteAuthorizeErrorFieldResponse(ctx, rw, request, rfc)
 
@@ -130,6 +136,9 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeResponse(ctx context.Co
 			return
 		}
 
+		// ASVS v5.0.0-4.1.1: a response must declare a Content-Type matching its body; HTML with a UTF-8 charset.
+		// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+		// guessed, and this one does not unless the application adds it.
 		rw.Header().Set(consts.HeaderContentType, consts.ContentTypeTextHTML)
 		h.Config.GetFormPostResponseWriter(ctx)(rw, GetPostFormHTMLTemplate(ctx, h.Config), redirectURI.String(), form)
 
@@ -153,6 +162,8 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeResponse(ctx context.Co
 			}
 		}
 
+		// ASVS v5.0.0-1.2.2: untrusted data must be encoded when building a URL; the response parameters are URL
+		// encoded in the query.
 		redirectURI.RawQuery = form.Encode()
 
 		location = h.guardRedirectFragment(ctx, redirectURI.String())
@@ -163,6 +174,8 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeResponse(ctx context.Co
 			return
 		}
 
+		// ASVS v5.0.0-1.2.2: untrusted data must be encoded when building a URL; the response parameters are URL
+		// encoded in the fragment.
 		location = redirectURI.String() + "#" + form.Encode()
 	}
 
@@ -210,6 +223,9 @@ func (h *DefaultResponseModeHandler) handleWriteAuthorizeErrorFieldResponse(ctx 
 }
 
 func (h *DefaultResponseModeHandler) handleWriteAuthorizeErrorFieldResponseJSON(ctx context.Context, rw http.ResponseWriter, rfc *RFC6749Error) {
+	// ASVS v5.0.0-4.1.1: a response must declare a Content-Type matching its body; JSON with a UTF-8 charset.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.ContentTypeApplicationJSON)
 
 	rfc = withClientAuthenticationStatus(rw, rfc)
@@ -252,6 +268,8 @@ func setClientIDMetadataDocumentIssuer(ctx context.Context, config ResponseModeH
 		return
 	}
 
+	// ASVS v5.0.0-10.2.2: a client needs a defense against mix-up attacks; the RFC 9207 iss parameter lets it validate
+	// which server responded, and is added for a client resolved from a metadata document.
 	if issuer := config.GetIssuer(ctx); len(issuer) != 0 && jwt.IsClientIDMetadataDocumentClient(request.GetClient()) {
 		parameters.Set(consts.FormParameterIssuer, issuer)
 	}
@@ -267,6 +285,8 @@ func setFAPI2SecurityProfileIssuer(ctx context.Context, config ResponseModeHandl
 		return
 	}
 
+	// ASVS v5.0.0-10.2.2: a client needs a defense against mix-up attacks; the RFC 9207 iss parameter lets it validate
+	// which server responded, and is always added for a client held to the FAPI 2.0 Security Profile.
 	if issuer := config.GetIssuer(ctx); len(issuer) != 0 && IsFAPI2SecurityProfileClient(request.GetClient()) {
 		parameters.Set(consts.FormParameterIssuer, issuer)
 	}
@@ -306,6 +326,8 @@ func (h *RFC9207ResponseModeParameterHandler) WriteParameters(ctx context.Contex
 		return
 	}
 
+	// ASVS v5.0.0-10.2.2: a client needs a defense against mix-up attacks; the RFC 9207 iss parameter lets it validate
+	// which server responded.
 	if issuer := h.Config.GetIssuer(ctx); len(issuer) != 0 {
 		parameters.Set(consts.FormParameterIssuer, issuer)
 	}

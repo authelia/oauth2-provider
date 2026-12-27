@@ -45,23 +45,41 @@ import (
 //
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2
 func ApplyFAPI2SecurityProfile(config *oauth2.Config) {
+	// ASVS v5.0.0-10.4.13, v5.0.0-10.4.15: Level 3 requires the code grant to always use pushed authorization requests,
+	// which this profile sets.
 	config.RequirePushedAuthorizationRequests = true
 	config.RequireRedirectURIPushedAuthorizationRequests = true
+	// ASVS v5.0.0-10.4.6: PKCE must be required for every use of the code grant, which this profile sets.
 	config.EnforcePKCE = true
+	// ASVS v5.0.0-10.4.6: the 'plain' code challenge method must not be accepted.
 	config.EnablePKCEPlainChallengeMethod = false
+	// ASVS v5.0.0-10.2.2: clients need a defence against mix-up attacks, so the 'iss' authorization response parameter
+	// is returned.
 	config.DisableAuthorizationServerIdentification = false
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so a client assertion must have the issuer as its sole
+	// audience.
 	config.DisableClientAssertionIssuerAudience = false
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so its audience must be the issuer as a string.
 	config.RequireStringClientAssertionAudience = true
+	// ASVS v5.0.0-10.4.5: refresh token replay must be mitigated for public clients, which this profile does not
+	// permit, so rotation is not needed.
 	config.DisableRefreshTokenRotation = true
+	// ASVS v5.0.0-10.4.14: Level 3 requires only sender-constrained access tokens, which this profile sets.
 	config.EnforceSenderConstrainedAccessTokens = true
+	// ASVS v5.0.0-10.4.10: a confidential client must be authenticated, also for the JWT bearer grant.
 	config.GrantTypeJWTBearerCanSkipClientAuth = false
+	// ASVS v5.0.0-14.2.1: the URL must not contain tokens, so an access token in the query is ignored.
 	config.AccessTokenURIQueryParameterEnabled = false
 	config.FAPI2SecurityProfile = true
 
 	applyFAPI2SecurityProfileLimits(config)
 
+	// ASVS v5.0.0-10.4.16: Level 3 requires client authentication with public key cryptography, which are the only
+	// methods left at each endpoint.
 	config.TokenEndpointAuthMethods = fapi2Permitted(config.TokenEndpointAuthMethods, oauth2.FAPI2SecurityProfileClientAuthMethods)
 	config.RevocationEndpointAuthMethods = fapi2Permitted(config.RevocationEndpointAuthMethods, oauth2.FAPI2SecurityProfileClientAuthMethods)
+	// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: only allowlisted, approved algorithms may be used, being those of the profile
+	// for every token received and response signed.
 	config.ClientAssertionSigningAlgValues = fapi2Permitted(config.ClientAssertionSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
 	config.RequestObjectSigningAlgValues = fapi2Permitted(config.RequestObjectSigningAlgValues, oauth2.FAPI2SecurityProfileSigningAlgValues)
 	config.DPoPAllowedJWSAlgorithms = fapi2Permitted(config.DPoPAllowedJWSAlgorithms, oauth2.FAPI2SecurityProfileSigningAlgValues)
@@ -82,10 +100,12 @@ func ApplyFAPI2SecurityProfile(config *oauth2.Config) {
 
 func applyFAPI2SecurityProfileLimits(config *oauth2.Config) {
 	if config.AuthorizeCodeLifespan <= 0 || config.AuthorizeCodeLifespan > fapi2MaximumAuthorizeCodeLifespan {
+		// ASVS v5.0.0-10.4.3: an authorization code may last at most 1 minute for Level 3.
 		config.AuthorizeCodeLifespan = fapi2MaximumAuthorizeCodeLifespan
 	}
 
 	if config.PushedAuthorizeContextLifespan >= fapi2MaximumPushedAuthorizeLife {
+		// ASVS v5.0.0-2.3.2: business limits must be implemented, so a pushed request lasts less than 10 minutes.
 		config.PushedAuthorizeContextLifespan = 0
 	}
 
@@ -94,10 +114,14 @@ func applyFAPI2SecurityProfileLimits(config *oauth2.Config) {
 	}
 
 	if config.JWTClockSkew != 0 && (config.JWTClockSkew < fapi2MinimumClockSkew || config.JWTClockSkew > fapi2MaximumClockSkew) {
+		// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, so a tolerance outside of the
+		// profile is replaced by the default.
 		config.JWTClockSkew = 0
 	}
 
 	if config.DPoPClockSkew != 0 && (config.DPoPClockSkew < fapi2MinimumClockSkew || config.DPoPClockSkew > fapi2MaximumClockSkew) {
+		// ASVS v5.0.0-9.2.1: a proof may only be accepted within its validity time span, so a tolerance outside of the
+		// profile is replaced by the default.
 		config.DPoPClockSkew = 0
 	}
 }
@@ -147,6 +171,8 @@ func (v *fapi2Violations) signers(ctx context.Context, config oauth2.Configurato
 		switch {
 		case len(algs) == 0:
 			continue
+		// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: only allowlisted, approved algorithms may be used, being those of the
+		// profile, so a strategy which signs with any other is reported.
 		case all && !fapi2Subset(algs, permitted):
 			v.fail(section, "the %s signing algorithms '%s' include one not permitted", signer.name, strings.Join(algs, "', '"))
 		case !all && !slices.ContainsFunc(algs, func(alg string) bool { return slices.Contains(permitted, alg) }):
@@ -156,6 +182,8 @@ func (v *fapi2Violations) signers(ctx context.Context, config oauth2.Configurato
 }
 
 func (v *fapi2Violations) permittedAlgs(section, name string, algs, permitted []string) {
+	// ASVS v5.0.0-9.1.2, v5.0.0-11.6.1: only allowlisted, approved algorithms may be used, being those of the profile,
+	// so a list with any other is reported.
 	if !fapi2Subset(algs, permitted) {
 		v.fail(section, "the %s algorithms '%s' include one not permitted", name, strings.Join(algs, "', '"))
 	}
@@ -251,12 +279,15 @@ func (v *fapi2Violations) fail(section, format string, args ...any) {
 
 func (v *fapi2Violations) general(ctx context.Context, config oauth2.Configurator) {
 	for _, h := range config.GetTokenEndpointHandlers(ctx) {
+		// ASVS v5.0.0-10.4.4: the 'password' grant must no longer be used, so having its handler is reported.
 		if _, ok := h.(*hoauth2.ResourceOwnerPasswordCredentialsGrantHandler); ok { //nolint:staticcheck
 			v.fail(fapi2SectionGeneral, "the resource owner password credentials grant handler must not be registered")
 		}
 	}
 
 	for _, e := range []oauth2.ClientAuthEndpoint{oauth2.ClientAuthEndpointToken, oauth2.ClientAuthEndpointRevocation} {
+		// ASVS v5.0.0-10.4.16: Level 3 requires client authentication with public key cryptography, so accepting any
+		// other method is reported.
 		if methods := oauth2.SupportedEndpointAuthMethods(ctx, config, e); !fapi2Subset(methods, oauth2.FAPI2SecurityProfileClientAuthMethods) {
 			v.fail(fapi2SectionGeneral, "the %s endpoint accepts the client authentication methods '%s', but only '%s' are permitted", e, strings.Join(methods, "', '"), strings.Join(oauth2.FAPI2SecurityProfileClientAuthMethods, "', '"))
 		}
@@ -265,6 +296,8 @@ func (v *fapi2Violations) general(ctx context.Context, config oauth2.Configurato
 	if len(config.GetTokenIntrospectionHandlers(ctx)) != 0 {
 		methods := slices.DeleteFunc(oauth2.SupportedEndpointAuthMethods(ctx, config, oauth2.ClientAuthEndpointIntrospection), oauth2.IsAccessTokenTypeAuthMethod)
 
+		// ASVS v5.0.0-10.4.16: Level 3 requires client authentication with public key cryptography, so accepting any
+		// other method at the introspection endpoint is reported.
 		if slices.ContainsFunc(methods, func(method string) bool {
 			return !slices.Contains(oauth2.FAPI2SecurityProfileClientAuthMethods, method)
 		}) {
@@ -279,10 +312,14 @@ func (v *fapi2Violations) general(ctx context.Context, config oauth2.Configurato
 		v.fail(fapi2SectionGeneral, "refresh tokens must not be rotated, but DisableRefreshTokenRotation is not set")
 	}
 
+	// ASVS v5.0.0-10.4.3: an authorization code may last at most 1 minute for Level 3, so a longer lifespan is
+	// reported.
 	if lifespan := config.GetAuthorizeCodeLifespan(ctx); lifespan > fapi2MaximumAuthorizeCodeLifespan {
 		v.fail(fapi2SectionGeneral, "the authorization code lifetime must be at most %s, but is %s", fapi2MaximumAuthorizeCodeLifespan, lifespan)
 	}
 
+	// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, so a tolerance outside of the
+	// profile is reported.
 	if p, ok := config.(oauth2.JWTClockSkewProvider); !ok {
 		v.fail(fapi2SectionGeneral, "JWTs with an 'iat' or 'nbf' up to %s in the future must be accepted, but the configuration has no JWT clock skew", fapi2MinimumClockSkew)
 	} else if skew := p.GetJWTClockSkew(ctx); skew < fapi2MinimumClockSkew || skew > fapi2MaximumClockSkew {
@@ -291,10 +328,14 @@ func (v *fapi2Violations) general(ctx context.Context, config oauth2.Configurato
 }
 
 func (v *fapi2Violations) clientAssertionAudience(ctx context.Context, config oauth2.Configurator) {
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so accepting other client assertion audiences is
+	// reported.
 	if p, ok := config.(oauth2.AllowedJWTAssertionAudiencesProvider); !ok || p.GetDisableClientAssertionIssuerAudience(ctx) {
 		v.fail(fapi2SectionGeneral, "the issuer must be the sole client assertion audience, but DisableClientAssertionIssuerAudience is set")
 	}
 
+	// ASVS v5.0.0-9.2.3: a token must be meant for this service, so accepting an audience which is an array is
+	// reported.
 	if p, ok := config.(oauth2.RequireStringClientAssertionAudienceProvider); !ok || !p.GetRequireStringClientAssertionAudience(ctx) {
 		v.fail(fapi2SectionGeneral, "the issuer must be the client assertion audience as a string, but RequireStringClientAssertionAudience is not set")
 	}
@@ -305,16 +346,19 @@ func (v *fapi2Violations) jwtBearerClientAuthentication(ctx context.Context, con
 		return
 	}
 
+	// ASVS v5.0.0-10.4.10: a confidential client must be authenticated, so exempting the JWT bearer grant is reported.
 	if p, ok := config.(oauth2.GrantTypeJWTBearerCanSkipClientAuthProvider); ok && p.GetGrantTypeJWTBearerCanSkipClientAuth(ctx) {
 		v.fail(fapi2SectionGeneral, "clients must authenticate, but GrantTypeJWTBearerCanSkipClientAuth is set")
 	}
 }
 
 func (v *fapi2Violations) resourceServer(ctx context.Context, config oauth2.Configurator) {
+	// ASVS v5.0.0-14.2.1: the URL must not contain tokens, so accepting one in the query is reported.
 	if p, ok := config.(oauth2.AccessTokenURIQueryParameterEnabledProvider); ok && p.GetAccessTokenURIQueryParameterEnabled(ctx) {
 		v.fail(fapi2SectionResourceServer, "access tokens in the URI query must not be accepted, but AccessTokenURIQueryParameterEnabled is set")
 	}
 
+	// ASVS v5.0.0-7.4.1: a revoked token must not be usable, so introspection which never looks at storage is reported.
 	if stateless, stateful := fapi2Introspection(ctx, config); stateless != nil && !stateful {
 		v.fail(fapi2SectionResourceServer, "the revocation status of access tokens must be verified, but the stateless JWT introspection handler is registered without a storage-backed one")
 	}
@@ -334,6 +378,7 @@ func fapi2Introspection(ctx context.Context, config oauth2.Configurator) (statel
 }
 
 func (v *fapi2Violations) senderConstrained(ctx context.Context, config oauth2.Configurator) {
+	// ASVS v5.0.0-10.4.14: Level 3 requires only sender-constrained access tokens, so not enforcing it is reported.
 	if p, ok := config.(oauth2.EnforceSenderConstrainedAccessTokensProvider); !ok || !p.GetEnforceSenderConstrainedAccessTokens(ctx) {
 		v.fail(fapi2SectionGeneral, "only sender-constrained access tokens may be issued, but EnforceSenderConstrainedAccessTokens is not set")
 	}
@@ -342,6 +387,8 @@ func (v *fapi2Violations) senderConstrained(ctx context.Context, config oauth2.C
 		return
 	}
 
+	// ASVS v5.0.0-9.2.1: a proof may only be accepted within its validity time span, so a tolerance outside of the
+	// profile is reported.
 	if skew := config.GetDPoPClockSkew(ctx); skew < fapi2MinimumClockSkew || skew > fapi2MaximumClockSkew {
 		v.fail(fapi2SectionGeneral, "the DPoP clock skew must be between %s and %s, but is %s", fapi2MinimumClockSkew, fapi2MaximumClockSkew, skew)
 	}
@@ -352,10 +399,14 @@ func (v *fapi2Violations) senderConstrained(ctx context.Context, config oauth2.C
 func (v *fapi2Violations) senderConstrainedHandlers(ctx context.Context, config oauth2.Configurator) (dpop bool) {
 	dpop, mtls := config.GetDPoPEnabled(ctx), config.GetMTLSEnabled(ctx)
 
+	// ASVS v5.0.0-10.4.14: Level 3 requires only sender-constrained access tokens, so having neither DPoP nor mutual
+	// TLS is reported.
 	if !dpop && !mtls {
 		v.fail(fapi2SectionGeneral, "access tokens must be sender-constrained by DPoP or mTLS, but neither is enabled")
 	}
 
+	// ASVS v5.0.0-10.4.14, v5.0.0-16.5.3: a control which can not work must not fail open, so mutual TLS without its
+	// handler is reported.
 	if mtls && !registered[*rfc8705.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
 		v.fail(fapi2SectionGeneral, "mTLS is enabled, but the mTLS certificate-bound access token handler is not registered")
 	}
@@ -364,6 +415,8 @@ func (v *fapi2Violations) senderConstrainedHandlers(ctx context.Context, config 
 		return false
 	}
 
+	// ASVS v5.0.0-10.4.14, v5.0.0-16.5.3: a control which can not work must not fail open, so DPoP without its handler
+	// is reported.
 	if !registered[*rfc9449.Handler](config.GetTokenEndpointBindingHandlers(ctx)) {
 		v.fail(fapi2SectionGeneral, "DPoP is enabled, but the DPoP token endpoint handler is not registered")
 	}
@@ -384,15 +437,20 @@ func (v *fapi2Violations) nonce(ctx context.Context, config oauth2.Configurator)
 func (v *fapi2Violations) authorizationEndpoint(ctx context.Context, config oauth2.Configurator) {
 	for _, h := range config.GetAuthorizeEndpointHandlers(ctx) {
 		switch h.(type) {
+		// ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: the implicit flow must no longer be used, so having a handler of it is
+		// reported.
 		case *hoauth2.AuthorizeImplicitGrantTypeHandler, *openid.OpenIDConnectImplicitHandler, *openid.OpenIDConnectHybridHandler, *hoauth2.NoneResponseTypeHandler:
 			v.fail(fapi2SectionAuthorizationEndpoint, "the response type must be 'code', but the '%T' authorize endpoint handler is registered", h)
 		}
 	}
 
+	// ASVS v5.0.0-10.4.13: Level 3 requires pushed authorization requests, so not having their handler is reported.
 	if !registered[*par.PushedAuthorizeHandler](config.GetPushedAuthorizeEndpointHandlers(ctx)) {
 		v.fail(fapi2SectionAuthorizationEndpoint, "pushed authorization requests must be supported, but the pushed authorization request handler is not registered")
 	}
 
+	// ASVS v5.0.0-10.4.13, v5.0.0-10.4.15: Level 3 requires pushed authorization requests, so not requiring them is
+	// reported.
 	if !config.GetRequirePushedAuthorizationRequests(ctx) {
 		v.fail(fapi2SectionAuthorizationEndpoint, "authorization requests must be pushed, but RequirePushedAuthorizationRequests is not set")
 	}
@@ -401,16 +459,20 @@ func (v *fapi2Violations) authorizationEndpoint(ctx context.Context, config oaut
 		v.fail(fapi2SectionAuthorizationEndpoint, "pushed authorization requests must carry 'redirect_uri', but RequireRedirectURIPushedAuthorizationRequests is not set")
 	}
 
+	// ASVS v5.0.0-2.3.2: business limits must be implemented, so a pushed request which lasts 10 minutes or more is
+	// reported.
 	if lifespan := config.GetPushedAuthorizeContextLifespan(ctx); lifespan >= fapi2MaximumPushedAuthorizeLife {
 		v.fail(fapi2SectionAuthorizationEndpoint, "the pushed authorization request 'expires_in' must be less than %s, but is %s", fapi2MaximumPushedAuthorizeLife, lifespan)
 	}
 
 	v.pkce(ctx, config, fapi2SectionAuthorizationEndpoint, "PKCE is required")
 
+	// ASVS v5.0.0-10.4.6: PKCE must be required, so not enforcing it is reported.
 	if !config.GetEnforcePKCE(ctx) {
 		v.fail(fapi2SectionAuthorizationEndpoint, "PKCE is required, but EnforcePKCE is not set")
 	}
 
+	// ASVS v5.0.0-10.4.6: the 'plain' code challenge method must not be accepted, so permitting it is reported.
 	if config.GetEnablePKCEPlainChallengeMethod(ctx) {
 		v.fail(fapi2SectionAuthorizationEndpoint, "PKCE must use S256, but EnablePKCEPlainChallengeMethod is set")
 	}
@@ -419,14 +481,20 @@ func (v *fapi2Violations) authorizationEndpoint(ctx context.Context, config oaut
 }
 
 func (v *fapi2Violations) issParameter(ctx context.Context, config oauth2.Configurator, section string, identification bool) {
+	// ASVS v5.0.0-10.2.2: clients need a defence against mix-up attacks, so not having an issuer to return as 'iss' is
+	// reported.
 	if config.GetIssuer(ctx) == "" {
 		v.fail(section, "the 'iss' authorization response parameter must be returned, but Issuer is not set")
 	}
 
+	// ASVS v5.0.0-10.2.2: clients need a defence against mix-up attacks, so turning the 'iss' response parameter off is
+	// reported.
 	if identification && !config.GetAuthorizationServerIdentificationEnabled(ctx) {
 		v.fail(section, "the 'iss' authorization response parameter must be returned, but DisableAuthorizationServerIdentification is set")
 	}
 
+	// ASVS v5.0.0-10.2.2: clients need a defence against mix-up attacks, so not having the handler which returns 'iss'
+	// is reported.
 	if p, ok := config.(oauth2.ResponseModeParameterHandlerProvider); !ok || !registered[*oauth2.RFC9207ResponseModeParameterHandler](p.GetResponseModeParameterHandlers(ctx)) {
 		v.fail(section, "the 'iss' authorization response parameter must be returned, but the RFC 9207 response mode parameter handler is not registered")
 	}
@@ -539,6 +607,8 @@ func (v *fapi2Violations) grantSigning(ctx context.Context, config oauth2.Config
 
 // See: https://www.rfc-editor.org/rfc/rfc9700#section-2.1.1
 func (v *fapi2Violations) pkce(ctx context.Context, config oauth2.Configurator, section, requirement string) {
+	// ASVS v5.0.0-10.4.6, v5.0.0-16.5.3: PKCE must be required and verified, so not having its handler at both
+	// endpoints is reported.
 	switch {
 	case !registered[*pkce.Handler](config.GetAuthorizeEndpointHandlers(ctx)):
 		v.fail(section, "%s, but the PKCE handler is not registered", requirement)

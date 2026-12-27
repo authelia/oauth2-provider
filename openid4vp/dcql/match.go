@@ -76,6 +76,7 @@ func (q *CredentialQuery) Match(ctx context.Context, credential *Credential, opt
 	}
 
 	// OpenID4VP 1.0 Section 6.1.
+	// ASVS v5.0.0-9.2.2: a token must be of the expected type, so the credential must have the format of the query.
 	if credential == nil || credential.Format != q.Format {
 		return nil, fmt.Errorf("%w: expected format '%s'", ErrFormatMismatch, q.Format)
 	}
@@ -95,6 +96,8 @@ func (q *CredentialQuery) Match(ctx context.Context, credential *Credential, opt
 	}
 
 	// OpenID4VP 1.0 Section 6.1.
+	// ASVS v5.0.0-9.1.1: possession of the holder key must be proven by a signature when the query requires it, which
+	// is the default.
 	if q.HolderBindingRequired() && !credential.HolderBound {
 		return nil, ErrHolderBindingRequired
 	}
@@ -117,6 +120,8 @@ func (q *CredentialQuery) matchTrustedAuthorities(ctx context.Context, credentia
 
 	for _, authority := range q.TrustedAuthorities {
 		matcher, ok := opts.Authorities[authority.Type]
+		// ASVS v5.0.0-16.5.3: a check which can not be made must not fail open, so a type without a matcher never
+		// matches.
 		if !ok || matcher == nil {
 			if authority.Type != AuthorityTypeAKI {
 				continue
@@ -171,6 +176,7 @@ func (q *CredentialQuery) matchClaims(credential *Credential) (match *Match, err
 	}
 
 	for i, set := range q.ClaimSets {
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so the credential must have every claim of an option.
 		satisfied := true
 
 		for _, id := range set {
@@ -202,6 +208,8 @@ func (c *ClaimsQuery) match(claims map[string]any) (err error) {
 		return nil
 	}
 
+	// ASVS v5.0.0-2.2.1: input must be validated against an allowlist, so the values are checked here and not left to
+	// the Wallet.
 	for _, element := range selected {
 		for _, value := range c.Values {
 			if valueEqual(element, value) {
@@ -216,6 +224,8 @@ func (c *ClaimsQuery) match(claims map[string]any) (err error) {
 // valueEqual compares a claim element with a values element by JSON type and value: strings, booleans, and integers
 // by numeric value. OpenID4VP 1.0 Section 6.3.
 func valueEqual(element, value any) bool {
+	// ASVS v5.0.0-15.3.5: comparisons must be strict and without type juggling, so both the type and the value must be
+	// equal.
 	switch v := value.(type) {
 	case string:
 		e, ok := element.(string)
@@ -275,11 +285,13 @@ func (q *Query) Satisfied(presented map[string]int) (err error) {
 
 	// OpenID4VP 1.0 Section 8.1: one Presentation unless multiple is true.
 	for _, credential := range q.Credentials {
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so a query which permits one presentation gets no more.
 		if !credential.Multiple && presented[credential.ID] > 1 {
 			return fmt.Errorf("%w: credential query '%s' allows one presentation", ErrNotSatisfied, credential.ID)
 		}
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so every required credential must be presented.
 	if len(q.CredentialSets) == 0 {
 		for _, credential := range q.Credentials {
 			if presented[credential.ID] < 1 {

@@ -179,6 +179,11 @@ type RFC7523SubjectKey struct {
 //
 // AccessTokenRequestIDs indexes every access token signature issued for a request ID, as one request may own several
 // live access tokens (e.g. the OpenID Connect hybrid flow).
+// MISS ASVS v5.0.0-2.3.3, v5.0.0-10.4.2, v5.0.0-10.4.5: An operation succeeds as a whole or is rolled back. This store
+// does not implement Transactional, so the writes of one request are separate, and a code or refresh token replayed
+// during them is refused without revoking the tokens. A production store must implement it.
+// MISS ASVS v5.0.0-14.2.7: Outdated data is deleted. Expired codes, tokens and device, CIBA and PAR sessions are kept
+// until they are deleted explicitly.
 type MemoryStore struct {
 	Clients                   map[string]oauth2.Client
 	AuthorizeCodes            map[string]StoreAuthorizeCode
@@ -241,6 +246,7 @@ type MemoryStore struct {
 	// when nil.
 	Clock func() time.Time
 
+	// ASVS v5.0.0-15.4.1: Data shared between goroutines is locked. Each map has a mutex.
 	clientsMutex                  sync.RWMutex
 	authorizeCodesMutex           sync.RWMutex
 	idSessionsMutex               sync.RWMutex
@@ -399,6 +405,8 @@ type StoreRefreshToken struct {
 }
 
 func (s StoreRefreshToken) isActive(now time.Time) bool {
+	// ASVS v5.0.0-10.4.5: Replay of a refresh token is mitigated. It is inactive once it is rotated or its grace period
+	// ends.
 	return s.active && (s.graceDeadline.IsZero() || now.Before(s.graceDeadline))
 }
 
@@ -430,6 +438,8 @@ func setRequesterClaims(request oauth2.Requester, claims *oauth2.ClaimsRequest) 
 func NewExampleStore() *MemoryStore {
 	store := NewMemoryStore()
 
+	// MISS ASVS v5.0.0-11.4.2: Secrets are stored with a strong password hash. These bcrypt hashes have cost 4 and the
+	// minimum is 10. This store is only an example.
 	foobar := oauth2.NewBCryptClientSecret(`$2a$04$6i/O2OM9CcEVTRLq9uFDtOze4AtISH79iYkZeEUsos4WzWtCnJ52y`) // = "foobar".
 	foobaz := oauth2.NewBCryptClientSecret(`$2a$04$4X4/mCFdQ9tmfjSBBk6RNOhg0MtKE0ql7BPyMHDuiuq7YeY6wGlh.`) // = "foobaz".
 
@@ -444,6 +454,8 @@ func NewExampleStore() *MemoryStore {
 
 	// This store simply checks for equality, a real storage implementation would obviously use a hashing algorithm for
 	// encrypting the user password.
+	// MISS ASVS v5.0.0-6.3.2, v5.0.0-11.4.2: There are no default accounts, and passwords are stored hashed. This
+	// account has a known password in plaintext. This store is only an example.
 	user := MemoryUserRelation{Username: "peter", Password: "secret"}
 
 	store.Clients = map[string]oauth2.Client{
@@ -460,6 +472,8 @@ func NewExampleStore() *MemoryStore {
 }
 
 func newExampleClient(id string, secret oauth2.ClientSecret, rotated []oauth2.ClientSecret, grantTypes ...string) *oauth2.DefaultClient {
+	// MISS ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: A client has only the grants it needs, and never the implicit or password
+	// grant. This client has both. This store is only an example.
 	return &oauth2.DefaultClient{
 		ID:                   id,
 		ClientSecret:         secret,
@@ -513,6 +527,8 @@ func (s *MemoryStore) SetOpenIDConnectNonceUsed(_ context.Context, clientID, non
 		s.OpenIDConnectNonces = make(map[ClientValueMarker]time.Time)
 	}
 
+	// ASVS v5.0.0-10.5.1, v5.0.0-15.4.2: Replay is mitigated. A 'nonce' used before by the client is found and stored
+	// in one locked step.
 	if !setUnexpired(s.OpenIDConnectNonces, &s.openIDConnectNoncesPruneAt, ClientValueMarker{ClientID: clientID, Value: nonce}, expiresAt, s.now()) {
 		return oauth2.ErrOpenIDConnectNonceReused
 	}
@@ -588,6 +604,7 @@ func (s *MemoryStore) DeleteExpiredClientIDMetadataDocuments(_ context.Context, 
 	s.clientIDMetadataDocumentsMutex.Lock()
 	defer s.clientIDMetadataDocumentsMutex.Unlock()
 
+	// ASVS v5.0.0-14.2.7: Outdated data is deleted. Expired documents are removed when the application calls this.
 	maps.DeleteFunc(s.ClientIDMetadataDocuments, func(_ string, stored StoreClientIDMetadataDocument) bool {
 		return stored.ExpiresAt.Before(before)
 	})
@@ -652,6 +669,8 @@ func (s *MemoryStore) SetOpenIDFederationRegistration(_ context.Context, registr
 	}
 
 	// The version of a registration which is not stored is zero.
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. A registration changed since it
+	// was read is not overwritten.
 	if s.OpenIDFederationRegistrations[registration.ID].Version != registration.Version {
 		return errorsx.WithStack(oauth2.ErrSerializationFailure)
 	}
@@ -678,6 +697,7 @@ func (s *MemoryStore) DeleteExpiredOpenIDFederationRegistrations(_ context.Conte
 	s.openIDFederationRegistrationsMutex.Lock()
 	defer s.openIDFederationRegistrationsMutex.Unlock()
 
+	// ASVS v5.0.0-14.2.7: Outdated data is deleted. Expired registrations are removed when the application calls this.
 	maps.DeleteFunc(s.OpenIDFederationRegistrations, func(_ string, stored StoreOpenIDFederationRegistration) bool {
 		return stored.ExpiresAt.Before(before)
 	})
@@ -711,6 +731,8 @@ func (s *MemoryStore) RevokeClientIDMetadataDocumentRefreshTokens(_ context.Cont
 		}
 
 		if client := rel.GetClient(); client != nil && client.GetID() == id {
+			// ASVS v5.0.0-7.4.1: Terminated sessions can not be used. Every refresh token of the client is made
+			// inactive.
 			rel.active = false
 			s.RefreshTokens[signature] = rel
 		}
@@ -726,6 +748,8 @@ func (s *MemoryStore) CreateClient(_ context.Context, client oauth2.Client) (err
 
 	id := client.GetID()
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing client is not
+	// overwritten.
 	if _, ok := s.Clients[id]; ok {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("Client with id '%s' already exists.", id))
 	}
@@ -746,6 +770,7 @@ func (s *MemoryStore) UpdateClient(_ context.Context, id string, client oauth2.C
 	}
 
 	// The id argument and the client's own id must agree.
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. A client can not be stored under the id of another one.
 	if client.GetID() != id {
 		return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The client with id '%s' can not be updated with a client with id '%s'.", id, client.GetID()))
 	}
@@ -802,6 +827,7 @@ func (s *MemoryStore) isJTIKnown(jtis map[JTIMarker]time.Time, marker JTIMarker)
 	s.jtisMutex.RLock()
 	defer s.jtisMutex.RUnlock()
 
+	// ASVS v5.0.0-10.4.16: Client authentication resists replay. A 'jti' which was used is known until it expires.
 	if exp, exists := jtis[marker]; exists && exp.After(s.now()) {
 		return oauth2.ErrJTIKnown
 	}
@@ -813,6 +839,8 @@ func (s *MemoryStore) setJTI(jtis map[JTIMarker]time.Time, pruneAt *time.Time, m
 	s.jtisMutex.Lock()
 	defer s.jtisMutex.Unlock()
 
+	// ASVS v5.0.0-10.4.16, v5.0.0-15.4.2: Client authentication resists replay. A 'jti' is checked and stored in one
+	// locked step, so only one use succeeds.
 	if !setUnexpired(jtis, pruneAt, marker, exp, s.now()) {
 		return oauth2.ErrJTIKnown
 	}
@@ -843,12 +871,14 @@ func pruneExpiredFunc[K comparable, V any](entries map[K]V, pruneAt *time.Time, 
 
 	*pruneAt = now.Add(memoryStorePruneInterval)
 
+	// ASVS v5.0.0-14.2.7: Outdated data is deleted. Expired markers are removed on insert once per interval.
 	maps.DeleteFunc(entries, func(_ K, value V) bool {
 		return expiry(value).Before(now)
 	})
 }
 
 func lockedGet[K comparable, V any](mu *sync.RWMutex, entries map[K]V, key K) (value V, err error) {
+	// ASVS v5.0.0-15.4.1: Data shared between goroutines is locked.
 	mu.RLock()
 	defer mu.RUnlock()
 
@@ -861,6 +891,7 @@ func lockedGet[K comparable, V any](mu *sync.RWMutex, entries map[K]V, key K) (v
 }
 
 func lockedSet[K comparable, V any](mu sync.Locker, entries map[K]V, key K, value V) {
+	// ASVS v5.0.0-15.4.1: Data shared between goroutines is locked.
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -871,6 +902,8 @@ func lockedDelete[K comparable, V any](mu sync.Locker, entries map[K]V, key K) (
 	mu.Lock()
 	defer mu.Unlock()
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. Only one caller is told that it
+	// deleted the entry.
 	if _, found = entries[key]; found {
 		delete(entries, key)
 	}
@@ -900,6 +933,8 @@ func (s *MemoryStore) GetAuthorizeCodeSession(_ context.Context, signature strin
 		return nil, oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-10.4.2: An authorization code is used once. The request is returned with the error so that the tokens
+	// issued for it can be revoked.
 	if !rel.active {
 		return rel, oauth2.ErrInvalidatedAuthorizeCode
 	}
@@ -918,6 +953,8 @@ func (s *MemoryStore) InvalidateAuthorizeCodeSession(ctx context.Context, signat
 		return oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-10.4.2, v5.0.0-15.4.2: An authorization code is used once. It is checked and made inactive in one
+	// locked step.
 	if !rel.active {
 		return oauth2.ErrInvalidatedAuthorizeCode
 	}
@@ -952,6 +989,8 @@ func (s *MemoryStore) SetPKCEChallengeUsed(_ context.Context, clientID, challeng
 		s.PKCEChallenges = make(map[ClientValueMarker]time.Time)
 	}
 
+	// ASVS v5.0.0-10.4.6, v5.0.0-15.4.2: Interception of a code is mitigated with PKCE. A challenge used before by the
+	// client is found and stored in one locked step.
 	if !setUnexpired(s.PKCEChallenges, &s.pkceChallengesPruneAt, ClientValueMarker{ClientID: clientID, Value: challenge}, expiresAt, s.now()) {
 		return oauth2.ErrPKCEChallengeReused
 	}
@@ -972,6 +1011,8 @@ func (s *MemoryStore) DeletePKCERequestSession(_ context.Context, code string) e
 func (s *MemoryStore) CreateAccessTokenSession(_ context.Context, signature string, req oauth2.Requester) error {
 	// We first lock accessTokenRequestIDsMutex and then accessTokensMutex because this is the same order
 	// locking happens in RevokeAccessToken and using the same order prevents deadlocks.
+	// ASVS v5.0.0-15.4.3: Locks are used consistently. The two mutexes are always taken in this order, so there is no
+	// deadlock.
 	s.accessTokenRequestIDsMutex.Lock()
 	defer s.accessTokenRequestIDsMutex.Unlock()
 
@@ -986,6 +1027,8 @@ func (s *MemoryStore) CreateAccessTokenSession(_ context.Context, signature stri
 		s.AccessTokenRequestIDs[req.GetID()] = signatures
 	}
 
+	// ASVS v5.0.0-10.4.2, v5.0.0-10.4.5: Tokens can be revoked after a replay. Every access token of a request is
+	// indexed.
 	signatures[signature] = struct{}{}
 
 	return nil
@@ -1047,6 +1090,8 @@ func (s *MemoryStore) DeleteClientRegistrationTokenSession(_ context.Context, si
 func (s *MemoryStore) CreateRefreshTokenSession(_ context.Context, signature, accessTokenSignature string, req oauth2.Requester) error {
 	// We first lock refreshTokenRequestIDsMutex and then refreshTokensMutex because this is the same order
 	// locking happens in RevokeRefreshToken and using the same order prevents deadlocks.
+	// ASVS v5.0.0-15.4.3: Locks are used consistently. The two mutexes are always taken in this order, so there is no
+	// deadlock.
 	s.refreshTokenRequestIDsMutex.Lock()
 	defer s.refreshTokenRequestIDsMutex.Unlock()
 
@@ -1066,6 +1111,7 @@ func (s *MemoryStore) CreateRefreshTokenSession(_ context.Context, signature, ac
 		s.refreshTokenFamilies[req.GetID()] = signatures
 	}
 
+	// ASVS v5.0.0-10.4.5: Tokens can be revoked after a replay. Every refresh token of a request is kept as a family.
 	signatures[signature] = struct{}{}
 
 	return nil
@@ -1084,6 +1130,8 @@ func (s *MemoryStore) GetRefreshTokenSession(_ context.Context, signature string
 		return nil, oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-10.4.5: A refresh token which was rotated is refused. The request is returned with the error so that
+	// its family can be revoked.
 	if !rel.isActive(s.now()) {
 		return rel, oauth2.ErrInactiveToken
 	}
@@ -1124,10 +1172,14 @@ func (s *MemoryStore) Authenticate(ctx context.Context, name string, secret stri
 	defer s.usersMutex.RUnlock()
 
 	rel, ok := s.Users[name]
+	// MISS ASVS v5.0.0-6.3.8: Valid users can not be found from a failed login. An unknown user returns without the
+	// debug text of a wrong password. This store is only a reference.
 	if !ok {
 		return "", oauth2.ErrNotFound
 	}
 
+	// MISS ASVS v5.0.0-11.2.4, v5.0.0-11.4.2: Passwords are hashed and compared in constant time. This compares
+	// plaintext and stops at the first difference. This store is only a reference.
 	if rel.Password != secret {
 		return "", oauth2.ErrNotFound.WithDebug("Invalid credentials.")
 	}
@@ -1149,6 +1201,7 @@ func (s *MemoryStore) RevokeRefreshToken(ctx context.Context, requestID string) 
 }
 
 func (s *MemoryStore) deactivateRefreshTokens(requestID string) error {
+	// ASVS v5.0.0-10.4.5: A replay revokes the authorization. Every refresh token of the request is made inactive.
 	for signature := range s.refreshTokenFamilies[requestID] {
 		s.deactivateRefreshToken(signature)
 	}
@@ -1213,10 +1266,13 @@ func (s *MemoryStore) rotateRefreshToken(signature string, deadline time.Time) (
 	switch {
 	case !exists:
 		return "", oauth2.ErrNotFound
+	// ASVS v5.0.0-10.4.5, v5.0.0-15.4.2: A refresh token is rotated once. It is checked and changed in one locked step.
 	case !rel.isActive(s.now()):
 		return "", oauth2.ErrInactiveToken
 	case deadline.IsZero():
 		rel.active = false
+	// ASVS v5.0.0-10.4.5: Replay of a refresh token is limited. The deadline of the grace period is set once and a
+	// reuse does not extend it.
 	case rel.graceDeadline.IsZero():
 		rel.graceDeadline = deadline
 	}
@@ -1236,6 +1292,8 @@ func (s *MemoryStore) RevokeAccessToken(_ context.Context, requestID string) err
 	s.accessTokensMutex.Lock()
 	defer s.accessTokensMutex.Unlock()
 
+	// ASVS v5.0.0-7.4.1, v5.0.0-10.4.2, v5.0.0-10.4.5: Terminated sessions can not be used. Every access token of the
+	// request is deleted.
 	for signature := range s.AccessTokenRequestIDs[requestID] {
 		delete(s.AccessTokens, signature)
 	}
@@ -1252,6 +1310,8 @@ func (s *MemoryStore) GetRFC7523TrustedIssuer(_ context.Context, issuer string) 
 	defer s.rfc7523Mutex.RUnlock()
 
 	trusted, ok := s.RFC7523TrustedIssuers[issuer]
+	// ASVS v5.0.0-9.1.3: Keys come only from a trusted source for the issuer. An issuer which is not configured is
+	// refused.
 	if !ok {
 		return nil, oauth2.ErrNotFound
 	}
@@ -1279,6 +1339,8 @@ func (s *MemoryStore) ResolveRFC7523Subject(_ context.Context, _ oauth2.Client, 
 	s.rfc7523Mutex.RLock()
 	defer s.rfc7523Mutex.RUnlock()
 
+	// ASVS v5.0.0-6.8.1, v5.0.0-10.3.3: A user can not be spoofed by another issuer. The subject is looked up together
+	// with its issuer.
 	if resolved, ok := s.RFC7523Subjects[RFC7523SubjectKey{Issuer: trusted.Issuer, Subject: subject}]; ok {
 		return resolved, nil
 	}
@@ -1321,6 +1383,8 @@ func (s *MemoryStore) GetIDJAGRelationship(_ context.Context, request oauth2.Acc
 	if !ok {
 		for key, other := range s.IDJAGRelationships {
 			if key.Audience == audience || other.Issuer == audience {
+				// ASVS v5.0.0-8.2.2: Data is limited to permitted consumers. A client without a relationship to the
+				// audience is refused.
 				return nil, oauth2.ErrAccessDenied.WithHintf("The OAuth 2.0 Client is not authorized for the audience '%s'.", audience)
 			}
 		}
@@ -1364,6 +1428,8 @@ func (s *MemoryStore) GetIDJAGTrustedIssuer(_ context.Context, issuer string) (*
 	defer s.idjagMutex.RUnlock()
 
 	trusted, ok := s.IDJAGTrustedIssuers[issuer]
+	// ASVS v5.0.0-9.1.3: Keys come only from a trusted source for the issuer. An issuer which is not configured is
+	// refused.
 	if !ok {
 		return nil, oauth2.ErrNotFound
 	}
@@ -1389,6 +1455,8 @@ func (s *MemoryStore) IsIDJAGTenantTrusted(_ context.Context, claims map[string]
 	s.idjagMutex.RLock()
 	defer s.idjagMutex.RUnlock()
 
+	// ASVS v5.0.0-8.4.1: One tenant can not affect another. The issuer, its tenant and the tenant of the audience must
+	// be trusted together.
 	_, trusted := s.IDJAGTenants[IDJAGTenantKey{Issuer: issuer, Tenant: tenant, AudienceTenant: audienceTenant}]
 
 	return trusted, nil
@@ -1407,6 +1475,8 @@ func (s *MemoryStore) IsIDJAGResourceGoverned(_ context.Context, claims map[stri
 	s.idjagMutex.RLock()
 	defer s.idjagMutex.RUnlock()
 
+	// ASVS v5.0.0-8.2.2, v5.0.0-8.4.1: Data is limited to permitted consumers. A resource is governed per issuer and
+	// tenant.
 	_, governed := s.IDJAGResources[IDJAGResourceKey{Issuer: issuer, AudienceTenant: audienceTenant, Resource: resource}]
 
 	return governed, nil
@@ -1426,6 +1496,7 @@ func idjagAudienceTenant(claims map[string]any) (tenant string, ok bool) {
 		return "", true
 	}
 
+	// ASVS v5.0.0-15.3.5: Values must have the correct type. A tenant which is not a string or is empty is refused.
 	tenant, ok = value.(string)
 
 	return tenant, ok && tenant != ""
@@ -1444,6 +1515,7 @@ func (s *MemoryStore) ResolveIDJAGSubject(_ context.Context, _ oauth2.Client, cl
 	var tenant string
 
 	if value, ok := claims[consts.ClaimTenant]; ok {
+		// ASVS v5.0.0-15.3.5: Values must have the correct type. A tenant which is not a string or is empty is refused.
 		if tenant, ok = value.(string); !ok || tenant == "" {
 			return "", oauth2.ErrNotFound
 		}
@@ -1452,6 +1524,8 @@ func (s *MemoryStore) ResolveIDJAGSubject(_ context.Context, _ oauth2.Client, cl
 	s.idjagMutex.RLock()
 	defer s.idjagMutex.RUnlock()
 
+	// ASVS v5.0.0-6.8.1, v5.0.0-8.4.1, v5.0.0-10.3.3: A user can not be spoofed by another issuer or tenant. The
+	// subject is looked up together with both.
 	if resolved, ok := s.IDJAGSubjects[IDJAGSubjectKey{Issuer: issuer, Tenant: tenant, Subject: subject}]; ok {
 		return resolved, nil
 	}
@@ -1487,6 +1561,7 @@ func (s *MemoryStore) GetPARSession(ctx context.Context, requestURI string) (oau
 //
 // See: https://datatracker.ietf.org/doc/html/rfc9126#section-4
 func (s *MemoryStore) DeletePARSession(ctx context.Context, requestURI string) (err error) {
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: A 'request_uri' is used once. Only the caller which deletes it succeeds.
 	if !lockedDelete(&s.parSessionsMutex, s.PARSessions, requestURI) {
 		return oauth2.ErrNotFound
 	}
@@ -1514,6 +1589,8 @@ func (s *MemoryStore) SetTokenExchangeCustomJWTs(_ context.Context, tokens []oau
 			return oauth2.ErrJTIKnown
 		}
 
+		// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: A 'jti' is used once. All are checked before any is stored, in one locked
+		// step.
 		if exp, exists := s.TokenExchangeJTIs[marker]; exists && !exp.Before(now) {
 			return oauth2.ErrJTIKnown
 		}
@@ -1521,6 +1598,7 @@ func (s *MemoryStore) SetTokenExchangeCustomJWTs(_ context.Context, tokens []oau
 		markers[marker] = token.ExpiresAt
 	}
 
+	// ASVS v5.0.0-2.3.3: An operation succeeds as a whole. All of the 'jti' values are stored or none.
 	maps.Copy(s.TokenExchangeJTIs, markers)
 
 	return nil
@@ -1544,6 +1622,8 @@ func (s *MemoryStore) CreateDeviceCodeSession(ctx context.Context, signature str
 	s.deviceCodesMutex.Lock()
 	defer s.deviceCodesMutex.Unlock()
 
+	// ASVS v5.0.0-6.6.2, v5.0.0-15.4.2: A code is bound to one request. A user code which is in use is not given to
+	// another one.
 	if _, exists := s.UserCodes[request.GetUserCodeSignature()]; exists {
 		return oauth2.ErrDuplicateUserCode
 	}
@@ -1579,6 +1659,8 @@ func (s *MemoryStore) DecideDeviceCodeSession(_ context.Context, signature strin
 		return oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-6.5.1, v5.0.0-15.4.2: A user code is used once. The first decision is final and is checked and stored
+	// in one locked step.
 	if !isDeviceCodeUndecided(stored) {
 		return oauth2.ErrDeviceAuthorizeDecided
 	}
@@ -1623,6 +1705,7 @@ func (s *MemoryStore) ClaimDeviceCodeSession(_ context.Context, signature string
 		return oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-6.5.1, v5.0.0-15.4.2: A user code is used once. A decided or invalidated session can not be claimed.
 	if s.InvalidatedDeviceCodes[signature] || !isDeviceCodeUndecided(stored) {
 		return oauth2.ErrDeviceAuthorizeDecided
 	}
@@ -1635,6 +1718,8 @@ func (s *MemoryStore) ClaimDeviceCodeSession(_ context.Context, signature string
 	switch claimed := claimant.GetClaimSubject(); {
 	case claimed == subject:
 		return nil
+	// ASVS v5.0.0-6.6.2: A code is bound to one authentication. Another user can not claim a session which is already
+	// claimed.
 	case claimed != "":
 		return oauth2.ErrUserCodeClaimed
 	}
@@ -1689,6 +1774,7 @@ func (s *MemoryStore) GetDeviceCodeSession(ctx context.Context, signature string
 		return nil, oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-6.5.1: A code is used once. An invalidated device code is refused.
 	if s.InvalidatedDeviceCodes[signature] {
 		return copyDeviceCodeSession(rel), oauth2.ErrInvalidatedDeviceCode
 	}
@@ -1708,6 +1794,7 @@ func (s *MemoryStore) GetDeviceCodeSessionByUserCode(ctx context.Context, signat
 		return nil, oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-6.5.1: A code is used once. The user code of an invalidated session is refused.
 	if s.InvalidatedDeviceCodes[rel.GetDeviceCodeSignature()] {
 		return copyDeviceCodeSession(rel), oauth2.ErrInvalidatedDeviceCode
 	}
@@ -1725,6 +1812,8 @@ func (s *MemoryStore) InvalidateDeviceCodeSession(_ context.Context, signature s
 		return oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-6.5.1, v5.0.0-15.4.2: A code is used once. The device code is checked and invalidated in one locked
+	// step.
 	if s.InvalidatedDeviceCodes[signature] {
 		return oauth2.ErrInvalidatedDeviceCode
 	}
@@ -1748,6 +1837,8 @@ func cloneCIBARequest(request oauth2.BackChannelAuthenticationRequester) oauth2.
 		return request
 	}
 
+	// ASVS v5.0.0-15.4.1: Data shared between goroutines is not raced on. Callers have a copy of the request, which
+	// shares only its session.
 	clone := *req
 	clone.IDTokenHintClaims = maps.Clone(req.IDTokenHintClaims)
 	clone.RequestContext = slices.Clone(req.RequestContext)
@@ -1812,6 +1903,7 @@ func (s *MemoryStore) getCIBASession(signature string) (oauth2.BackChannelAuthen
 		return nil, oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-6.5.1: A request is used once. An invalidated 'auth_req_id' is refused.
 	if s.InvalidatedCIBASessions[signature] {
 		return cloneCIBARequest(rel), oauth2.ErrInvalidatedCIBASession
 	}
@@ -1855,6 +1947,8 @@ func (s *MemoryStore) DecideCIBASession(_ context.Context, signature string, req
 		return oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-6.5.1, v5.0.0-15.4.2: A request is used once. The first decision is final and is checked and stored
+	// in one locked step.
 	if stored.GetStatus() != oauth2.CIBAStatusPending || s.InvalidatedCIBASessions[signature] {
 		return oauth2.ErrCIBADecided
 	}
@@ -1881,6 +1975,8 @@ func (s *MemoryStore) InvalidateCIBASession(_ context.Context, signature string)
 		return oauth2.ErrNotFound
 	}
 
+	// ASVS v5.0.0-6.5.1, v5.0.0-15.4.2: A request is used once. The 'auth_req_id' is checked and invalidated in one
+	// locked step.
 	if s.InvalidatedCIBASessions[signature] {
 		return oauth2.ErrInvalidatedCIBASession
 	}
@@ -1902,6 +1998,8 @@ func (s *MemoryStore) CheckAndSetDPoPProofUsed(_ context.Context, jti, _, _, htm
 
 	marker := DPoPProofMarker{JTI: jti, Method: htm, URL: htu}
 
+	// ASVS v5.0.0-10.3.5, v5.0.0-15.4.2: Replay of a token is prevented. A DPoP proof is checked and stored in one
+	// locked step, so only one use succeeds.
 	if existing, ok := s.DPoPProofJTIs[marker]; ok && existing.After(s.now()) {
 		return true, nil
 	}
@@ -1935,6 +2033,7 @@ func (s *MemoryStore) IsDPoPNonceValid(_ context.Context, nonce string) (bool, e
 		return false, nil
 	}
 
+	// ASVS v5.0.0-10.3.5: Replay of a token is prevented. A DPoP nonce is refused once it expires.
 	return exp.After(s.now()), nil
 }
 
@@ -1949,6 +2048,8 @@ func (s *MemoryStore) ReserveClientRegistration(_ context.Context, key string, m
 	s.clientRegistrationCountsMutex.Lock()
 	defer s.clientRegistrationCountsMutex.Unlock()
 
+	// ASVS v5.0.0-2.4.1, v5.0.0-15.4.2: Excessive calls are prevented. The registration limit is checked and counted in
+	// one locked step.
 	if s.ClientRegistrationCounts[key] >= max {
 		return oauth2.ErrClientRegistrationLimitReached
 	}
@@ -1983,11 +2084,14 @@ func (s *MemoryStore) CreateSSFStream(ctx context.Context, stream *oauth2.SSFStr
 		s.SSFStreams = make(map[string]*oauth2.SSFStream)
 	}
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing stream is not
+	// overwritten.
 	if _, ok := s.SSFStreams[stream.StreamID]; ok {
 		return errorsx.WithStack(oauth2.ErrSSFStreamConflict)
 	}
 
 	for _, existing := range s.SSFStreams {
+		// ASVS v5.0.0-2.4.1, v5.0.0-15.4.2: Quotas can not be exhausted. A client has at most one stream.
 		if existing.ClientID == stream.ClientID {
 			return errorsx.WithStack(oauth2.ErrSSFStreamConflict)
 		}
@@ -2003,6 +2107,7 @@ func (s *MemoryStore) GetSSFStream(ctx context.Context, clientID, streamID strin
 	s.ssfStreamsMutex.RLock()
 	defer s.ssfStreamsMutex.RUnlock()
 
+	// ASVS v5.0.0-8.2.2: Data is limited to permitted consumers. A client reads only its own stream.
 	if stored, ok := s.SSFStreams[streamID]; ok && stored.ClientID == clientID {
 		return stored.Clone(), nil
 	}
@@ -2016,6 +2121,7 @@ func (s *MemoryStore) ListSSFStreams(ctx context.Context, clientID string) (stre
 	defer s.ssfStreamsMutex.RUnlock()
 
 	for _, stored := range s.SSFStreams {
+		// ASVS v5.0.0-8.2.2: Data is limited to permitted consumers. A client lists only its own streams.
 		if stored.ClientID == clientID {
 			streams = append(streams, stored.Clone())
 		}
@@ -2036,12 +2142,15 @@ func (s *MemoryStore) UpdateSSFStream(ctx context.Context, stream *oauth2.SSFStr
 	defer s.ssfStreamsMutex.Unlock()
 
 	stored, ok := s.SSFStreams[stream.StreamID]
+	// ASVS v5.0.0-8.2.2: Data is limited to permitted consumers. A client changes only its own stream.
 	if !ok || stored.ClientID != stream.ClientID {
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
 
 	updated := stream.Clone()
 
+	// ASVS v5.0.0-8.2.3, v5.0.0-15.3.3: Fields are limited to permitted changes. An update can not change the status or
+	// the last verification.
 	updated.Status, updated.StatusReason, updated.LastVerificationAt = stored.Status, stored.StatusReason, stored.LastVerificationAt
 
 	s.SSFStreams[stream.StreamID] = updated
@@ -2068,6 +2177,7 @@ func (s *MemoryStore) updateSSFStream(clientID, streamID string, update func(sto
 	defer s.ssfStreamsMutex.Unlock()
 
 	stored, ok := s.SSFStreams[streamID]
+	// ASVS v5.0.0-8.2.2: Data is limited to permitted consumers. A client changes only its own stream.
 	if !ok || stored.ClientID != clientID {
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
@@ -2082,6 +2192,7 @@ func (s *MemoryStore) DeleteSSFStream(ctx context.Context, clientID, streamID st
 	s.ssfStreamsMutex.Lock()
 	defer s.ssfStreamsMutex.Unlock()
 
+	// ASVS v5.0.0-8.2.2: Data is limited to permitted consumers. A client deletes only its own stream.
 	if stored, ok := s.SSFStreams[streamID]; !ok || stored.ClientID != clientID {
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
@@ -2104,6 +2215,8 @@ func (s *MemoryStore) CreateGrant(_ context.Context, grant *oauth2.Grant) (err e
 		s.Grants = make(map[string]oauth2.Grant)
 	}
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing grant is not
+	// overwritten.
 	if _, ok := s.Grants[grant.ID]; ok {
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The grant already exists."))
 	}
@@ -2140,6 +2253,8 @@ func (s *MemoryStore) UpdateGrant(_ context.Context, grant *oauth2.Grant) (err e
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. A grant changed since it was read
+	// is not overwritten.
 	if stored.Version != grant.Version {
 		return errorsx.WithStack(oauth2.ErrSerializationFailure)
 	}
@@ -2162,6 +2277,8 @@ func (s *MemoryStore) DeleteGrant(_ context.Context, id string) (err error) {
 }
 
 func validateSSFReceiverStream(record *ssfreceiver.StreamRecord) (err error) {
+	// ASVS v5.0.0-2.2.1: Input is checked against what is expected. A record needs an issuer, a known state and, once
+	// active, a stream id.
 	switch {
 	case record == nil:
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The stream record is required."))
@@ -2223,10 +2340,14 @@ func (s *MemoryStore) CreateSSFReceiverStream(_ context.Context, record *ssfrece
 		s.SSFReceiverStreams = make(map[SSFReceiverStreamKey]*ssfreceiver.StreamRecord)
 	}
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing stream or push
+	// endpoint is not overwritten.
 	if s.ssfReceiverStreamConflicts(record, nil) {
 		return errorsx.WithStack(ssfreceiver.ErrStreamRecordConflict)
 	}
 
+	// MISS ASVS v5.0.0-13.3.1: Secrets are kept in a secret store. The push secret is kept in plaintext in memory. A
+	// production store must protect it at rest.
 	s.SSFReceiverStreams[SSFReceiverStreamKey{Issuer: record.Issuer, StreamID: record.StreamID}] = record.Clone()
 
 	return nil
@@ -2284,6 +2405,7 @@ func (s *MemoryStore) UpdateSSFReceiverStream(_ context.Context, issuer, streamI
 		return err
 	}
 
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. A record can not move to another issuer.
 	if record.Issuer != issuer {
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The issuer of a stream record can not change."))
 	}
@@ -2298,12 +2420,16 @@ func (s *MemoryStore) UpdateSSFReceiverStream(_ context.Context, issuer, streamI
 		return errorsx.WithStack(oauth2.ErrNotFound)
 	}
 
+	// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. An existing stream or push
+	// endpoint is not overwritten.
 	if s.ssfReceiverStreamConflicts(record, &key) {
 		return errorsx.WithStack(ssfreceiver.ErrStreamRecordConflict)
 	}
 
 	updated := record.Clone()
 
+	// ASVS v5.0.0-15.3.3: Fields are limited to permitted changes. An update can not change the status, the
+	// verification or the pending secret.
 	updated.Status, updated.StatusReason = stored.Status, stored.StatusReason
 	updated.VerificationState, updated.VerificationRequestedAt = stored.VerificationState, stored.VerificationRequestedAt
 	updated.VerifiedAt = stored.VerifiedAt
@@ -2350,6 +2476,8 @@ func (s *MemoryStore) SetSSFReceiverStreamVerificationState(_ context.Context, i
 // ConsumeSSFReceiverStreamVerificationState implements ssfreceiver.StreamStorage.
 func (s *MemoryStore) ConsumeSSFReceiverStreamVerificationState(_ context.Context, issuer, streamID, state string, verifiedAt time.Time) (err error) {
 	return s.updateSSFReceiverStream(issuer, streamID, func(stored *ssfreceiver.StreamRecord) error {
+		// ASVS v5.0.0-11.2.4, v5.0.0-15.4.2: Secrets are compared in constant time. The 'state' is checked and cleared
+		// in one locked step, so it is used once.
 		if stored.VerificationRequestedAt.IsZero() || subtle.ConstantTimeCompare([]byte(stored.VerificationState), []byte(state)) != 1 {
 			return errorsx.WithStack(ssfreceiver.ErrVerificationStateMismatch)
 		}
@@ -2398,6 +2526,7 @@ func (s *MemoryStore) IsSSFReceiverTokenKnown(_ context.Context, issuer, streamI
 
 	exp, ok := s.SSFReceiverTokens[SSFReceiverTokenMarker{Issuer: issuer, StreamID: streamID, JTI: jti}]
 
+	// ASVS v5.0.0-2.3.4: A SET is not handled again. Its 'jti' is known per issuer and stream until it expires.
 	return ok && !exp.Before(s.now()), nil
 }
 
@@ -2411,6 +2540,7 @@ func (s *MemoryStore) MarkSSFReceiverTokenReceived(_ context.Context, issuer, st
 		s.SSFReceiverTokens = make(map[SSFReceiverTokenMarker]time.Time)
 	}
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: A SET is not handled again. Its 'jti' is checked and stored in one locked step.
 	if !setUnexpired(s.SSFReceiverTokens, &s.ssfReceiverTokensPruneAt, SSFReceiverTokenMarker{Issuer: issuer, StreamID: streamID, JTI: jti}, expiresAt, s.now()) {
 		return errorsx.WithStack(oauth2.ErrJTIKnown)
 	}
@@ -2435,6 +2565,8 @@ func (s *MemoryStore) MarkSSFRelayedEvent(_ context.Context, txn string, eventTy
 	for _, eventType := range eventTypes {
 		marker := SSFRelayMarker{Transaction: txn, EventType: eventType, PrincipalKey: principalKey}
 
+		// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: An event is not relayed twice. All markers are checked before any is
+		// stored, in one locked step.
 		if mark, ok := s.SSFRelayMarkers[marker]; ok && !mark.ExpiresAt.Before(now) && mark.Origin != origin {
 			return errorsx.WithStack(ssfreceiver.ErrRelayKnown)
 		}
@@ -2541,6 +2673,7 @@ func (t *vpTransactionTable[T]) create(record *openid4vp.Transaction) (err error
 			return errorsx.WithStack(err)
 		}
 
+		// ASVS v5.0.0-14.2.7: Outdated data is deleted. Expired transactions are removed when one is created.
 		if !now.Before(viewed.ExpiresAt) {
 			delete(*t.records, key)
 
@@ -2548,6 +2681,8 @@ func (t *vpTransactionTable[T]) create(record *openid4vp.Transaction) (err error
 		}
 
 		// A transaction for an unsigned request has no request handle.
+		// ASVS v5.0.0-15.4.2: A check and the action it guards are one atomic operation. A transaction with an id,
+		// state or handle in use is refused.
 		if key == record.IDSignature || viewed.State == record.State || (record.RequestHandle != "" && viewed.RequestHandle == record.RequestHandle) {
 			return errorsx.WithStack(openid4vp.ErrTransactionConflict)
 		}
@@ -2590,6 +2725,7 @@ func (t *vpTransactionTable[T]) getBy(match func(stored *openid4vp.Transaction) 
 
 func (t *vpTransactionTable[T]) setRequested(idSignature, walletNonce string, at time.Time) (err error) {
 	return t.update(idSignature, func(record *openid4vp.Transaction) error {
+		// ASVS v5.0.0-2.3.1: Steps are taken in order. The request is fetched once and only from a new transaction.
 		if record.Status != openid4vp.StatusCreated {
 			return errorsx.WithStack(openid4vp.ErrTransactionState)
 		}
@@ -2602,11 +2738,15 @@ func (t *vpTransactionTable[T]) setRequested(idSignature, walletNonce string, at
 
 func (t *vpTransactionTable[T]) setOutcome(idSignature string, outcome *openid4vp.Outcome, responseCodeSignature string, at time.Time) (err error) {
 	return t.update(idSignature, func(record *openid4vp.Transaction) error {
+		// ASVS v5.0.0-2.3.1: Steps are taken in order. Only a transaction which was requested has an outcome, and only
+		// one.
 		if record.Status != openid4vp.StatusRequested {
 			return errorsx.WithStack(openid4vp.ErrTransactionState)
 		}
 
 		record.Status, record.Outcome, record.ResponseCodeSignature, record.RespondedAt = openid4vp.StatusResponded, outcome, responseCodeSignature, at
+		// ASVS v5.0.0-11.7.2, v5.0.0-14.2.7: Data is exposed no longer than needed. The decryption key is removed once
+		// the response is decrypted.
 		record.DecryptionKey = nil
 
 		return nil
@@ -2621,14 +2761,17 @@ func (t *vpTransactionTable[T]) consume(idSignature, responseCodeSignature strin
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.3.1: Steps are taken in order. Only a transaction with an outcome is consumed.
 	if record.Status != openid4vp.StatusResponded {
 		return nil, errorsx.WithStack(openid4vp.ErrTransactionState)
 	}
 
+	// ASVS v5.0.0-11.2.4: Secrets are compared in constant time.
 	if record.ResponseCodeSignature != "" && subtle.ConstantTimeCompare([]byte(record.ResponseCodeSignature), []byte(responseCodeSignature)) != 1 {
 		return nil, errorsx.WithStack(openid4vp.ErrResponseCode)
 	}
 
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: A transaction is used once. It is checked and deleted in one locked step.
 	delete(*t.records, idSignature)
 
 	return record, nil
@@ -2657,6 +2800,8 @@ func (t *vpTransactionTable[T]) update(idSignature string, fn func(record *openi
 		return err
 	}
 
+	// ASVS v5.0.0-2.3.3, v5.0.0-15.4.2: An operation succeeds as a whole. The change is made on a copy, which is stored
+	// only if it succeeds, in one locked step.
 	if err = fn(record); err != nil {
 		return err
 	}
@@ -2682,6 +2827,8 @@ func (t *vpTransactionTable[T]) load(idSignature string) (record *openid4vp.Tran
 		return nil, errorsx.WithStack(err)
 	}
 
+	// ASVS v5.0.0-14.2.7, v5.0.0-16.5.3: Outdated data is deleted. An expired transaction is removed and refused as not
+	// found.
 	if !t.now().Before(record.ExpiresAt) {
 		delete(*t.records, idSignature)
 

@@ -58,6 +58,8 @@ func (d *AuthorizeRequest) IsRedirectURIValid() bool {
 
 	raw := d.getRawRedirectURI()
 
+	// ASVS v5.0.0-10.4.1: redirect URIs must be validated against the pre-registered allowlist of the client; validity
+	// is decided by matching it again.
 	redirectURI, err := MatchRedirectURIWithClientRedirectURIs(raw, d.GetClient())
 	if err != nil {
 		return false
@@ -107,12 +109,14 @@ func (d *AuthorizeRequest) SetResponseTypeHandled(name string) {
 // DidHandleAllResponseTypes reports whether every requested response_type has been marked handled via
 // SetResponseTypeHandled. It returns false when no response types were requested.
 func (d *AuthorizeRequest) DidHandleAllResponseTypes() bool {
+	// ASVS v5.0.0-16.5.3: fail securely; every requested response type must have been processed.
 	for _, rt := range d.ResponseTypes {
 		if !d.HandledResponseTypes.Has(rt) {
 			return false
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: fail securely; a request with no response type is not considered processed.
 	return len(d.ResponseTypes) > 0
 }
 

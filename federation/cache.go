@@ -72,6 +72,8 @@ func newMemoryStatementCache(limit int, c clock.Clock) (cache *memoryStatementCa
 }
 
 func (c *memoryStatementCache) Get(_ context.Context, issuer, subject string) (compact string, ok bool) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The entries and their order are only
+	// touched while this lock is held.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -82,6 +84,8 @@ func (c *memoryStatementCache) Get(_ context.Context, issuer, subject string) (c
 
 	entry := element.Value.(*memoryStatement)
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A statement which has expired is
+	// removed and is not returned.
 	if !c.clock.Now().Before(entry.expires) {
 		c.remove(element)
 
@@ -94,6 +98,8 @@ func (c *memoryStatementCache) Get(_ context.Context, issuer, subject string) (c
 }
 
 func (c *memoryStatementCache) Set(_ context.Context, issuer, subject, compact string, expires time.Time) {
+	// ASVS v5.0.0-15.4.1: Shared objects are accessed safely by concurrent code. The entries and their order are only
+	// touched while this lock is held.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -105,10 +111,14 @@ func (c *memoryStatementCache) Set(_ context.Context, issuer, subject, compact s
 
 	now := c.clock.Now()
 
+	// ASVS v5.0.0-9.2.1: A token is accepted only within its validity time span. A statement which has already expired
+	// is not kept.
 	if !now.Before(expires) {
 		return
 	}
 
+	// ASVS v5.0.0-15.2.2: Demanding functionality is defended against loss of availability. At the limit the expired
+	// statements are evicted, and then those which were used least recently.
 	if len(c.entries) >= c.limit {
 		c.expire(now)
 	}

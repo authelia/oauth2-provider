@@ -74,6 +74,8 @@ func GetAuthorizeCodeLifespan(ctx context.Context, config AuthorizeCodeLifespanP
 	lifespan = config.GetAuthorizeCodeLifespan(ctx)
 
 	if IsFAPI2SecurityProfileClient(client) {
+		// ASVS v5.0.0-10.4.3: an authorization code may last at most 1 minute for Level 3, which is enforced for a
+		// client held to this profile.
 		return min(lifespan, FAPI2SecurityProfileMaximumAuthorizeCodeLifespan)
 	}
 
@@ -94,6 +96,8 @@ func GetPushedAuthorizeContextLifespan(ctx context.Context, config PushedAuthori
 	}
 
 	if IsFAPI2SecurityProfile(ctx, config) || IsFAPI2SecurityProfileClient(client) {
+		// ASVS v5.0.0-2.3.2: business limits must be implemented, so a pushed request lasts less than 10 minutes under
+		// this profile.
 		return min(lifespan, FAPI2SecurityProfileMaximumPushedAuthorizeContextLifespan)
 	}
 
@@ -146,6 +150,8 @@ func validateFAPI2ResponseTypes(client Client, responseTypes Arguments) (err err
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.4, v5.0.0-10.6.1: the implicit flow must not be used, so only the 'code' response type is
+	// accepted under this profile.
 	return errorsx.WithStack(ErrUnsupportedResponseType.WithHint("The OAuth 2.0 Client is not allowed to request the value of the 'response_type' parameter.").WithDebugf("The client with id '%s' is held to the FAPI 2.0 Security Profile, which permits only the 'code' response type.", client.GetID()))
 }
 
@@ -154,5 +160,7 @@ func fapi2ClockSkew(held bool, skew time.Duration) time.Duration {
 		return skew
 	}
 
+	// ASVS v5.0.0-9.2.1: a token may only be accepted within its validity time span, so the tolerance for clock
+	// differences is at most 60 seconds under this profile.
 	return min(max(skew, FAPI2SecurityProfileMinimumClockSkew), FAPI2SecurityProfileMaximumClockSkew)
 }

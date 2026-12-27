@@ -315,6 +315,8 @@ func (s *HydratingMemoryStore) writeDeviceCodeSession(signature string, request 
 	s.sessionsMutex.Lock()
 	defer s.sessionsMutex.Unlock()
 
+	// ASVS v5.0.0-2.3.3, v5.0.0-15.4.2: An operation succeeds as a whole. The request and its session are stored under
+	// one lock, and no session is stored when the request is refused.
 	if err = write(stored); err != nil {
 		return err
 	}
@@ -398,6 +400,8 @@ func (s *HydratingMemoryStore) writeCIBASession(signature string, request oauth2
 	s.sessionsMutex.Lock()
 	defer s.sessionsMutex.Unlock()
 
+	// ASVS v5.0.0-2.3.3, v5.0.0-15.4.2: An operation succeeds as a whole. The request and its session are stored under
+	// one lock, and no session is stored when the request is refused.
 	if err = write(); err != nil {
 		return err
 	}

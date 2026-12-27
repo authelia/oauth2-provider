@@ -93,6 +93,8 @@ func (c *ActorTokenValidationHandler) HandleTokenEndpointRequest(ctx context.Con
 
 			// reflect.DeepEqual handles non-comparable dynamic types (slices, maps, nested objects) which
 			// interface == would panic on per Go spec; may_act values are not constrained to scalars.
+			// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. The actor must match every constraint
+			// the 'may_act' claim of the subject token has.
 			if value, ok := actorTokenObject[k]; !ok || !reflect.DeepEqual(value, v) {
 				return errors.WithStack(oauth2.ErrInvalidRequest.WithHint("The actor is not authorized to act on behalf of the subject."))
 			}
@@ -104,6 +106,8 @@ func (c *ActorTokenValidationHandler) HandleTokenEndpointRequest(ctx context.Con
 		// into externally-gated authorization.
 		var x Client
 
+		// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A subject token which does not authorize an
+		// actor is refused, unless the client is configured to permit it.
 		if x, ok = client.(Client); ok && x.GetAllowActorTokenWithoutMayAct() {
 			return nil
 		}
@@ -123,6 +127,8 @@ func (c *ActorTokenValidationHandler) PopulateTokenEndpointResponse(ctx context.
 
 // CanSkipClientAuth indicates if client auth can be skipped.
 func (c *ActorTokenValidationHandler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A token exchange is never made without client
+	// authentication.
 	return false
 }
 

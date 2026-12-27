@@ -62,6 +62,7 @@ func unmarshalIntOrFloat(decoder *jsontext.Decoder, v *any) (err error) {
 
 	var f float64
 
+	// ASVS v5.0.0-1.4.2: Numeric overflow is prevented. A number a float64 cannot hold is an error.
 	if f, err = strconv.ParseFloat(literal, 64); err != nil {
 		return fmt.Errorf("the number '%s' is out of range", literal)
 	}
@@ -94,6 +95,8 @@ func readNumber(decoder *jsontext.Decoder) (literal string, err error) {
 // isInt64 reports whether f, parsed from the literal, is a whole number which fits an int64. Literals other than the
 // minimum int64 also round to it, including ones below it, so that value is only accepted when the literal is exact.
 func isInt64(f float64, literal string) bool {
+	// ASVS v5.0.0-1.4.2: Numeric overflow is prevented. A number is only converted to an int64 when it is whole and in
+	// range.
 	if f != math.Trunc(f) || f < math.MinInt64 || f >= -math.MinInt64 {
 		return false
 	}

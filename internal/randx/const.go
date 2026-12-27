@@ -6,6 +6,8 @@ package randx
 
 import "crypto/rand"
 
+// ASVS v5.0.0-11.5.1: Values which must not be guessed come from a cryptographically secure random number generator,
+// here crypto/rand.
 var rander = rand.Reader
 
 var (

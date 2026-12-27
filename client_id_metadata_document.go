@@ -36,6 +36,7 @@ func IsClientIdentifierURL(id string) (ok bool) {
 //
 //nolint:gocyclo
 func ValidateClientIdentifierURL(id string) (err error) {
+	// ASVS v5.0.0-1.3.6, v5.0.0-12.2.1: Only an https URL can be a client identifier which is fetched.
 	if !strings.HasPrefix(id, consts.SchemeHTTPS+"://") {
 		return errClientIdentifierURL("The client identifier '%s' does not use the 'https' scheme.", id)
 	}
@@ -59,6 +60,8 @@ func ValidateClientIdentifierURL(id string) (err error) {
 	// The document must be fetched from the client identifier itself.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-4
+	// ASVS v5.0.0-1.5.3: A URL which does not have the same form after parsing is refused, so every parser reads the
+	// same location.
 	if parsed.String() != id || strings.HasSuffix(parsed.Host, ":") {
 		return errClientIdentifierURL("The client identifier %q is not the URL a request for it is made to.", id)
 	}
@@ -264,11 +267,14 @@ func getClientIDMetadataDocumentClient(ctx context.Context, config any, id strin
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.8
+	// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: The domain must be on the allowlist when AllowedDomainSuffixes is set, which is
+	// not the default.
 	if !isClientIdentifierURLDomainAllowed(id, provider.GetClientIDMetadataDocumentAllowedDomainSuffixes(ctx)) {
 		return nil, missing
 	}
 
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.1
+	// ASVS v5.0.0-10.4.7: A document can not claim the identifier of this server.
 	if slices.Contains(reservedClientIdentifierURLs(ctx, config), id) {
 		return nil, errClientIdentifierURL("The client identifier '%s' is the identifier of this authorization server or of a party it trusts.", id)
 	}
@@ -277,6 +283,7 @@ func getClientIDMetadataDocumentClient(ctx context.Context, config any, id strin
 		return nil, err
 	}
 
+	// ASVS v5.0.0-16.5.3: A resolved client which does not match the requested identifier is refused.
 	if client == nil || client.GetID() != id || !jwt.IsClientIDMetadataDocumentClient(client) {
 		return nil, errorsx.WithStack(ErrServerError.WithDebugf("The Client ID Metadata Document resolver did not return a Client ID Metadata Document client with the identifier '%s'.", id))
 	}
@@ -414,6 +421,8 @@ func httpClientForClient(ctx context.Context, config any, base *resilient.Client
 			return openIDFederationHTTPClient(ctx, config)
 		}
 
+		// ASVS v5.0.0-1.3.6, v5.0.0-13.2.4: The client refuses special-use addresses so that a registered URL can not
+		// reach internal services, unless DisableSpecialUseAddressGuard is set, which is not the default.
 		if hc, err = SpecialUseAddressGuardHTTPClient(ctx, config, base); err != nil {
 			return nil, errorsx.WithStack(ErrServerError.WithWrap(err).WithDebugError(err))
 		}
@@ -427,5 +436,6 @@ func httpClientForClient(ctx context.Context, config any, base *resilient.Client
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: A URL of the document is not fetched without a configured client.
 	return nil, errorsx.WithStack(ErrServerError.WithDebug("The client was resolved from a Client ID Metadata Document but no HTTP client is configured to fetch the URLs of such a client."))
 }

@@ -48,6 +48,7 @@ type RelayPolicy func(ctx context.Context, event *RelayEvent, reasonAdmin map[st
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.4
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.5
 func (p RelayPolicy) decide(ctx context.Context, event *RelayEvent, reasonAdmin map[string]string) (out jwt.SecurityEvent, relay bool, err error) {
+	// ASVS v5.0.0-8.2.1, v5.0.0-16.5.3: Nothing is permitted by default. Without a policy no event is relayed.
 	if p == nil || event == nil {
 		return nil, false, nil
 	}
@@ -63,6 +64,8 @@ func (p RelayPolicy) decide(ctx context.Context, event *RelayEvent, reasonAdmin 
 		return nil, false, err
 	}
 
+	// ASVS v5.0.0-2.2.1: Output of the policy is checked against what is expected. No event or a stream event is
+	// refused.
 	if relayEventValue(out) == nil || isStreamEvent(out.SecurityEventType()) {
 		return nil, false, ErrRelayPolicyEvent
 	}
@@ -76,6 +79,8 @@ func RelayEventTypes(types ...string) RelayPolicy {
 	types = slices.Clone(types)
 
 	return func(_ context.Context, event *RelayEvent, reasonAdmin map[string]string) (out jwt.SecurityEvent, relay bool, err error) {
+		// ASVS v5.0.0-8.2.1: Only what is explicitly permitted is relayed. An event type which is not listed is
+		// dropped.
 		if event == nil || relayEventValue(event.Event) == nil || !slices.Contains(types, event.Event.SecurityEventType()) {
 			return nil, false, nil
 		}
@@ -124,6 +129,8 @@ func SanitizeRelayEvent(event jwt.SecurityEvent, reasonAdmin map[string]string) 
 //
 //nolint:gocyclo // One case per event type.
 func sanitizeRelayEvent(event jwt.SecurityEvent, reasonAdmin map[string]string) (out jwt.SecurityEvent) {
+	// ASVS v5.0.0-14.2.3, v5.0.0-15.3.1: Only the required fields are disclosed. Each event is rebuilt from the listed
+	// fields, so user reasons, user agent fingerprints and unknown members are not relayed.
 	switch e := event.(type) {
 	case jwt.CAEPSessionRevoked:
 		return &jwt.CAEPSessionRevoked{SecurityEventCommon: relayEventCommon(e.SecurityEventCommon, reasonAdmin)}
@@ -193,6 +200,7 @@ func sanitizeRelayEvent(event jwt.SecurityEvent, reasonAdmin map[string]string) 
 		return &jwt.RISCRecoveryActivated{}
 	case jwt.RISCRecoveryInformationChanged:
 		return &jwt.RISCRecoveryInformationChanged{}
+	// ASVS v5.0.0-16.5.3: Failures do not fail open. An event type without a rule is not relayed.
 	default:
 		return nil
 	}

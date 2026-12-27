@@ -40,11 +40,14 @@ type TimeOptions struct {
 //
 // See: https://datatracker.ietf.org/doc/html/rfc7523#section-3
 func Parse(name string, algs []jose.SignatureAlgorithm, assertion string) (token *josejwt.JSONWebToken, issuer string, err error) {
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a token. The grant is not parsed when its 'alg' is not
+	// one of algs.
 	token, err = josejwt.ParseSigned(assertion, algs)
 	if err != nil {
 		return nil, "", errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("Unable to parse the %s.", name).WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-9.1.1: A token is accepted by its signature. Exactly one is required, so none is left unverified.
 	if len(token.Headers) != 1 {
 		return nil, "", errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s must have exactly one signature.", name))
 	}
@@ -61,6 +64,7 @@ func Parse(name string, algs []jose.SignatureAlgorithm, assertion string) (token
 // UnverifiedClaims returns the claims of a grant without verifying its signature. It is only for a grant Verify has
 // already accepted in the same request.
 func UnverifiedClaims(name string, algs []jose.SignatureAlgorithm, assertion string) (claims josejwt.Claims, raw map[string]any, err error) {
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist are accepted, here as in Parse.
 	token, err := josejwt.ParseSigned(assertion, algs)
 	if err != nil {
 		return claims, nil, errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("Unable to parse the %s.", name).WithWrap(err).WithDebugError(err))
@@ -80,9 +84,14 @@ func UnverifiedClaims(name string, algs []jose.SignatureAlgorithm, assertion str
 func CheckAlgorithm(keys Keys, header jose.Header) (err error) {
 	algs := keys.SigningAlgs
 	if len(algs) == 0 {
+		// DEFAULT MISS ASVS v5.0.0-11.6.1: Only approved signature algorithms are used, and RSASSA-PKCS1-v1_5 is not
+		// one. RS256 is what is permitted when the issuer lists no algorithm, for interoperability. The SigningAlgs of
+		// the issuer replace it.
 		algs = []string{string(jose.RS256)}
 	}
 
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify a token. The 'alg' must be one the trusted issuer is
+	// configured with.
 	if !slices.Contains(algs, header.Algorithm) {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The algorithm '%s' is not permitted for the issuer '%s'.", header.Algorithm, keys.Issuer))
 	}
@@ -97,6 +106,7 @@ func CheckAlgorithm(keys Keys, header jose.Header) (err error) {
 //
 // See: https://datatracker.ietf.org/doc/html/rfc7523#section-3
 func Verify(ctx context.Context, name string, token *josejwt.JSONWebToken, keys Keys, fetcher func(ctx context.Context) jwt.JWKSFetcherStrategy) (claims josejwt.Claims, raw map[string]any, kid string, err error) {
+	// ASVS v5.0.0-9.1.1: A token is accepted by its signature. Exactly one is required, so none is left unverified.
 	if len(token.Headers) != 1 {
 		return claims, nil, "", errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s must have exactly one signature.", name))
 	}
@@ -107,6 +117,8 @@ func Verify(ctx context.Context, name string, token *josejwt.JSONWebToken, keys 
 		return claims, nil, "", err
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys come from sources configured for the issuer. Only its own key set or 'jwks_uri' is used,
+	// never a key or URL from the header.
 	switch {
 	case keys.JSONWebKeys != nil:
 		claims, raw, kid, err = verifyWithKeys(token, keys.JSONWebKeys, header)
@@ -118,6 +130,8 @@ func Verify(ctx context.Context, name string, token *josejwt.JSONWebToken, keys 
 		for _, ignoreCache := range []bool{false, true} {
 			var jwks *jose.JSONWebKeySet
 
+			// ASVS v5.0.0-16.5.3: Fail closed. A key set which cannot be fetched is an error, and the grant is not
+			// accepted.
 			if jwks, err = strategy.Resolve(ctx, keys.JSONWebKeysURI, ignoreCache); err != nil {
 				if failure, transient := oauth2.TransientKeySetFetchError(err, "The JSON Web Key Set of the issuer could not be retrieved."); transient {
 					return claims, nil, "", errorsx.WithStack(failure)
@@ -144,6 +158,7 @@ func Verify(ctx context.Context, name string, token *josejwt.JSONWebToken, keys 
 //
 // See: https://datatracker.ietf.org/doc/html/rfc7523#section-3
 func ValidateTime(name string, claims josejwt.Claims, opts TimeOptions) (err error) {
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'exp' claim is required.
 	if claims.Expiry == nil {
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s must contain an 'exp' claim.", name))
 	}
@@ -161,12 +176,18 @@ func ValidateTime(name string, claims josejwt.Claims, opts TimeOptions) (err err
 	}
 
 	switch {
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An expired grant is refused, without clock
+	// skew.
 	case claims.Expiry.Time().Before(now):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s is expired.", name))
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'nbf' beyond the clock skew is refused.
 	case claims.NotBefore != nil && claims.NotBefore.Time().After(skewed):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s is not yet valid.", name))
+	// ASVS v5.0.0-9.2.1: A token is only valid within its validity period. An 'iat' beyond the clock skew is refused.
 	case claims.IssuedAt != nil && issued.After(skewed):
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The 'iat' claim of the %s is in the future.", name))
+	// ASVS v5.0.0-9.2.1: The validity period of a token is limited. An 'exp' further away than the configured duration
+	// is refused.
 	case claims.Expiry.Time().Sub(issued) > opts.MaxDuration:
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The 'exp' claim of the %s is unreasonably far in the future.", name))
 	}
@@ -180,6 +201,8 @@ func ValidateTime(name string, claims josejwt.Claims, opts TimeOptions) (err err
 func CheckUnused(ctx context.Context, name string, used func(ctx context.Context) (bool, error)) (err error) {
 	var ok bool
 
+	// ASVS v5.0.0-2.3.4: A single-use value is not redeemed twice. A grant already marked as used is refused, and a
+	// failed lookup is an error.
 	if ok, err = used(ctx); err != nil {
 		return errorsx.WithStack(oauth2.ServerFailureError(err))
 	} else if ok {
@@ -195,6 +218,8 @@ func CheckUnused(ctx context.Context, name string, used func(ctx context.Context
 //
 // See: https://datatracker.ietf.org/doc/html/rfc7523#section-3
 func Consume(ctx context.Context, name string, mark func(ctx context.Context) error) (err error) {
+	// ASVS v5.0.0-2.3.4, v5.0.0-15.4.2: A single-use value is consumed atomically. The callback must mark the grant in
+	// one operation, and the second of two concurrent requests is refused.
 	if err = mark(ctx); err != nil {
 		if oauth2.IsOutermostError(err, oauth2.ErrJTIKnown) {
 			return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHintf("The %s was already redeemed.", name))
@@ -211,6 +236,8 @@ func Consume(ctx context.Context, name string, mark func(ctx context.Context) er
 //
 // See: https://datatracker.ietf.org/doc/html/rfc7521#section-4.1
 func CapExpiry(expires, grant time.Time, allowance time.Duration) (capped time.Time) {
+	// ASVS v5.0.0-9.2.1: Validity periods are enforced. The access token does not outlive the grant by more than the
+	// allowance.
 	if limit := grant.UTC().Add(allowance); limit.Before(expires) {
 		return limit.Truncate(time.Second)
 	}
@@ -230,10 +257,13 @@ func verifyWithKeys(token *josejwt.JSONWebToken, jwks *jose.JSONWebKeySet, heade
 			continue
 		}
 
+		// ASVS v5.0.0-9.1.2, v5.0.0-9.1.3: Key confusion is prevented. A key labeled for encryption does not verify a
+		// signature.
 		if candidate.Use != "" && candidate.Use != consts.JSONWebTokenUseSignature {
 			continue
 		}
 
+		// ASVS v5.0.0-9.1.2: Key confusion is prevented. A key labeled for another algorithm is not tried.
 		if candidate.Algorithm != "" && candidate.Algorithm != header.Algorithm {
 			continue
 		}
@@ -242,6 +272,8 @@ func verifyWithKeys(token *josejwt.JSONWebToken, jwks *jose.JSONWebKeySet, heade
 
 		var verifiedClaims josejwt.Claims
 
+		// ASVS v5.0.0-9.1.1: The signature is verified before the contents of the token are accepted. The claims
+		// returned are those the key verified.
 		if err = token.Claims(&candidate, &verifiedClaims, &verified); err != nil {
 			continue
 		}

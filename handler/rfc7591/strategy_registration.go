@@ -61,6 +61,8 @@ func (s *DefaultClientRegistrationStrategy) PatchClient(ctx context.Context, cli
 
 	// Registration bookkeeping and server-administered policy have no ClientRegistrationMetadata source and are
 	// carried across from the existing client.
+	// ASVS v5.0.0-15.3.3: Mass assignment is prevented. Settings which only the operator may change are kept from the
+	// existing client, as the metadata can not set them.
 	replacement.ID = registered.ID
 	replacement.ClientIDIssuedAt = registered.ClientIDIssuedAt
 	replacement.RotatedClientSecrets = registered.RotatedClientSecrets

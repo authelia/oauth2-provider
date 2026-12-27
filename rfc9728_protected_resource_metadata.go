@@ -74,6 +74,7 @@ func (m ProtectedResourceMetadata) MarshalJSON() (data []byte, err error) {
 	}
 
 	for name := range m.Extra {
+		// ASVS v5.0.0-2.2.3: Combined values must be consistent. An extra parameter can not replace a defined one.
 		if isProtectedResourceMetadataParameter(name) {
 			return nil, fmt.Errorf("the protected resource metadata extra parameter '%s' collides with a defined parameter", name)
 		}
@@ -101,6 +102,8 @@ func (m ProtectedResourceMetadata) MarshalJSON() (data []byte, err error) {
 func (m *ProtectedResourceMetadata) UnmarshalJSON(data []byte) (err error) {
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON must be parsed safely and consistently. Repeated names are
+	// refused.
 	if err = strictjson.Unmarshal(data, &members); err != nil {
 		return err
 	}
@@ -221,6 +224,7 @@ func (f *Fosite) SignProtectedResourceMetadata(ctx context.Context, metadata *Pr
 // See: https://datatracker.ietf.org/doc/html/rfc9728#section-3.2
 func (f *Fosite) WriteProtectedResourceMetadata(ctx context.Context, rw http.ResponseWriter, metadata *ProtectedResourceMetadata) {
 	if metadata == nil {
+		// ASVS v5.0.0-16.5.1: Unexpected errors must not expose internal data. The response has a status and no detail.
 		rw.WriteHeader(http.StatusInternalServerError)
 
 		return
@@ -266,14 +270,18 @@ func parseProtectedResourceIdentifier(resource string) (u *url.URL, err error) {
 		return nil, fmt.Errorf("the resource '%s' must be an absolute URL", resource)
 	}
 
+	// ASVS v5.0.0-12.2.1, v5.0.0-1.2.2: External services must use TLS and only safe URL schemes. The resource must use
+	// https.
 	if u.Scheme != "https" {
 		return nil, fmt.Errorf("the resource '%s' must use the 'https' scheme", resource)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must have the expected structure. The resource can not have user information.
 	if u.User != nil {
 		return nil, fmt.Errorf("the resource '%s' must not have a userinfo component", resource)
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must have the expected structure. The resource can not have a fragment.
 	if strings.Contains(resource, "#") {
 		return nil, fmt.Errorf("the resource '%s' must not have a fragment component", resource)
 	}

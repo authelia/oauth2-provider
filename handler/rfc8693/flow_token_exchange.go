@@ -53,6 +53,8 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 
 	client := request.GetClient()
 
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A public client can not perform a token
+	// exchange.
 	if client.IsPublic() {
 		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.3
 		if IsIDJAGRequest(ctx, request, c.Config) {
@@ -67,6 +69,7 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 	}
 
 	// Check whether client is allowed to use token exchange.
+	// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. It must be registered for the grant type.
 	if !client.GetGrantTypes().Has(consts.GrantTypeOAuthTokenExchange) {
 		return errors.WithStack(oauth2.ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client is not allowed to use authorization grant '%s'.", consts.GrantTypeOAuthTokenExchange))
 	}
@@ -118,10 +121,14 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 		return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("Mandatory parameter '%s' is missing.", consts.FormParameterSubjectTokenType))
 	}
 
+	// ASVS v5.0.0-2.2.1: Input is validated against the values which are permitted. A token type which is not
+	// configured to be accepted is refused.
 	if !isAcceptedTokenType(configTypesSupported[subjectTokenType]) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' token type is not supported as a '%s'.", subjectTokenType, consts.FormParameterSubjectTokenType))
 	}
 
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A client may only present the token types it
+	// lists. Any is permitted when it lists none.
 	if len(supportedSubjectTypes) > 0 && !supportedSubjectTypes.Has(subjectTokenType) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The OAuth 2.0 client is not allowed to use '%s' as '%s'.", subjectTokenType, consts.FormParameterSubjectTokenType))
 	}
@@ -145,6 +152,8 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' token type is not supported as a '%s'.", actorTokenType, consts.FormParameterActorTokenType))
 		}
 
+		// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A client may only present the actor token
+		// types it lists. Any is permitted when it lists none.
 		if len(supportedActorTypes) > 0 && !supportedActorTypes.Has(actorTokenType) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The OAuth 2.0 client is not allowed to use '%s' as '%s'.", actorTokenType, consts.FormParameterActorTokenType))
 		}
@@ -159,6 +168,8 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 	}
 
 	requestedType := configTypesSupported[requestedTokenType]
+	// ASVS v5.0.0-2.2.1: Input is validated against the values which are permitted. A token type which is not
+	// configured to be issued is refused.
 	if !IsIssuable(requestedType) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' token type is not supported as a '%s'.", requestedTokenType, consts.FormParameterRequestedTokenType))
 	}
@@ -167,6 +178,8 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The JSON Web Token type '%s' has no issuer.", requestedTokenType))
 	}
 
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A client may only request the token types it
+	// lists. Any is permitted when it lists none.
 	if len(supportedRequestTypes) > 0 && !supportedRequestTypes.Has(requestedTokenType) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The OAuth 2.0 client is not allowed to use '%s' as '%s'.", requestedTokenType, consts.FormParameterRequestedTokenType))
 	}
@@ -183,6 +196,7 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 		}
 
 		// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.3
+		// ASVS v5.0.0-9.2.4: A token must name its audience. The grant is only for a single authorization server.
 		if len(request.GetRequestedAudience()) != 1 {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Exactly one '%s' is required when the '%s' is '%s'.", consts.FormParameterAudience, consts.FormParameterRequestedTokenType, consts.TokenTypeRFC8693IDJAG))
 		}
@@ -204,6 +218,8 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 	}
 
 	if authorizationGrantType(ctx, request, c.Config) != nil {
+		// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A JWT authorization grant is only issued to
+		// a client which is configured to permit it.
 		if !allowsAuthorizationGrantIssuance(client) {
 			return errors.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The OAuth 2.0 Client is not permitted to be issued a JWT authorization grant via token exchange."))
 		}
@@ -216,17 +232,23 @@ func (c *TokenExchangeGrantHandler) HandleTokenEndpointRequest(ctx context.Conte
 	// Check the requested scope.
 	scopeStrategy := c.GetScopeStrategy(ctx, client)
 	for _, scope := range request.GetRequestedScopes() {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. It may only request the scopes it is
+		// registered for.
 		if !scopeStrategy(client.GetScopes(), scope) {
 			return errors.WithStack(oauth2.ErrInvalidScope.WithHintf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 		}
 	}
 
 	// Check the requested audience.
+	// ASVS v5.0.0-9.2.4, v5.0.0-10.4.11: Tokens are restricted to a validated audience, which must be one the client is
+	// registered for.
 	if err = c.GetAudienceStrategy(ctx, client)(client.GetAudience(), request.GetRequestedAudience()); err != nil {
 		return errors.WithStack(oauth2.ErrInvalidTarget.WithDebugError(err).WithWrap(err))
 	}
 
 	// Check the requested resource indicators (RFC 8707).
+	// ASVS v5.0.0-9.2.4, v5.0.0-10.4.11: Tokens are restricted to validated resources, which must be ones the client is
+	// registered for.
 	if err = c.GetResourceStrategy(ctx, client)(client.GetResource(), request.GetRequestedResource()); err != nil {
 		return errors.WithStack(oauth2.ErrInvalidTarget.WithDebugError(err).WithWrap(err))
 	}
@@ -464,6 +486,8 @@ func markTokenJTIs(ctx context.Context, store CustomJWTStorage, jtis []oauth2.To
 		return nil
 	}
 
+	// ASVS v5.0.0-2.3.4: A limited resource can not be used twice. When ValidateJTI is set for the token type, which is
+	// not the default, a token is only accepted once. The storage must make this atomic.
 	if err = store.SetTokenExchangeCustomJWTs(ctx, jtis); err != nil {
 		if oauth2.IsOutermostError(err, oauth2.ErrJTIKnown) {
 			return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'jti' from the token must be used only once.").WithWrap(err))
@@ -543,6 +567,8 @@ func validateActorChainDepth(ctx context.Context, config oauth2.RFC8693ConfigPro
 		act, _ = act[consts.ClaimActor].(map[string]any)
 	}
 
+	// ASVS v5.0.0-15.2.2: Resource-demanding functionality is limited. A chain of actors which is longer than the
+	// maximum is refused.
 	if depth > limit {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' claim would exceed the permitted %d actors.", consts.ClaimActor, limit))
 	}
@@ -593,6 +619,8 @@ func authorizationGrantType(ctx context.Context, request oauth2.Requester, confi
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17#section-2.3.1
 func validateAuthorizationGrantTarget(request oauth2.Requester) error {
 	switch targets := oauth2.JoinGrantedAudienceAndResource(request.GetRequestedAudience(), request.GetRequestedResource()); len(targets) {
+	// ASVS v5.0.0-9.2.4: A token must name its audience. A JWT authorization grant is only for a single authorization
+	// server.
 	case 0:
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("One of '%s' or '%s' is required to identify the intended authorization server of a JWT authorization grant.", consts.FormParameterAudience, consts.FormParameterResource))
 	case 1:
@@ -689,6 +717,8 @@ func validateExchangeTokenPolicy(ctx context.Context, request oauth2.AccessReque
 	self := client.GetID() == originalClientID
 
 	if role == tokenRoleSubject && IsIDJAGRequest(ctx, request, config) {
+		// ASVS v5.0.0-8.2.2: Access to specific data is restricted. Only the client a token was issued to may exchange
+		// it for this grant.
 		if !self {
 			return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The subject token was not issued to the OAuth 2.0 client requesting a '%s'.", consts.TokenTypeRFC8693IDJAG))
 		}
@@ -696,6 +726,8 @@ func validateExchangeTokenPolicy(ctx context.Context, request oauth2.AccessReque
 		return nil
 	}
 
+	// ASVS v5.0.0-8.2.2: Access to specific data is restricted. Only the client a refresh token was issued to may
+	// present it.
 	if refresh && !self {
 		return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The refresh token presented as %s was not issued to the OAuth 2.0 client.", role.hint()))
 	}
@@ -705,6 +737,8 @@ func validateExchangeTokenPolicy(ctx context.Context, request oauth2.AccessReque
 		grant := authorizationGrantType(ctx, request, config) != nil
 
 		switch {
+		// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A client can not exchange its own refresh
+		// token or access token unless it is configured to permit it.
 		case refresh && !grant && !allowsOwnRefreshTokenExchange(client):
 			return errors.WithStack(oauth2.ErrInvalidRequest.WithHint("Clients are not allowed to perform a token exchange on their own refresh tokens."))
 		case !refresh && !grant && !allowsOwnAccessTokenExchange(client):
@@ -721,6 +755,8 @@ func validateExchangeTokenPolicy(ctx context.Context, request oauth2.AccessReque
 
 	// A client implicitly authorizes the exchange of its own token.
 	if !self {
+		// ASVS v5.0.0-9.2.3: A token must be intended for the service. The token of another client must have the
+		// requesting client as an audience.
 		if !slices.Contains(oauth2.JoinGrantedAudienceAndResource(original.GetGrantedAudience(), original.GetGrantedResource()), client.GetID()) {
 			return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The audience of %s does not include the OAuth 2.0 client.", role.hint()))
 		}
@@ -742,6 +778,8 @@ func permitsExchange(owner, client oauth2.Client, requested oauth2.RFC8693TokenT
 	// clients the operator lists for it, and no other client by default.
 	//
 	// See: https://datatracker.ietf.org/doc/html/rfc8693#section-2.1
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A client which is not registered by the
+	// operator permits no other client by default.
 	if jwt.IsClientIDMetadataDocumentClient(owner) || jwt.OpenIDFederationRegistrationType(owner) != "" {
 		listed, ok := owner.(TokenExchangePermittedClientsClient)
 		if !ok || !slices.Contains(listed.GetTokenExchangePermittedClientIDs(), client.GetID()) {
@@ -757,6 +795,8 @@ func permitsExchange(owner, client oauth2.Client, requested oauth2.RFC8693TokenT
 
 	c, ok := owner.(Client)
 	if !ok {
+		// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A client which can not express a permission
+		// permits no actor.
 		return role != tokenRoleActor
 	}
 
@@ -768,10 +808,14 @@ func validateOwnTokenTarget(request oauth2.AccessRequester, audience oauth2.Audi
 
 	if len(request.GetRequestedAudience()) == 0 && len(request.GetRequestedResource()) == 0 {
 		// The client must still be permitted the targets it inherits.
+		// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. It must still be registered for the audience
+		// it inherits from its token.
 		if err = audience(client.GetAudience(), original.GetGrantedAudience()); err != nil {
 			return errors.WithStack(oauth2.ErrInvalidTarget.WithDebugError(err).WithWrap(err))
 		}
 
+		// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. It must still be registered for the
+		// resources it inherits from its token.
 		if err = resource(client.GetResource(), original.GetGrantedResource()); err != nil {
 			return errors.WithStack(oauth2.ErrInvalidTarget.WithDebugError(err).WithWrap(err))
 		}
@@ -790,10 +834,14 @@ func validateOwnTokenTarget(request oauth2.AccessRequester, audience oauth2.Audi
 		return nil
 	}
 
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The audience can not exceed that granted to the
+	// presented token.
 	if err = audience(original.GetGrantedAudience(), request.GetRequestedAudience()); err != nil {
 		return errors.WithStack(oauth2.ErrInvalidTarget.WithDebugError(err).WithWrap(err))
 	}
 
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The resources can not exceed those granted to
+	// the presented token.
 	if err = resource(original.GetGrantedResource(), request.GetRequestedResource()); err != nil {
 		return errors.WithStack(oauth2.ErrInvalidTarget.WithDebugError(err).WithWrap(err))
 	}
@@ -869,6 +917,8 @@ func beginSubjectRefreshTokenRotation(ctx context.Context, strategy hoauth2.Refr
 func commitSubjectRefreshTokenRotation(ctx context.Context, store hoauth2.TokenRevocationStorage, request oauth2.AccessRequester, signature string, mark, create func(ctx context.Context) error) (err error) {
 	parent := ctx
 
+	// ASVS v5.0.0-2.3.3: A business operation succeeds as a whole or is rolled back. The refresh token is replaced in
+	// one transaction, when the storage supports transactions.
 	if ctx, err = storage.MaybeBeginTx(ctx, store); err != nil {
 		return errors.WithStack(oauth2.ServerFailureError(err))
 	}
@@ -881,6 +931,8 @@ func commitSubjectRefreshTokenRotation(ctx context.Context, store hoauth2.TokenR
 		return err
 	}
 
+	// ASVS v5.0.0-10.4.5: Replay of a refresh token is mitigated. The presented refresh token is rotated, which
+	// invalidates it.
 	if err = store.RotateRefreshToken(ctx, request.GetID(), signature); err == nil {
 		if err = create(ctx); err == nil {
 			err = storage.MaybeCommitTx(ctx, store)
@@ -897,6 +949,8 @@ func commitSubjectRefreshTokenRotation(ctx context.Context, store hoauth2.TokenR
 
 	// oauth2.ErrSerializationFailure does not show the refresh token was replayed, as a store may also return it for lock
 	// contention, so the refresh token is read again now the transaction has rolled back.
+	// ASVS v5.0.0-10.4.5, v5.0.0-15.4.2: Replay of a refresh token is mitigated. A concurrent use is detected by
+	// reading the state again after the transaction fails.
 	if oauth2.IsOutermostError(err, oauth2.ErrSerializationFailure) {
 		if _, e := store.GetRefreshTokenSession(parent, signature, nil); oauth2.IsOutermostError(e, oauth2.ErrInactiveToken) {
 			return errSubjectRefreshTokenReplay(parent, store, signature, request, e)
@@ -916,6 +970,8 @@ func commitSubjectRefreshTokenRotation(ctx context.Context, store hoauth2.TokenR
 }
 
 func createInTransaction(ctx context.Context, store any, steps ...func(ctx context.Context) error) (err error) {
+	// ASVS v5.0.0-2.3.3: A business operation succeeds as a whole or is rolled back. The steps are made in one
+	// transaction, when the storage supports transactions.
 	if ctx, err = storage.MaybeBeginTx(ctx, store); err != nil {
 		return errors.WithStack(oauth2.ServerFailureError(err))
 	}
@@ -960,6 +1016,8 @@ func errRollback(err, rollback error) error {
 }
 
 func errSubjectRefreshTokenReplay(ctx context.Context, store hoauth2.TokenRevocationStorage, signature string, request oauth2.Requester, replay error) (err error) {
+	// ASVS v5.0.0-10.4.5: Replay of a refresh token is mitigated. All tokens of the grant are revoked when a refresh
+	// token which was already used is presented.
 	if err = hoauth2.RevokeRefreshTokenFamily(ctx, store, signature, request); err != nil {
 		return errors.WithStack(err)
 	}
@@ -1031,6 +1089,8 @@ func validateSubjectTokenScope(request oauth2.AccessRequester, granted []string)
 
 func validateRequestedScopes(request oauth2.AccessRequester, strategy oauth2.ScopeStrategy, granted []string) (err error) {
 	for _, scope := range request.GetRequestedScopes() {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. The scopes can not exceed those
+		// granted to the subject token.
 		if !strategy(granted, scope) {
 			return errors.WithStack(oauth2.ErrInvalidScope.WithHintf("The subject token is not granted '%s' and so this scope cannot be requested.", scope))
 		}
@@ -1081,6 +1141,8 @@ func copyClaimMap(src map[string]any) map[string]any {
 
 // CanSkipClientAuth indicates if client auth can be skipped.
 func (c *TokenExchangeGrantHandler) CanSkipClientAuth(ctx context.Context, request oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A token exchange is never made without client
+	// authentication.
 	return false
 }
 
@@ -1330,10 +1392,14 @@ func bindingOfConfirmation(claims map[string]any) (binding tokenBinding, err err
 func validateBindingVerifiable(ctx context.Context, config any, binding tokenBinding, role tokenRole) (err error) {
 	provider, _ := config.(oauth2.ConfirmationConfigProvider)
 
+	// ASVS v5.0.0-10.3.5, v5.0.0-16.5.3: Use of a stolen token is prevented. A token bound to a DPoP key is refused
+	// when DPoP is not enabled, as its proof can not be checked.
 	if binding.jkt != "" && (provider == nil || !provider.GetDPoPEnabled(ctx)) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Unable to exchange %s bound to a DPoP key because DPoP is not enabled.", role.hint()))
 	}
 
+	// ASVS v5.0.0-10.3.5, v5.0.0-16.5.3: Use of a stolen token is prevented. A token bound to a certificate is refused
+	// when mutual TLS is not enabled, as its proof can not be checked.
 	if binding.x5t != "" && (provider == nil || !provider.GetMTLSEnabled(ctx)) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Unable to exchange %s bound to a client certificate because mutual-TLS is not enabled.", role.hint()))
 	}
@@ -1363,6 +1429,8 @@ func inheritTokenBinding(ctx context.Context, config any, request oauth2.AccessR
 
 	// Section 2.2.2 mandates 'invalid_request' when a subject or actor token is unacceptable based on policy, which
 	// is what this is; it is not 'invalid_grant', despite the fault lying in the tokens rather than the syntax.
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. Tokens which are bound to different keys are refused, as only
+	// one binding can be issued.
 	if !prior.none() && prior != incoming {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The subject token and the actor token are bound to different keys or certificates, and the issued token can only carry one binding."))
 	}
@@ -1373,6 +1441,8 @@ func inheritTokenBinding(ctx context.Context, config any, request oauth2.AccessR
 		return err
 	}
 
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. The issued token is bound to the DPoP key of the presented
+	// token.
 	if incoming.jkt != "" {
 		bound, ok := session.(oauth2.DPoPBoundSession)
 		if !ok {
@@ -1382,6 +1452,8 @@ func inheritTokenBinding(ctx context.Context, config any, request oauth2.AccessR
 		bound.SetDPoPJWKThumbprint(incoming.jkt)
 	}
 
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. The issued token is bound to the certificate of the presented
+	// token.
 	if incoming.x5t != "" {
 		bound, ok := session.(oauth2.MTLSBoundSession)
 		if !ok {
@@ -1411,6 +1483,8 @@ func requireSubjectToken(request oauth2.AccessRequester) (err error) {
 
 	subjectTokenType := request.GetRequestForm().Get(consts.FormParameterSubjectTokenType)
 
+	// ASVS v5.0.0-16.5.3: Failures do not fail open. The request is refused when no handler validated the subject
+	// token.
 	return errorsx.WithStack(oauth2.ErrInvalidRequest.
 		WithHintf("The '%s' token type is not supported as a '%s'.", subjectTokenType, consts.FormParameterSubjectTokenType).
 		WithDebugf("The '%s' value '%s' is registered in the token types configuration but no token type handler validated a subject token for it, so the '%s' was never read. A registered type must be claimed by one of the token type handlers, being one of the three built-in types, a '*rfc8693.JWTType', or on a request for a Transaction Token a '*rfc8693.SelfSignedTokenType' or '*rfc8693.UnsignedJSONTokenType'.", consts.FormParameterSubjectTokenType, subjectTokenType, consts.FormParameterSubjectToken))
@@ -1429,6 +1503,7 @@ func requireActorToken(request oauth2.AccessRequester) (err error) {
 
 	actorTokenType := form.Get(consts.FormParameterActorTokenType)
 
+	// ASVS v5.0.0-16.5.3: Failures do not fail open. The request is refused when no handler validated the actor token.
 	return errorsx.WithStack(oauth2.ErrInvalidRequest.
 		WithHintf("The '%s' token type is not supported as a '%s'.", actorTokenType, consts.FormParameterActorTokenType).
 		WithDebugf("The '%s' value '%s' is registered in the token types configuration but no token type handler validated an actor token for it, so the '%s' was never read. A registered type must be claimed by one of the token type handlers, being one of the three built-in types or a '*rfc8693.JWTType'.", consts.FormParameterActorTokenType, actorTokenType, consts.FormParameterActorToken))
@@ -1531,6 +1606,8 @@ func refreshTokenSession(exchange, grant oauth2.Session) (session oauth2.Session
 
 	binding := bindingOf(exchange)
 
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. The refresh token keeps the DPoP key the exchange is bound
+	// to.
 	if binding.jkt != "" {
 		target, ok := session.(oauth2.DPoPBoundSession)
 		if !ok {
@@ -1540,6 +1617,8 @@ func refreshTokenSession(exchange, grant oauth2.Session) (session oauth2.Session
 		target.SetDPoPJWKThumbprint(binding.jkt)
 	}
 
+	// ASVS v5.0.0-10.4.14: Tokens are sender-constrained. The refresh token keeps the certificate the exchange is bound
+	// to.
 	if binding.x5t != "" {
 		target, ok := session.(oauth2.MTLSBoundSession)
 		if !ok {
@@ -1609,6 +1688,8 @@ func issuedTokenExpiryLimit(ctx context.Context, config any, request oauth2.Requ
 
 func capToExpiryLimit(limit, expires time.Time) time.Time {
 	// The comparison is of seconds, as a time.Time beyond its range compares as earlier than any other.
+	// ASVS v5.0.0-7.3.2: A session has an absolute maximum lifetime. An issued token does not outlive the subject
+	// token, unless RFC8693DisableSubjectTokenExpiryCap is set, which is not the default.
 	if !limit.IsZero() && limit.Unix() <= expires.Unix() {
 		return limit
 	}
@@ -1624,6 +1705,8 @@ func refreshTokenExpiry(ctx context.Context, config any, request oauth2.Requeste
 	limit := issuedTokenExpiryLimit(ctx, config, request)
 
 	if lifespan > -1 {
+		// ASVS v5.0.0-10.4.8: Refresh tokens have an absolute expiration. A lifespan of -1 removes it unless the
+		// subject token has one.
 		return capToExpiryLimit(limit, oauth2.GetClock(ctx, config).NowUTC().Add(lifespan)).Truncate(jwt.TimePrecision)
 	}
 
@@ -1646,6 +1729,8 @@ func recordSubjectTokenDeadline(ctx context.Context, config any, request, grant 
 		}
 	}
 
+	// ASVS v5.0.0-10.4.8: Refresh tokens have an absolute expiration. The deadline is kept when the token is later
+	// refreshed.
 	if !deadline.IsZero() {
 		session.SetExpiryDeadline(deadline)
 	}

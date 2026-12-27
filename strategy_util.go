@@ -40,10 +40,14 @@ func GetResourcesParameter(parameter string, form url.Values) (resources []strin
 
 func hasDotOrEncodedSlashSegment(escapedPath string) bool {
 	for segment := range strings.SplitSeq(escapedPath, "/") {
+		// ASVS v5.0.0-1.1.1: input must be in a canonical form when it is validated; an encoded slash that a later
+		// decode would turn into a separator is detected.
 		if strings.Contains(strings.ToLower(segment), "%2f") {
 			return true
 		}
 
+		// ASVS v5.0.0-1.1.1: input must be in a canonical form when it is validated; a dot segment is detected in its
+		// decoded form.
 		if decoded, err := url.PathUnescape(segment); err != nil || decoded == pathSegmentCurrent || decoded == pathSegmentParent {
 			return true
 		}

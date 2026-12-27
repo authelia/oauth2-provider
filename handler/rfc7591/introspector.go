@@ -54,6 +54,7 @@ func (v *ClientRegistrationTokenIntrospector) IntrospectToken(ctx context.Contex
 		return "", err
 	}
 
+	// ASVS v5.0.0-15.3.1: Only the required fields are returned. The response is built from the fields a caller needs.
 	reported := &oauth2.Request{
 		ID:          original.GetID(),
 		RequestedAt: original.GetRequestedAt(),
@@ -95,6 +96,7 @@ type policyOmittedSession struct {
 func (s *policyOmittedSession) GetExtraClaims() (claims map[string]any) {
 	claims = maps.Clone(s.Session.(oauth2.ExtraClaimsSession).GetExtraClaims())
 
+	// ASVS v5.0.0-15.3.1: Only the required fields are returned. The stored registration policy is not reported.
 	delete(claims, consts.ClientRegistrationPolicyInternalKey)
 
 	return claims

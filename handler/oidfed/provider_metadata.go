@@ -178,6 +178,8 @@ func validateKeyURL(name, value string) (err error) {
 		return nil
 	}
 
+	// ASVS v5.0.0-1.2.2, v5.0.0-12.2.1: only safe URL schemes are permitted and TLS must be used, so a published
+	// endpoint must be an https URL.
 	if u, perr := url.Parse(value); perr != nil || u.Scheme != consts.SchemeHTTPS || u.Hostname() == "" {
 		return fmt.Errorf("oidfed: the '%s' '%s' of the metadata is not an 'https' URL", name, value)
 	}

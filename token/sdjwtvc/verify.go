@@ -113,6 +113,8 @@ func (v *Verifier) Verify(ctx context.Context, presentation string, kb *sdjwt.Ke
 	}
 
 	// Section 2.4: the cnf claim must be used to verify the Key Binding JWT.
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. The key of the holder is always the one the issuer signed in
+	// 'cnf', whatever the policy of the caller has.
 	if kb != nil {
 		policy := *kb
 		policy.HolderKey = sdjwt.HolderKeyFromConfirmation
@@ -129,6 +131,8 @@ func (v *Verifier) Verify(ctx context.Context, presentation string, kb *sdjwt.Ke
 	}
 
 	// The chain is checked for revocation only once its leaf key has verified the Issuer-signed JWT.
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. A revoked certificate is refused when Revocation is set,
+	// which is not the default.
 	if v.Revocation != nil && identity.Mechanism == MechanismX5C {
 		if err = v.Revocation.CheckRevocation(ctx, identity.Chain); err != nil {
 			return nil, fmt.Errorf("%w: %w: %w", ErrIssuerKey, x5c.ErrRevoked, err)
@@ -139,6 +143,8 @@ func (v *Verifier) Verify(ctx context.Context, presentation string, kb *sdjwt.Ke
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys come from a source trusted for the issuer. The identity is bound to the 'iss' claim when
+	// Binder is set, which is not the default. The issuer is otherwise the subject of the certificate.
 	if v.Binder != nil {
 		if err = v.Binder.BindIssuer(ctx, identity, credential.Payload); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrIssuerBinding, err)
@@ -146,6 +152,8 @@ func (v *Verifier) Verify(ctx context.Context, presentation string, kb *sdjwt.Ke
 	}
 
 	// Token Status List Section 8.3: the status is evaluated only once the token is otherwise valid.
+	// ASVS v5.0.0-2.2.1, v5.0.0-16.5.3: Fail closed. A credential which is revoked or suspended is refused, and so is
+	// one whose status is not known unless the policy permits it.
 	if credential.StatusValue, credential.StatusChecked, err = v.checkStatus(ctx, credential.Status); err != nil {
 		return nil, err
 	}
@@ -182,11 +190,13 @@ func CheckStatus(ctx context.Context, checker statuslist.Checker, status map[str
 // resolve determines and validates the Issuer key with the mechanism the policy selects. Section 2.5 and Section 7.3.
 func (v *Verifier) resolve(ctx context.Context, header, payload map[string]any) (identity *IssuerIdentity, err error) {
 	// Section 2.2.1.
+	// ASVS v5.0.0-9.2.2: The type of a token is checked. Only 'dc+sd-jwt' is a credential.
 	if !jwt.IsTokenType(header[headerType], MediaType) {
 		return nil, fmt.Errorf("%w: %v", ErrType, header[headerType])
 	}
 
 	if v.Policy.UseResolver != nil && v.Policy.UseResolver(header, payload) {
+		// ASVS v5.0.0-16.5.3: Fail closed. A policy which selects a resolver that does not exist is an error.
 		if v.Resolver == nil {
 			return nil, fmt.Errorf("%w: the policy selects a resolver and none is configured", ErrIssuerKey)
 		}
@@ -195,6 +205,7 @@ func (v *Verifier) resolve(ctx context.Context, header, payload map[string]any) 
 			return nil, fmt.Errorf("%w: %w", ErrIssuerKey, err)
 		}
 
+		// ASVS v5.0.0-16.5.3: Fail closed. A resolver which returns no key is an error.
 		if identity == nil || identity.Key == nil {
 			return nil, fmt.Errorf("%w: the resolver returned no key", ErrIssuerKey)
 		}
@@ -212,6 +223,8 @@ func (v *Verifier) resolve(ctx context.Context, header, payload map[string]any) 
 
 	vct, _ := payload[ClaimVCT].(string)
 
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. The key in the 'x5c' header is only used when its chain ends
+	// at a trust anchor for credential issuers.
 	result, err := x5c.Verify(ctx, chain, &x5c.Policy{
 		Anchors:             v.Anchors,
 		Purpose:             x5c.PurposeCredentialIssuer,
@@ -232,6 +245,8 @@ func (v *Verifier) resolve(ctx context.Context, header, payload map[string]any) 
 func (v *Verifier) credential(verified *sdjwt.Verified, identity *IssuerIdentity) (credential *VerifiedCredential, err error) {
 	// Section 2.2.2.3.
 	for _, disclosure := range verified.Disclosures {
+		// ASVS v5.0.0-9.2.1: The validity period can be verified. A claim such as 'exp', 'vct' or 'status' which was
+		// withheld by a disclosure is refused.
 		if err = checkDisclosable(disclosure.Path); err != nil {
 			return nil, err
 		}
@@ -249,6 +264,7 @@ func (v *Verifier) credential(verified *sdjwt.Verified, identity *IssuerIdentity
 
 	var ok bool
 
+	// ASVS v5.0.0-9.2.2: The type of a credential is known. One without a 'vct' is refused.
 	if credential.Type, ok = payload[ClaimVCT].(string); !ok || credential.Type == "" {
 		return nil, ErrMissingVCT
 	}
@@ -272,6 +288,7 @@ func (v *Verifier) credential(verified *sdjwt.Verified, identity *IssuerIdentity
 	}
 
 	if raw, ok := payload[claimIssuer]; ok {
+		// ASVS v5.0.0-15.3.5: Untrusted values have their type checked. The issuer is a string.
 		if identity.ClaimedIssuer, ok = raw.(string); !ok {
 			return nil, fmt.Errorf("%w: iss is not a string", sdjwt.ErrClaimsInvalid)
 		}

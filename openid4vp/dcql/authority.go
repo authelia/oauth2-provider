@@ -37,6 +37,8 @@ func (m *akiMatcher) MatchAuthority(_ context.Context, values []string, credenti
 				continue
 			}
 
+			// ASVS v5.0.0-9.1.3: key material must come from a trusted source, so the validated chain must have the key
+			// identifier which was asked for.
 			if bytes.Equal(identifier, certificate.AuthorityKeyId) {
 				return true, nil
 			}

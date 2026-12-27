@@ -92,5 +92,8 @@ var DefaultTokenEndpointAuthMethods = []string{
 	consts.ClientAuthMethodPrivateKeyJWT,
 	consts.ClientAuthMethodSelfSignedTLSClientAuth,
 	consts.ClientAuthMethodTLSClientAuth,
+	// DEFAULT MISS ASVS v5.0.0-10.4.16: Level 3 requires confidential clients which use mutual TLS or
+	// 'private_key_jwt'. The default also permits 'none', a public client. Remove it from
+	// Config.TokenEndpointAuthMethods to meet this.
 	consts.ClientAuthMethodNone,
 }

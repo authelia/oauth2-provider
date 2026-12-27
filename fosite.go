@@ -368,10 +368,14 @@ func isRefreshTokenRotationDisabledForRequest(ctx context.Context, config Disabl
 		return false
 	}
 
+	// ASVS v5.0.0-10.4.5: refresh token replay must be mitigated for public clients; only a confidential client may go
+	// without rotation unconditionally.
 	if client == nil || !client.IsPublic() {
 		return true
 	}
 
+	// ASVS v5.0.0-10.4.5: refresh token replay must be mitigated for public clients; one may only go without rotation
+	// when its tokens are sender-constrained.
 	return isSenderConstrained(ctx, config, request.GetSession())
 }
 
@@ -455,12 +459,16 @@ func getRefreshTokenGraceDeadlineForRequest(ctx context.Context, config RefreshT
 		return time.Time{}
 	}
 
+	// ASVS v5.0.0-10.4.5: refresh token replay must be mitigated for public clients; one without sender-constrained
+	// tokens has no grace period for a rotated refresh token.
 	if client != nil && client.IsPublic() && !isSenderConstrained(ctx, config, session) {
 		return time.Time{}
 	}
 
 	deadline = now.Add(grace)
 
+	// ASVS v5.0.0-10.4.8: refresh tokens must have an absolute expiration; the grace period never extends past the
+	// expiry of the token.
 	if session != nil {
 		if expires := session.GetExpiresAt(RefreshToken); !expires.IsZero() && expires.Before(deadline) {
 			deadline = expires
@@ -479,11 +487,15 @@ func getRefreshTokenGraceDeadlineForRequest(ctx context.Context, config RefreshT
 //
 // See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 func IsSenderConstrainedAccessTokenEnforced(ctx context.Context, config EnforceSenderConstrainedAccessTokensProvider, client Client) (enforce bool) {
+	// ASVS v5.0.0-10.4.14: only sender-constrained access tokens may be issued; DPoP or mTLS is mandatory under FAPI
+	// 2.0 or when EnforceSenderConstrainedAccessTokens is set, which is not the default.
 	if (config != nil && config.GetEnforceSenderConstrainedAccessTokens(ctx)) || IsFAPI2SecurityProfileClient(client) {
 		return true
 	}
 
 	// FAPI 1.0 Advanced Section 5.2.2: only sender-constrained access tokens.
+	// ASVS v5.0.0-10.4.14: only sender-constrained access tokens may be issued; DPoP or mTLS is mandatory for a client
+	// held to FAPI 1.0 Advanced.
 	if GetFAPI1SecurityProfile(ctx, config, client) == FAPI1SecurityProfileAdvanced {
 		return true
 	}
@@ -505,8 +517,12 @@ func IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx context.Context, conf
 
 	switch grantType {
 	case GrantTypeDeviceCode:
+		// ASVS v5.0.0-10.4.14: only sender-constrained access tokens may be issued; this is mandatory for the device
+		// grant when RFC8628EnforceSenderConstrainedAccessTokens is set, which is not the default.
 		return (config != nil && config.GetRFC8628EnforceSenderConstrainedAccessTokens(ctx)) || (c != nil && c.GetRFC8628EnforceSenderConstrainedAccessTokens())
 	case GrantTypeCIBA:
+		// ASVS v5.0.0-10.4.14: only sender-constrained access tokens may be issued; this is mandatory for the CIBA
+		// grant when CIBAEnforceSenderConstrainedAccessTokens is set, which is not the default.
 		return (config != nil && config.GetCIBAEnforceSenderConstrainedAccessTokens(ctx)) || (c != nil && c.GetCIBAEnforceSenderConstrainedAccessTokens())
 	default:
 		return false
@@ -514,6 +530,8 @@ func IsCrossDeviceSenderConstrainedAccessTokenEnforced(ctx context.Context, conf
 }
 
 func isSenderConstrained(ctx context.Context, config any, session Session) bool {
+	// ASVS v5.0.0-10.4.5: refresh token replay must be mitigated for public clients using sender-constrained tokens; a
+	// DPoP binding only counts while DPoP is enabled and the binding is checked.
 	if s, ok := session.(DPoPBoundSession); ok && s.GetDPoPJWKThumbprint() != "" {
 		if c, ok := config.(interface {
 			GetDPoPEnabled(ctx context.Context) bool
@@ -522,6 +540,8 @@ func isSenderConstrained(ctx context.Context, config any, session Session) bool 
 		}
 	}
 
+	// ASVS v5.0.0-10.4.5: refresh token replay must be mitigated for public clients using sender-constrained tokens; a
+	// certificate binding only counts while mTLS is enabled and the binding is checked.
 	if s, ok := session.(MTLSBoundSession); ok && s.GetClientCertificateSHA256Thumbprint() != "" {
 		if c, ok := config.(interface {
 			GetMTLSEnabled(ctx context.Context) bool

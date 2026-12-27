@@ -101,6 +101,8 @@ func ResolveMetadataPolicy(chain []*EntityStatement, opts *Options) (policy Meta
 		}
 
 		for _, name := range statement.MetadataPolicyCrit {
+			// ASVS v5.0.0-16.5.3: Validation fails closed. A critical operator which is not understood refuses the
+			// chain and is not ignored.
 			if _, ok := operators.named[name]; !ok {
 				return nil, ErrInvalidMetadata.WithDescription("The metadata policy operator %s is critical and is not understood.", quoteName(name))
 			}
@@ -283,6 +285,8 @@ func (s *operatorSet) prepare(entityType, parameter string, operators map[string
 
 		named, ok := s.named[name]
 		if !ok {
+			// ASVS v5.0.0-16.5.3: Validation fails closed. An operator which is not understood when a resolved policy
+			// is applied is an error.
 			if understood {
 				return nil, ErrInvalidMetadata.WithDescription("The metadata policy operator %s of the metadata parameter %s of the Entity Type %s is not understood.", quoteName(name), quoteName(parameter), quoteName(entityType))
 			}
@@ -374,6 +378,8 @@ func (s *operatorSet) mergeOperators(current, next map[string]json.RawMessage, e
 
 		var merged json.RawMessage
 
+		// ASVS v5.0.0-2.2.3: Combinations of related data are reasonable. The policy of a Subordinate is merged into
+		// that of its superior and can only be as strict or stricter, and a conflict is refused.
 		if merged, err = s.named[name].operator.Merge(superior, next[name]); err != nil {
 			return operatorFailure(err, name, entityType, parameter, reasonNotMerged)
 		}
@@ -557,6 +563,8 @@ func combinationFailure(cause error, entityType, parameter string) (err error) {
 }
 
 func quoteName(name string) (quoted string) {
+	// ASVS v5.0.0-16.4.1: Log injection is prevented by encoding. A name which another Entity chose is quoted and
+	// truncated before it is in the text of an error.
 	if len(name) <= policyNameLimit {
 		return strconv.Quote(name)
 	}

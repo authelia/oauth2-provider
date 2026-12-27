@@ -32,6 +32,7 @@ func (f *Fosite) WriteCredentialNotificationResponse(ctx context.Context, rw htt
 		return
 	}
 
+	// ASVS v5.0.0-14.3.2: Sensitive data must not be cached. The response is sent with no-store.
 	setNoStoreHeaders(rw.Header())
 
 	if !reflection.IsNil(notification.Requester) {

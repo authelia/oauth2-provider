@@ -122,6 +122,8 @@ func (c *TxnTokenTypeHandler) PopulateTokenEndpointResponse(ctx context.Context,
 
 // CanSkipClientAuth indicates if client auth can be skipped.
 func (c *TxnTokenTypeHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A token exchange is never made without client
+	// authentication.
 	return false
 }
 
@@ -135,6 +137,8 @@ func (c *TxnTokenTypeHandler) validateJTIStorage(ctx context.Context, request oa
 	form := request.GetRequestForm()
 	types := config.GetRFC8693TokenTypes(ctx)
 
+	// ASVS v5.0.0-16.5.3: Failures do not fail open. The request is refused when a token must be used once but there is
+	// no storage to record it.
 	if c.JTIStorage == nil && (validatesJTI(types[form.Get(consts.FormParameterSubjectTokenType)]) || validatesJTI(types[form.Get(consts.FormParameterActorTokenType)])) {
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to perform token exchange because the storage required to validate the 'jti' claim of a JSON Web Token is not configured."))
 	}
@@ -198,6 +202,8 @@ func (c *TxnTokenTypeHandler) validateReplacedToken(ctx context.Context, request
 		return err
 	}
 
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A client can not present a Transaction Token
+	// unless it is configured to permit it.
 	if resolveRequestedTokenType(ctx, request, c.Config) != oauth2.RFC8693TokenType(tokenType) || !allowsTxnTokenReplacement(request.GetClient(), domain) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The OAuth 2.0 Client is not permitted to present a '%s' as a '%s'.", consts.TokenTypeRFC8693TxnToken, consts.FormParameterSubjectTokenType))
 	}
@@ -218,14 +224,18 @@ func (c *TxnTokenTypeHandler) validateReplacedToken(ctx context.Context, request
 	}
 
 	// The 'aud' is carried unchanged, so a token valid in another Trust Domain as well cannot be replaced (section 13.15).
+	// ASVS v5.0.0-9.2.3: A token must be intended for the service. The only audience must be the Trust Domain.
 	if len(validated.Audience) != 1 {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim '%s' from the presented Transaction Token must be exactly the Trust Domain.", consts.ClaimAudience))
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys are from trusted sources. The issuer must be that of the Trust Domain, when it has one.
 	if domain.Issuer != "" && validated.Issuer != domain.Issuer {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim '%s' from the presented Transaction Token is not this service.", consts.ClaimIssuer))
 	}
 
+	// ASVS v5.0.0-15.2.2: Resource-demanding functionality is limited. A token which was replaced the maximum number of
+	// times is refused.
 	if len(validated.RequestingWorkloadChain) >= domain.Replacement.maxChainLength() {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The presented Transaction Token has been replaced the permitted number of times."))
 	}
@@ -353,6 +363,8 @@ func (c *TxnTokenTypeHandler) scopeCeiling(ctx context.Context, request oauth2.A
 }
 
 func (c *TxnTokenTypeHandler) storedScopes(ctx context.Context, request oauth2.AccessRequester, session Session, trustDomain, subjectTokenType string) (scopes []string, err error) {
+	// ASVS v5.0.0-16.5.3: Failures do not fail open. The request is refused when no storage can determine the scopes of
+	// the subject.
 	if c.Storage == nil {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The scope of the '%s' cannot be determined.", consts.FormParameterSubjectToken))
 	}
@@ -361,6 +373,8 @@ func (c *TxnTokenTypeHandler) storedScopes(ctx context.Context, request oauth2.A
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-10.4.11, v5.0.0-16.5.3: A client is only assigned the scopes it requires. The request is refused when
+	// the subject has none.
 	if len(scopes) == 0 {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The scope of the '%s' cannot be determined.", consts.FormParameterSubjectToken))
 	}
@@ -451,6 +465,8 @@ func (c *TxnTokenTypeHandler) validateIssuable(ctx context.Context, name string,
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("The JSON Web Token strategy required to issue a Transaction Token is not configured."))
 	}
 
+	// ASVS v5.0.0-9.2.2: The type of a token must be identifiable. The issuer of this server is refused, so a
+	// Transaction Token is not mistaken for an ID Token.
 	if issuer := c.Config.GetIssuer(ctx); domain.Issuer != "" && domain.Issuer == issuer {
 		return errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The '%s' Trust Domain has the issuer '%s' which is the issuer of this server.", name, issuer))
 	}
@@ -487,6 +503,8 @@ func draftTxnTokenClaims(ctx context.Context, config any, request oauth2.AccessR
 		return nil, time.Time{}, err
 	}
 
+	// ASVS v5.0.0-9.2.4, v5.0.0-15.3.1: Only the required data is included, and the token names the single Trust Domain
+	// it is for. No claim of the session is copied.
 	claims = map[string]any{
 		consts.ClaimIssuedAt:           now.Unix(),
 		consts.ClaimAudience:           name,
@@ -524,6 +542,8 @@ func mapTxnTokenScopes(ctx context.Context, request oauth2.AccessRequester, trus
 	var scopes []string
 
 	for _, scope := range mapped {
+		// ASVS v5.0.0-2.2.1: Input is validated against the characters which are permitted. A scope must be a valid RFC
+		// 6749 scope token.
 		if !isScopeToken(scope) {
 			return errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The '%s' Trust Domain scope mapping returned the invalid scope '%s'.", trustDomain, scope))
 		}
@@ -663,6 +683,7 @@ func narrowTxnTokenScope(claims map[string]any, ceiling []string, trustDomain st
 		switch {
 		case scope == "", slices.Contains(scopes, scope):
 			continue
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. The hook can only narrow the scopes.
 		case !slices.Contains(ceiling, scope):
 			return errInvalidTxnTokenHook("The '%s' Trust Domain hook widened the '%s' claim with '%s'.", trustDomain, consts.ClaimScope, scope)
 		}
@@ -708,6 +729,7 @@ func errInvalidTxnTokenHook(format string, args ...any) error {
 }
 
 func (c *TxnTokenTypeHandler) signTxnToken(ctx context.Context, client oauth2.Client, domain *TxnTokenTrustDomain, claims map[string]any) (token string, err error) {
+	// ASVS v5.0.0-9.2.2: The type of a token must be identifiable. A Transaction Token has its own 'typ' header.
 	headers := &jwt.Headers{Extra: map[string]any{consts.JSONWebTokenHeaderType: consts.JSONWebTokenTypeTxnToken}}
 
 	if token, _, err = c.Strategy.Encode(ctx, jwt.MapClaims(claims), append(oauth2.SecurityProfileEncodeOptions(ctx, c.Config, client), jwt.WithHeaders(headers), jwt.WithIssuerSigningAlg(domain.signingAlg()), jwt.WithIssuerSigningKeyID(domain.SigningKeyID))...); err != nil {
@@ -718,6 +740,8 @@ func (c *TxnTokenTypeHandler) signTxnToken(ctx context.Context, client oauth2.Cl
 }
 
 func (c *TxnTokenTypeHandler) txnTokenAlgorithms(ctx context.Context, client oauth2.Client) []jose.SignatureAlgorithm {
+	// ASVS v5.0.0-9.1.2: Only algorithms on an allowlist verify tokens. The list has no symmetric algorithm and does
+	// not have 'none'.
 	algs := append(txntoken.DefaultAlgorithms(), optInSignatureAlgorithms(ctx, c.Config)...)
 
 	permitted := oauth2.SecurityProfileSigningAlgValues(ctx, c.Config, client)
@@ -757,6 +781,8 @@ func errSelfSignedVerification(err error) error {
 
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11#section-11.2.1
 func (c *TxnTokenTypeHandler) validateSelfSigned(ctx context.Context, client oauth2.Client, tokenType *SelfSignedTokenType, value string) (claims jwt.MapClaims, err error) {
+	// ASVS v5.0.0-9.2.3, v5.0.0-16.5.3: Failures do not fail open. The request is refused when the audience to require
+	// is not configured.
 	if tokenType.Identifier == "" {
 		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebugf("The '%s' token type has no Identifier configured.", tokenType.Name))
 	}
@@ -775,12 +801,16 @@ func (c *TxnTokenTypeHandler) validateSelfSigned(ctx context.Context, client oau
 
 	var token *jwt.Token
 
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.2: The signature is verified before the claims are accepted, using only the
+	// algorithms on the allowlist.
 	if token, err = jwt.ParseCustomWithClaimsOptions(value, jwt.MapClaims{}, keyfunc, c.txnTokenAlgorithms(ctx, client), jwt.ValidateTimeFunc(clock.NowUTC)); err != nil && (!resolved || !jwt.IsTimingValidationError(err)) {
 		return nil, errSelfSignedVerification(err)
 	}
 
 	claims = token.Claims.ToMapClaims()
 
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span. The 'exp' and 'iat' claims are
+	// required.
 	if err = claims.Valid(jwt.ValidateTimeFunc(clock.NowUTC), jwt.ValidateClockSkew(skew), jwt.ValidateRequireExpiresAt(), jwt.ValidateRequireIssuedAt()); err != nil {
 		return nil, errInvalidSelfSigned("The time claims of the self-signed subject token are not valid.", err)
 	}
@@ -789,10 +819,14 @@ func (c *TxnTokenTypeHandler) validateSelfSigned(ctx context.Context, client oau
 		return nil, err
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys are from trusted sources. The issuer must be the client, as its registered keys verify
+	// the token.
 	if iss, _ := claims[consts.ClaimIssuer].(string); iss != client.GetID() {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'iss' from the self-signed subject token must be the OAuth 2.0 Client."))
 	}
 
+	// ASVS v5.0.0-9.2.3: A token must be intended for the service. The 'aud' claim must have the identifier of this
+	// service.
 	if !claims.VerifyAudience(tokenType.Identifier, true) {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'aud' from the self-signed subject token must include '%s'.", tokenType.Identifier))
 	}
@@ -835,6 +869,8 @@ func (c *TxnTokenTypeHandler) selfSignedKeyfunc(ctx context.Context, client oaut
 		set := jwks
 
 		if !inline {
+			// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: Costly functions are protected from excessive calls. An unknown 'kid'
+			// does not cause the key set to be fetched again.
 			if set, err = fetcher.Resolve(ctx, uri, false); err != nil {
 				return nil, err
 			}
@@ -913,6 +949,7 @@ func validateSelfSignedType(token *jwt.Token) error {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The 'typ' header of the self-signed subject token must be a string."))
 	}
 
+	// ASVS v5.0.0-9.2.2: A token must be the correct type. One with the 'typ' header of another type is refused.
 	if !strings.EqualFold(typ, consts.JSONWebTokenTypeJWT) && !strings.EqualFold(typ, "application/"+consts.JSONWebTokenTypeJWT) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The 'typ' header '%s' is not permitted for a self-signed subject token.", typ))
 	}
@@ -931,6 +968,8 @@ func validateSelfSignedWindow(claims map[string]any, window, skew time.Duration,
 	iat, _ := claimvalue.Number[int64](claims[consts.ClaimIssuedAt])
 	exp, _ := claimvalue.Number[int64](claims[consts.ClaimExpirationTime])
 
+	// ASVS v5.0.0-9.2.1: A token is only accepted within its validity time span, which can not be longer than the
+	// window.
 	switch {
 	case iat < now-windowSeconds:
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Claim 'iat' from the self-signed subject token is too far in the past."))
@@ -947,10 +986,14 @@ func validateSelfSignedWindow(claims map[string]any, window, skew time.Duration,
 
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11#section-11.2.2
 func validateUnsignedJSON(client oauth2.Client, value string, now time.Time) (claims map[string]any, err error) {
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A client can not present a token without a
+	// signature unless it is configured to permit it.
 	if c, ok := client.(TxnTokenClient); !ok || !c.GetAllowUnsignedJSONSubjectToken() {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The OAuth 2.0 Client is not permitted to present an unsigned JSON subject token."))
 	}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: Untrusted JSON is decoded strictly. A value which is not an object, or which
+	// repeats a member, is refused.
 	if err = strictjson.UnmarshalUseNumber([]byte(value), &claims); err != nil || claims == nil {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("The unsigned JSON subject token must be a single JSON object without repeated members."))
 	}
@@ -978,6 +1021,8 @@ func validateUnsignedExpiry(claims map[string]any, now time.Time) error {
 	}
 
 	exp, err := number.Float64()
+	// ASVS v5.0.0-1.4.2, v5.0.0-2.2.1: The range of a number is checked. An expiry which is in the past or can not be
+	// represented is refused.
 	if err != nil || exp <= float64(now.Unix()) || exp > maxUnsignedExpiry {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("Claim 'exp' from the '%s' is not a valid expiry.", consts.FormParameterSubjectToken))
 	}
@@ -991,6 +1036,8 @@ func validateUnsignedExpiry(claims map[string]any, now time.Time) error {
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11#section-11.2
 func validateAssertedSubject(claims map[string]any) (subject string, err error) {
 	for _, name := range []string{consts.ClaimAuthorizedActor, consts.ClaimActor, consts.ClaimConfirmation} {
+		// ASVS v5.0.0-15.3.3: Fields which only an issuer may set are limited. The client can not assert a delegation
+		// or a key binding.
 		if _, present := claims[name]; present {
 			return "", errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("The '%s' must not contain a '%s' claim.", consts.FormParameterSubjectToken, name))
 		}

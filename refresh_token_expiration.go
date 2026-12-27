@@ -27,6 +27,7 @@ func GetRefreshTokenEffectiveExpiry(session Session) (expires time.Time) {
 		return expires
 	}
 
+	// ASVS v5.0.0-10.4.8: A refresh token never outlives the absolute deadline of the session when there is one.
 	if deadline := bounded.GetExpiryDeadline(); !deadline.IsZero() && (expires.IsZero() || deadline.Before(expires)) {
 		return deadline
 	}

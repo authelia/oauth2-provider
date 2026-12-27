@@ -180,6 +180,8 @@ func (c *RefreshTokenTypeHandler) PopulateTokenEndpointResponse(ctx context.Cont
 
 // CanSkipClientAuth indicates if client auth can be skipped.
 func (c *RefreshTokenTypeHandler) CanSkipClientAuth(_ context.Context, _ oauth2.AccessRequester) bool {
+	// ASVS v5.0.0-10.4.10: Clients are authenticated for token requests. A token exchange is never made without client
+	// authentication.
 	return false
 }
 
@@ -275,6 +277,8 @@ func (c *RefreshTokenTypeHandler) validateIDTokenGrant(ctx context.Context, requ
 	// without it does not carry the authentication an ID Token states.
 	//
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
+	// ASVS v5.0.0-9.2.2: A token must be meant for the purpose it is used for. An ID Token is only issued from a grant
+	// which has the 'openid' scope.
 	if role == tokenRoleSubject && isIDTokenRequest(ctx, request, c.Config) && !or.GetGrantedScopes().Has(consts.ScopeOpenID) {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHintf("An ID Token can only be issued from a refresh token that was granted the '%s' scope.", consts.ScopeOpenID))
 	}
@@ -292,6 +296,8 @@ func (c *RefreshTokenTypeHandler) validateRefreshTokenUse(client oauth2.Client, 
 	// the requesting client is that client.
 	//
 	// See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06#section-4.3.3
+	// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. A refresh token is only accepted while the client
+	// is registered for its grant type.
 	if !client.GetGrantTypes().Has(consts.GrantTypeRefreshToken) {
 		return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("The OAuth 2.0 Client the refresh token was issued to is not allowed to use authorization grant '%s'.", consts.GrantTypeRefreshToken))
 	}
@@ -318,6 +324,8 @@ func (c *RefreshTokenTypeHandler) handleRefreshTokenReuse(ctx context.Context, r
 		return errors.WithStack(oauth2.ErrServerError.WithDebug("The refresh token was reused but the handler has no TokenRevocationStorage to revoke its grant."))
 	}
 
+	// ASVS v5.0.0-10.4.5: Replay of a refresh token is mitigated. All tokens of the grant are revoked when a refresh
+	// token which was already used is presented.
 	if err = hoauth2.RevokeRefreshTokenFamily(ctx, c.TokenRevocationStorage, signature, or); err != nil {
 		return errors.WithStack(err)
 	}
@@ -342,20 +350,28 @@ func (c *RefreshTokenTypeHandler) validateIDJAGGrant(ctx context.Context, reques
 	audience := audienceStrategy(ctx, c.Config, c.AudienceStrategy, client)
 
 	// This server is a recognized target, so an audience the client may not use is denied (Section 4.3.4.3).
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The audience must be one the client is
+	// registered for.
 	if err = audience(client.GetAudience(), audiences); err != nil {
 		return errors.WithStack(oauth2.ErrAccessDenied.WithHint("The OAuth 2.0 Client is not authorized for the requested audience.").WithWrap(err).WithDebugError(err))
 	}
 
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The audience can not exceed that granted to the
+	// refresh token.
 	if err = audience(original.GetGrantedAudience(), audiences); err != nil {
 		return errors.WithStack(oauth2.ErrAccessDenied.WithHint("The refresh token is not authorized for the requested audience.").WithWrap(err).WithDebugError(err))
 	}
 
 	resource := resourceStrategy(ctx, c.Config, c.ResourceStrategy, client)
 
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The resources must be ones the client is
+	// registered for.
 	if err = resource(client.GetResource(), request.GetRequestedResource()); err != nil {
 		return errors.WithStack(err)
 	}
 
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. The resources can not exceed those granted to
+	// the refresh token.
 	if err = resource(original.GetGrantedResource(), request.GetRequestedResource()); err != nil {
 		return errors.WithStack(err)
 	}
@@ -371,6 +387,8 @@ func (c *RefreshTokenTypeHandler) validateIDJAGGrant(ctx context.Context, reques
 	}
 
 	for _, scope := range request.GetRequestedScopes() {
+		// ASVS v5.0.0-10.4.11: A client is only assigned the scopes it requires. It may only request the scopes it is
+		// registered for.
 		if !strategy(client.GetScopes(), scope) {
 			return errors.WithStack(oauth2.ErrInvalidScope.WithHintf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 		}
@@ -445,14 +463,20 @@ func (c *RefreshTokenTypeHandler) issue(ctx context.Context, request oauth2.Acce
 	// Apply the same refresh-token gating that AccessTokenTypeHandler.getRefreshTokenMode applies, but as an error
 	// rather than a silent skip: when a client EXPLICITLY requests a refresh token via 'requested_token_type', the
 	// AS must refuse with the spec-appropriate code if policy disallows it rather than silently downgrading.
+	// ASVS v5.0.0-10.4.11: A client is only assigned what it requires. A credential which is not a refresh token can
+	// not be exchanged for one.
 	if !isRefreshTokenSubject(request) {
 		return errors.WithStack(oauth2.ErrInvalidRequest.WithHintf("A refresh token can only be issued by a token exchange whose '%s' is a refresh token.", consts.FormParameterSubjectToken))
 	}
 
+	// ASVS v5.0.0-8.2.1: Access is restricted to those with permission. A refresh token is only issued to a client
+	// which is configured to permit it.
 	if !allowsRefreshTokenIssuance(request.GetClient()) {
 		return errRefreshTokenIssuance()
 	}
 
+	// ASVS v5.0.0-10.4.4: A client may only use the grants it needs. A refresh token is only issued to a client
+	// registered for its grant type.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeRefreshToken) {
 		return errors.WithStack(oauth2.ErrUnauthorizedClient.WithHintf("The OAuth 2.0 Client is not registered for the '%s' grant type and so cannot be issued a refresh token via token exchange.", consts.GrantTypeRefreshToken))
 	}

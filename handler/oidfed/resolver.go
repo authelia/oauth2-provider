@@ -458,6 +458,8 @@ func NewResolver(config Config) (resolver *Resolver, err error) {
 		return nil, errors.New("oidfed: the storage is required")
 	}
 
+	// ASVS v5.0.0-9.1.3: key material must come from a pre-configured trusted source, so there is no resolver without
+	// Trust Anchors.
 	if len(config.Chains.TrustAnchors()) == 0 {
 		return nil, errors.New("oidfed: the chain resolver is required and must be made by federation.NewChainResolver")
 	}
@@ -474,6 +476,8 @@ func NewResolver(config Config) (resolver *Resolver, err error) {
 
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-18.1
 	if config.HTTPClient != nil {
+		// ASVS v5.0.0-1.3.6: outbound requests need protection against SSRF, so an HTTP client which evidently connects
+		// to every address is refused.
 		if err = httpguard.Validate(config.HTTPClient); err != nil {
 			return nil, fmt.Errorf("oidfed: the HTTP client is refused: %w", err)
 		}
@@ -558,10 +562,13 @@ func applyValidatorDefaults(config *Config) (err error) {
 
 func applyClientDefaults(config *Config) (err error) {
 	if len(config.Scopes) == 0 {
+		// ASVS v5.0.0-10.4.11: a client must only be assigned the scopes it needs, so the default is openid only.
 		config.Scopes = []string{consts.ScopeOpenID}
 	}
 
 	if len(config.GrantTypes) == 0 {
+		// ASVS v5.0.0-10.4.4: a client must only have the grants it needs, so the default is the code and refresh token
+		// grants.
 		config.GrantTypes = []string{consts.GrantTypeAuthorizationCode, consts.GrantTypeRefreshToken}
 	}
 
@@ -570,20 +577,27 @@ func applyClientDefaults(config *Config) (err error) {
 	}
 
 	if len(config.TokenEndpointAuthMethods) == 0 {
+		// ASVS v5.0.0-10.4.16: a client must use strong authentication based on public keys, which are the only methods
+		// of the default.
 		config.TokenEndpointAuthMethods = slices.Clone(DefaultTokenEndpointAuthMethods)
 	}
 
+	// ASVS v5.0.0-10.4.4: the implicit grant must no longer be used, so it can not be configured.
 	if slices.Contains(config.GrantTypes, consts.GrantTypeImplicit) {
 		return fmt.Errorf("oidfed: the grant type '%s' is not permitted", consts.GrantTypeImplicit)
 	}
 
 	for _, responseType := range config.ResponseTypes {
+		// ASVS v5.0.0-10.6.1: an OpenID Provider must only permit the code, ciba, id_token and id_token code response
+		// modes, so any other response type is refused.
 		if !isPermittedResponseType(responseType) {
 			return fmt.Errorf("oidfed: the response type %q is not permitted", responseType)
 		}
 	}
 
 	for _, method := range config.TokenEndpointAuthMethods {
+		// ASVS v5.0.0-10.4.16: a client must use strong authentication based on public keys, so no other method can be
+		// configured.
 		if method != consts.ClientAuthMethodPrivateKeyJWT && method != consts.ClientAuthMethodSelfSignedTLSClientAuth {
 			return fmt.Errorf("oidfed: the token endpoint authentication method %q is not permitted for automatic registration", method)
 		}
@@ -732,6 +746,8 @@ func (r *Resolver) ResolveOpenIDFederationClient(ctx context.Context, id string)
 		}
 	}
 
+	// ASVS v5.0.0-13.2.4: outbound communication should be limited by an allowlist, which this enforces when
+	// AllowedDomainSuffixes is set, which is not the default.
 	if !permitted {
 		return nil, errUnknown(id, true, supplied || r.isEntity(ctx, id), "its host is not permitted")
 	}
@@ -834,6 +850,8 @@ func (r *Resolver) validateHints(ctx context.Context, id string, chain, peer []s
 	if len(peer) != 0 {
 		var own *federation.TrustChain
 
+		// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, so the peer chain is
+		// validated to a configured Trust Anchor.
 		if own, err = r.config.Chains.ValidateTrustChain(peer, federation.WithClock(r.provided(ctx))); err != nil {
 			if refusal := toRFC6749(err); !oauth2.IsOutermostError(refusal, oauth2.ErrInvalidTrustChain) {
 				return hints{}, refusal
@@ -842,6 +860,8 @@ func (r *Resolver) validateHints(ctx context.Context, id string, chain, peer []s
 			return hints{}, errChain(id, "The 'peer_trust_chain' is not valid: %s.", quote(err))
 		}
 
+		// ASVS v5.0.0-9.2.3: a token must be intended for this service, so the peer chain must begin at this
+		// authorization server.
 		if own.Subject != r.config.Issuer {
 			return hints{}, errChain(id, "The 'peer_trust_chain' does not begin at this authorization server.")
 		}
@@ -854,6 +874,8 @@ func (r *Resolver) validateHints(ctx context.Context, id string, chain, peer []s
 	}
 
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
+	// ASVS v5.0.0-9.1.1, v5.0.0-9.1.3: the signature must be verified with trusted keys, so the chain is validated to a
+	// configured Trust Anchor.
 	validated, verr := r.config.Chains.ValidateTrustChain(chain, federation.WithClock(r.provided(ctx)))
 	if verr != nil {
 		r.report(ctx, errIgnored(id, quote(verr)))
@@ -861,6 +883,7 @@ func (r *Resolver) validateHints(ctx context.Context, id string, chain, peer []s
 		return h, nil
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so a chain of another entity is ignored.
 	if validated.Subject != id {
 		r.report(ctx, errIgnored(id, fmt.Sprintf("it begins at %q", validated.Subject)))
 
@@ -919,6 +942,7 @@ func (r *Resolver) resolve(ctx context.Context, id string, stored, supplied bool
 			return nil, errUnknown(id, true, supplied || r.isEntity(ctx, id), reasonRequired)
 		}
 
+		// ASVS v5.0.0-15.2.2: repeated costly calls must be prevented, so a recent refusal is answered from memory.
 		if answered && r.now(ctx).Before(at.Add(answerLifespan(answer))) {
 			return nil, errUnknown(id, answer, supplied || r.isEntity(ctx, id), reasonRemembered)
 		}
@@ -982,12 +1006,15 @@ func (r *Resolver) share(ctx context.Context, id string, h hints, t tier, stored
 		}
 	}
 
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	r.mu.Lock()
 
 	shared, ok := r.inflight[key]
 	if !ok {
 		domain := registrableDomain(id)
 
+		// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: excessive calls to costly functions must be limited, so resolutions are
+		// limited for each domain and in total.
 		if reached = r.limits.acquire(domain, t, r.now(ctx)); reached != "" {
 			r.mu.Unlock()
 
@@ -1025,6 +1052,7 @@ func (r *Resolver) run(ctx context.Context, shared *resolution, key, domain, id 
 	var lost []error
 
 	defer func() {
+		// ASVS v5.0.0-16.5.4: a last resort handler must catch unhandled errors, so a panic becomes an error.
 		if recovered := recover(); recovered != nil {
 			shared.registration, shared.err = nil, errServer("The Federation Entity %q could not be resolved as a panic occurred: %q.", id, fmt.Sprint(recovered))
 		}
@@ -1052,6 +1080,7 @@ func (r *Resolver) run(ctx context.Context, shared *resolution, key, domain, id 
 		}
 	}()
 
+	// ASVS v5.0.0-15.2.2: a slow dependency must not exhaust resources, so the resolution has a timeout.
 	within, cancel := context.WithTimeout(ctx, r.config.ResolutionTimeout)
 	defer cancel()
 
@@ -1158,6 +1187,8 @@ func (r *Resolver) prune(ctx context.Context) {
 
 	at := r.pruneAt.Load()
 
+	// ASVS v5.0.0-15.4.2: a check and the action which depends on it must be atomic, so one caller wins the compare and
+	// swap.
 	if now.UnixNano() < at || !r.pruneAt.CompareAndSwap(at, now.Add(pruneInterval).UnixNano()) {
 		return
 	}
@@ -1168,6 +1199,7 @@ func (r *Resolver) prune(ctx context.Context) {
 
 		// An expired registration is evidence that its identifier is a Federation Entity, and is what an old Trust Chain
 		// is recognized by.
+		// ASVS v5.0.0-14.2.7: outdated data must be deleted automatically, so expired registrations are deleted.
 		if err := r.config.Storage.DeleteExpiredOpenIDFederationRegistrations(ctx, now.Add(-evidenceLifespan)); err != nil {
 			r.report(ctx, fmt.Errorf("oidfed: the expired registrations were not deleted: %w", oauth2.ErrorToDebugRFC6749Error(err)))
 		}
@@ -1193,6 +1225,8 @@ func (r *Resolver) load(ctx context.Context, id string) (registration *oauth2.Op
 }
 
 func (r *Resolver) isUsable(ctx context.Context, registration *oauth2.OpenIDFederationRegistration, id string) (usable bool) {
+	// ASVS v5.0.0-9.1.3, v5.0.0-9.2.1: a token is only accepted within its validity period and from a trusted source,
+	// so a stored registration is not used after it expired or once its Trust Anchor is not configured.
 	if registration == nil || registration.ID != id || !r.now(ctx).Before(r.expiry(registration)) ||
 		!slices.Contains(r.types(ctx), registration.RegistrationType) || !slices.Contains(r.config.Chains.TrustAnchors(), registration.TrustAnchor) {
 		return false
@@ -1225,6 +1259,8 @@ func (r *Resolver) report(ctx context.Context, err error) {
 		return
 	}
 
+	// ASVS v5.0.0-16.5.4: a last resort handler must catch unhandled errors, so a panic of the error callback does not
+	// end the process.
 	defer func() { _ = recover() }()
 
 	r.config.OnError(ctx, err)
@@ -1245,6 +1281,8 @@ func (r *Resolver) checkDomainLimit(ctx context.Context, id string) (err error) 
 		return errStorage(ctx, err, id, "counted")
 	}
 
+	// ASVS v5.0.0-2.4.1, v5.0.0-15.2.2: the creation of garbage data must be limited, so the registrations stored for
+	// one domain are limited.
 	if count >= r.config.MaxRegistrationsPerDomain {
 		return errTemporaryCause(errDomainLimit, "The Federation Entity %q was not registered as the limit of %d registrations stored for its domain is reached.", id, r.config.MaxRegistrationsPerDomain)
 	}
@@ -1373,6 +1411,7 @@ func (sectorIdentifierValidator) ValidateClientRegistrationMetadata(_ context.Co
 		return nil
 	}
 
+	// ASVS v5.0.0-2.2.1: input must be validated, so a value which this server can not validate is refused.
 	return errorsx.WithStack(oauth2.ErrInvalidClientMetadata.WithHintf("The %q value %q is not supported as it cannot be validated by this authorization server.", consts.ClientMetadataSectorIdentifierURI, metadata.SectorIdentifierURI))
 }
 

@@ -44,6 +44,7 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) HandleTokenEndpointReques
 		return errorsx.WithStack(oauth2.ErrUnknownRequest)
 	}
 
+	// ASVS v5.0.0-10.4.4: a client may only use the grants it needs, so it must be registered for the password grant.
 	if !request.GetClient().GetGrantTypes().Has(consts.GrantTypeResourceOwnerPasswordCredentials) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The client is not allowed to use authorization grant 'password'."))
 	}
@@ -51,34 +52,47 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) HandleTokenEndpointReques
 	client := request.GetClient()
 
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
+	// ASVS v5.0.0-10.4.4: the password grant must no longer be used, and is refused for a client held to FAPI 2.0.
 	if oauth2.IsFAPI2SecurityProfileClient(client) {
 		return errorsx.WithStack(oauth2.ErrUnauthorizedClient.WithHint("The client is not allowed to use authorization grant 'password'.").WithDebugf("The client with id '%s' is held to the FAPI 2.0 Security Profile, which does not permit the resource owner password credentials grant.", client.GetID()))
 	}
 
 	strategy := oauth2.GetScopeStrategy(ctx, c.Config, client)
 
+	// ASVS v5.0.0-10.4.11: a client must only be given the scopes it needs, so a scope it is not registered for is
+	// refused.
 	for _, scope := range request.GetRequestedScopes() {
 		if !strategy(client.GetScopes(), scope) {
 			return errorsx.WithStack(oauth2.ErrInvalidScope.WithHintf("The OAuth 2.0 Client is not allowed to request scope '%s'.", scope))
 		}
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so only an audience the client is registered for
+	// can be requested.
 	if err = oauth2.GetAudienceStrategy(ctx, c.Config, client)(client.GetAudience(), request.GetRequestedAudience()); err != nil {
 		return err
 	}
 
+	// ASVS v5.0.0-9.2.4: issued tokens must identify their audience, so only a resource the client is registered for
+	// can be requested.
 	if err = oauth2.GetResourceStrategy(ctx, c.Config, client)(client.GetResource(), request.GetRequestedResource()); err != nil {
 		return err
 	}
 
+	// MISS ASVS v5.0.0-10.4.4: the 'password' grant must no longer be used, and this handler implements it. It is
+	// deprecated, exists for compatibility and only works when its factory is composed explicitly.
 	var subject string
 
 	username := request.GetRequestForm().Get(consts.FormParameterUsername)
+	// ASVS v5.0.0-6.2.8: a password must be verified exactly as received, so it reaches the storage without truncation
+	// or case changes.
 	password := request.GetRequestForm().Get(consts.FormParameterPassword)
 
 	if username == "" || password == "" {
 		return errorsx.WithStack(oauth2.ErrInvalidRequest.WithHint("Username or password are missing from the POST body."))
 	} else if subject, err = c.ResourceOwnerPasswordCredentialsGrantStorage.Authenticate(ctx, username, password); errors.Is(err, oauth2.ErrNotFound) {
+		// ASVS v5.0.0-6.3.8: valid users must not be deducible from a failed login, so an unknown user and a wrong
+		// password get the same answer.
 		return errorsx.WithStack(oauth2.ErrInvalidGrant.WithHint("Unable to authenticate the provided username and password credentials.").WithWrap(err).WithDebugError(err))
 	} else if err != nil {
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
@@ -89,6 +103,8 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) HandleTokenEndpointReques
 	}
 
 	// Credentials must not be passed around, potentially leaking to the database!
+	// ASVS v5.0.0-14.2.7: sensitive data must not be kept longer than needed, so the password is removed before the
+	// request is stored.
 	delete(request.GetRequestForm(), consts.FormParameterPassword)
 
 	atLifespan := oauth2.GetEffectiveLifespan(request.GetClient(), oauth2.GrantTypePassword, oauth2.AccessToken, c.Config.GetAccessTokenLifespan(ctx))
@@ -127,6 +143,8 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResp
 	if mode != oauth2.RefreshTokenModeNone {
 		now := clock.NowUTC()
 
+		// ASVS v5.0.0-10.4.8: refresh tokens need an absolute expiration, which is recorded for the grant when
+		// RefreshTokenMaximumLifespan is set, which is not the default.
 		if err = oauth2.RecordRefreshTokenExpiryDeadline(ctx, c.Config, request.GetClient(), request.GetSession(), now); err != nil {
 			return err
 		}
@@ -144,6 +162,8 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResp
 		}
 	}
 
+	// ASVS v5.0.0-2.3.3: a business operation must succeed or fail as a whole, so the tokens are stored in one
+	// transaction when the storage supports it.
 	if ctx, err = storage.MaybeBeginTx(ctx, c.ResourceOwnerPasswordCredentialsGrantStorage); err != nil {
 		return errorsx.WithStack(oauth2.ErrServerError.WithWrap(err).WithDebugError(err))
 	}
@@ -184,6 +204,8 @@ func (c *ResourceOwnerPasswordCredentialsGrantHandler) PopulateTokenEndpointResp
 // CanSkipClientAuth always returns false, client authentication is never skipped for the resource owner password
 // credentials grant.
 func (c *ResourceOwnerPasswordCredentialsGrantHandler) CanSkipClientAuth(ctx context.Context, _ oauth2.AccessRequester) (skip bool) {
+	// ASVS v5.0.0-10.4.10: confidential clients must be authenticated for token requests, and this grant never waives
+	// it.
 	return false
 }
 

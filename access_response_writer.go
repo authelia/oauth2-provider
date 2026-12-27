@@ -49,6 +49,7 @@ func (f *Fosite) NewAccessResponse(ctx context.Context, request AccessRequester)
 		}
 	}
 
+	// ASVS v5.0.0-16.5.3: A response which no handler completed is an error rather than a partial success.
 	if response.GetAccessToken() == "" || response.GetTokenType() == "" {
 		return nil, errorsx.WithStack(ErrServerError.
 			WithHint("An internal server occurred while trying to complete the request.").

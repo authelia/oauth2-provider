@@ -92,6 +92,7 @@ func IsEncryptedJWTPasswordBasedAlg(alg jose.KeyAlgorithm) (pba bool) {
 }
 
 func headerValidateJWS(headers []jose.Header) (kid, alg string, err error) {
+	// ASVS v5.0.0-9.1.1: A token is accepted by its signature. Exactly one is required.
 	switch len(headers) {
 	case 1:
 		break
@@ -105,6 +106,8 @@ func headerValidateJWS(headers []jose.Header) (kid, alg string, err error) {
 		return "", "", fmt.Errorf("jws header 'alg' and 'kid' values are missing or empty")
 	}
 
+	// ASVS v5.0.0-9.1.3: Keys come from a trusted source. A token which brings its own key in the 'jwk' header is
+	// refused.
 	if headers[0].JSONWebKey != nil {
 		return "", "", fmt.Errorf("jws header 'jwk' value is present but not supported")
 	}
@@ -126,6 +129,8 @@ func headerValidateJWE(header jose.Header, minimum, maximum int) (kid, alg, enc,
 		ok    bool
 	)
 
+	// ASVS v5.0.0-15.2.2: Expensive work is bounded. The sender chooses the PBKDF2 iterations, which are refused
+	// outside of the configured range before the key is derived.
 	if IsEncryptedJWTPasswordBasedAlg(jose.KeyAlgorithm(header.Algorithm)) {
 		if value, ok = header.ExtraHeaders[JSONWebTokenHeaderPBES2Count]; ok {
 			switch p2c := value.(type) {
@@ -235,6 +240,8 @@ func findClientPublicJWK(ctx context.Context, client BaseClient, fetcher JWKSFet
 		keys *jose.JSONWebKeySet
 	)
 
+	// ASVS v5.0.0-9.1.3: Keys come from a source configured for the client. Only its registered key set or 'jwks_uri'
+	// is used, never a key or URL from the header.
 	if keys = client.GetJSONWebKeys(); keys != nil {
 		return SearchJWKS(keys, kid, alg, use, strict)
 	}
@@ -312,6 +319,7 @@ func searchJWKS(jwks *jose.JSONWebKeySet, kid, alg, use string, strict, optional
 	case 0:
 		return nil, &JWKLookupError{Description: fmt.Sprintf("Unable to find JSON web key with kid '%s', use '%s', and alg '%s' in JSON Web Key Set", kid, use, alg)}
 	default:
+		// ASVS v5.0.0-9.1.3: The key of a token is certain. When more than one matches, the strict search is an error.
 		if strict {
 			return nil, &JWKLookupError{Description: fmt.Sprintf("Unable to find JSON web key with kid '%s', use '%s', and alg '%s' in JSON Web Key Set", kid, use, alg)}
 		}
@@ -342,6 +350,7 @@ func isJWKOperationPermitted(jwk jose.JSONWebKey, alg, use string) bool {
 		operations = []string{"wrapKey", "unwrapKey"}
 	}
 
+	// ASVS v5.0.0-9.1.2: A key is only used for its purpose. Its 'key_ops' must permit the operation.
 	return slices.ContainsFunc(jwk.KeyOps, func(operation string) bool {
 		return slices.Contains(operations, operation)
 	})
@@ -381,6 +390,7 @@ func isOptInJWKUsable(jwk jose.JSONWebKey) bool {
 }
 
 func isKeyUsableWithSignatureAlgorithm(key any, alg jose.SignatureAlgorithm) bool {
+	// ASVS v5.0.0-9.1.2: Key confusion is prevented. The type and curve of a key must be those of the algorithm.
 	switch public := key.(type) {
 	case *rsa.PublicKey:
 		switch alg {
@@ -412,6 +422,8 @@ func isKeyUsableWithSignatureAlgorithm(key any, alg jose.SignatureAlgorithm) boo
 // IsKeyUsableWithKeyAlgorithm returns true if the type and the curve or parameter set of the public key are those which
 // the asymmetric JWE key management algorithm uses.
 func IsKeyUsableWithKeyAlgorithm(key any, alg jose.KeyAlgorithm) (usable bool) {
+	// ASVS v5.0.0-11.3.2, v5.0.0-11.6.2: Key exchange has secure parameters. The type and curve of a key must be those
+	// of the algorithm.
 	switch public := key.(type) {
 	case *rsa.PublicKey:
 		switch alg {
@@ -455,6 +467,8 @@ func NewClientSecretJWKFromClient(ctx context.Context, client BaseClient, kid, a
 		ok     bool
 	)
 
+	// ASVS v5.0.0-9.1.2: Symmetric keys are only for a client which can keep them. A public client has no usable
+	// secret.
 	if client.IsPublic() {
 		return nil, &JWKLookupError{Description: descriptionPublicClientSymmetric}
 	}
@@ -467,6 +481,7 @@ func NewClientSecretJWKFromClient(ctx context.Context, client BaseClient, kid, a
 		return nil, &JWKLookupError{Description: "The client is not configured with a client secret"}
 	}
 
+	// ASVS v5.0.0-13.3.4: Secrets expire. An expired client secret is not used as a key.
 	if isClientSecretExpired(client) {
 		return nil, &JWKLookupError{Description: "The client secret has expired"}
 	}
@@ -506,6 +521,8 @@ func NewClientSecretJWK(ctx context.Context, secret []byte, kid, alg, enc, use s
 			return nil, &JWKLookupError{Description: fmt.Sprintf("Unsupported algorithm '%s'", alg)}
 		}
 
+		// ASVS v5.0.0-11.2.3: Keys provide at least 128 bits of security. A MAC key is at least as long as the output
+		// of its hash function.
 		if len(secret) < octets {
 			return nil, &JWKLookupError{Description: fmt.Sprintf("The client secret is %d octets long but the '%s' algorithm requires a MAC key of at least %d octets", len(secret), alg, octets)}
 		}
@@ -524,6 +541,8 @@ func NewClientSecretJWK(ctx context.Context, secret []byte, kid, alg, enc, use s
 
 		keyAlg := jose.KeyAlgorithm(alg)
 
+		// ASVS v5.0.0-11.4.1: Only approved hash functions are used. The key is a SHA-2 hash of the secret without key
+		// stretching, as OpenID Connect Core Section 10.2 requires for a client secret, which is not a password.
 		switch keyAlg {
 		case jose.A128KW, jose.A128GCMKW, jose.A192KW, jose.A192GCMKW, jose.A256KW, jose.A256GCMKW, jose.PBES2_HS256_A128KW:
 			hasher = sha256.New()
@@ -574,6 +593,8 @@ func NewClientSecretJWK(ctx context.Context, secret []byte, kid, alg, enc, use s
 		}
 
 		// RFC 7518 Section 8.8: a password is ideally at least as long as the derived key.
+		// ASVS v5.0.0-11.2.3: Keys provide at least 128 bits of security. The secret is at least as long as the key
+		// derived from it.
 		if len(secret) < bits {
 			return nil, &JWKLookupError{Description: fmt.Sprintf("The client secret is %d octets long but the '%s' algorithm requires a client secret of at least %d octets to derive its key", len(secret), alg, bits)}
 		}
@@ -657,6 +678,7 @@ func EncodeCompactEncrypted(_ context.Context, claims Claims, headersJWE Mapper,
 
 	var encrypter jose.Encrypter
 
+	// ASVS v5.0.0-11.3.3: Encrypted data is authenticated. Every JWE content encryption is authenticated encryption.
 	if encrypter, err = jose.NewEncrypter(enc, jose.Recipient{Algorithm: jose.KeyAlgorithm(keyEnc.Algorithm), Key: keyEnc}, &jose.EncrypterOptions{ExtraHeaders: header}); err != nil {
 		return "", "", fmt.Errorf("error initializing jwt encrypter using key algorithm '%s' and content encryption '%s' and key id '%s': %w", keyEnc.Algorithm, enc, keyEnc.KeyID, errors.WithStack(err))
 	}

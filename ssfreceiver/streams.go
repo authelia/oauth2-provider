@@ -46,6 +46,8 @@ type StreamConfiguration struct {
 func (c *StreamConfiguration) UnmarshalJSON(data []byte) (err error) {
 	var members map[string]json.RawMessage
 
+	// ASVS v5.0.0-1.5.3: JSON is parsed in one consistent way. A repeated member name, invalid UTF-8 or trailing data
+	// is refused.
 	if members, err = ssfjson.ParseObject(data); err != nil {
 		return fmt.Errorf("the stream configuration is not a JSON object: %w", err)
 	}
@@ -74,6 +76,8 @@ func (c *StreamConfiguration) UnmarshalJSON(data []byte) (err error) {
 			continue
 		}
 
+		// ASVS v5.0.0-15.3.5: Values must have the correct type. A member of the wrong type is refused rather than
+		// converted.
 		if !decoder.decode(value) {
 			return fmt.Errorf("the stream configuration member '%s' is not valid", decoder.name)
 		}
@@ -126,6 +130,7 @@ func decodeStreamStrings(target *[]string, single bool) func(value json.RawMessa
 // decodeStreamSeconds decodes an integer number of seconds which is not negative.
 func decodeStreamSeconds(target *int) func(value json.RawMessage) (ok bool) {
 	return func(value json.RawMessage) (ok bool) {
+		// ASVS v5.0.0-1.4.2: Integer overflow is prevented. A number which is negative or does not fit is refused.
 		return ssfjson.IsNumber(value) && json.Unmarshal(value, target) == nil && *target >= 0
 	}
 }
@@ -133,6 +138,7 @@ func decodeStreamSeconds(target *int) func(value json.RawMessage) (ok bool) {
 // decodeStreamDelivery decodes the 'method' and the 'endpoint_url' of a 'delivery'.
 func decodeStreamDelivery(target *oauth2.SSFDelivery) func(value json.RawMessage) (ok bool) {
 	return func(value json.RawMessage) (ok bool) {
+		// ASVS v5.0.0-1.5.3: JSON is parsed in one consistent way. A repeated member name is refused.
 		members, err := ssfjson.ParseObject(value)
 		if err != nil {
 			return false
@@ -156,6 +162,7 @@ func decodeStreamDelivery(target *oauth2.SSFDelivery) func(value json.RawMessage
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.1.1
 func (c *StreamConfiguration) validate(issuer string) (err error) {
 	switch {
+	// ASVS v5.0.0-9.1.3: The configuration must be from the expected issuer. Another 'iss' is refused.
 	case c.Issuer != issuer:
 		// SSF Sections 8.1.1.1 to 8.1.1.4: the 'iss' must match the issuer the metadata was received from.
 		return wrapError(ErrStreamConfiguration.Error()+": the 'iss'", ErrIssuerMismatch, ErrStreamConfiguration)
@@ -178,6 +185,8 @@ func (c *StreamConfiguration) validate(issuer string) (err error) {
 		return streamConfigurationError("the poll 'endpoint_url' is required")
 	}
 
+	// ASVS v5.0.0-12.2.1, v5.0.0-12.3.1: TLS is used without a fallback. A poll endpoint which is not an https URL is
+	// refused.
 	if _, err = transmitterLocation(c.Delivery.EndpointURL, nil); err != nil {
 		return streamConfigurationError("the poll 'endpoint_url' is not an https url")
 	}
@@ -206,6 +215,8 @@ type streamExpectation struct {
 // See: https://openid.net/specs/openid-sharedsignals-framework-1_0.html#section-8.1.1.1.1
 func (c *StreamConfiguration) agrees(expected streamExpectation) (err error) {
 	switch {
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. The answer must be for the stream and the delivery which
+	// were requested.
 	case expected.streamID != "" && c.StreamID != expected.streamID:
 		return streamConfigurationError("the 'stream_id' is not the one of the stream")
 	case c.Delivery.Method != streamDeliveryMethod(expected.delivery.Method):
@@ -214,11 +225,16 @@ func (c *StreamConfiguration) agrees(expected streamExpectation) (err error) {
 		return streamConfigurationError("the push 'endpoint_url' is not the one of the stream")
 	}
 
+	// DEFAULT MISS ASVS v5.0.0-9.2.3: Only an audience this service defines is accepted. Without
+	// CreateStreamRequest.Audience the 'aud' the Transmitter returns when a stream is created is trusted, as the
+	// framework lets the Transmitter choose it. Set Audience to restrict it.
 	if len(expected.audience) == 0 {
 		return nil
 	}
 
 	// SSF Section 8.1.1.1.1: the 'aud' matches what the Receiver expects.
+	// ASVS v5.0.0-9.2.3: Only an audience this service defines is accepted. An 'aud' value which is not expected is
+	// refused, when an audience is given.
 	if !containsEach(expected.audience, c.Audience) {
 		return streamConfigurationError("the 'aud' has a value which is not expected")
 	}
@@ -337,6 +353,7 @@ func streamDelivery(delivery oauth2.SSFDelivery) (stored oauth2.SSFDelivery, sen
 	switch delivery.Method {
 	case oauth2.SSFDeliveryMethodPush:
 		// RFC 8935 Section 2.1: the SET is delivered over TLS.
+		// ASVS v5.0.0-12.2.1: TLS is used without a fallback. A push endpoint which is not an https URL is refused.
 		if _, err = transmitterLocation(delivery.EndpointURL, nil); err != nil {
 			return stored, nil, streamRequestError("the push endpoint url is required and must be an https url")
 		}
@@ -449,6 +466,8 @@ func (r *Receiver) CreateStream(ctx context.Context, request CreateStreamRequest
 
 	if err = r.createStream(ctx, endpoint, record, body, request.Audience); err != nil {
 		// The context of a failed request may be done.
+		// ASVS v5.0.0-2.3.3: An operation succeeds as a whole or is undone. The pending record is deleted when the
+		// stream is not created.
 		if derr := r.Store.DeleteSSFReceiverStream(context.WithoutCancel(ctx), request.Issuer, ""); derr != nil {
 			err = errors.Join(err, fmt.Errorf("ssfreceiver: the pending stream record could not be deleted: %w", derr))
 		}
@@ -518,6 +537,7 @@ func (r *Receiver) ReadStream(ctx context.Context, issuer, streamID string) (con
 		return nil, err
 	}
 
+	// ASVS v5.0.0-2.2.3: Related values must be consistent. The answer must be for the stream which was requested.
 	if configuration.StreamID != streamID {
 		return nil, streamConfigurationError("the 'stream_id' is not the one of the stream")
 	}
@@ -591,6 +611,7 @@ func (r *Receiver) ListStreams(ctx context.Context, issuer string) (configuratio
 			return nil, err
 		}
 
+		// ASVS v5.0.0-2.2.3: Related values must be consistent. A 'stream_id' which is repeated is refused.
 		if _, ok := known[configuration.StreamID]; ok {
 			return nil, streamConfigurationError("the 'stream_id' is repeated")
 		}

@@ -64,6 +64,7 @@ func (s *DefaultStrategy) ValidateCredentialProofs(ctx context.Context, client o
 func (s *DefaultStrategy) validateJWTProofs(ctx context.Context, config *oauth2.CredentialIssuerConfig, client oauth2.Client, configuration *oauth2.CredentialConfiguration, proofs []string) (result *oauth2.CredentialProofResult, err error) {
 	// OpenID4VCI 1.0 Appendix F.1.
 	algorithms := credentialProofAlgorithms(ctx, s.Config, client, configuration.ProofSigningAlgValuesSupported)
+	// ASVS v5.0.0-9.1.2: only algorithms of an allowlist may be used, so nothing is accepted without one.
 	if len(algorithms) == 0 {
 		return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHintf("The credential configuration '%s' permits no key proof signing algorithm for the client.", configuration.ID))
 	}
@@ -91,6 +92,7 @@ func (s *DefaultStrategy) validateJWTProofs(ctx context.Context, config *oauth2.
 		}
 
 		// OpenID4VCI 1.0 Section 8.3.
+		// ASVS v5.0.0-2.2.3: related data must be consistent, so each proof must have a key of its own.
 		if _, ok := thumbprints[thumbprint]; ok {
 			return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("Each key proof must be signed by a distinct key."))
 		}
@@ -117,11 +119,15 @@ func (s *DefaultStrategy) validateJWTProofs(ctx context.Context, config *oauth2.
 			}
 
 			// OpenID4VCI 1.0 Appendix D.1: the proof key is in the attestation of its own header.
+			// ASVS v5.0.0-2.2.3: related data must be consistent, so the key attestation must attest the key of its
+			// proof.
 			if !slices.Contains(current.thumbprints, thumbprint) {
 				return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof must be signed by a key its key attestation attests."))
 			}
 
 			attestation = current.attestation
+		// ASVS v5.0.0-16.5.3: a failed check must not fail open, so a proof without a required key attestation is
+		// refused.
 		case configuration.KeyAttestationsRequired != nil:
 			// OpenID4VCI 1.0 Section 12.2.4.
 			return nil, errorsx.WithStack(oauth2.ErrInvalidProof.WithHintf("The credential configuration '%s' requires a key attestation with each key proof.", configuration.ID))
@@ -186,6 +192,8 @@ func credentialProofAlgorithms(ctx context.Context, config any, client oauth2.Cl
 		algs[i] = string(alg)
 	}
 
+	// ASVS v5.0.0-9.1.2: only asymmetric algorithms of the allowlist which the security profile permits may be used,
+	// and never none.
 	return jwt.ToAsymmetricSignatureAlgorithms(oauth2.FilterSecurityProfileSigningAlgValues(ctx, config, client, algs))
 }
 
@@ -193,6 +201,7 @@ func credentialProofAlgorithms(ctx context.Context, config any, client oauth2.Cl
 func (s *DefaultStrategy) validateCredentialProof(ctx context.Context, config *oauth2.CredentialIssuerConfig, client oauth2.Client, algorithms []jose.SignatureAlgorithm, proof string) (key *jose.JSONWebKey, thumbprint, attestation string, err error) {
 	var jws *jose.JSONWebSignature
 
+	// ASVS v5.0.0-9.1.2: only algorithms of an allowlist may verify a token.
 	if jws, err = jose.ParseSignedCompact(proof, algorithms); err != nil {
 		return nil, "", "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof could not be parsed.").WithWrap(err).WithDebugf("Error occurred parsing the key proof: %s.", err))
 	}
@@ -205,6 +214,7 @@ func (s *DefaultStrategy) validateCredentialProof(ctx context.Context, config *o
 
 	// OpenID4VCI 1.0 Appendix F.1 and RFC 7515 Section 4.1.9.
 	typ, _ := header.ExtraHeaders[jose.HeaderType].(string)
+	// ASVS v5.0.0-9.2.2: a token must be of the expected type, so an access or ID Token is not accepted as a key proof.
 	if !jwt.IsTokenType(typ, jwt.JSONWebTokenTypeOpenID4VCIProof) {
 		return nil, "", "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof has an invalid 'typ' header value.").WithDebugf("The key proof 'typ' header value is '%s'.", typ))
 	}
@@ -213,6 +223,8 @@ func (s *DefaultStrategy) validateCredentialProof(ctx context.Context, config *o
 		return nil, "", "", err
 	}
 
+	// ASVS v5.0.0-9.1.3: a key in a header is only acceptable where the protocol defines it. It proves possession of a
+	// public key and gives no trust.
 	if key = header.JSONWebKey; key == nil || !key.Valid() || !key.IsPublic() {
 		return nil, "", "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof must contain a valid public 'jwk' header."))
 	}
@@ -223,17 +235,21 @@ func (s *DefaultStrategy) validateCredentialProof(ctx context.Context, config *o
 
 	var payload []byte
 
+	// ASVS v5.0.0-9.1.1: the signature must be verified before the content of a token is trusted.
 	if payload, err = jws.Verify(key); err != nil {
 		return nil, "", "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof signature is invalid.").WithWrap(err))
 	}
 
 	claims := map[string]any{}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+	// members are refused.
 	if err = strictjson.Unmarshal(payload, &claims); err != nil {
 		return nil, "", "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof claims could not be parsed.").WithWrap(err))
 	}
 
 	// OpenID4VCI 1.0 Appendix F.1: 'aud' is a string.
+	// ASVS v5.0.0-9.2.3: a service must only accept tokens for its own audience, which is the Credential Issuer.
 	if aud, ok := claims[consts.ClaimAudience].(string); !ok || aud != s.Config.GetIssuer(ctx) {
 		return nil, "", "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof 'aud' claim must be the Credential Issuer Identifier."))
 	}
@@ -252,6 +268,7 @@ func (s *DefaultStrategy) validateCredentialProof(ctx context.Context, config *o
 		return nil, "", "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof is missing or has an invalid 'nonce' claim."))
 	}
 
+	// ASVS v5.0.0-9.2.1: a replayed token must be refused, so the nonce must be one which this server issued recently.
 	if err = s.ValidateCredentialNonce(ctx, nonce); err != nil {
 		return nil, "", "", err
 	}
@@ -281,10 +298,12 @@ func (s *DefaultStrategy) validateCredentialProofIssuedAt(ctx context.Context, c
 	now := oauth2.GetClock(ctx, s.Config).NowUTC()
 	skew := oauth2.GetDPoPClockSkew(ctx, s.Config, client)
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within its validity period, so one issued in the future is refused.
 	if iat > numericDate(now.Add(skew)) {
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof 'iat' claim is in the future."))
 	}
 
+	// ASVS v5.0.0-9.2.1: a token is only accepted within a limited time, so an old one is refused.
 	if iat < numericDate(now.Add(-(lifespan + skew))) {
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof 'iat' claim is too old."))
 	}
@@ -309,10 +328,12 @@ func validateCredentialProofIssuer(client oauth2.Client, claims map[string]any) 
 		return nil
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so a proof can not name a client when none was authenticated.
 	if client == nil || client.GetID() == "" {
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof must not contain the 'iss' claim when no client is authenticated."))
 	}
 
+	// ASVS v5.0.0-2.2.3: related data must be consistent, so the issuer must be the authenticated client.
 	if iss, ok := raw.(string); !ok || iss != client.GetID() {
 		return errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof 'iss' claim must be the client identifier."))
 	}
@@ -336,10 +357,13 @@ func validateCredentialProofHeaders(proof string, keyAttestation bool) (attestat
 
 	header := map[string]json.RawMessage{}
 
+	// ASVS v5.0.0-1.5.2, v5.0.0-1.5.3: untrusted data must be decoded safely and by consistent parsers, so repeated
+	// members are refused.
 	if err = strictjson.Unmarshal(raw, &header); err != nil {
 		return "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHint("The key proof header could not be parsed.").WithWrap(err))
 	}
 
+	// ASVS v5.0.0-9.1.3: headers which name a key must be restricted, so every one other than jwk is refused.
 	for _, name := range credentialProofRefusedHeaders {
 		if _, ok := header[name]; ok {
 			return "", errorsx.WithStack(oauth2.ErrInvalidProof.WithHintf("The key proof must not contain the '%s' header; the key must be in the 'jwk' header.", name))

@@ -61,6 +61,7 @@ func (c *Client) share(ctx context.Context, t *target) (provider *Provider, err 
 }
 
 func (c *Client) join(ctx context.Context, t *target) (usable *Provider, shared *resolution, err error) {
+	// ASVS v5.0.0-15.4.1: state shared between threads must be accessed under a lock.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -128,6 +129,8 @@ func (c *Client) kept(ctx context.Context, t *target) (provider *Provider, known
 
 // rested reports whether the call is answered without a resolution.
 func (c *Client) rested(t *target, entry *remembered, usable *Provider, now time.Time) (rested bool, err error) {
+	// ASVS v5.0.0-15.2.2: repeated costly calls must be prevented, so a resolution which failed is not repeated for a
+	// time.
 	if entry.isResting(now) && (usable != nil || entry.err != nil) {
 		if usable != nil {
 			return true, nil
@@ -147,6 +150,8 @@ func (c *Client) count(shared *resolution, t *target) (err error) {
 	shared.domain = urls.RegistrableDomain(t.id)
 
 	switch {
+	// ASVS v5.0.0-15.2.2: resource demanding work must be bounded, so concurrent resolutions are limited for each
+	// domain and in total.
 	case c.domains[shared.domain] >= c.config.MaxConcurrentResolutionsPerDomain:
 		return errLimit("concurrent resolutions of its domain")
 	case c.active >= c.config.MaxConcurrentResolutions:
@@ -201,6 +206,8 @@ func (c *Client) report(ctx context.Context, err error) {
 		return
 	}
 
+	// ASVS v5.0.0-16.5.4: a last resort handler must catch unhandled errors, so a panic of the error callback does not
+	// end the process.
 	defer func() { _ = recover() }()
 
 	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
@@ -281,6 +288,8 @@ func (c *Client) retain(ctx context.Context, shared *resolution, t *target, othe
 
 	shared.next.err, shared.next.provider = failure, kept.provider
 
+	// ASVS v5.0.0-16.5.2, v5.0.0-16.5.3: a failed external resource must degrade securely, so the last valid Trust
+	// Chain is used but never an expired one.
 	if usable == nil || c.expired(ctx, usable.ExpiresAt) {
 		return nil, failure
 	}
@@ -293,6 +302,8 @@ func (c *Client) retain(ctx context.Context, shared *resolution, t *target, othe
 // recovered returns the panic of the call as its error.
 func recovered[T any](name string, call func() (T, error)) (result T, err error) {
 	defer func() {
+		// ASVS v5.0.0-16.5.4: a last resort handler must catch unhandled errors, so a panic of supplied code becomes an
+		// error.
 		if r := recover(); r != nil {
 			err = errServer(fmt.Errorf("federationclient: the %s panicked: %v", name, r))
 		}
@@ -372,6 +383,8 @@ func (c *Client) resolve(ctx context.Context, t *target, fresh bool) (provider *
 }
 
 func (s *search) chain(ctx context.Context, anchors []string) (chain *federation.TrustChain, err error) {
+	// ASVS v5.0.0-15.2.2: resource demanding work must be bounded, so the number of resolutions of one search is
+	// limited.
 	if s.resolutions >= maxResolutions {
 		return nil, federation.ErrInvalidTrustChain.WithDescription("The provider has no usable Trust Chain to the Trust Anchors which were tried, and others were not.")
 	}
@@ -494,6 +507,7 @@ func (m *memory) get(key string, now time.Time) (entry remembered) {
 func (m *memory) add(entry *remembered) {
 	m.remove(entry.key)
 
+	// ASVS v5.0.0-15.2.2: resource use must be bounded, so the oldest entry is evicted at the limit.
 	if m.order.Len() >= memoryLimit {
 		m.evict()
 	}

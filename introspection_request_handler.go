@@ -27,13 +27,16 @@ import (
 func (f *Fosite) NewIntrospectionRequest(ctx context.Context, r *http.Request, session Session) (responder IntrospectionResponder, err error) {
 	ctx = context.WithValue(ctx, RequestContextKey, r)
 
+	// ASVS v5.0.0-4.1.4: The introspection endpoint accepts only the POST method.
 	if r.Method != http.MethodPost {
 		return &IntrospectionResponse{Active: false}, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s' but expected 'POST'.", r.Method))
 	} else if err := f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, IntrospectionRequestMaxLengthProvider.GetIntrospectionRequestMaxLength, defaultIntrospectionRequestMaxLength), http.StatusBadRequest); err != nil {
+		// ASVS v5.0.0-15.2.2: The size of the request is limited before it is parsed.
 		return &IntrospectionResponse{Active: false}, err
 	} else if len(r.PostForm) == 0 {
 		return &IntrospectionResponse{Active: false}, errorsx.WithStack(ErrInvalidRequest.WithHint("The POST body can not be empty."))
 	} else if err = ValidateRequestParametersNotRepeated(r.PostForm); err != nil {
+		// ASVS v5.0.0-15.3.7: A repeated parameter is refused as its value would be ambiguous.
 		return &IntrospectionResponse{Active: false}, err
 	}
 
@@ -45,11 +48,14 @@ func (f *Fosite) NewIntrospectionRequest(ctx context.Context, r *http.Request, s
 		bearer bool
 	)
 
+	// ASVS v5.0.0-10.4.10: The caller must authenticate with client credentials or an access token.
 	if client, bearer, err = f.handleNewIntrospectionRequestClientAuthentication(ctx, r, session, token); err != nil {
 		return &IntrospectionResponse{Active: false}, err
 	}
 
 	// FAPI 2.0 Message Signing Section 6.2: only a resource server may call the introspection endpoint.
+	// ASVS v5.0.0-8.2.1: Only a client which is permitted to introspect tokens is accepted when
+	// EnforceIntrospectionPermission is set, which is not the default.
 	if f.enforcesIntrospectionPermission(ctx) && !isIntrospectionPermitted(client) {
 		// RFC 9110 Section 15.5.4: a caller whose valid client credentials are insufficient is answered with 403.
 		rfc := ErrAccessDenied
@@ -86,12 +92,15 @@ func (f *Fosite) NewIntrospectionRequest(ctx context.Context, r *http.Request, s
 
 	// RFC 7662 Sections 2.3 and 4: a client learns only about the tokens issued to it, and a resource server only about
 	// those it is an audience of.
+	// ASVS v5.0.0-8.2.2: A token which the client may not see is answered as inactive.
 	if !isIntrospectionTokenVisible(client, ar) {
 		inactive := &IntrospectionResponse{Client: client, Active: false, JWTRequested: jwtRequested}
 
 		return inactive, errorsx.WithStack(&inactiveIntrospectionError{responder: inactive, error: ErrInactiveToken.WithHint("The token was neither issued to nor intended for the client making the introspection request.")})
 	}
 
+	// ASVS v5.0.0-10.3.5, v5.0.0-16.5.3: A token bound to a method which is now disabled is inactive, so it is not
+	// accepted as a bearer token.
 	if method := disabledBinding(ctx, f.Config, ar.GetSession()); method != nil {
 		inactive := &IntrospectionResponse{Client: client, Active: false, JWTRequested: jwtRequested}
 
@@ -134,6 +143,9 @@ func isIntrospectionPermitted(client Client) bool {
 func isIntrospectionTokenVisible(client Client, token Requester) bool {
 	c, ok := client.(IntrospectionClient)
 	if !ok {
+		// DEFAULT MISS ASVS v5.0.0-8.2.2: Access to data must require an explicit permission. A client which does not
+		// implement IntrospectionClient, as the clients of this library do not, can introspect the tokens of every
+		// client.
 		return true
 	}
 
@@ -148,6 +160,7 @@ func isIntrospectionTokenVisible(client Client, token Requester) bool {
 		served = []string{c.GetID()}
 	}
 
+	// ASVS v5.0.0-8.2.2, v5.0.0-10.3.1: A resource server only sees the tokens which are intended for it.
 	return slices.ContainsFunc(JoinGrantedAudienceAndResource(token.GetGrantedAudience(), token.GetGrantedResource()), func(value string) bool { return slices.Contains(served, value) })
 }
 
@@ -247,6 +260,7 @@ func (f *Fosite) handleNewIntrospectionRequestClientAuthentication(ctx context.C
 			}
 		}
 
+		// ASVS v5.0.0-10.4.10: A token can not authorize its own introspection.
 		if token == clientToken {
 			return nil, true, errorsx.WithStack(ErrInvalidToken.WithHint("Bearer and introspection token are identical."))
 		}
@@ -260,6 +274,7 @@ func (f *Fosite) handleNewIntrospectionRequestClientAuthentication(ctx context.C
 		// covering "expired, revoked, malformed, or invalid for other reasons", so an unresolvable credential and
 		// one of the wrong kind stay indistinguishable on the wire; the distinction goes in the debug field, which
 		// only a deployment that opts in surfaces.
+		// ASVS v5.0.0-9.1.1: The access token of the caller is validated before any of its content is used.
 		use, ar, err = f.IntrospectToken(ctx, clientToken, AccessToken, session.Clone())
 
 		if failure, ok := IntrospectionServerFailure(err); ok {
@@ -269,6 +284,7 @@ func (f *Fosite) handleNewIntrospectionRequestClientAuthentication(ctx context.C
 		switch {
 		case err != nil:
 			return nil, true, errorsx.WithStack(ErrInvalidToken.WithHint("HTTP Authorization header missing, malformed, or credentials used are invalid.").WithWrap(err).WithDebugError(err))
+		// ASVS v5.0.0-9.2.2: Only an access token authorizes the caller.
 		case use != "" && use != AccessToken:
 			return nil, true, errorsx.WithStack(ErrInvalidToken.WithHint("HTTP Authorization header missing, malformed, or credentials used are invalid.").WithDebugf("The HTTP Authorization header did not provide a token of type 'access_token', got type '%s'.", use))
 		}
@@ -279,6 +295,8 @@ func (f *Fosite) handleNewIntrospectionRequestClientAuthentication(ctx context.C
 		// then to RequestURL. GetIssuer is the 'iss' claim of JWT introspection responses, not this endpoint's URL. The
 		// permission check applies to the returned registration, which a credential issued without client
 		// authentication does not have.
+		// ASVS v5.0.0-10.3.1, v5.0.0-10.3.2: The access token of the caller must have the required scope and be
+		// intended for this endpoint.
 		if client, err = ValidateBearerAuthorization(ctx, f.Config, f.Store, r, ar, clientToken, BearerAuthorization{
 			Audiences: f.Config.GetAllowedIntrospectionAudiences(ctx),
 			Endpoints: urls.URLs(EndpointIntrospection),
@@ -289,6 +307,8 @@ func (f *Fosite) handleNewIntrospectionRequestClientAuthentication(ctx context.C
 
 		return client, true, nil
 	} else if f.Config.GetIntrospectionEndpointClientAuthDisabled(ctx) {
+		// ASVS v5.0.0-10.4.10: The request is refused when client authentication is disabled and there is no access
+		// token.
 		// ErrInvalidToken rather than ErrRequestUnauthorized, so that WriteIntrospectionError answers with the RFC 6750
 		// Section 3 'WWW-Authenticate' challenge.
 		return nil, false, errorsx.WithStack(ErrInvalidToken.WithHint("The request did not include an Access Token to authorize the call, and client authentication is disabled at this endpoint."))
@@ -304,6 +324,8 @@ func (f *Fosite) accessTokenCredentialFromRequest(ctx context.Context, r *http.R
 }
 
 func (f *Fosite) accessTokenURIQueryParameterEnabled(ctx context.Context) bool {
+	// ASVS v5.0.0-14.2.1: An access token in the URI query is only accepted when AccessTokenURIQueryParameterEnabled is
+	// set, which is not the default, and never under a security profile.
 	return f.Config.GetAccessTokenURIQueryParameterEnabled(ctx) && !IsSecurityProfileHeld(ctx, f.Config)
 }
 
@@ -321,6 +343,7 @@ func introspectionCredentialFromRequest(r *http.Request, query, dpop bool) (toke
 	var scheme, value string
 
 	// See: https://www.rfc-editor.org/rfc/rfc6749#section-3.1
+	// ASVS v5.0.0-15.3.7: A repeated access token parameter is refused.
 	if len(r.Form[consts.FormParameterAccessToken]) > 1 {
 		return "", "", errorsx.WithStack(ErrInvalidRequest.WithHint("The 'access_token' parameter was included more than once."))
 	}
@@ -333,6 +356,7 @@ func introspectionCredentialFromRequest(r *http.Request, query, dpop bool) (toke
 	// 'invalid_request'. A 'Basic' header is client authentication rather than a token transport, so it may accompany
 	// the parameter. The parameter is read off r.Form, which carries the URI query alongside the form body, so a token in
 	// the URI query is rejected alongside one in the header even when it would otherwise be ignored.
+	// ASVS v5.0.0-15.3.7: An access token in more than one place is refused.
 	if len(value) != 0 && (strings.EqualFold(scheme, BearerAccessToken) || dpop && strings.EqualFold(scheme, DPoPAccessToken)) && r.Form.Get(consts.FormParameterAccessToken) != "" {
 		return "", "", errorsx.WithStack(ErrInvalidRequest.WithHint("Multiple methods used to include access token."))
 	}

@@ -1119,6 +1119,7 @@ func (c *DefaultClient) GetScopes() Arguments {
 func (c *DefaultClient) GetGrantTypes() Arguments {
 	// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
 	if len(c.GrantTypes) == 0 {
+		// ASVS v5.0.0-10.4.4: A client is only registered for the authorization code grant unless it is given others.
 		return Arguments{consts.GrantTypeAuthorizationCode}
 	}
 
@@ -1129,6 +1130,7 @@ func (c *DefaultClient) GetGrantTypes() Arguments {
 func (c *DefaultClient) GetResponseTypes() Arguments {
 	// See: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
 	if len(c.ResponseTypes) == 0 {
+		// ASVS v5.0.0-10.6.1: A client is only registered for the 'code' response type unless it is given others.
 		return Arguments{"code"}
 	}
 
@@ -1195,6 +1197,8 @@ func (c *DefaultJARClient) GetRequestObjectEncryptionEnc() string {
 // client_secret_basic when unset per RFC 7591 Section 2.
 func (c *DefaultJARClient) GetTokenEndpointAuthMethod() string {
 	if c.TokenEndpointAuthMethod == "" {
+		// DEFAULT MISS ASVS v5.0.0-10.4.16: Level 3 requires client authentication based on public-key cryptography. A
+		// client which does not register a method uses a shared secret.
 		return consts.ClientAuthMethodClientSecretBasic
 	}
 

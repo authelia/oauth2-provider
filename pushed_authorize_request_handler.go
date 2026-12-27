@@ -40,18 +40,24 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 	request.RequestedAt = GetClock(ctx, f.Config).NowUTC()
 	request.Lang = i18n.GetLangFromRequest(f.Config.GetMessageCatalog(ctx), r)
 
+	// ASVS v5.0.0-4.1.4: only supported HTTP methods may be used; anything but POST is refused.
 	if r.Method != http.MethodPost {
 		return request, errorsx.WithStack(ErrInvalidRequest.WithHintf("HTTP method is '%s', expected 'POST'.", r.Method))
 	}
 
+	// ASVS v5.0.0-15.2.2: resource-demanding input must be bounded; the query and body of a pushed authorization
+	// request are limited, by default to 64 KiB.
 	if err = f.parseRequestForm(ctx, r, RequestMaxLength(ctx, f.Config, PushedAuthorizeRequestMaxLengthProvider.GetPushedAuthorizeRequestMaxLength, defaultPushedAuthorizeRequestMaxLength), http.StatusRequestEntityTooLarge); err != nil {
 		return request, err
 	}
 
+	// ASVS v5.0.0-15.3.7: defend against parameter pollution; a repeated single-valued parameter is refused.
 	if err = ValidateRequestParametersNotRepeated(r.Form); err != nil {
 		return request, err
 	}
 
+	// ASVS v5.0.0-14.2.7: sensitive data must not be retained when unnecessary; client credentials are removed from the
+	// form of the request that is stored.
 	request.Form = withoutClientCredentials(r.Form)
 	request.State = request.Form.Get(consts.FormParameterState)
 
@@ -69,6 +75,8 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 
 	// Authenticate the client in the same way as at the token endpoint (Section 2.3 of [RFC6749]).
 	if !proved {
+		// ASVS v5.0.0-10.4.10: a confidential client must be authenticated for pushed authorization requests;
+		// authentication is as at the token endpoint.
 		if client, method, err = f.AuthenticateClientWithAuthHandler(openIDFederationTrustChainHint(ctx, f.Config, r.Form), r, r.PostForm, strategy); err != nil {
 			if failure, ok := openIDFederationTrustFailure(ctx, f.Config, err); ok {
 				return request, failure
@@ -80,6 +88,8 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 
 	// RFC 9126 Section 2.1: the request is processed for the authenticated client, so a 'client_id' naming any other
 	// client is rejected rather than resolved.
+	// ASVS v5.0.0-10.4.10: a client must be authenticated for backchannel requests; the client_id must name the client
+	// that authenticated.
 	if id := r.Form.Get(consts.FormParameterClientID); len(id) != 0 && id != client.GetID() {
 		return request, withClientAuthenticationChallenge(r, errorsx.WithStack(ErrInvalidClient.
 			WithHint("The 'client_id' parameter does not identify the authenticated client.").
@@ -88,6 +98,8 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 
 	request.Client = client
 
+	// ASVS v5.0.0-14.2.7: sensitive data must not be retained when unnecessary; client credentials are removed before
+	// the request is processed and stored.
 	r.Form = withoutClientCredentials(r.Form)
 
 	// Reject the request if the "request_uri" authorization request parameter is provided.
@@ -116,18 +128,24 @@ func (f *Fosite) NewPushedAuthorizeRequest(ctx context.Context, r *http.Request)
 	//
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.2.1
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.2
+	// ASVS v5.0.0-10.4.10: a client must be authenticated for backchannel requests; a registration that replaced the
+	// one found must also permit a request object as the authentication.
 	if proved && !f.isOpenIDFederationRequestObjectPushClient(ctx, r, frequest.GetClient(), strategy) {
 		return frequest, withClientAuthenticationChallenge(r, errorsx.WithStack(ErrInvalidClient.WithHint(hintOpenIDFederationClientAuthMethod).WithDebugf("The OAuth 2.0 client with id '%s' did not authenticate, which its registration requires of a pushed authorization request.", client.GetID())), f.Config.GetClientAuthenticationRealm(ctx))
 	}
 
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-12.1.1.1.2
 	if !proved && frequest.clientReplaced {
+		// ASVS v5.0.0-10.4.10: a client must be authenticated for backchannel requests; the method used must also be
+		// permitted by the registration that replaced the one found.
 		if err = f.checkReplacedClientAuthMethod(ctx, frequest.GetClient(), method, strategy); err != nil {
 			return frequest, withClientAuthenticationChallenge(r, err, f.Config.GetClientAuthenticationRealm(ctx))
 		}
 	}
 
 	// A defense which can not be reached: the Request Object of such a client is always validated and recorded.
+	// ASVS v5.0.0-16.5.3: fail securely; an unauthenticated request without a proved request object is refused even
+	// though earlier checks prevent it.
 	if proved && !frequest.GetRequestForm().Has(openIDFederationRequestObjectParameter) {
 		return frequest, errorsx.WithStack(ErrServerError.WithDebugf("The pushed authorization request of the OAuth 2.0 client with id '%s', which did not authenticate, does not have the record of its request object.", client.GetID()))
 	}
@@ -188,11 +206,14 @@ func (f *Fosite) handlePushedAuthorizeRequestDPoP(ctx context.Context, r *http.R
 
 	// Validated here as well as at the authorization endpoint so a malformed value is reported against the request
 	// that supplied it, rather than surfacing later as a redirect borne error against the redeemed 'request_uri'.
+	// ASVS v5.0.0-2.2.1: input must match its expected structure; dpop_jkt must be a base64url-encoded SHA-256
+	// thumbprint.
 	if jkt := request.GetRequestForm().Get(consts.FormParameterDPoPJKT); jkt != "" && !IsValidDPoPJWKThumbprint(jkt) {
 		return errorsx.WithStack(ErrInvalidRequest.WithHintf("The 'dpop_jkt' parameter must be the base64url encoded SHA-256 JWK Thumbprint of the DPoP proof-of-possession public key, which is %d characters long.", DPoPJWKThumbprintLength))
 	}
 
 	// RFC 9449 Section 4.3 step 1.
+	// ASVS v5.0.0-15.3.7: defend against parameter pollution; more than one DPoP header is refused.
 	if len(r.Header.Values(consts.HeaderDPoP)) > 1 {
 		return errorsx.WithStack(ErrInvalidDPoPProof.WithHint("The request contains more than one DPoP proof but only one is allowed."))
 	}
@@ -204,6 +225,7 @@ func (f *Fosite) handlePushedAuthorizeRequestDPoP(ctx context.Context, r *http.R
 	}
 
 	strategy := f.Config.GetDPoPStrategy(ctx)
+	// ASVS v5.0.0-16.5.3: fail securely; a DPoP proof that cannot be validated is refused rather than ignored.
 	if strategy == nil {
 		return errorsx.WithStack(ErrServerError.WithHint("The request contains a DPoP proof but the DPoP strategy needed to verify it is not configured."))
 	}
@@ -212,12 +234,16 @@ func (f *Fosite) handlePushedAuthorizeRequestDPoP(ctx context.Context, r *http.R
 
 	urls := f.Config.GetEndpointURLs(ctx)
 
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained; the DPoP proof is validated before the
+	// authorization code is bound to its key.
 	if parsed, err = strategy.ValidateDPoPProof(NewDPoPProofClientContext(ctx, request.GetClient()), r.Method, RequestURL(r), proof, f.Config.GetDPoPNonceRequired(ctx), urls.URLs(EndpointPushedAuthorizationRequest)...); err != nil {
 		return err
 	}
 
 	// RFC 9449 Section 10.1: when both are supplied the request MUST be rejected unless they agree, otherwise the
 	// authorization code would be bound to a key the client did not prove possession of.
+	// ASVS v5.0.0-10.4.14: access tokens must be sender-constrained; the key named by dpop_jkt must be the one the
+	// proof was made with.
 	if jkt := request.GetRequestForm().Get(consts.FormParameterDPoPJKT); jkt != "" && jkt != parsed.Thumbprint {
 		return errorsx.WithStack(ErrInvalidRequest.WithHint("The 'dpop_jkt' parameter does not match the thumbprint of the public key in the DPoP proof."))
 	}

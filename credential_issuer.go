@@ -419,6 +419,7 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 	}
 
 	// OpenID4VCI 1.0 Section 12.2.1.
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The Credential Issuer Identifier must be an https URL.
 	if !isCredentialIssuerURL(issuer, false) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer identifier '%s' must be an absolute 'https' URL without a query or fragment component.", issuer))
 	}
@@ -454,6 +455,8 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration at index %d has no identifier.", i))
 		}
 
+		// ASVS v5.0.0-2.2.3: Combined values must be consistent. The identifier of a configuration is unique, so a
+		// request can not match two.
 		if _, ok := ids[configuration.ID]; ok {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' is defined more than once.", configuration.ID))
 		}
@@ -466,10 +469,12 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 		}
 
 		// RFC 6749 Section 3.3.
+		// ASVS v5.0.0-2.2.1: Values must have the expected characters. The scope must be one valid scope token.
 		if !isCredentialScopeToken(configuration.Scope) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the scope '%s' which is not a single scope token.", configuration.ID, configuration.Scope))
 		}
 
+		// ASVS v5.0.0-2.2.3: Combined values must be consistent. A scope grants exactly one configuration.
 		if _, ok := scopes[configuration.Scope]; ok {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the scope '%s' of another credential configuration.", configuration.ID, configuration.Scope))
 		}
@@ -490,16 +495,20 @@ func ValidateCredentialIssuerConfig(issuer string, config *CredentialIssuerConfi
 
 func validateCredentialIssuerEndpoints(config *CredentialIssuerConfig) (err error) {
 	// OpenID4VCI 1.0 Section 12.2.4.
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The endpoint must be an https URL.
 	if !isCredentialIssuerURL(config.CredentialEndpoint, true) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.CredentialEndpoint))
 	}
 
 	// HAIP Section 4.1.
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The endpoint must be an https URL, and is required when keys
+	// are bound.
 	if (config.NonceEndpoint != "" || slices.ContainsFunc(config.Configurations, (*CredentialConfiguration).RequiresBinding)) && !isCredentialIssuerURL(config.NonceEndpoint, true) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Nonce Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.NonceEndpoint))
 	}
 
 	// OpenID4VCI 1.0 Section 4.1.3.
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The endpoint must be an https URL.
 	if config.CredentialOfferEndpoint != "" && !isCredentialIssuerURL(config.CredentialOfferEndpoint, false) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Offer Endpoint '%s' must be an absolute 'https' URL without a query or fragment component.", config.CredentialOfferEndpoint))
 	}
@@ -509,10 +518,14 @@ func validateCredentialIssuerEndpoints(config *CredentialIssuerConfig) (err erro
 	}
 
 	// OpenID4VCI 1.0 Section 13.6.
+	// ASVS v5.0.0-6.5.4: An out-of-band code needs 20 bits of entropy, which 6 digits are accepted for. The minimum
+	// enforced is 4 digits, so TxCodeLength must stay at its default of 6 or more to meet this.
 	if config.TxCodeLength != 0 && config.TxCodeLength < credentialOfferTxCodeMinLength {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Offer 'tx_code' length %d must be %d or greater.", config.TxCodeLength, credentialOfferTxCodeMinLength))
 	}
 
+	// ASVS v5.0.0-6.6.3: An out-of-band code must be protected against brute force. The number of attempts can not be
+	// configured as unlimited.
 	if config.TxCodeMaxAttempts < 0 {
 		return errorsx.WithStack(ErrServerError.WithDebug("The Credential Offer 'tx_code' maximum attempts must not be negative."))
 	}
@@ -526,6 +539,7 @@ func validateCredentialIssuerEndpoints(config *CredentialIssuerConfig) (err erro
 
 func validateCredentialIssuerDeferral(config *CredentialIssuerConfig) (err error) {
 	// OpenID4VCI 1.0 Section 12.2.4.
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The endpoint must be an https URL.
 	if config.DeferredCredentialEndpoint != "" && !isCredentialIssuerURL(config.DeferredCredentialEndpoint, true) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Deferred Credential Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.DeferredCredentialEndpoint))
 	}
@@ -539,6 +553,7 @@ func validateCredentialIssuerDeferral(config *CredentialIssuerConfig) (err error
 
 func validateCredentialIssuerNotification(config *CredentialIssuerConfig) (err error) {
 	// OpenID4VCI 1.0 Section 12.2.4.
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The endpoint must be an https URL.
 	if config.NotificationEndpoint != "" && !isCredentialIssuerURL(config.NotificationEndpoint, true) {
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Notification Endpoint '%s' must be an absolute 'https' URL without a fragment component.", config.NotificationEndpoint))
 	}
@@ -609,10 +624,13 @@ func validateCredentialConfigurationBinding(configuration *CredentialConfigurati
 
 	// OpenID4VCI 1.0 Appendix F.1.
 	for _, alg := range configuration.ProofSigningAlgValuesSupported {
+		// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may be used, and never none. Symmetric algorithms are refused
+		// as well.
 		if string(alg) == jwt.JSONWebTokenAlgNone || jwt.IsSignedJWTClientSecretAlgStr(string(alg)) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the proof signing algorithm '%s' which is not an asymmetric algorithm.", configuration.ID, alg))
 		}
 
+		// ASVS v5.0.0-9.1.2: Only algorithms of the allowlist of the library may be configured.
 		if !slices.Contains(jwt.SignatureAlgorithms, alg) && !slices.Contains(jwt.MLDSASignatureAlgorithms, alg) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the proof signing algorithm '%s' which is not a supported signature algorithm.", configuration.ID, alg))
 		}
@@ -622,6 +640,8 @@ func validateCredentialConfigurationBinding(configuration *CredentialConfigurati
 }
 
 func validateCredentialIssuerKeyAttestations(config *CredentialIssuerConfig) (err error) {
+	// ASVS v5.0.0-9.1.3: Keys must come from a trusted source. Key attestations can not be enabled without trust
+	// anchors.
 	if config.KeyAttestations != nil && reflection.IsNil(config.KeyAttestations.Anchors) {
 		return errorsx.WithStack(ErrServerError.WithDebug("The key attestation configuration has no trust anchors."))
 	}
@@ -635,15 +655,20 @@ func validateCredentialIssuerStatus(config *CredentialIssuerConfig) (err error) 
 	switch {
 	case status == nil:
 		return nil
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The endpoint must be an https URL.
 	case !isCredentialIssuerURL(status.Endpoint, false):
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Status List endpoint '%s' must be an absolute 'https' URL without a query or fragment component.", status.Endpoint))
+	// ASVS v5.0.0-12.2.1: External services must use TLS. The endpoint must be an https URL.
 	case status.AggregationEndpoint != "" && !isCredentialIssuerURL(status.AggregationEndpoint, true):
 		// Token Status List Section 9.1.
 		return errorsx.WithStack(ErrServerError.WithDebugf("The Status List Aggregation endpoint '%s' must be an absolute 'https' URL without a fragment component.", status.AggregationEndpoint))
 	case reflection.IsNil(status.Keys):
 		return errorsx.WithStack(ErrServerError.WithDebug("The status list configuration has no signing key provider."))
+	// ASVS v5.0.0-9.2.1: A token must have a validity time span. A Status List Token always expires.
 	case status.TokenLifespan <= 0:
 		return errorsx.WithStack(ErrServerError.WithDebug("The Status List Token lifespan must be positive."))
+	// ASVS v5.0.0-9.2.1: A token must only be used in its time span. The time a token is cached for is less than its
+	// lifetime.
 	case status.TokenTTL <= 0 || status.TokenTTL%time.Second != 0 || status.TokenTTL >= status.TokenLifespan:
 		// Token Status List Section 5.1.
 		return errorsx.WithStack(ErrServerError.WithDebug("The Status List Token 'ttl' must be a positive whole number of seconds less than the token lifespan."))
@@ -663,9 +688,11 @@ func validateCredentialStatusList(status *CredentialStatusConfig) (err error) {
 	switch {
 	case status.Size == 0 || status.Size%perByte != 0:
 		return errorsx.WithStack(ErrServerError.WithDebugf("The status list size %d must be a positive whole number of bytes at %d bits.", status.Size, status.Bits))
+	// ASVS v5.0.0-15.2.2: Costly work must be bounded. The size of a list is limited.
 	case status.Size/perByte > statuslist.DefaultMaxListBytes:
 		// Token Status List Section 11.1.
 		return errorsx.WithStack(ErrServerError.WithDebugf("The status list size %d must not exceed %d bytes uncompressed.", status.Size, statuslist.DefaultMaxListBytes))
+	// ASVS v5.0.0-2.2.1: Values must be within their range. This also keeps the index limit from overflowing.
 	case status.FillPercent < 1 || status.FillPercent > 100:
 		return errorsx.WithStack(ErrServerError.WithDebugf("The status list fill percentage %d must be between 1 and 100.", status.FillPercent))
 	default:
@@ -689,10 +716,13 @@ func validateCredentialConfigurationKeyAttestations(config *CredentialIssuerConf
 
 	// OpenID4VCI 1.0 Appendix D.1.
 	for _, alg := range configuration.AttestationProofSigningAlgValuesSupported {
+		// ASVS v5.0.0-9.1.2: Only allowlisted algorithms may be used, and never none. Symmetric algorithms are refused
+		// as well.
 		if string(alg) == jwt.JSONWebTokenAlgNone || jwt.IsSignedJWTClientSecretAlgStr(string(alg)) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the attestation proof signing algorithm '%s' which is not an asymmetric algorithm.", configuration.ID, alg))
 		}
 
+		// ASVS v5.0.0-9.1.2: Only algorithms of the allowlist of the library may be configured.
 		if !slices.Contains(jwt.SignatureAlgorithms, alg) && !slices.Contains(jwt.MLDSASignatureAlgorithms, alg) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The credential configuration '%s' has the attestation proof signing algorithm '%s' which is not a supported JWS algorithm.", configuration.ID, alg))
 		}
@@ -803,6 +833,8 @@ func isCredentialScopeToken(value string) bool {
 	}
 
 	for i := range len(value) {
+		// ASVS v5.0.0-2.2.1: Values must have the expected characters. Only those RFC 6749 permits in a scope are
+		// accepted.
 		if c := value[i]; c < 0x21 || c > 0x7e || c == '"' || c == '\\' {
 			return false
 		}
@@ -818,6 +850,8 @@ func isCredentialIssuerURL(value string, query bool) bool {
 	}
 
 	switch {
+	// ASVS v5.0.0-12.2.1, v5.0.0-1.2.2: External services must use TLS and only safe URL schemes. The URL must use
+	// https, without user information or a fragment.
 	case u.Scheme != consts.SchemeHTTPS, u.Host == "", u.User != nil, strings.Contains(value, "#"):
 		return false
 	case !query && (u.RawQuery != "" || u.ForceQuery):

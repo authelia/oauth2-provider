@@ -354,6 +354,8 @@ func (c *Config) check() (err error) {
 			continue
 		}
 
+		// ASVS v5.0.0-12.2.1: TLS is used for external facing services. Every endpoint which the Entity publishes is an
+		// https URL.
 		if err = federation.ValidateEndpoint(e.parameter, e.location); err != nil {
 			return fmt.Errorf("entity: Endpoints.%s is not the URL of a federation endpoint: %w", e.field, err)
 		}

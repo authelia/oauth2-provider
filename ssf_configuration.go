@@ -56,6 +56,9 @@ func (f *Fosite) WriteSSFConfiguration(ctx context.Context, rw http.ResponseWrit
 		return
 	}
 
+	// ASVS v5.0.0-4.1.1: A response with a body must have the matching Content-Type.
+	// MISS ASVS v5.0.0-3.4.4: every response must have 'X-Content-Type-Options: nosniff' so that its type is not
+	// guessed, and this one does not unless the application adds it.
 	rw.Header().Set(consts.HeaderContentType, consts.MediaTypeApplicationJSON)
 
 	f.writeJSON(ctx, rw, http.StatusOK, configuration)
@@ -106,6 +109,7 @@ func ValidateSSFConfigurationForIssuer(configuration *SSFConfiguration, issuer s
 		return errors.Errorf("The Transmitter Configuration Metadata '%s' is not valid: %s.", ssfMetadataIssuer, err)
 	}
 
+	// ASVS v5.0.0-2.2.3: Combined values must be consistent. The configuration must name the configured issuer.
 	if configuration.Issuer != issuer {
 		return errors.Errorf("The Transmitter Configuration Metadata '%s' is not the configured issuer.", ssfMetadataIssuer)
 	}
@@ -115,6 +119,7 @@ func ValidateSSFConfigurationForIssuer(configuration *SSFConfiguration, issuer s
 	}
 
 	for _, member := range configuration.endpoints() {
+		// ASVS v5.0.0-12.2.1: External services must use TLS. Each endpoint must be an https URL.
 		if member.value != "" && !isSSFEndpointURL(member.value) {
 			return errors.Errorf("The Transmitter Configuration Metadata '%s' must be an absolute https URL.", member.name)
 		}
@@ -232,6 +237,7 @@ func SSFConfigurationURL(issuer string) (uri string, err error) {
 		return "", errors.New("issuer must not contain userinfo")
 	}
 
+	// ASVS v5.0.0-2.2.1: Input must have the expected structure. The issuer can not have a query or a fragment.
 	if u.RawQuery != "" || u.ForceQuery || strings.Contains(issuer, "#") {
 		return "", errors.New("issuer must not contain a query or fragment")
 	}

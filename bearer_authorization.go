@@ -19,6 +19,7 @@ import (
 type BearerAuthorizationConfig interface {
 	DPoPConfigProvider
 	MTLSConfigProvider
+	EnforceSenderConstrainedAccessTokensProvider
 }
 
 // BearerAuthorization is the per-endpoint policy a caller resolves from its own configuration and hands to
@@ -236,10 +237,8 @@ func validateBearerSenderConstrainedClients(ctx context.Context, config BearerAu
 }
 
 func validateBearerSenderConstrained(ctx context.Context, config BearerAuthorizationConfig, client Client, session Session, required bool) (err error) {
-	enforced, _ := config.(EnforceSenderConstrainedAccessTokensProvider)
-
 	// See: https://openid.net/specs/fapi-security-profile-2_0-final.html#section-5.3.4
-	if (!required && !IsSenderConstrainedAccessTokenEnforced(ctx, enforced, client)) || isSenderConstrained(ctx, config, session) {
+	if (!required && !IsSenderConstrainedAccessTokenEnforced(ctx, config, client)) || isSenderConstrained(ctx, config, session) {
 		return nil
 	}
 

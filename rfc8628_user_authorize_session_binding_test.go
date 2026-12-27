@@ -130,3 +130,43 @@ func TestFosite_NewRFC8628UserAuthorizeResponse_SessionBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestFosite_NewRFC8628UserAuthorizeResponse_SessionBindingNotCarried(t *testing.T) {
+	testCases := []struct {
+		name     string
+		status   DeviceAuthorizeStatus
+		have     func(session *DefaultSession)
+		expected string
+	}{
+		{"ShouldAcceptAnUnboundRequest", DeviceAuthorizeStatusApproved, func(session *DefaultSession) {}, ""},
+		{"ShouldRejectADPoPBoundRequest", DeviceAuthorizeStatusApproved, func(session *DefaultSession) { session.SetDPoPJWKThumbprint("thumbprint") }, "cannot carry a DPoP binding"},
+		{"ShouldRejectACertificateBoundRequest", DeviceAuthorizeStatusApproved, func(session *DefaultSession) { session.SetClientCertificateSHA256Thumbprint("thumbprint") }, "cannot carry a certificate binding"},
+		{"ShouldDenyADPoPBoundRequest", DeviceAuthorizeStatusDenied, func(session *DefaultSession) { session.SetDPoPJWKThumbprint("thumbprint") }, ""},
+		{"ShouldDenyACertificateBoundRequest", DeviceAuthorizeStatusDenied, func(session *DefaultSession) { session.SetClientCertificateSHA256Thumbprint("thumbprint") }, ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			restored := new(DefaultSession)
+			tc.have(restored)
+
+			requester := NewDeviceAuthorizeRequest()
+			requester.SetStatus(tc.status)
+			requester.SetSession(restored)
+
+			responder, err := (&Fosite{Config: &Config{}}).NewRFC8628UserAuthorizeResponse(t.Context(), requester, &carrySessionBindingPlainSession{Session: new(DefaultSession)})
+
+			if tc.expected == "" {
+				require.NoError(t, ErrorToDebugRFC6749Error(err))
+				assert.NotNil(t, responder)
+
+				return
+			}
+
+			assert.Nil(t, responder)
+			assert.True(t, IsOutermostError(err, ErrServerError), "%v", err)
+			assert.ErrorContains(t, ErrorToDebugRFC6749Error(err), tc.expected)
+			assert.Same(t, restored, requester.GetSession())
+		})
+	}
+}

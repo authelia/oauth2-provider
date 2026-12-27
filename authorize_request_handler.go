@@ -103,7 +103,7 @@ func (f *Fosite) newAuthorizeRequest(ctx context.Context, r *http.Request, authe
 			return request, nil
 		}
 
-		if config, ok := f.Config.(PushedAuthorizeRequestConfigProvider); ok && config.GetRequirePushedAuthorizationRequests(ctx) {
+		if f.Config.GetRequirePushedAuthorizationRequests(ctx) {
 			return request, errorsx.WithStack(ErrInvalidRequest.WithHint("Pushed Authorization Requests are required but this Authorization Request was not made as a Pushed Authorization Request.").WithDebug("The Authorization Server policy requires Pushed Authorization Requests be used for all clients."))
 		}
 	}
@@ -900,13 +900,11 @@ func (f *Fosite) requireSignedRequestObject(ctx context.Context, client Client, 
 		return true
 	}
 
-	config, hasConfig := f.Config.(JWTSecuredAuthorizationRequestConfigProvider)
-
-	if isPARRequest && hasConfig && config.GetRequireSignedRequestObjectSkipPushedAuthorizationRequests(ctx) {
+	if isPARRequest && f.Config.GetRequireSignedRequestObjectSkipPushedAuthorizationRequests(ctx) {
 		return false
 	}
 
-	if hasConfig && config.GetRequireSignedRequestObject(ctx) {
+	if f.Config.GetRequireSignedRequestObject(ctx) {
 		return true
 	}
 
@@ -1129,21 +1127,16 @@ func validateDefaultResponseMode(request *AuthorizeRequest) error {
 //nolint:gocyclo
 func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, request *AuthorizeRequest) (isPAR bool, err error) {
 	var (
-		config     PushedAuthorizeRequestConfigProvider
 		storage    PARStorage
 		requestURI string
 		ok         bool
 	)
 
-	if config, ok = f.Config.(PushedAuthorizeRequestConfigProvider); !ok {
-		return false, nil
-	}
-
 	if requestURI = r.Form.Get(consts.FormParameterRequestURI); requestURI == "" {
 		return false, nil
 	}
 
-	if !strings.HasPrefix(requestURI, config.GetPushedAuthorizeRequestURIPrefix(ctx)) {
+	if !strings.HasPrefix(requestURI, f.Config.GetPushedAuthorizeRequestURIPrefix(ctx)) {
 		return false, nil
 	}
 
@@ -1173,7 +1166,7 @@ func (f *Fosite) authorizeRequestFromPAR(ctx context.Context, r *http.Request, r
 
 	var client Client
 
-	if !config.GetDisablePushedAuthorizationRequestClientRefetch(ctx) {
+	if !f.Config.GetDisablePushedAuthorizationRequestClientRefetch(ctx) {
 		if client, err = GetClient(ctx, f.Config, f.Store, clientID); err != nil {
 			if failure, ok := IntrospectionServerFailure(err); ok {
 				return false, errorsx.WithStack(failure)

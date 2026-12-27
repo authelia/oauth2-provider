@@ -36,7 +36,17 @@ func (f *Fosite) NewRFC8628UserAuthorizeResponse(ctx context.Context, requester 
 		}
 	}
 
-	carrySessionBinding(requester.GetSession(), session)
+	restored := requester.GetSession()
+
+	// A denial issues no token which could be missing the binding, and must be recorded for the device to be answered
+	// with 'access_denied'.
+	//
+	// See: https://www.rfc-editor.org/rfc/rfc8628#section-3.5
+	if err = validateSessionBindingCarry(restored, session); err != nil && requester.GetStatus() == DeviceAuthorizeStatusApproved {
+		return nil, err
+	}
+
+	carrySessionBinding(restored, session)
 
 	// The 'max_age' and 'prompt' of the request are measured from when the device authorization request was received.
 	//

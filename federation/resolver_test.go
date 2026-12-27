@@ -135,6 +135,37 @@ func TestNewChainResolver(t *testing.T) {
 	})
 }
 
+func TestChainResolverOptionsAreACopy(t *testing.T) {
+	const anchor = "https://ta.example"
+
+	f := federationtest.New(t)
+	ta := f.AddEntity(anchor)
+	leaf := f.AddEntity("https://leaf.example", anchor)
+
+	resolver, err := federation.NewChainResolver(federation.ChainResolverConfig{
+		Fetcher:      &federation.HTTPFetcher{Client: f.HTTPClient()},
+		TrustAnchors: []federation.TrustAnchor{ta.TrustAnchor()},
+		Options:      &federation.Options{Clock: f, Algorithms: []jose.SignatureAlgorithm{jose.RS256, jose.ES256, jose.EdDSA}, TrustMarkTypes: map[string][]string{anchor: {"a"}}},
+	})
+	require.NoError(t, err)
+
+	opts := resolver.Options()
+
+	for i := range opts.Algorithms {
+		opts.Algorithms[i] = jose.PS512
+	}
+
+	opts.TrustMarkTypes[anchor][0] = "b"
+
+	assert.Equal(t, []jose.SignatureAlgorithm{jose.RS256, jose.ES256, jose.EdDSA}, resolver.Options().Algorithms)
+	assert.Equal(t, map[string][]string{anchor: {"a"}}, resolver.Options().TrustMarkTypes)
+
+	_, err = resolver.ValidateTrustChain(leaf.Chain(anchor))
+	assert.NoError(t, err)
+
+	assert.NotNil(t, (*federation.ChainResolver)(nil).Options())
+}
+
 func TestResolve(t *testing.T) {
 	t.Run("ShouldResolveWithFiveRequestsAndThenNoneWithTheCache", func(t *testing.T) {
 		s := testNewSimple(t)

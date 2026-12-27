@@ -532,7 +532,7 @@ func (e *Entity) trustMark(ctx context.Context, markType, subject string) (compa
 	}
 
 	if mark.ExpiresAt != 0 {
-		valid = time.Duration(mark.ExpiresAt-mark.IssuedAt) * time.Second
+		valid = time.Unix(mark.ExpiresAt, 0).Sub(time.Unix(mark.IssuedAt, 0))
 	}
 
 	return compact, valid, nil

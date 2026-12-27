@@ -198,9 +198,9 @@ type Config struct {
 	// RequiredTrustMarks is the Trust Mark types of which an entity must have a valid Trust Mark of at least one. The
 	// type must be one the Trust Anchor lists in 'trust_mark_issuers' or 'trust_mark_owners', whatever
 	// TrustMarks.AcceptUnlistedTypes is. A Trust Mark without an 'exp' Claim only counts when TrustMarks.Status is
-	// set, as nothing else would tell that it was revoked. When no Trust Mark counts and one could not be validated
-	// for a temporary reason, the entity is refused with ErrTemporarilyUnavailable. The registration ends no later
-	// than the decision about the Trust Mark.
+	// set, as nothing else would tell that it was revoked. When no Trust Mark counts and one of a required type could
+	// not be validated for a temporary reason, the entity is refused with ErrTemporarilyUnavailable. The registration
+	// ends no later than the decision about the Trust Mark.
 	//
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.3
 	// See: https://openid.net/specs/openid-federation-1_0.html#section-7.4

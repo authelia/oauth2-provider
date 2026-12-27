@@ -544,6 +544,40 @@ func TestServeTrustMarkDelegation(t *testing.T) {
 	})
 }
 
+func TestServeTrustMarkCacheControl(t *testing.T) {
+	testCases := []struct {
+		name     string
+		have     time.Time
+		expected string
+	}{
+		{"ShouldLimitTheAge", time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC), "max-age=60"},
+		{"ShouldLimitTheAgeWhenTheExpiryExceedsADuration", time.Date(2350, time.January, 1, 0, 0, 0, 0, time.UTC), "max-age=60"},
+		{"ShouldLimitTheAgeWhenTheExpiryIsTheLastYear", time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC), "max-age=60"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			i := testNewIssuer(t, func(t *testing.T, i *testIssuer) {
+				t.Helper()
+
+				testWithDelegation(0, 0)(t, i)
+
+				compact, err := federation.Sign(t.Context(), i.owner.Signer(), "trust-mark-delegation+jwt", map[string]any{
+					"iss": testOwnerID, "sub": testIssuerID, "trust_mark_type": testOwnedMarkType, "iat": i.f.Now().Unix(), "exp": tc.have.Unix(),
+				}, nil)
+				require.NoError(t, err)
+
+				i.config.TrustMarkIssuer.Types[testOwnedMarkType] = entity.TrustMarkType{Delegation: compact}
+			})
+
+			recorder := testRequest(t, i.e.ServeTrustMark, http.MethodGet, testMarkTarget(testOwnedMarkType, testLeafID))
+
+			require.Equal(t, http.StatusOK, recorder.Code)
+			assert.Equal(t, []string{tc.expected}, recorder.Header().Values("Cache-Control"))
+		})
+	}
+}
+
 func TestServeTrustMarkStatus(t *testing.T) {
 	t.Run("ShouldAnswerActive", func(t *testing.T) {
 		i := testNewIssuer(t)

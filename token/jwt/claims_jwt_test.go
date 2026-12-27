@@ -158,6 +158,20 @@ func TestJWTClaims_FromMapScopeFieldTransitions(t *testing.T) {
 		expectedScopeFld JWTScopeFieldEnum
 	}{
 		{
+			name:             "ShouldHaveNoScopeForEmptyScopeString",
+			existing:         JWTScopeFieldUnset,
+			input:            map[string]any{ClaimScope: ""},
+			expectedScope:    []string{},
+			expectedScopeFld: JWTScopeFieldString,
+		},
+		{
+			name:             "ShouldPreferScopeStringOverScpSlice",
+			existing:         JWTScopeFieldUnset,
+			input:            map[string]any{ClaimScopeNonStandard: []string{"a"}, ClaimScope: "b"},
+			expectedScope:    []string{"b"},
+			expectedScopeFld: JWTScopeFieldBoth,
+		},
+		{
 			name:             "ShouldTransitionUnsetToListForScpSlice",
 			existing:         JWTScopeFieldUnset,
 			input:            map[string]any{ClaimScopeNonStandard: []string{"a", "b"}},

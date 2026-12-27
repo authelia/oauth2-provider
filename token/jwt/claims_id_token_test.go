@@ -366,6 +366,35 @@ func TestIDTokenClaims_Valid(t *testing.T) {
 			err:  "Token is not valid yet",
 		},
 		{
+			name: "ShouldFailMaximumLifetimeOfNBFInPast",
+			have: &IDTokenClaims{ExpirationTime: future, Extra: map[string]any{ClaimNotBefore: fixedTime.Add(-2 * time.Hour).Unix()}},
+			opts: []ClaimValidationOption{ValidateTimeFunc(timeFunc), ValidateMaximumLifetime(time.Hour)},
+			errs: ValidationErrorLifetime,
+			err:  "Token exceeds the maximum lifetime",
+		},
+		{
+			name: "ShouldPassMaximumLifetimeWithinLimit",
+			have: &IDTokenClaims{ExpirationTime: future, Extra: map[string]any{ClaimNotBefore: fixedTime.Unix()}},
+			opts: []ClaimValidationOption{ValidateTimeFunc(timeFunc), ValidateMaximumLifetime(time.Hour)},
+		},
+		{
+			name: "ShouldPassExpiredEXPWhenExpirationIsIgnored",
+			have: &IDTokenClaims{ExpirationTime: past},
+			opts: []ClaimValidationOption{ValidateTimeFunc(timeFunc), ValidateIgnoreExpiration()},
+		},
+		{
+			name: "ShouldPassAbsentAudienceWhenAudienceIsNotRequired",
+			have: &IDTokenClaims{},
+			opts: []ClaimValidationOption{ValidateTimeFunc(timeFunc), ValidateAudienceAny("a"), ValidateAudienceAll("a"), ValidateDoNotRequireAudience()},
+		},
+		{
+			name: "ShouldFailOtherAudienceWhenAudienceIsNotRequired",
+			have: &IDTokenClaims{Audience: ClaimStrings{"b"}},
+			opts: []ClaimValidationOption{ValidateTimeFunc(timeFunc), ValidateAudienceAny("a"), ValidateDoNotRequireAudience()},
+			errs: ValidationErrorAudience,
+			err:  "Token has invalid audience",
+		},
+		{
 			name: "ShouldPassIATAndNBFWithinClockSkew",
 			have: &IDTokenClaims{IssuedAt: NewNumericDate(fixedTime.Add(time.Second * 10)), Extra: map[string]any{ClaimNotBefore: fixedTime.Add(time.Second * 10).Unix()}},
 			opts: []ClaimValidationOption{ValidateTimeFunc(timeFunc), ValidateClockSkew(time.Second * 10)},

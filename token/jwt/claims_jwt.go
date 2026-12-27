@@ -149,7 +149,7 @@ func (c *JWTClaims) ToMap() map[string]any {
 	return ret
 }
 
-// FromMap will set the claims based on a mapping.
+// FromMap will set the claims based on a mapping. The 'scope' claim takes precedence over the 'scp' claim.
 func (c *JWTClaims) FromMap(m map[string]any) {
 	c.Extra = make(map[string]any)
 
@@ -169,16 +169,17 @@ func (c *JWTClaims) FromMap(m map[string]any) {
 			fromClaimTime(&c.NotBefore, v)
 		case consts.ClaimExpirationTime:
 			fromClaimTime(&c.ExpiresAt, v)
-		case consts.ClaimScopeNonStandard:
-			c.fromScopeList(v)
-		case consts.ClaimScope:
-			if s, ok := v.(string); ok {
-				c.Scope = strings.Split(s, " ")
-				c.ScopeField = c.ScopeField.with(JWTScopeFieldString)
-			}
+		case consts.ClaimScopeNonStandard, consts.ClaimScope:
 		default:
 			c.Extra[k] = v
 		}
+	}
+
+	c.fromScopeList(m[consts.ClaimScopeNonStandard])
+
+	if scope, ok := m[consts.ClaimScope].(string); ok {
+		c.Scope = strings.Fields(scope)
+		c.ScopeField = c.ScopeField.with(JWTScopeFieldString)
 	}
 }
 

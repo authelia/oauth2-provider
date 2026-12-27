@@ -565,6 +565,10 @@ func (j *DefaultStrategy) validate(ctx context.Context, t *jwt.JSONWebToken, des
 	claims := MapClaims{}
 
 	if o.jwsKeyFunc != nil {
+		if err = t.UnsafeClaimsWithoutVerification(&claims); err != nil {
+			return errorsx.WithStack(&ValidationError{Errors: ValidationErrorMalformed, Inner: err})
+		}
+
 		if key, err = o.jwsKeyFunc(ctx, t, claims); err != nil {
 			return errorsx.WithStack(&ValidationError{Errors: ValidationErrorUnverifiable, Inner: err})
 		}

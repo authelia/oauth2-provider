@@ -231,7 +231,8 @@ func WithContentEncryption(enc ...jose.ContentEncryption) StrategyOpt {
 	}
 }
 
-// WithKeyFunc sets the function which returns the key used to verify the signature when decoding a token.
+// WithKeyFunc sets the function which returns the key used to verify the signature when decoding a token. The claims
+// given to it are not verified, so they must only be used to select the key.
 func WithKeyFunc(f KeyFuncJWS) StrategyOpt {
 	return func(opts *StrategyOpts) (err error) {
 		opts.jwsKeyFunc = f

@@ -96,6 +96,7 @@ func (c IDTokenClaims) Valid(opts ...ClaimValidationOption) (err error) {
 	nbf, err := c.GetNotBefore()
 
 	vopts.validateNotBefore(vErr, now, nbf, err)
+	vopts.validateLifetime(vErr, now, nbf, c.ExpirationTime)
 	vopts.validateIssuer(vErr, c.Issuer)
 	vopts.validateSubject(vErr, c.Subject)
 

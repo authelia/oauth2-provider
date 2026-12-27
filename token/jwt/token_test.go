@@ -877,6 +877,53 @@ func TestParseCustomWithClaims_NilKeyFromKeyFunc(t *testing.T) {
 	assert.Equal(t, ValidationErrorSignatureInvalid, ve.Errors)
 }
 
+func TestParseCustomWithClaims_NilClaims(t *testing.T) {
+	key := gen.MustES256Key()
+
+	testCases := []struct {
+		name     string
+		have     MapClaims
+		expected MapClaims
+		err      string
+	}{
+		{
+			name: "ShouldFailExpired",
+			have: MapClaims{ClaimIssuer: "https://as.example.com", ClaimExpirationTime: int64(1)},
+			err:  "Token is expired",
+		},
+		{
+			name:     "ShouldReturnClaims",
+			have:     MapClaims{ClaimIssuer: "https://as.example.com"},
+			expected: MapClaims{ClaimIssuer: "https://as.example.com"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			compact, err := NewWithClaims(jose.ES256, tc.have).CompactSignedString(key)
+			require.NoError(t, err)
+
+			token, err := ParseCustomWithClaims(compact, nil, func(*Token) (any, error) { return key.Public(), nil }, jose.ES256)
+
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, token.Claims)
+		})
+	}
+
+	t.Run("ShouldUnmarshalIntoNilClaims", func(t *testing.T) {
+		var actual MapClaims
+
+		require.NoError(t, json.Unmarshal([]byte(`{"iss":"https://as.example.com"}`), &actual))
+		assert.Equal(t, MapClaims{ClaimIssuer: "https://as.example.com"}, actual)
+	})
+}
+
 func TestToken_IsJWTProfileAccessToken(t *testing.T) {
 	testCases := []struct {
 		name     string

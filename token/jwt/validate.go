@@ -61,7 +61,8 @@ func ValidateClockSkew(skew time.Duration) ClaimValidationOption {
 }
 
 // ValidateMaximumLifetime rejects an 'nbf' claim more than lifetime in the past, and an 'exp' claim more than lifetime
-// after the 'nbf' claim. It does not require either claim. A zero or negative lifetime disables the check.
+// after the 'nbf' claim. It does not require either claim, so it has no effect on LogoutTokenClaims and
+// SecurityEventTokenClaims, which have no 'nbf' claim. A zero or negative lifetime disables the check.
 //
 // See: https://openid.net/specs/fapi-message-signing-2_0-final.html#section-5.3.1
 func ValidateMaximumLifetime(lifetime time.Duration) ClaimValidationOption {
@@ -245,18 +246,24 @@ func (opts *ClaimValidationOptions) validateSubject(vErr *ValidationError, sub s
 }
 
 func (opts *ClaimValidationOptions) validateAudience(vErr *ValidationError, aud ClaimStrings) {
-	if len(opts.aud) != 0 && (aud == nil || !aud.ValidAny(opts.aud, !opts.audNotRequired)) {
+	if len(opts.aud) != 0 && !aud.ValidAny(opts.aud, !opts.audNotRequired) {
 		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
 
-	if len(opts.audAll) != 0 && (aud == nil || !aud.ValidAll(opts.audAll, !opts.audNotRequired)) {
+	if len(opts.audAll) != 0 && !aud.ValidAll(opts.audAll, !opts.audNotRequired) {
 		vErr.add("Token has invalid audience", ValidationErrorAudience)
 	}
 }
 
 func (opts *ClaimValidationOptions) validateExpirationTime(vErr *ValidationError, now int64, exp *NumericDate, err error) {
-	if !validDate(validInt64Future, now, opts.expRequired, exp, err) {
+	if !opts.expIgnored && !validDate(validInt64Future, now, opts.expRequired, exp, err) {
 		vErr.add("Token is expired", ValidationErrorExpired)
+	}
+}
+
+func (opts *ClaimValidationOptions) validateLifetime(vErr *ValidationError, now int64, nbf, exp *NumericDate) {
+	if !validLifetime(nbf, exp, now, opts.maxLifetime) {
+		vErr.add("Token exceeds the maximum lifetime", ValidationErrorLifetime)
 	}
 }
 

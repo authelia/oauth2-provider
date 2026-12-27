@@ -120,6 +120,24 @@ func FilterKeyAlgorithms[T ~string](ctx context.Context, config any, algs []T) (
 	return out
 }
 
+// OptInKeyAlgorithms returns the HPKEEncryptionKeyAlgorithms, HPKEIntegratedEncryptionAlgorithms and
+// HPKEPostQuantumEncryptionKeyAlgorithms which the keys of the strategy opt in to: those of its DecryptionAlgValues.
+func OptInKeyAlgorithms(ctx context.Context, strategy Strategy) (algs []jose.KeyAlgorithm) {
+	if strategy == nil {
+		return nil
+	}
+
+	held := strategy.DecryptionAlgValues(ctx)
+
+	for _, alg := range hpkeKeyAlgorithms() {
+		if slices.Contains(held, string(alg)) {
+			algs = append(algs, alg)
+		}
+	}
+
+	return algs
+}
+
 // JWKSFetcherStrategy fetches JSON Web Key Sets.
 //
 // An error whose outermost oauth2.RFC6749Error is oauth2.ErrTemporarilyUnavailable or has the 429 status reports a
@@ -268,8 +286,12 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT using the client configuration: %w", &JWKLookupError{Description: descriptionPublicClientSymmetric}))
 	}
 
-	if len(enc) == 0 {
-		enc = string(jose.A128CBC_HS256)
+	switch {
+	case len(enc) == 0:
+		enc = string(DefaultContentEncryption(alg))
+	case IsIntegratedEncryptionAlgStr(alg):
+		// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22#section-5
+		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT using the client configuration: the JWE key management algorithm '%s' can not be used with the content encryption '%s' as it has none", alg, enc))
 	}
 
 	var keyEnc *jose.JSONWebKey
@@ -283,7 +305,7 @@ func (j *DefaultStrategy) Encode(ctx context.Context, claims Claims, opts ...Str
 	}
 
 	if !IsKeyAlgorithmPermitted(ctx, j.Config, alg) || !IsKeyAlgorithmPermitted(ctx, j.Config, keyEnc.Algorithm) {
-		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT: the JWE key management algorithm '%s' is not permitted", jose.RSA1_5))
+		return "", "", errorsx.WithStack(fmt.Errorf("failed to encrypt the JWT: the JWE key management algorithm '%s' is not permitted", alg))
 	}
 
 	if keySig == nil {
@@ -305,7 +327,7 @@ func (j *DefaultStrategy) Decrypt(ctx context.Context, tokenStringEnc string, op
 
 	o := &StrategyOpts{
 		sigAlgorithm:      SignatureAlgorithms,
-		keyAlgorithm:      GetEncryptionKeyAlgorithms(ctx, j.Config),
+		keyAlgorithm:      slices.Concat(GetEncryptionKeyAlgorithms(ctx, j.Config), hpkeKeyAlgorithms()),
 		contentEncryption: ContentEncryptionAlgorithms,
 	}
 
@@ -374,7 +396,7 @@ func (j *DefaultStrategy) Decrypt(ctx context.Context, tokenStringEnc string, op
 func (j *DefaultStrategy) Decode(ctx context.Context, tokenString string, opts ...StrategyOpt) (token *Token, err error) {
 	o := &StrategyOpts{
 		sigAlgorithm:      SignatureAlgorithms,
-		keyAlgorithm:      GetEncryptionKeyAlgorithms(ctx, j.Config),
+		keyAlgorithm:      slices.Concat(GetEncryptionKeyAlgorithms(ctx, j.Config), hpkeKeyAlgorithms()),
 		contentEncryption: ContentEncryptionAlgorithms,
 		jwsKeyFunc:        nil,
 		jweKeyFunc:        nil,
@@ -479,7 +501,7 @@ func (j *DefaultStrategy) Validate(ctx context.Context, token *Token, opts ...St
 
 	o := &StrategyOpts{
 		sigAlgorithm:      SignatureAlgorithms,
-		keyAlgorithm:      GetEncryptionKeyAlgorithms(ctx, j.Config),
+		keyAlgorithm:      slices.Concat(GetEncryptionKeyAlgorithms(ctx, j.Config), hpkeKeyAlgorithms()),
 		contentEncryption: ContentEncryptionAlgorithms,
 		jwsKeyFunc:        nil,
 		jweKeyFunc:        nil,

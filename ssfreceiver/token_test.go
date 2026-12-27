@@ -125,6 +125,34 @@ func TestReceiverValidate(t *testing.T) {
 		assert.IsType(t, jwt.RawSecurityEvent{}, event.Event)
 	})
 
+	for _, alg := range []jose.KeyAlgorithm{jose.HPKE_0, jose.HPKE_0_KE} {
+		enc := jwt.DefaultContentEncryption(string(alg))
+
+		t.Run("ShouldAcceptAnHPKEAlgorithmWithAKey/"+string(alg), func(t *testing.T) {
+			x := newTestTransmitter(t)
+
+			strategy := x.receiver.Config.Strategy.(*jwt.DefaultStrategy)
+			strategy.Issuer = jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: testAgreementKey(), KeyID: testAgreementKID, Use: "enc", Algorithm: string(alg)}}})
+
+			token := testEncryptContent(t, x.set().sign(t, x.claims()), jose.Recipient{Algorithm: alg, Key: &testAgreementKey().PublicKey, KeyID: testAgreementKID}, enc, testNestedHeaders())
+
+			event, serr, err := x.receiver.validate(t.Context(), x.record, token)
+			require.NoError(t, err)
+			require.Nil(t, serr)
+			assert.True(t, event.Encrypted)
+		})
+
+		t.Run("ShouldRejectAnHPKEAlgorithmWithoutAKey/"+string(alg), func(t *testing.T) {
+			x := newTestTransmitter(t)
+
+			token := testEncryptContent(t, x.set().sign(t, x.claims()), jose.Recipient{Algorithm: alg, Key: &testAgreementKey().PublicKey, KeyID: testAgreementKID}, enc, testNestedHeaders())
+
+			_, serr, err := x.receiver.validate(t.Context(), x.record, token)
+			require.NoError(t, err)
+			assert.Equal(t, errSetKeyAlgorithm, serr)
+		})
+	}
+
 	t.Run("ShouldAcceptEveryDefaultAlgorithm", func(t *testing.T) {
 		assert.Equal(t,
 			[]jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA},
@@ -1045,7 +1073,11 @@ func (s testSET) sign(t *testing.T, claims map[string]any) string {
 }
 
 func testEncrypt(t *testing.T, signed string, recipient jose.Recipient, headers map[jose.HeaderKey]any) string {
-	encrypter, err := jose.NewEncrypter(jose.A256GCM, recipient, &jose.EncrypterOptions{ExtraHeaders: headers})
+	return testEncryptContent(t, signed, recipient, jose.A256GCM, headers)
+}
+
+func testEncryptContent(t *testing.T, signed string, recipient jose.Recipient, enc jose.ContentEncryption, headers map[jose.HeaderKey]any) string {
+	encrypter, err := jose.NewEncrypter(enc, recipient, &jose.EncrypterOptions{ExtraHeaders: headers})
 	require.NoError(t, err)
 
 	encrypted, err := encrypter.Encrypt([]byte(signed))

@@ -15,6 +15,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/hmac"
+	"crypto/hpke"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
@@ -65,7 +66,7 @@ func TestSupportedAlgorithmsAreCovered(t *testing.T) {
 		}
 
 		for _, alg := range allEncryptionKeyAlgorithms() {
-			asymmetric := strings.HasPrefix(string(alg), "RSA") || strings.HasPrefix(string(alg), "ECDH")
+			asymmetric := strings.HasPrefix(string(alg), "RSA") || strings.HasPrefix(string(alg), "ECDH") || strings.HasPrefix(string(alg), "HPKE")
 
 			assert.Equal(t, !asymmetric, IsEncryptedJWTClientSecretAlg(alg), "%s", alg)
 			assert.Equal(t, strings.HasPrefix(string(alg), "PBES2"), IsEncryptedJWTPasswordBasedAlg(alg), "%s", alg)
@@ -270,7 +271,7 @@ func TestEncryptionAlgorithmsMatrix(t *testing.T) {
 	claims := MapClaims{ClaimIssuer: "example.com", ClaimSubject: "john"}
 
 	for _, tc := range f.encryptionCases() {
-		for _, enc := range ContentEncryptionAlgorithms {
+		for _, enc := range contentEncryptions(tc.alg) {
 			t.Run(tc.name+"/"+string(enc), func(t *testing.T) {
 				t.Parallel()
 
@@ -303,13 +304,17 @@ func TestEncryptionAlgorithmsMatrix(t *testing.T) {
 				assert.Equal(t, "john", token.Claims.ToMapClaims()[ClaimSubject])
 
 				t.Run("ShouldRejectWhenTheKeyAlgorithmIsNotPermitted", func(t *testing.T) {
-					permitted := slices.DeleteFunc(slices.Clone(EncryptionKeyAlgorithms), func(other jose.KeyAlgorithm) bool { return other == tc.alg })
+					permitted := slices.DeleteFunc(allEncryptionKeyAlgorithms(), func(other jose.KeyAlgorithm) bool { return other == tc.alg })
 
 					_, _, _, err := f.strategy.Decrypt(t.Context(), tokenString, WithClient(client), WithKeyAlgorithm(permitted...))
 					assertValidationError(t, err, ValidationErrorMalformed)
 				})
 
 				t.Run("ShouldRejectWhenTheContentEncryptionIsNotPermitted", func(t *testing.T) {
+					if enc == "" {
+						t.Skip("the key algorithm has no content encryption")
+					}
+
 					permitted := slices.DeleteFunc(slices.Clone(ContentEncryptionAlgorithms), func(other jose.ContentEncryption) bool { return other == enc })
 
 					_, _, _, err := f.strategy.Decrypt(t.Context(), tokenString, WithClient(client), WithContentEncryption(permitted...))
@@ -402,6 +407,21 @@ func TestEncryptionAlgorithmsMatrix(t *testing.T) {
 			{jose.ECDH_ES, &f.keys.rsa.PublicKey},
 			{jose.ECDH_ES_A256KW, f.keys.ed25519.Public()},
 			{jose.RSA_OAEP_256, f.keys.x25519.PublicKey()},
+			{jose.HPKE_0_KE, &f.keys.p384.PublicKey},
+			{jose.HPKE_1_KE, &f.keys.p256.PublicKey},
+			{jose.HPKE_2_KE, f.keys.x25519.PublicKey()},
+			{jose.HPKE_3_KE, &f.keys.p256.PublicKey},
+			{jose.HPKE_7_KE, &f.keys.rsa.PublicKey},
+			{jose.HPKE_8_KE, f.keys.kem[jose.HPKE_9_KE].PublicKey()},
+			{jose.HPKE_9_KE, f.keys.kem[jose.HPKE_8_KE].PublicKey()},
+			{jose.HPKE_10_KE, f.keys.kem[jose.HPKE_13_KE].PublicKey()},
+			{jose.HPKE_12_KE, f.keys.kem[jose.HPKE_13_KE].PublicKey()},
+			{jose.HPKE_13_KE, &f.keys.p384.PublicKey},
+			{jose.HPKE_0, &f.keys.p384.PublicKey},
+			{jose.HPKE_1, &f.keys.p256.PublicKey},
+			{jose.HPKE_2, f.keys.x25519.PublicKey()},
+			{jose.HPKE_4, &f.keys.p256.PublicKey},
+			{jose.HPKE_7, &f.keys.rsa.PublicKey},
 		}
 
 		for _, tc := range testCases {
@@ -423,7 +443,7 @@ func TestSignatureAndEncryptionAlgorithmsCombined(t *testing.T) {
 
 	for _, alg := range SignatureAlgorithms {
 		for _, tc := range f.encryptionCases() {
-			encs := ContentEncryptionAlgorithms
+			encs := contentEncryptions(tc.alg)
 
 			if IsEncryptedJWTPasswordBasedAlg(tc.alg) {
 				encs = []jose.ContentEncryption{jose.A128GCM}
@@ -456,6 +476,7 @@ type algorithmKeys struct {
 	p256, p384, p521 *ecdsa.PrivateKey
 	x25519           *ecdh.PrivateKey
 	ed25519          ed25519.PrivateKey
+	kem              map[jose.KeyAlgorithm]hpke.PrivateKey
 }
 
 type encryptionCase struct {
@@ -535,6 +556,15 @@ func newAlgorithmKeys() (keys *algorithmKeys, err error) {
 		return nil, err
 	}
 
+	keys.kem = map[jose.KeyAlgorithm]hpke.PrivateKey{}
+
+	// draft-ietf-jose-hpke-pq-pqt-02 Section 4.
+	for alg, kem := range map[jose.KeyAlgorithm]hpke.KEM{jose.HPKE_8_KE: hpke.MLKEM768P256(), jose.HPKE_9_KE: hpke.MLKEM768X25519(), jose.HPKE_10_KE: hpke.MLKEM1024P384(), jose.HPKE_12_KE: hpke.MLKEM768(), jose.HPKE_13_KE: hpke.MLKEM1024()} {
+		if keys.kem[alg], err = kem.GenerateKey(); err != nil {
+			return nil, err
+		}
+	}
+
 	return keys, nil
 }
 
@@ -559,9 +589,11 @@ func (f *algorithmFixtures) keySets(keys *algorithmKeys) (issuer, client *jose.J
 		case IsEncryptedJWTClientSecretAlg(alg):
 		case strings.HasPrefix(string(alg), "RSA"):
 			add(keys.rsa, encKID(alg, ""), string(alg), JSONWebTokenUseEncryption)
+		case keys.kem[alg] != nil:
+			add(keys.kem[alg], encKID(alg, ""), string(alg), JSONWebTokenUseEncryption)
 		default:
-			for curve, key := range keys.curves() {
-				add(key, encKID(alg, curve), string(alg), JSONWebTokenUseEncryption)
+			for _, curve := range encryptionCurves(alg) {
+				add(keys.curves()[curve], encKID(alg, curve), string(alg), JSONWebTokenUseEncryption)
 			}
 		}
 	}
@@ -594,6 +626,29 @@ func (f *algorithmFixtures) signKID(alg jose.SignatureAlgorithm) string {
 	}
 
 	return "sig-" + string(alg)
+}
+
+func encryptionCurves(alg jose.KeyAlgorithm) []string {
+	switch alg {
+	case jose.HPKE_0, jose.HPKE_7, jose.HPKE_0_KE, jose.HPKE_7_KE:
+		return []string{"P-256"}
+	case jose.HPKE_1, jose.HPKE_1_KE:
+		return []string{"P-384"}
+	case jose.HPKE_2, jose.HPKE_2_KE:
+		return []string{"P-521"}
+	case jose.HPKE_3, jose.HPKE_4, jose.HPKE_3_KE:
+		return []string{"X25519"}
+	default:
+		return []string{"P-256", "P-384", "P-521", "X25519"}
+	}
+}
+
+func contentEncryptions(alg jose.KeyAlgorithm) []jose.ContentEncryption {
+	if IsIntegratedEncryptionAlgStr(string(alg)) {
+		return []jose.ContentEncryption{""}
+	}
+
+	return ContentEncryptionAlgorithms
 }
 
 func encKID(alg jose.KeyAlgorithm, curve string) string {
@@ -641,8 +696,10 @@ func (f *algorithmFixtures) encryptionCases() (cases []encryptionCase) {
 			cases = append(cases, encryptionCase{name: string(alg), alg: alg})
 		case strings.HasPrefix(string(alg), "RSA"):
 			cases = append(cases, encryptionCase{name: string(alg), alg: alg, kid: encKID(alg, ""), private: f.keys.rsa})
+		case f.keys.kem[alg] != nil:
+			cases = append(cases, encryptionCase{name: string(alg), alg: alg, kid: encKID(alg, ""), private: f.keys.kem[alg]})
 		default:
-			for _, curve := range []string{"P-256", "P-384", "P-521", "X25519"} {
+			for _, curve := range encryptionCurves(alg) {
 				cases = append(cases, encryptionCase{name: string(alg) + "/" + curve, alg: alg, kid: encKID(alg, curve), private: f.keys.curves()[curve]})
 			}
 		}
@@ -797,7 +854,6 @@ func assertJWEStructure(t *testing.T, tokenString string, alg jose.KeyAlgorithm,
 	header := decodeJOSEHeader(t, parts[0])
 
 	assert.Equal(t, string(alg), header[JSONWebTokenHeaderAlgorithm])
-	assert.Equal(t, string(enc), header[JSONWebTokenHeaderEncryptionAlgorithm])
 	assert.Equal(t, JSONWebTokenTypeJWT, header[JSONWebTokenHeaderContentType])
 	assert.Equal(t, JSONWebTokenTypeJWT, header[JSONWebTokenHeaderType])
 
@@ -806,6 +862,20 @@ func assertJWEStructure(t *testing.T, tokenString string, alg jose.KeyAlgorithm,
 	} else {
 		assert.Equal(t, kid, header[JSONWebTokenHeaderKeyIdentifier])
 	}
+
+	// draft-ietf-jose-hpke-encrypt-22 Section 5.
+	if enc == "" {
+		assert.NotContains(t, header, JSONWebTokenHeaderEncryptionAlgorithm)
+		assert.NotContains(t, header, "ek")
+		assert.NotEmpty(t, parts[1])
+		assert.Empty(t, parts[2])
+		assert.NotEmpty(t, parts[3])
+		assert.Empty(t, parts[4])
+
+		return
+	}
+
+	assert.Equal(t, string(enc), header[JSONWebTokenHeaderEncryptionAlgorithm])
 
 	cekSize, ivSize, tagSize := contentEncryptionSizes(t, enc)
 
@@ -818,6 +888,8 @@ func assertJWEStructure(t *testing.T, tokenString string, alg jose.KeyAlgorithm,
 		assert.Len(t, encryptedKey, 256)
 	case alg == jose.A128GCMKW, alg == jose.A192GCMKW, alg == jose.A256GCMKW:
 		assert.Len(t, encryptedKey, cekSize)
+	case strings.HasPrefix(string(alg), "HPKE"):
+		assert.Len(t, encryptedKey, cekSize+16)
 	default:
 		assert.Len(t, encryptedKey, cekSize+8)
 	}
@@ -829,7 +901,7 @@ func assertJWEStructure(t *testing.T, tokenString string, alg jose.KeyAlgorithm,
 	ecdhes := strings.HasPrefix(string(alg), "ECDH")
 	pbes2 := IsEncryptedJWTPasswordBasedAlg(alg)
 
-	for member, expected := range map[string]bool{"iv": gcmkw, "tag": gcmkw, "epk": ecdhes, "p2s": pbes2, "p2c": pbes2} {
+	for member, expected := range map[string]bool{"iv": gcmkw, "tag": gcmkw, "epk": ecdhes, "ek": strings.HasPrefix(string(alg), "HPKE"), "p2s": pbes2, "p2c": pbes2} {
 		if expected {
 			assert.Contains(t, header, member)
 		} else {
@@ -852,7 +924,13 @@ func decryptIndependently(t *testing.T, tokenString string, private any, secret 
 
 	header := decodeJOSEHeader(t, parts[0])
 
-	alg, enc := jose.KeyAlgorithm(header[JSONWebTokenHeaderAlgorithm].(string)), jose.ContentEncryption(header[JSONWebTokenHeaderEncryptionAlgorithm].(string))
+	alg := jose.KeyAlgorithm(header[JSONWebTokenHeaderAlgorithm].(string))
+
+	if IsIntegratedEncryptionAlgStr(string(alg)) {
+		return openHPKE(t, alg, mustDecodeSegment(t, parts[1]), nil, []byte(parts[0]), mustDecodeSegment(t, parts[3]), private)
+	}
+
+	enc := jose.ContentEncryption(header[JSONWebTokenHeaderEncryptionAlgorithm].(string))
 
 	cek := unwrapCEKIndependently(t, header, alg, enc, mustDecodeSegment(t, parts[1]), private, secret)
 
@@ -928,6 +1006,9 @@ func unwrapCEKIndependently(t *testing.T, header map[string]any, alg jose.KeyAlg
 		cek = concatKDF(t, header, private, string(enc), size)
 	case jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW:
 		cek = aesKeyUnwrap(t, concatKDF(t, header, private, string(alg), keyWrapSize(alg)), encryptedKey)
+	case jose.HPKE_0_KE, jose.HPKE_1_KE, jose.HPKE_2_KE, jose.HPKE_3_KE, jose.HPKE_7_KE, jose.HPKE_8_KE, jose.HPKE_9_KE, jose.HPKE_10_KE, jose.HPKE_12_KE, jose.HPKE_13_KE:
+		// draft-ietf-jose-hpke-encrypt-22 Section 6.1.
+		cek = openHPKE(t, alg, mustDecodeSegment(t, header["ek"].(string)), []byte("JOSE-HPKE rcpt\xff"+string(enc)+"\xff"), nil, encryptedKey, private)
 	default:
 		require.FailNow(t, "no independent key unwrap", "%s", alg)
 	}
@@ -1091,6 +1172,45 @@ func sharedSecret(t *testing.T, epk map[string]any, private any) []byte {
 	require.NoError(t, err)
 
 	return z
+}
+
+func openHPKE(t *testing.T, alg jose.KeyAlgorithm, encapsulated, info, aad, sealed []byte, private any) []byte {
+	t.Helper()
+
+	key, post := private.(hpke.PrivateKey)
+
+	if !post {
+		exchanger, ok := private.(*ecdh.PrivateKey)
+
+		if !ok {
+			var err error
+
+			exchanger, err = private.(*ecdsa.PrivateKey).ECDH()
+			require.NoError(t, err)
+		}
+
+		var err error
+
+		key, err = hpke.NewDHKEMPrivateKey(exchanger)
+		require.NoError(t, err)
+	}
+
+	// draft-ietf-jose-hpke-encrypt-22 Section 5.1 and Section 6.2.
+	kdf := map[jose.KeyAlgorithm]hpke.KDF{jose.HPKE_0_KE: hpke.HKDFSHA256(), jose.HPKE_1_KE: hpke.HKDFSHA384(), jose.HPKE_2_KE: hpke.HKDFSHA512(), jose.HPKE_3_KE: hpke.HKDFSHA256(), jose.HPKE_7_KE: hpke.HKDFSHA256(), jose.HPKE_0: hpke.HKDFSHA256(), jose.HPKE_1: hpke.HKDFSHA384(), jose.HPKE_2: hpke.HKDFSHA512(), jose.HPKE_3: hpke.HKDFSHA256(), jose.HPKE_4: hpke.HKDFSHA256(), jose.HPKE_7: hpke.HKDFSHA256()}[alg]
+	aead := map[jose.KeyAlgorithm]hpke.AEAD{jose.HPKE_0_KE: hpke.AES128GCM(), jose.HPKE_1_KE: hpke.AES256GCM(), jose.HPKE_2_KE: hpke.AES256GCM(), jose.HPKE_3_KE: hpke.AES128GCM(), jose.HPKE_7_KE: hpke.AES256GCM(), jose.HPKE_0: hpke.AES128GCM(), jose.HPKE_1: hpke.AES256GCM(), jose.HPKE_2: hpke.AES256GCM(), jose.HPKE_3: hpke.AES128GCM(), jose.HPKE_4: hpke.ChaCha20Poly1305(), jose.HPKE_7: hpke.AES256GCM()}[alg]
+
+	// draft-ietf-jose-hpke-pq-pqt-02 Section 4.
+	if post {
+		kdf, aead = hpke.SHAKE256(), hpke.AES256GCM()
+	}
+
+	recipient, err := hpke.NewRecipient(encapsulated, key, kdf, aead, info)
+	require.NoError(t, err)
+
+	plaintext, err := recipient.Open(aad, sealed)
+	require.NoError(t, err)
+
+	return plaintext
 }
 
 func lengthPrefixed(value []byte) []byte {

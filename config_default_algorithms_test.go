@@ -100,6 +100,35 @@ func TestConfigAlgorithmOverrides(t *testing.T) {
 	assert.Equal(t, algorithmStrings(jwt.ContentEncryptionAlgorithms), c.GetResponseEncryptionEncValues(ctx, ResponseEncryptionTargetIDToken))
 }
 
+func TestConfigHPKEKeyManagement(t *testing.T) {
+	ctx := t.Context()
+
+	key := jose.JSONWebKey{Key: gen.MustES256Key(), KeyID: "a", Algorithm: string(jose.HPKE_0_KE), Use: jwt.JSONWebTokenUseEncryption}
+
+	disabled, enabled := &Config{}, &Config{}
+
+	enabled.JWTStrategy = &jwt.DefaultStrategy{Config: enabled, Issuer: jwt.MustGenDefaultIssuer().WithVerificationOnlyKeys(key)}
+
+	testCases := []struct {
+		name string
+		get  func(c *Config) []string
+	}{
+		{"ClientAssertion", func(c *Config) []string { return c.GetClientAssertionEncryptionAlgValues(ctx) }},
+		{"RequestObject", func(c *Config) []string { return c.GetRequestObjectEncryptionAlgValues(ctx) }},
+		{"IDToken", func(c *Config) []string {
+			return c.GetResponseEncryptionAlgValues(ctx, ResponseEncryptionTargetIDToken)
+		}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.NotContains(t, tc.get(disabled), "HPKE-0-KE")
+			assert.Contains(t, tc.get(enabled), "HPKE-0-KE")
+			assert.NotContains(t, tc.get(enabled), "HPKE-1-KE")
+		})
+	}
+}
+
 func TestConfigRSA15KeyManagement(t *testing.T) {
 	targets := []ResponseEncryptionTarget{
 		ResponseEncryptionTargetIDToken,

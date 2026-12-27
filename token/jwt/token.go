@@ -403,7 +403,7 @@ func (t *Token) Valid(opts ...HeaderValidationOption) (err error) {
 		}
 	}
 
-	if len(vopts.contentEnc) != 0 && len(t.ContentEncryption) != 0 {
+	if len(vopts.contentEnc) != 0 && (len(t.ContentEncryption) != 0 || len(t.KeyAlgorithm) != 0) {
 		if vopts.contentEnc != string(t.ContentEncryption) {
 			vErr.Inner = errors.New("token was encrypted with an invalid enc")
 			vErr.Errors |= ValidationErrorHeaderContentEncryptionInvalid

@@ -16,6 +16,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/token/jwt"
 	"authelia.com/provider/oauth2/x/errorsx"
 )
 
@@ -508,7 +509,11 @@ func policyOmittedEncryptedResponseEnc(alg, kid string) policyOmission {
 			return nil, false
 		}
 
-		return []string{policyDefaultContentEncryption}, false
+		if enc := jwt.DefaultContentEncryption(policyMemberString(metadata, alg)); enc != "" {
+			return []string{string(enc)}, false
+		}
+
+		return nil, false
 	}
 }
 

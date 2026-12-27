@@ -137,6 +137,8 @@ finalized, so support for one may change in any release.
 | [JSON Web Token Best Current Practices](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10) |   ✅   | `draft-10` | Updates RFC 8725; compact serialization only, bounded `p2c` and JWE decompression, and a nested JWT must be signed            |
 | [RFC 9493: Subject Identifiers for Security Event Tokens](https://datatracker.ietf.org/doc/html/rfc9493)      |   ✅   |            | Every identifier format; the `sub_id` claim of ID-JAG and the subject of a Security Event Token                               |
 | [RFC 9864: Fully-Specified Algorithms for JOSE and COSE](https://datatracker.ietf.org/doc/html/rfc9864)       |   🟡   |            | The `Ed25519` identifier; no `Ed448`                                                                                          |
+| [Use of HPKE with JWE](https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22)                 |   🟡   | `draft-22` | Opt-in. Key encryption and integrated encryption with P-256, P-384, P-521 and X25519; no X448 or `psk_id`                     |
+| [Post-Quantum HPKE for JOSE](https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-pq-pqt-02)            |   🟡   | `draft-02` | Opt-in. Key encryption with ML-KEM, alone or with P-256, P-384 or X25519; no integrated encryption                            |
 
 ### Verifiable Credentials
 

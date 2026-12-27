@@ -5,6 +5,7 @@
 package jwt
 
 import (
+	"crypto/hpke"
 	"regexp"
 	"time"
 
@@ -478,9 +479,42 @@ var (
 	// is only permitted when an EnableRSA15KeyManagementProvider enables it.
 	EncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.RSA_OAEP, jose.RSA_OAEP_256, jose.RSA_OAEP_384, jose.RSA_OAEP_512, jose.A128KW, jose.A192KW, jose.A256KW, jose.DIRECT, jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A192KW, jose.ECDH_ES_A256KW, jose.A128GCMKW, jose.A192GCMKW, jose.A256GCMKW, jose.PBES2_HS256_A128KW, jose.PBES2_HS384_A192KW, jose.PBES2_HS512_A256KW}
 
+	// HPKEEncryptionKeyAlgorithms contains the HPKE key encryption algorithms, which are absent from
+	// EncryptionKeyAlgorithms as they are opt-in and experimental, since they implement a draft which may change in a
+	// way which is not compatible: one is permitted when a key of the Issuer which decrypts has it, or when a list of
+	// permitted algorithms names it.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22#section-6.2
+	HPKEEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.HPKE_0_KE, jose.HPKE_1_KE, jose.HPKE_2_KE, jose.HPKE_3_KE, jose.HPKE_7_KE}
+
+	// HPKEIntegratedEncryptionAlgorithms contains the HPKE integrated encryption algorithms, which encrypt the plaintext
+	// themselves, so a JWE which uses one has no 'enc' header. They are opt-in and experimental as
+	// HPKEEncryptionKeyAlgorithms are.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22#section-5.1
+	HPKEIntegratedEncryptionAlgorithms = []jose.KeyAlgorithm{jose.HPKE_0, jose.HPKE_1, jose.HPKE_2, jose.HPKE_3, jose.HPKE_4, jose.HPKE_7}
+
+	// HPKEPostQuantumEncryptionKeyAlgorithms contains the HPKE key encryption algorithms with an ML-KEM key, some
+	// combined with an elliptic curve key. They are opt-in and experimental as
+	// HPKEEncryptionKeyAlgorithms are, and IANA has not registered them.
+	//
+	// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-pq-pqt-02#section-4
+	HPKEPostQuantumEncryptionKeyAlgorithms = []jose.KeyAlgorithm{jose.HPKE_8_KE, jose.HPKE_9_KE, jose.HPKE_10_KE, jose.HPKE_12_KE, jose.HPKE_13_KE}
+
 	// ContentEncryptionAlgorithms contains all valid JWE content encryption algorithms for OAuth 2.0 and OpenID Connect 1.0.
 	ContentEncryptionAlgorithms = []jose.ContentEncryption{jose.A128CBC_HS256, jose.A192CBC_HS384, jose.A256CBC_HS512, jose.A128GCM, jose.A192GCM, jose.A256GCM}
 )
+
+// hpkePostQuantumKEMs is the KEM of each of HPKEPostQuantumEncryptionKeyAlgorithms.
+//
+// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-pq-pqt-02#section-4
+var hpkePostQuantumKEMs = map[jose.KeyAlgorithm]hpke.KEM{
+	jose.HPKE_8_KE:  hpke.MLKEM768P256(),
+	jose.HPKE_9_KE:  hpke.MLKEM768X25519(),
+	jose.HPKE_10_KE: hpke.MLKEM1024P384(),
+	jose.HPKE_12_KE: hpke.MLKEM768(),
+	jose.HPKE_13_KE: hpke.MLKEM1024(),
+}
 
 var securityEventTypes = map[string]func() SecurityEvent{}
 
@@ -494,7 +528,7 @@ var (
 
 var (
 	reSignedJWT    = regexp.MustCompile(`^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.([-_A-Za-z0-9]+)?$`)
-	reEncryptedJWT = regexp.MustCompile(`^[-_A-Za-z0-9]+\.([-_A-Za-z0-9]+)?\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$`)
+	reEncryptedJWT = regexp.MustCompile(`^[-_A-Za-z0-9]+\.(?:[-_A-Za-z0-9]*\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+|[-_A-Za-z0-9]+\.\.[-_A-Za-z0-9]+\.)$`)
 )
 
 var (

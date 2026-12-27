@@ -6,8 +6,10 @@ package openid4vp
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hpke"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
@@ -319,7 +321,7 @@ func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams
 
 	// An unsigned request carries its parameters in the link, so it has no request handle and no Request Object can
 	// be served for it. OpenID4VP 1.0 Section 5.9.3.
-	if id, err = initializeRecord(record, signed); err != nil {
+	if id, err = initializeRecord(record, signed, config.ResponseEncryptionAlg); err != nil {
 		return nil, err
 	}
 
@@ -345,9 +347,9 @@ func (v *Verifier) NewTransaction(ctx context.Context, params *TransactionParams
 }
 
 // initializeRecord sets the random values of a new record, with a request handle when handle is set, its IDSignature,
-// and for an encrypted response mode the ephemeral key unless the Client Identifier has PrefixOpenIDFederation, and
+// and for an encrypted response mode the ephemeral key of the alg unless the Client Identifier has PrefixOpenIDFederation, and
 // returns the transaction ID.
-func initializeRecord(record *Transaction, handle bool) (id string, err error) {
+func initializeRecord(record *Transaction, handle bool, alg jose.KeyAlgorithm) (id string, err error) {
 	values := []*string{&id, &record.Nonce, &record.State}
 
 	if handle {
@@ -364,16 +366,39 @@ func initializeRecord(record *Transaction, handle bool) (id string, err error) {
 
 	// OpenID4VP 1.0 Section 5.1, Section 5.9.3, Section 8.3 and Appendix A.2, HAIP 1.0 Section 5.
 	if record.encrypted() && !record.federated() {
-		var key *ecdsa.PrivateKey
+		var key any
 
-		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
+		if key, err = generateDecryptionKey(alg); err != nil {
 			return "", err
 		}
 
-		record.DecryptionKey = &jose.JSONWebKey{Key: key, KeyID: record.State, Algorithm: keyAlgorithmECDH, Use: keyUseEncryption}
+		record.DecryptionKey = &jose.JSONWebKey{Key: key, KeyID: record.State, Algorithm: string(alg), Use: keyUseEncryption}
 	}
 
 	return id, nil
+}
+
+func generateDecryptionKey(alg jose.KeyAlgorithm) (key any, err error) {
+	switch alg {
+	case jose.HPKE_1_KE:
+		return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	case jose.HPKE_2_KE:
+		return ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	case jose.HPKE_3_KE:
+		return ecdh.X25519().GenerateKey(rand.Reader)
+	case jose.HPKE_8_KE:
+		return hpke.MLKEM768P256().GenerateKey()
+	case jose.HPKE_9_KE:
+		return hpke.MLKEM768X25519().GenerateKey()
+	case jose.HPKE_10_KE:
+		return hpke.MLKEM1024P384().GenerateKey()
+	case jose.HPKE_12_KE:
+		return hpke.MLKEM768().GenerateKey()
+	case jose.HPKE_13_KE:
+		return hpke.MLKEM1024().GenerateKey()
+	default:
+		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	}
 }
 
 // encrypted reports whether the response mode of the transaction is encrypted.
@@ -383,6 +408,16 @@ func (t *Transaction) encrypted() bool {
 
 func (t *Transaction) federated() bool {
 	return strings.HasPrefix(t.ClientID, string(PrefixOpenIDFederation)+clientIDSeparator)
+}
+
+// permitsResponseEncryptionAlgorithm returns true if the response of the transaction can be encrypted with alg. The keys of
+// a transaction which has no key of its own are published in the metadata of the Verifier, where each has its own alg.
+func (t *Transaction) permitsResponseEncryptionAlgorithm(alg string) bool {
+	if t.DecryptionKey != nil {
+		return t.DecryptionKey.Algorithm == alg
+	}
+
+	return isResponseEncryptionAlgorithm(jose.KeyAlgorithm(alg))
 }
 
 func (c *Config) validateResponseKeys(record *Transaction) (err error) {

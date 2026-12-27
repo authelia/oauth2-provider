@@ -33,8 +33,7 @@ const (
 	policyMemberJWKS             = "jwks"
 	policyMemberScope            = "scope"
 
-	policyDefaultSigningAlg        = "RS256"
-	policyDefaultContentEncryption = "A128CBC-HS256"
+	policyDefaultSigningAlg = "RS256"
 
 	policyRulePattern  = "pattern"
 	policyRuleOneOf    = "one_of"

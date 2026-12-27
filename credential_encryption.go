@@ -8,6 +8,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hpke"
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
@@ -30,13 +31,15 @@ import (
 // See: https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4
 type CredentialEncryptionConfig struct {
 	// Keys is the private keys requests are encrypted to, advertised without their private parts as
-	// 'credential_request_encryption.jwks'. Required. Each must be an EC P-256, X25519 or RSA private key with a unique 'kid',
+	// 'credential_request_encryption.jwks'. Required. Each must be an EC, X25519, RSA or HPKE private key with a unique 'kid',
 	// an 'alg' listed in AlgValues and suited to the key, and a 'use' of 'enc' or none.
 	Keys []jose.JSONWebKey
 
 	// AlgValues is the JWE 'alg' values of the keys, and the values a request may choose for its response, advertised
 	// as 'credential_response_encryption.alg_values_supported'. Defaults to 'ECDH-ES'; 'ECDH-ES+A128KW',
-	// 'ECDH-ES+A256KW', 'RSA-OAEP-256', 'RSA-OAEP-384' and 'RSA-OAEP-512' are also permitted.
+	// 'ECDH-ES+A256KW', 'RSA-OAEP-256', 'RSA-OAEP-384' and 'RSA-OAEP-512' are also permitted, and so are the algorithms
+	// of jwt.HPKEEncryptionKeyAlgorithms and jwt.HPKEPostQuantumEncryptionKeyAlgorithms, which are experimental and
+	// need no other setting.
 	AlgValues []jose.KeyAlgorithm
 
 	// EncValues is the JWE 'enc' values of requests and responses, advertised as 'enc_values_supported'. Defaults to
@@ -163,7 +166,7 @@ func validateCredentialIssuerEncryption(config *CredentialIssuerConfig) (err err
 	}
 
 	for _, alg := range encryption.algValues() {
-		if !slices.Contains(credentialEncryptionKeyAlgorithms, alg) {
+		if !slices.Contains(credentialEncryptionKeyAlgorithms, alg) && !jwt.IsHPKEKeyEncryptionAlg(alg) {
 			return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer encryption algorithm '%s' is not permitted.", alg))
 		}
 	}
@@ -223,10 +226,12 @@ func validateCredentialEncryptionKey(encryption *CredentialEncryptionConfig, ind
 		if private != nil {
 			public = &private.PublicKey
 		}
+	case hpke.PrivateKey:
+		public = private.PublicKey()
 	}
 
 	if public == nil {
-		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer encryption key '%s' is not an EC, X25519 or RSA private key.", key.KeyID))
+		return errorsx.WithStack(ErrServerError.WithDebugf("The Credential Issuer encryption key '%s' is not an EC, X25519, RSA or HPKE private key.", key.KeyID))
 	}
 
 	alg := jose.KeyAlgorithm(key.Algorithm)
@@ -243,8 +248,12 @@ func validateCredentialEncryptionKey(encryption *CredentialEncryptionConfig, ind
 
 // isCredentialEncryptionKeySuitable reports whether the public key suits the JWE 'alg': an EC P-256 or
 // X25519 key for 'ECDH-ES' and its key wrapping variants, or an RSA key of at least 2048 bits for 'RSA-OAEP-256',
-// 'RSA-OAEP-384' and 'RSA-OAEP-512'.
+// 'RSA-OAEP-384' and 'RSA-OAEP-512', or the key an HPKE algorithm uses.
 func isCredentialEncryptionKeySuitable(public any, alg jose.KeyAlgorithm) bool {
+	if jwt.IsHPKEKeyEncryptionAlg(alg) {
+		return jwt.IsKeyUsableWithKeyAlgorithm(public, alg) && isHPKEKeyContributory(public)
+	}
+
 	switch alg {
 	case jose.ECDH_ES, jose.ECDH_ES_A128KW, jose.ECDH_ES_A256KW:
 		switch key := public.(type) {
@@ -281,6 +290,23 @@ func isX25519KeyContributory(key *ecdh.PublicKey) bool {
 	_, err = private.ECDH(key)
 
 	return err == nil
+}
+
+// isHPKEKeyContributory reports whether an HPKE sender can encapsulate a secret to the key, which it can not when the
+// X25519 key, or the X25519 part of the key, is of small order.
+//
+// See: https://www.rfc-editor.org/rfc/rfc9180#section-7.1.4
+func isHPKEKeyContributory(public any) bool {
+	switch key := public.(type) {
+	case *ecdh.PublicKey:
+		return isX25519KeyContributory(key)
+	case hpke.PublicKey:
+		_, _, err := hpke.NewSender(key, hpke.SHAKE256(), hpke.AES256GCM(), nil)
+
+		return err == nil
+	default:
+		return true
+	}
 }
 
 // credentialRequestMembers returns the members of a request body, decrypting it first when it is a JWE, which it

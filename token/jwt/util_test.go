@@ -513,6 +513,26 @@ func TestIsEncryptedJWT(t *testing.T) {
 			expected: true,
 		},
 		{
+			name:     "ShouldMatchIntegratedEncryption",
+			value:    draftHPKEEncryptAppendixA1Compact,
+			expected: true,
+		},
+		{
+			name:     "ShouldNotMatchIntegratedEncryptionWithoutEncryptedKey",
+			value:    "header...ciphertext.",
+			expected: false,
+		},
+		{
+			name:     "ShouldNotMatchOnlyEmptyInitializationVector",
+			value:    "header.key..ciphertext.tag",
+			expected: false,
+		},
+		{
+			name:     "ShouldNotMatchOnlyEmptyAuthenticationTag",
+			value:    "header.key.iv.ciphertext.",
+			expected: false,
+		},
+		{
 			name:     "ShouldNotMatchEmptyCiphertext",
 			value:    "header.key.iv..tag",
 			expected: false,

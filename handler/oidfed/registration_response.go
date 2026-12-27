@@ -19,6 +19,7 @@ import (
 	"authelia.com/provider/oauth2/federation"
 	"authelia.com/provider/oauth2/internal/clientmetadata"
 	"authelia.com/provider/oauth2/internal/consts"
+	"authelia.com/provider/oauth2/token/jwt"
 )
 
 // respond returns the signed response for the registration, which is stored next without a change of what the response
@@ -109,6 +110,11 @@ func responseMetadata(registration *oauth2.OpenIDFederationRegistration, resolve
 
 	for _, parameter := range responseDefaults {
 		if _, ok := metadata[parameter.name]; ok {
+			continue
+		}
+
+		// See: https://datatracker.ietf.org/doc/html/draft-ietf-jose-hpke-encrypt-22#section-5
+		if alg, ok := metadata[parameter.with].(string); ok && jwt.IsIntegratedEncryptionAlgStr(alg) {
 			continue
 		}
 

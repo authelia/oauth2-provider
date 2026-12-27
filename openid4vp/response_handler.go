@@ -6,6 +6,7 @@ package openid4vp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -358,8 +359,8 @@ func (c *Config) decryptStaticResponse(ctx context.Context, token string) (plain
 		return nil, errNoDecryptionKey
 	case key.KeyID != kid || !key.Valid() || key.IsPublic():
 		return nil, errInvalidDecryptionKey
-	case (key.Use != "" && key.Use != keyUseEncryption) || (key.Algorithm != "" && key.Algorithm != keyAlgorithmECDH):
-		// OpenID4VP 1.0 Section 8.3: the JWE alg equals the alg of the key, and only ECDH-ES is accepted.
+	case (key.Use != "" && key.Use != keyUseEncryption) || (key.Algorithm != "" && !isResponseEncryptionAlgorithm(jose.KeyAlgorithm(key.Algorithm))):
+		// OpenID4VP 1.0 Section 8.3: the JWE alg equals the alg of the key, and only ECDH-ES or an HPKE key encryption algorithm is accepted.
 		return nil, errDecryptionKeyUsage
 	}
 
@@ -377,7 +378,7 @@ func decryptResponse(record *Transaction, token string) (plaintext []byte, err e
 
 func decryptWithKey(key *jose.JSONWebKey, token string) (plaintext []byte, err error) {
 	// OpenID4VP 1.0 Section 8.3, HAIP 1.0 Section 5.
-	_, plaintext, err = jwt.DecryptCompactJSON(token, []jose.JSONWebKey{*key}, []jose.KeyAlgorithm{jose.ECDH_ES}, []jose.ContentEncryption{jose.A128GCM, jose.A256GCM})
+	_, plaintext, err = jwt.DecryptCompactJSON(token, []jose.JSONWebKey{*key}, []jose.KeyAlgorithm{cmp.Or(jose.KeyAlgorithm(key.Algorithm), jose.ECDH_ES)}, []jose.ContentEncryption{jose.A128GCM, jose.A256GCM})
 
 	return plaintext, err
 }

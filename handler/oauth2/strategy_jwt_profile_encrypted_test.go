@@ -98,6 +98,31 @@ func TestEncryptedJWTProfileAccessTokenStorage(t *testing.T) {
 		assert.Equal(t, signature, strategy.AccessTokenSignature(ctx, token))
 	})
 
+	t.Run("ShouldRecognizeIntegratedEncryption", func(t *testing.T) {
+		config := &oauth2.Config{
+			EnforceJWTProfileAccessTokens: true,
+			GlobalSecret:                  []byte("foofoofoofoofoofoofoofoofoofoofoo"),
+			ResponseEncryptionAlgValues:   map[oauth2.ResponseEncryptionTarget][]string{oauth2.ResponseEncryptionTargetAccessToken: {string(jose.HPKE_0)}},
+		}
+
+		strategy := NewCoreStrategy(config, "authelia_%s_", &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(gen.MustRSAKey())})
+
+		request := jwtValidCase(oauth2.AccessToken)
+		request.Client = &oauth2.DefaultRegisteredClient{
+			DefaultClient:                   &oauth2.DefaultClient{ID: "client-abc"},
+			JSONWebKeys:                     &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: gen.MustES256Key().Public(), KeyID: "enc", Use: consts.JSONWebTokenUseEncryption, Algorithm: string(jose.HPKE_0)}}},
+			AccessTokenEncryptedResponseAlg: string(jose.HPKE_0),
+		}
+
+		token, signature, err := strategy.GenerateAccessToken(ctx, request)
+		require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+
+		possible, actual := strategy.(*JWTProfileCoreStrategy).IsPossiblyJWTProfileAccessToken(ctx, token)
+		assert.True(t, possible)
+		assert.Equal(t, encryptedAccessTokenSignature(token), signature)
+		assert.Equal(t, signature, actual)
+	})
+
 	t.Run("ShouldRecordTheDigestOnTheSession", func(t *testing.T) {
 		request, _, signature := newRequest(t)
 

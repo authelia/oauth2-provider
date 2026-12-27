@@ -251,6 +251,17 @@ func TestExplicitRegistrationResponse(t *testing.T) {
 		assert.NotContains(t, metadata, "id_token_encrypted_response_enc")
 	})
 
+	t.Run("ShouldNotTellAContentEncryptionForIntegratedEncryption", func(t *testing.T) {
+		e := newExplicitEnv(t, func(e *testEnv) { e.config.Validators = []oauth2.ClientRegistrationValidator{} })
+		e.setMetadata(map[string]any{"id_token_encrypted_response_alg": "HPKE-0"})
+
+		response, _ := e.accept(t, e.request(t, e.rp, nil, nil))
+
+		metadata := response.Metadata[federation.EntityTypeOpenIDRelyingParty]
+		assert.Equal(t, "HPKE-0", metadata["id_token_encrypted_response_alg"])
+		assert.NotContains(t, metadata, "id_token_encrypted_response_enc")
+	})
+
 	t.Run("ShouldTellTheKeysOfASignedJWKSWhichAreRegistered", func(t *testing.T) {
 		e := newExplicitEnv(t)
 

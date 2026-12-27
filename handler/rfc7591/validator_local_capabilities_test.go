@@ -554,6 +554,69 @@ func TestLocalValidatorCapabilities(t *testing.T) {
 			},
 		},
 		{
+			name: "ShouldRejectIDTokenEncryptionAlgHPKEByDefault",
+			metadata: func(metadata *oauth2.ClientRegistrationMetadata) {
+				metadata.IDTokenEncryptedResponseAlg = string(jose.HPKE_0_KE)
+			},
+			err: "The 'id_token_encrypted_response_alg' value 'HPKE-0-KE' is not supported by this authorization server.",
+		},
+		{
+			name: "ShouldAcceptIDTokenEncryptionAlgHPKEWithAKeyOfTheServer",
+			setup: func(config *oauth2.Config) {
+				config.JWTStrategy = newHPKEStrategy(config)
+			},
+			metadata: func(metadata *oauth2.ClientRegistrationMetadata) {
+				metadata.IDTokenEncryptedResponseAlg = string(jose.HPKE_0_KE)
+			},
+		},
+		{
+			name: "ShouldRejectIDTokenEncryptionAlgPostQuantumHPKEWithOnlyOtherHPKEKeys",
+			setup: func(config *oauth2.Config) {
+				config.JWTStrategy = newHPKEStrategy(config)
+			},
+			metadata: func(metadata *oauth2.ClientRegistrationMetadata) {
+				metadata.IDTokenEncryptedResponseAlg = string(jose.HPKE_9_KE)
+			},
+			err: "The 'id_token_encrypted_response_alg' value 'HPKE-9-KE' is not supported by this authorization server.",
+		},
+		{
+			name: "ShouldAcceptIDTokenEncryptionAlgPostQuantumHPKEWhenListed",
+			setup: func(config *oauth2.Config) {
+				config.ResponseEncryptionAlgValues = map[oauth2.ResponseEncryptionTarget][]string{oauth2.ResponseEncryptionTargetIDToken: {string(jose.HPKE_9_KE)}}
+			},
+			metadata: func(metadata *oauth2.ClientRegistrationMetadata) {
+				metadata.IDTokenEncryptedResponseAlg = string(jose.HPKE_9_KE)
+			},
+		},
+		{
+			name: "ShouldAcceptIDTokenIntegratedEncryptionAlgHPKEWithAKeyOfTheServer",
+			setup: func(config *oauth2.Config) {
+				config.JWTStrategy = newHPKEStrategy(config)
+			},
+			metadata: func(metadata *oauth2.ClientRegistrationMetadata) {
+				metadata.IDTokenEncryptedResponseAlg = string(jose.HPKE_0)
+			},
+		},
+		{
+			name: "ShouldRejectIDTokenIntegratedEncryptionAlgHPKEWithEnc",
+			setup: func(config *oauth2.Config) {
+				config.JWTStrategy = newHPKEStrategy(config)
+			},
+			metadata: func(metadata *oauth2.ClientRegistrationMetadata) {
+				metadata.IDTokenEncryptedResponseAlg = string(jose.HPKE_0)
+				metadata.IDTokenEncryptedResponseEnc = string(jose.A128GCM)
+			},
+			err: "The 'id_token_encrypted_response_enc' value must be omitted when the 'id_token_encrypted_response_alg' value is 'HPKE-0' as the algorithm does not use content encryption.",
+		},
+		{
+			name: "ShouldRejectRequestObjectIntegratedEncryptionAlgHPKEWithEnc",
+			metadata: func(metadata *oauth2.ClientRegistrationMetadata) {
+				metadata.RequestObjectEncryptionAlg = string(jose.HPKE_3)
+				metadata.RequestObjectEncryptionEnc = string(jose.A256GCM)
+			},
+			err: "The 'request_object_encryption_enc' value must be omitted when the 'request_object_encryption_alg' value is 'HPKE-3' as the algorithm does not use content encryption.",
+		},
+		{
 			name: "ShouldRejectIDTokenEncryptionEncNotAdvertised",
 			setup: func(config *oauth2.Config) {
 				config.ResponseEncryptionEncValues = map[oauth2.ResponseEncryptionTarget][]string{oauth2.ResponseEncryptionTargetIDToken: {"A256GCM"}}
@@ -649,6 +712,14 @@ func capabilitiesMetadata(mutate func(metadata *oauth2.ClientRegistrationMetadat
 	}
 
 	return metadata
+}
+
+func newHPKEStrategy(config *oauth2.Config) *jwt.DefaultStrategy {
+	return &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerUnverifiedFromJWKS(&jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+		{Key: gen.MustRSAKey(), KeyID: "rs256", Algorithm: string(jose.RS256), Use: consts.JSONWebTokenUseSignature},
+		{Key: gen.MustES256Key(), KeyID: "hpke-0-ke", Algorithm: string(jose.HPKE_0_KE), Use: consts.JSONWebTokenUseEncryption},
+		{Key: gen.MustES256Key(), KeyID: "hpke-0", Algorithm: string(jose.HPKE_0), Use: consts.JSONWebTokenUseEncryption},
+	}})}
 }
 
 func newCapabilitiesFixture(t *testing.T, factory func() Storage) (*ClientRegistrationHandler, *ClientConfigurationHandler, *oauth2.Config, Storage) {

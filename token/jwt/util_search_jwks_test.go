@@ -36,6 +36,14 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 	require.NoError(t, x25519.UnmarshalJSON([]byte(`{"kty":"OKP","crv":"X25519","kid":"Bob","x":"3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08"}`)))
 	require.IsType(t, &ecdh.PublicKey{}, x25519.Key)
 
+	var integrated jose.JSONWebKey
+
+	require.NoError(t, integrated.UnmarshalJSON([]byte(draftHPKEEncryptAppendixA1JWK)))
+
+	var post jose.JSONWebKey
+
+	require.NoError(t, post.UnmarshalJSON([]byte(draftHPKEPostQuantumAppendixA4JWK)))
+
 	testCases := []struct {
 		name     string
 		keys     []jose.JSONWebKey
@@ -53,6 +61,14 @@ func TestSearchJWKSOptionalMembers(t *testing.T) {
 		{name: "ShouldMatchABareECKeyForEncryption", keys: []jose.JSONWebKey{{KeyID: "a", Key: p256}}, alg: "ECDH-ES", use: "enc", expected: "a"},
 		{name: "ShouldMatchABareX25519KeyForDirectKeyAgreement", keys: []jose.JSONWebKey{x25519}, alg: "ECDH-ES", use: "enc", expected: "Bob"},
 		{name: "ShouldMatchABareX25519KeyForKeyAgreementWithKeyWrapping", keys: []jose.JSONWebKey{x25519}, alg: "ECDH-ES+A128KW", use: "enc", expected: "Bob"},
+		{name: "ShouldMatchTheKeyOfTheDraftForIntegratedEncryption", keys: []jose.JSONWebKey{integrated}, alg: "HPKE-0", use: "enc", strict: true, expected: "KfvD-eYaynUKba0ow-v9uoEV-twV6mYDyiAOWO6LoPM"},
+		{name: "ShouldMatchTheKeyOfTheDraftForPostQuantumKeyEncryption", keys: []jose.JSONWebKey{post}, alg: "HPKE-9-KE", use: "enc", strict: true, expected: "I8THo1KoAq9OG96cJTyk2WF8abZqb3kKKHgdfajHUb8"},
+		{name: "ShouldRejectThePostQuantumKeyForAnotherAlgorithm", keys: []jose.JSONWebKey{post}, alg: "HPKE-8-KE", use: "enc"},
+		{name: "ShouldMatchABareP256KeyForIntegratedEncryption", keys: []jose.JSONWebKey{{KeyID: "a", Key: p256}}, alg: "HPKE-7", use: "enc", expected: "a"},
+		{name: "ShouldMatchABareX25519KeyForIntegratedEncryption", keys: []jose.JSONWebKey{x25519}, alg: "HPKE-4", use: "enc", expected: "Bob"},
+		{name: "ShouldMatchAKeyPermittingEncryptForIntegratedEncryption", keys: []jose.JSONWebKey{{KeyID: "a", KeyOps: []string{"encrypt"}, Key: p256}}, alg: "HPKE-0", use: "enc", expected: "a"},
+		{name: "ShouldRejectWrapKeyForIntegratedEncryption", keys: []jose.JSONWebKey{{KeyID: "a", KeyOps: []string{"wrapKey"}, Key: p256}}, alg: "HPKE-0", use: "enc"},
+		{name: "ShouldRejectAP384KeyForHPKE0", keys: []jose.JSONWebKey{{KeyID: "a", Key: ecKey(elliptic.P384())}}, alg: "HPKE-0", use: "enc"},
 		{name: "ShouldMatchABareEd25519KeyForEdDSA", keys: []jose.JSONWebKey{{KeyID: "a", Key: edKey}}, alg: "EdDSA", use: "sig", expected: "a"},
 		{name: "ShouldMatchAKeyWithOnlyUse", keys: []jose.JSONWebKey{{KeyID: "a", Use: "sig", Key: p256}}, alg: "ES256", use: "sig", expected: "a"},
 		{name: "ShouldMatchAKeyWithOnlyAlg", keys: []jose.JSONWebKey{{KeyID: "a", Algorithm: "ES256", Key: p256}}, alg: "ES256", use: "sig", expected: "a"},

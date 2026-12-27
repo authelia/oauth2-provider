@@ -108,6 +108,13 @@ type Config struct {
 	// OpenID4VP 1.0 Appendix B.3.4.
 	KeyBindingAlgs []jose.SignatureAlgorithm
 
+	// ResponseEncryptionAlg is the JWE alg of the key each transaction generates for an encrypted response; default
+	// ECDH-ES, which HAIP 1.0 Section 5 requires. The algorithms of jwt.HPKEEncryptionKeyAlgorithms and
+	// jwt.HPKEPostQuantumEncryptionKeyAlgorithms are also permitted, which are experimental. An integrated encryption
+	// algorithm is not, as the response has the enc the Verifier selects. With PrefixOpenIDFederation it is the alg of
+	// the published encryption keys. OpenID4VP 1.0 Section 8.3.
+	ResponseEncryptionAlg jose.KeyAlgorithm
+
 	// TransactionLifespan is the lifespan of a transaction and the exp of its Request Object; default 5 minutes.
 	TransactionLifespan time.Duration
 
@@ -162,6 +169,10 @@ func (c *Config) Validate() (err error) {
 		return fmt.Errorf("%w: the presentation policy is missing", ErrInvalidConfig)
 	case c.TransactionLifespan < 0, c.KeyBindingMaxAge < 0, c.MaxResponseBytes < 0, c.MaxPresentationBytes < 0, c.MaxPresentations < 0:
 		return fmt.Errorf("%w: a lifespan or limit is negative", ErrInvalidConfig)
+	}
+
+	if c.ResponseEncryptionAlg != "" && !isResponseEncryptionAlgorithm(c.ResponseEncryptionAlg) {
+		return fmt.Errorf("%w: the response encryption algorithm is not ecdh-es or an hpke key encryption algorithm", ErrInvalidConfig)
 	}
 
 	if c.WalletScheme == "" {
@@ -243,6 +254,10 @@ func (c *Config) applyDefaults() {
 
 	if len(c.KeyBindingAlgs) == 0 {
 		c.KeyBindingAlgs = slices.Clone(defaultAlgorithms)
+	}
+
+	if c.ResponseEncryptionAlg == "" {
+		c.ResponseEncryptionAlg = jose.ECDH_ES
 	}
 
 	if c.TransactionLifespan == 0 {

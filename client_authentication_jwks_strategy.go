@@ -428,8 +428,8 @@ func IssuerKeySourceFailure(err error) (failure error, ok bool) {
 
 // SpecialUseAddressGuardJWKSFetcherStrategy returns the strategy to fetch a 'jwks_uri' supplied by a client or another
 // party that is not trusted: strategy when the special-use address guard is disabled or strategy is not a
-// *DefaultJWKSFetcherStrategy, as a custom strategy must guard itself, otherwise a strategy which fetches with the HTTP client of strategy guarded by
-// GuardHTTPClient and caches separately from it.
+// *DefaultJWKSFetcherStrategy, as a custom strategy must guard itself, otherwise a strategy which fetches with the HTTP
+// client of strategy guarded by GuardHTTPClient and caches separately from it.
 //
 // See: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-rfc8725bis-10#section-3.10
 func SpecialUseAddressGuardJWKSFetcherStrategy(ctx context.Context, config any, strategy jwt.JWKSFetcherStrategy) jwt.JWKSFetcherStrategy {

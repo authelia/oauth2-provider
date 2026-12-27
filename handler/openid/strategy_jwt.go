@@ -338,8 +338,6 @@ func (h DefaultStrategy) SigningAlgValues(ctx context.Context) (algs []string) {
 // A failure to retrieve the JSON Web Key Set of a client the ID Token is encrypted to is returned with its own error
 // name and status, and a hint which names neither the location nor the reason; see oauth2.ClientKeySetEncodeError.
 //
-// TODO: Refactor time permitting.
-//
 //nolint:gocyclo
 func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Duration, request oauth2.Requester) (token string, err error) {
 	clock := oauth2.GetClock(ctx, h.Config)

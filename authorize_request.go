@@ -15,12 +15,12 @@ type ResponseModeType string
 
 // AuthorizeRequest is an implementation of AuthorizeRequester.
 type AuthorizeRequest struct {
-	ResponseTypes        Arguments        `json:"responseTypes" gorethink:"responseTypes"`
-	RedirectURI          *url.URL         `json:"redirectUri" gorethink:"redirectUri"`
-	State                string           `json:"state" gorethink:"state"`
-	HandledResponseTypes Arguments        `json:"handledResponseTypes" gorethink:"handledResponseTypes"`
-	ResponseMode         ResponseModeType `json:"ResponseModes" gorethink:"ResponseModes"`
-	DefaultResponseMode  ResponseModeType `json:"DefaultResponseMode" gorethink:"DefaultResponseMode"`
+	ResponseTypes        Arguments        `json:"responseTypes"`
+	RedirectURI          *url.URL         `json:"redirectUri"`
+	State                string           `json:"state"`
+	HandledResponseTypes Arguments        `json:"handledResponseTypes"`
+	ResponseMode         ResponseModeType `json:"ResponseModes"`
+	DefaultResponseMode  ResponseModeType `json:"DefaultResponseMode"`
 
 	// responseModeRefused is set when the requested or default response mode is refused.
 	responseModeRefused bool

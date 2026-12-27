@@ -33,8 +33,6 @@ type OpenIDConnectImplicitHandler struct {
 
 // HandleAuthorizeEndpointRequest implements oauth2.AuthorizeEndpointHandler.
 //
-// TODO: Refactor time permitting.
-//
 //nolint:gocyclo
 func (c *OpenIDConnectImplicitHandler) HandleAuthorizeEndpointRequest(ctx context.Context, request oauth2.AuthorizeRequester, response oauth2.AuthorizeResponder) (err error) {
 	if !request.GetGrantedScopes().Has(consts.ScopeOpenID) || (!request.GetResponseTypes().Has(consts.ResponseTypeImplicitFlowToken, consts.ResponseTypeImplicitFlowIDToken) && !request.GetResponseTypes().ExactOne(consts.ResponseTypeImplicitFlowIDToken)) {

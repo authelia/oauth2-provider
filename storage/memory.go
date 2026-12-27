@@ -879,11 +879,11 @@ func lockedDelete[K comparable, V any](mu sync.Locker, entries map[K]V, key K) (
 }
 
 // CreateAuthorizeCodeSession stores the request against the authorization code as an active code.
-func (s *MemoryStore) CreateAuthorizeCodeSession(_ context.Context, code string, req oauth2.Requester) error {
+func (s *MemoryStore) CreateAuthorizeCodeSession(_ context.Context, signature string, req oauth2.Requester) error {
 	s.authorizeCodesMutex.Lock()
 	defer s.authorizeCodesMutex.Unlock()
 
-	s.AuthorizeCodes[code] = StoreAuthorizeCode{active: true, Requester: req}
+	s.AuthorizeCodes[signature] = StoreAuthorizeCode{active: true, Requester: req}
 
 	return nil
 }
@@ -891,11 +891,11 @@ func (s *MemoryStore) CreateAuthorizeCodeSession(_ context.Context, code string,
 // GetAuthorizeCodeSession returns the request stored against the authorization code, or oauth2.ErrNotFound when no
 // session exists for it. When the code has been invalidated it returns the request alongside
 // oauth2.ErrInvalidatedAuthorizeCode.
-func (s *MemoryStore) GetAuthorizeCodeSession(_ context.Context, code string, _ oauth2.Session) (oauth2.Requester, error) {
+func (s *MemoryStore) GetAuthorizeCodeSession(_ context.Context, signature string, _ oauth2.Session) (oauth2.Requester, error) {
 	s.authorizeCodesMutex.RLock()
 	defer s.authorizeCodesMutex.RUnlock()
 
-	rel, ok := s.AuthorizeCodes[code]
+	rel, ok := s.AuthorizeCodes[signature]
 	if !ok {
 		return nil, oauth2.ErrNotFound
 	}
@@ -909,11 +909,11 @@ func (s *MemoryStore) GetAuthorizeCodeSession(_ context.Context, code string, _ 
 
 // InvalidateAuthorizeCodeSession marks the authorization code as invalidated. It returns oauth2.ErrNotFound when no
 // session exists for the code, and oauth2.ErrInvalidatedAuthorizeCode when the code is already invalidated.
-func (s *MemoryStore) InvalidateAuthorizeCodeSession(ctx context.Context, code string) error {
+func (s *MemoryStore) InvalidateAuthorizeCodeSession(ctx context.Context, signature string) error {
 	s.authorizeCodesMutex.Lock()
 	defer s.authorizeCodesMutex.Unlock()
 
-	rel, ok := s.AuthorizeCodes[code]
+	rel, ok := s.AuthorizeCodes[signature]
 	if !ok {
 		return oauth2.ErrNotFound
 	}
@@ -924,7 +924,7 @@ func (s *MemoryStore) InvalidateAuthorizeCodeSession(ctx context.Context, code s
 
 	rel.active = false
 
-	s.AuthorizeCodes[code] = rel
+	s.AuthorizeCodes[signature] = rel
 
 	return nil
 }

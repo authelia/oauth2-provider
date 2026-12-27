@@ -460,7 +460,7 @@ const (
 	ValidationErrorNotValidYet                                       // Claim NBF validation failed.
 	ValidationErrorIssuer                                            // Claim ISS validation failed.
 	ValidationErrorSubject                                           // Claim SUB validation failed.
-	ValidationErrorAuthorizedParty                                   // Claim SUB validation failed.
+	ValidationErrorAuthorizedParty                                   // Claim AZP validation failed.
 	ValidationErrorClaimsInvalid                                     // Generic claims validation error.
 	ValidationErrorLifetime                                          // Claim NBF or EXP exceeds the maximum lifetime.
 )

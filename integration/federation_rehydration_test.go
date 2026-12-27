@@ -267,8 +267,8 @@ func (s *federationRebuildingMemoryStore) rebuilder() (rebuilder *federationRebu
 	return s.rebuild
 }
 
-func (s *federationRebuildingMemoryStore) GetAuthorizeCodeSession(ctx context.Context, code string, session oauth2.Session) (request oauth2.Requester, err error) {
-	return s.rebuild.session(ctx, session)(s.MemoryStore.GetAuthorizeCodeSession(ctx, code, session))
+func (s *federationRebuildingMemoryStore) GetAuthorizeCodeSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error) {
+	return s.rebuild.session(ctx, session)(s.MemoryStore.GetAuthorizeCodeSession(ctx, signature, session))
 }
 
 func (s *federationRebuildingMemoryStore) GetPKCERequestSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error) {
@@ -297,8 +297,8 @@ func (s *federationRebuildingHydratingStore) rebuilder() (rebuilder *federationR
 	return s.rebuild
 }
 
-func (s *federationRebuildingHydratingStore) GetAuthorizeCodeSession(ctx context.Context, code string, session oauth2.Session) (request oauth2.Requester, err error) {
-	return s.rebuild.session(ctx, session)(s.HydratingMemoryStore.GetAuthorizeCodeSession(ctx, code, session))
+func (s *federationRebuildingHydratingStore) GetAuthorizeCodeSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error) {
+	return s.rebuild.session(ctx, session)(s.HydratingMemoryStore.GetAuthorizeCodeSession(ctx, signature, session))
 }
 
 func (s *federationRebuildingHydratingStore) GetPKCERequestSession(ctx context.Context, signature string, session oauth2.Session) (request oauth2.Requester, err error) {

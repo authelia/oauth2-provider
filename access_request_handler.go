@@ -19,8 +19,6 @@ import (
 
 // NewAccessRequest parses and validates a token endpoint request, authenticating the client.
 //
-// TODO: Refactor time permitting.
-//
 // See: https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1
 // See: https://www.rfc-editor.org/rfc/rfc6749#section-3.2.1
 func (f *Fosite) NewAccessRequest(ctx context.Context, r *http.Request, session Session) (ar AccessRequester, err error) {

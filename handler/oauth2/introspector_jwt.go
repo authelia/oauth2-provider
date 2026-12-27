@@ -138,8 +138,6 @@ func (v *StatelessJWTValidator) decode(ctx context.Context, request oauth2.Acces
 	return validateJWT(ctx, oauth2.GetClock(ctx, v.Config), v.StatelessJWTStrategy, client, tokenString)
 }
 
-// validateRegistration validates the token against the current registration of the client it was issued to, and sets
-// that registration on the request reconstructed from the token.
 // validateIssuerAndExpiry requires the 'exp' claim to be after the current time, which the claims validation does not
 // check when it is absent or zero, and when the configuration provides an issuer, an 'iss' claim exactly matching it.
 //
@@ -173,6 +171,8 @@ func (v *StatelessJWTValidator) validateIssuerAndExpiry(ctx context.Context, tok
 	return nil
 }
 
+// validateRegistration validates the token against the current registration of the client it was issued to, and sets
+// that registration on the request reconstructed from the token.
 func (v *StatelessJWTValidator) validateRegistration(ctx context.Context, request oauth2.Requester, tokenString string) (err error) {
 	registered, deferral := v.registration(ctx, request.GetClient())
 

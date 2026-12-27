@@ -353,11 +353,11 @@ func (e *Entity) finish(f *flight, built *configuration, err error, returned boo
 }
 
 func refusal(built *configuration, err error) (refused error) {
-	var source *sourceError
+	if _, ok := errors.AsType[*sourceError](err); ok {
+		return nil
+	}
 
 	switch {
-	case errors.As(err, &source):
-		return nil
 	case err != nil:
 		return err
 	case built == nil:

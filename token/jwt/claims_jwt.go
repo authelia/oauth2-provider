@@ -34,7 +34,7 @@ const (
 type JWTClaimsDefaults struct {
 	ExpiresAt time.Time
 	IssuedAt  time.Time
-	// Issuer provides the JSON Web Keys and algorithms used to issue tokens.
+	// Issuer is the 'iss' claim value.
 	Issuer string
 	Scope  []string
 }
@@ -61,7 +61,7 @@ type JWTClaimsContainer interface {
 // JWTClaims represent a token's claims.
 type JWTClaims struct {
 	Subject string
-	// Issuer provides the JSON Web Keys and algorithms used to issue tokens.
+	// Issuer is the 'iss' claim value.
 	Issuer     string
 	Audience   []string
 	JTI        string

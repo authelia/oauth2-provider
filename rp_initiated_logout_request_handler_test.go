@@ -91,6 +91,45 @@ func TestNewRPInitiatedLogoutRequest_RejectsUnknownClientID(t *testing.T) {
 	assert.ErrorIs(t, err, oauth2.ErrInvalidClient)
 }
 
+func TestNewRPInitiatedLogoutRequest_UnknownClientBlamesTheParameterWhichNamedIt(t *testing.T) {
+	f, jwtStrategy, _ := newLogoutProviderWithJWT(t)
+
+	fromAudience := mintIDToken(t, jwtStrategy, baseHintClaims("nope"))
+
+	claims := baseHintClaims("nope")
+	claims[jwt.ClaimAuthorizedParty] = "nope"
+
+	fromAuthorizedParty := mintIDToken(t, jwtStrategy, claims)
+
+	testCases := []struct {
+		name     string
+		query    url.Values
+		expected *oauth2.RFC6749Error
+		hint     string
+	}{
+		{"ClientID", url.Values{"client_id": {"nope"}}, oauth2.ErrInvalidClient, "The provided 'client_id' is unknown."},
+		{"ClientIDAndHint", url.Values{"client_id": {"nope"}, "id_token_hint": {fromAudience}}, oauth2.ErrInvalidClient, "The provided 'client_id' is unknown."},
+		{"HintAudience", url.Values{"id_token_hint": {fromAudience}}, oauth2.ErrInvalidRequest, "The 'id_token_hint' could not be validated."},
+		{"HintAuthorizedParty", url.Values{"id_token_hint": {fromAuthorizedParty}}, oauth2.ErrInvalidRequest, "The 'id_token_hint' could not be validated."},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			requester, err := f.NewRPInitiatedLogoutRequest(t.Context(), newLogoutGet(tc.query))
+
+			require.Error(t, err)
+			assert.Nil(t, requester.GetClient())
+
+			rfc := oauth2.ErrorToRFC6749Error(err)
+
+			assert.Equal(t, tc.expected.ErrorField, rfc.ErrorField)
+			assert.Equal(t, tc.expected.CodeField, rfc.CodeField)
+			assert.Equal(t, tc.hint, rfc.HintField)
+			assert.NotContains(t, rfc.GetDescription(), "nope")
+		})
+	}
+}
+
 func TestNewRPInitiatedLogoutRequest_NoClientIsNotAnError(t *testing.T) {
 	f := newLogoutProvider(t)
 

@@ -75,6 +75,7 @@ func (f *Fosite) NewRPInitiatedLogoutRequest(ctx context.Context, r *http.Reques
 
 func (f *Fosite) resolveRPInitiatedLogoutClient(ctx context.Context, request *RPInitiatedLogoutRequest) (err error) {
 	clientID := request.Form.Get(consts.FormParameterClientID)
+	refusal := ErrInvalidClient.WithHint("The provided 'client_id' is unknown.")
 
 	if clientID == "" {
 		if request.IDTokenHint == "" {
@@ -86,6 +87,9 @@ func (f *Fosite) resolveRPInitiatedLogoutClient(ctx context.Context, request *RP
 		if clientID, err = f.unsafeRPInitiatedLogoutClientID(ctx, request.IDTokenHint); err != nil {
 			return err
 		}
+
+		// The request has no client_id to blame when the client is unknown, as it is the hint which names the client.
+		refusal = ErrInvalidRequest.WithHint("The 'id_token_hint' could not be validated.")
 	}
 
 	var client Client
@@ -95,7 +99,7 @@ func (f *Fosite) resolveRPInitiatedLogoutClient(ctx context.Context, request *RP
 			return errorsx.WithStack(failure)
 		}
 
-		return errorsx.WithStack(withOpenIDFederationLookupHint(err, ErrInvalidClient.WithHint("The provided 'client_id' is unknown.").WithWrap(err).WithDebugError(err)))
+		return errorsx.WithStack(withOpenIDFederationLookupHint(err, refusal.WithWrap(err).WithDebugError(err)))
 	}
 
 	request.Client = client

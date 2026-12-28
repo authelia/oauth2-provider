@@ -24,13 +24,6 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Authelia"
 SPDX-License-Identifier = "Apache-2.0"
 
-# The license of ORY Fosite, which this library is a fork of.
-[[annotations]]
-path = "LICENSE.history"
-precedence = "aggregate"
-SPDX-FileCopyrightText = "Ory Corp"
-SPDX-License-Identifier = "Apache-2.0"
-
 [[annotations]]
 path = "test/fixtures/openid-federation-1_0/**"
 precedence = "override"

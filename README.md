@@ -359,7 +359,7 @@ Drafts adopted by the IETF OAuth Working Group or the OpenID Foundation which ar
 
 [Apache-2.0](LICENSE)
 
-The license of ORY Fosite is in [LICENSE.history](LICENSE.history). The examples of the specifications in
+The license of ORY Fosite is in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt). The examples of the specifications in
 [test/fixtures](test/fixtures/README.md) have the licenses of those specifications.
 
 ## Thanks

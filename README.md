@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # OAuth 2.0 Framework
 
-<p>
+<p align="center">
   <a href="https://pkg.go.dev/authelia.com/provider/oauth2"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/go-reference-blue.svg?logo=go&logoColor=%2300add8&mode=dark&size=sm&variant=outline"><img alt="Go Reference" src="https://shieldcn.dev/badge/go-reference-blue.svg?logo=go&logoColor=%2300add8&mode=light&size=sm&variant=outline"></picture></a>
   <a href="https://github.com/authelia/oauth2-provider/actions/workflows/go.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/dynamic/json.svg?url=https%3A%2F%2Fimg.shields.io%2Fgithub%2Factions%2Fworkflow%2Fstatus%2Fauthelia%2Foauth2-provider%2Fgo.yml.json%3Fbranch%3Dmaster&query=%24.message&label=build&logo=githubactions&logoColor=%232088ff&mode=dark&size=sm&variant=outline"><img alt="Build" src="https://shieldcn.dev/badge/dynamic/json.svg?url=https%3A%2F%2Fimg.shields.io%2Fgithub%2Factions%2Fworkflow%2Fstatus%2Fauthelia%2Foauth2-provider%2Fgo.yml.json%3Fbranch%3Dmaster&query=%24.message&label=build&logo=githubactions&logoColor=%232088ff&mode=light&size=sm&variant=outline"></picture></a>
   <a href="https://github.com/authelia/oauth2-provider/tags"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/dynamic/json.svg?url=https%3A%2F%2Fimg.shields.io%2Fgithub%2Fv%2Ftag%2Fauthelia%2Foauth2-provider.json%3Fsort%3Dsemver&query=%24.message&label=tag&logo=github&logoColor=%23181717&mode=dark&size=sm&variant=outline"><img alt="GitHub Tag" src="https://shieldcn.dev/badge/dynamic/json.svg?url=https%3A%2F%2Fimg.shields.io%2Fgithub%2Fv%2Ftag%2Fauthelia%2Foauth2-provider.json%3Fsort%3Dsemver&query=%24.message&label=tag&logo=github&logoColor=%23181717&mode=light&size=sm&variant=outline"></picture></a>
@@ -23,19 +23,172 @@ SPDX-License-Identifier: Apache-2.0
 This library is the OAuth 2.0 and OpenID Connect 1.0 authorization server framework used by
 [Authelia](https://github.com/authelia/authelia). It provides the request parsing, validation, client authentication,
 token issuance, and response writing for the authorization, token, introspection, revocation, and related endpoints, and
-leaves storage, user authentication, and consent to the implementer through a set of interfaces.
+leaves storage, user authentication, and consent to the implementer through a set of interfaces. It is a fork of
+[ORY Fosite](https://github.com/ory/fosite). The client side is the
+[OAuth 2.0 Client](https://github.com/authelia/oauth2-client).
+
+## Installation
+
+```shell
+go get authelia.com/provider/oauth2
+```
+
+The API may change until v1.0.0: before then a minor version, such as v0.2.0, may have breaking changes.
+
+## Usage
+
+A provider is composed from a configuration, a storage, a strategy which issues the tokens, and a handler for each part
+of the protocols which it supports. This one has the Authorization Code flow with OpenID Connect, PKCE and refresh
+tokens, and is held to OAuth 2.1:
+
+```go
+key, err := rsa.GenerateKey(rand.Reader, 2048)
+
+config := &oauth2.Config{
+	Issuer:       "https://auth.example.com",
+	GlobalSecret: secret, // At least 32 random bytes.
+}
+
+compose.ApplyOAuth21Profile(config)
+
+signer := &jwt.DefaultStrategy{Config: config, Issuer: jwt.NewDefaultIssuerRS256Unverified(key)}
+
+strategy := &compose.CommonStrategy{
+	CoreStrategy: compose.NewOAuth2HMACStrategy(config),
+	OpenIDConnectTokenStrategy: compose.NewOpenIDConnectStrategy(
+		func(context.Context) (any, error) { return key, nil }, signer, config,
+	),
+	Strategy: signer,
+}
+
+store := storage.NewMemoryStore()
+
+store.Clients["example-client"] = &oauth2.DefaultClient{
+	ID:            "example-client",
+	ClientSecret:  oauth2.NewBCryptClientSecret(clientHash),
+	RedirectURIs:  []string{"https://app.example.com/callback"},
+	GrantTypes:    []string{"authorization_code", "refresh_token"},
+	ResponseTypes: []string{"code"},
+	Scopes:        []string{"openid", "profile", "offline_access"},
+}
+
+provider := compose.Compose(config, store, strategy,
+	compose.OAuth2AuthorizeExplicitFactory,
+	compose.OAuth2RefreshTokenGrantFactory,
+	compose.OAuth2PKCEFactory,
+	compose.OpenIDConnectExplicitFactory,
+	compose.OpenIDConnectRefreshFactory,
+)
+
+err = compose.ValidateOAuth21Profile(context.Background(), config)
+```
+
+`storage.NewMemoryStore` keeps everything in memory, which is for tests and examples. An application implements the
+interfaces of the [storage](storage.go) and the handlers with its own database.
+
+The authorization endpoint validates the request, and the application signs the user in and asks for consent. `signedIn`
+is a function of the application:
+
+```go
+mux.HandleFunc("/authorize", func(rw http.ResponseWriter, r *http.Request) {
+	request, err := provider.NewAuthorizeRequest(r.Context(), r)
+	if err != nil {
+		provider.WriteAuthorizeError(r.Context(), rw, request, err)
+
+		return
+	}
+
+	// Your application signs the user in and asks for consent here.
+	user, authenticated, ok := signedIn(r)
+	if !ok {
+		http.Redirect(rw, r, "/login", http.StatusSeeOther)
+
+		return
+	}
+
+	for _, scope := range request.GetRequestedScopes() {
+		request.GrantScope(scope)
+	}
+
+	session := openid.NewDefaultSession()
+	session.Subject = user
+	session.Claims.Subject = user
+	session.Claims.AuthTime = jwt.NewNumericDate(authenticated)
+
+	response, err := provider.NewAuthorizeResponse(r.Context(), request, session)
+	if err != nil {
+		provider.WriteAuthorizeError(r.Context(), rw, request, err)
+
+		return
+	}
+
+	provider.WriteAuthorizeResponse(r.Context(), rw, request, response)
+})
+```
+
+The token endpoint authenticates the client, and exchanges the code for the tokens:
+
+```go
+mux.HandleFunc("/token", func(rw http.ResponseWriter, r *http.Request) {
+	request, err := provider.NewAccessRequest(r.Context(), r, openid.NewDefaultSession())
+	if err != nil {
+		provider.WriteAccessError(r.Context(), rw, request, err)
+
+		return
+	}
+
+	response, err := provider.NewAccessResponse(r.Context(), request)
+	if err != nil {
+		provider.WriteAccessError(r.Context(), rw, request, err)
+
+		return
+	}
+
+	provider.WriteAccessResponse(r.Context(), rw, request, response)
+})
+```
+
+## Documentation
+
+The official documentation of this library is its [Go package
+documentation](https://pkg.go.dev/authelia.com/provider/oauth2). This README is only an overview. The package
+documentation says what the application must do to use the library safely, so read it first. The
+[compose](https://pkg.go.dev/authelia.com/provider/oauth2/compose) package has the handlers and the security profiles,
+such as FAPI 2.0 and OAuth 2.1.
+
+The complete examples are:
+
+| Example                                                                       | Shows                                                         |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [`ExampleApplyOAuth21Profile`](compose/example_test.go)                       | A server held to OAuth 2.1                                    |
+| [`ExampleApplyFAPI2SecurityProfile`](compose/example_test.go)                 | A server held to the FAPI 2.0 Security Profile                |
+| [`Example_securityHeaders`](example_test.go)                                  | The headers of the authorization, login and consent pages     |
+| [`ExampleAuthorizeErrorRedirectPolicy`](example_test.go)                      | Errors which are only redirected to clients which are trusted |
+| [`ExampleRFC8628UserCodeRateLimiter`](example_test.go)                        | A limit on the guesses of a user code in the device flow      |
+| [`ExampleModifyGrant`](example_test.go)                                       | A user who removes a scope from a grant at the server         |
+| [`ExampleTokenRevocationStorage`](handler/oauth2/example_test.go)             | The tokens of a session which are revoked when it ends        |
+| [`Example`](handler/oidfed/example_test.go)                                   | An OpenID Provider in a federation                            |
+| [`Example_automaticRegistration`](federationclient/example_automatic_test.go) | A Relying Party in a federation, with automatic registration  |
+| [`Example_explicitRegistration`](federationclient/example_explicit_test.go)   | A Relying Party in a federation, with explicit registration   |
+
+## Security
+
+The library does not limit the rate of requests, protect the pages of the application against clickjacking, or end the
+tokens of a user with the session. The [Security
+Considerations](https://pkg.go.dev/authelia.com/provider/oauth2#hdr-Security_Considerations) list what is left to the
+application.
 
 ## Go Version Support Policy
 
-This library officially supports only the latest minor version of go, which is currently **go 1.27**. Older versions of
-go are not supported and are not tested. This rule applies at the time of a published release.
+This library officially supports only the latest minor version of go. Older versions of go are not supported and are not
+tested. This rule applies at the time of a published release.
 
 This library is intended to be used with [Go Toolchains](https://go.dev/doc/toolchain) as indicated by the `toolchain`
-directive in the `go.mod`.
+directive in the `go.mod`. Go's own [compatibility promise](https://go.dev/doc/go1compat) usually makes upgrading the
+toolchain painless.
 
 This library handles a critical element of security in dependent projects, so we prefer security over backwards
-compatibility wherever the two conflict. Go's own compatibility guarantees usually make upgrading the toolchain
-painless.
+compatibility wherever the two conflict.
 
 ## Feature Support
 
@@ -195,7 +348,19 @@ Drafts adopted by the IETF OAuth Working Group or the OpenID Foundation which ar
 | [OpenID Connect Relying Party Metadata Choices 1.0](https://openid.net/specs/openid-connect-rp-metadata-choices-1_0-final.html) |   ❌   |       |       |
 | [OpenID Connect for Identity Assurance 1.0](https://openid.net/specs/openid-connect-4-identity-assurance-1_0-final.html)        |   ❌   |       |       |
 
-Planned work and notable differences from ORY Fosite are tracked in [TODO.md](TODO.md).
+## Development
+
+- `scripts/lint.sh` runs the linters.
+- `go generate ./...` generates the mocks in `testing/mock`.
+- `go test . -update` writes the golden files of the discovery metadata in `testdata`.
+- [TODO.md](TODO.md) has the planned work and the notable differences from ORY Fosite.
+
+## License
+
+[Apache-2.0](LICENSE)
+
+The license of ORY Fosite is in [LICENSE.history](LICENSE.history). The examples of the specifications in
+[test/fixtures](test/fixtures/README.md) have the licenses of those specifications.
 
 ## Thanks
 

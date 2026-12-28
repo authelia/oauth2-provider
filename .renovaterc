@@ -10,17 +10,20 @@
   ],
   "ignorePresets": [
     ":combinePatchMinorReleases",
+    ":ignoreModulesAndTests",
     ":prHourlyLimit2",
     ":semanticPrefixFixDepsChoreOthers"
   ],
+  "ignorePaths": [
+    "**/testdata/**",
+    "test/fixtures/**"
+  ],
   "enabledManagers": [
     "gomod",
-    "npm",
     "github-actions"
   ],
   "postUpdateOptions": [
-    "gomodTidy",
-    "gomodMassage"
+    "gomodTidy"
   ],
   "branchPrefix": "renovate-",
   "rebaseWhen": "conflicted",
@@ -37,12 +40,6 @@
       "addLabels": [
         "go"
       ]
-    },
-    {
-      "matchDatasources": [
-        "npm"
-      ],
-      "minimumReleaseAge": "1 day"
     },
     {
       "matchUpdateTypes": [

@@ -15,8 +15,7 @@ yaml-files:
 ignore: |
   .claude/
   graphify-out/
-  node_modules/
-  pnpm-lock.yaml
+  specs/
 rules:
   comments:
     # prettier formats YAML with a single space before an inline comment.

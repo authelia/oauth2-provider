@@ -5,14 +5,14 @@
 [default]
 locale = "en-us"
 extend-ignore-re = [
-    # reuse annotate flag
-    "--skip-unrecognised",
     # shell shebang pattern
     "\\(ba\\|da\\|a\\|k\\|z\\)\\?sh",
-    # base64url status list values in test vectors
-    "\"lst\": \"[A-Za-z0-9_-]+\"",
-    # base64url post-quantum keys and signatures in test vectors
-    "\"[A-Za-z0-9_-]{1000,}\"",
+    # base64url values in tests (SHA-256 digests and longer opaque tokens)
+    "\"[A-Za-z0-9_-]{43,}\"",
+    # tokens in tests, with the parts and the Disclosures which follow the header
+    "eyJ[A-Za-z0-9_-]+([.~][A-Za-z0-9_-]*)*",
+    # lines of a PEM block in tests
+    "(?m)^[A-Za-z0-9+/]{60,}={0,2}$",
 ]
 
 [default.extend-words]
@@ -25,29 +25,15 @@ encrypter = "encrypter"
 Strat = "Strat"
 # PAR followed by DPoP in test names
 PARD = "PARD"
-# Mixed case test inputs
+# Mixed case and truncated test inputs
+Ba = "Ba"
 Fo = "Fo"
 fo = "fo"
-Ba = "Ba"
-# Fragments inside base64, tokens, hashes, and encoded test data
-AAS = "AAS"
-BA = "BA"
-ba = "ba"
-Byt = "Byt"
-FND = "FND"
+# Fragments of base64 in tests
+FO = "FO"
 Iy = "Iy"
 Iz = "Iz"
-Knw = "Knw"
-OT = "OT"
 Ot = "Ot"
-Pn = "Pn"
-Slq = "Slq"
-Stik = "Stik"
-Tha = "Tha"
-WYA = "WYA"
-YOR = "YOR"
-Iif = "Iif"
-Jod = "Jod"
 
 [files]
 ignore-hidden = false
@@ -55,9 +41,6 @@ extend-exclude = [
     ".git/",
     ".claude/",
     "graphify-out/",
-    "node_modules/",
-    "*.svg",
+    "specs/",
     "go.sum",
-    "*-lock.yaml",
-    "*.pem",
 ]

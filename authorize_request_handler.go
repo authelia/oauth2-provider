@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"authelia.com/provider/jose"
+
 	"authelia.com/provider/oauth2/i18n"
 	"authelia.com/provider/oauth2/internal/consts"
 	"authelia.com/provider/oauth2/internal/iox"
@@ -695,16 +697,16 @@ func (f *Fosite) authorizeRequestParametersFromJAR(ctx context.Context, request 
 	if !merge {
 		switch {
 		case !hasClientID:
-			return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectInvalidAuthorizationClaim, hintRequestObjectPrefix(openid)).WithDebugf(debugRequestObjectClaimMissing, request.GetClient().GetID(), consts.FormParameterClientID))
+			return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectMissingClaim, hintRequestObjectPrefix(openid), consts.FormParameterClientID).WithDebugf(debugRequestObjectClaimMissing, request.GetClient().GetID(), consts.FormParameterClientID))
 		case !hasRespType:
-			return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectInvalidAuthorizationClaim, hintRequestObjectPrefix(openid)).WithDebugf(debugRequestObjectClaimMissing, request.GetClient().GetID(), consts.FormParameterResponseType))
+			return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectMissingClaim, hintRequestObjectPrefix(openid), consts.FormParameterResponseType).WithDebugf(debugRequestObjectClaimMissing, request.GetClient().GetID(), consts.FormParameterResponseType))
 		}
 	}
 
 	// FAPI 1.0 Advanced Section 5.2.2 and 5.2.3: only the parameters of the request object are used, and it carries all
 	// of them, the scope included.
 	if _, ok := claims.ToMapClaims()[consts.FormParameterScope]; !ok && GetFAPI1SecurityProfile(ctx, f.Config, client) == FAPI1SecurityProfileAdvanced {
-		return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectInvalidAuthorizationClaim, hintRequestObjectPrefix(openid)).WithDebugf("The OAuth 2.0 client with id '%s' is held to %s, which requires the request object to carry every authorization request parameter, but it has no '%s' claim.", client.GetID(), FAPI1SecurityProfileAdvanced, consts.FormParameterScope))
+		return errorsx.WithStack(ErrInvalidRequestObject.WithHintf(hintRequestObjectMissingClaim, hintRequestObjectPrefix(openid), consts.FormParameterScope).WithDebugf("The OAuth 2.0 client with id '%s' is held to %s, which requires the request object to carry every authorization request parameter, but it has no '%s' claim.", client.GetID(), FAPI1SecurityProfileAdvanced, consts.FormParameterScope))
 	}
 
 	if len(issuer) == 0 {
@@ -1329,7 +1331,13 @@ func (f *Fosite) validateAuthorizeRequestFromPARClient(ctx context.Context, r *h
 
 //nolint:gocyclo
 func fmtRequestObjectDecodeError(token *jwt.Token, client JARClient, issuer string, openid bool, inner error) (outer *RFC6749Error) {
-	outer = ErrInvalidRequestObject.WithWrap(inner).WithHintf("%s request object could not be decoded or validated.", hintRequestObjectPrefix(openid))
+	// The hint is what the End-User and the client are shown, so it gives the reason without the values which were
+	// expected, which are only in the debug message. A failure to decrypt or decode has no reason in the hint.
+	withHint := func(hint string, args ...any) *RFC6749Error {
+		return ErrInvalidRequestObject.WithWrap(inner).WithHintf(hint, append([]any{hintRequestObjectPrefix(openid)}, args...)...)
+	}
+
+	outer = withHint(hintRequestObjectInvalid)
 
 	if token == nil {
 		token = &jwt.Token{Claims: jwt.MapClaims{}}
@@ -1340,7 +1348,7 @@ func fmtRequestObjectDecodeError(token *jwt.Token, client JARClient, issuer stri
 		case errJWTValidation.Has(jwt.ValidationErrorHeaderKeyIDInvalid):
 			return outer.WithDebugf("%s client with id '%s' expects request objects to be signed with the 'kid' header value '%s' due to the client registration 'request_object_signing_key_id' value but the request object was signed with the 'kid' header value '%s'.", hintRequestObjectPrefix(openid), client.GetID(), client.GetRequestObjectSigningKeyID(), token.KeyID)
 		case errJWTValidation.Has(jwt.ValidationErrorHeaderAlgorithmInvalid):
-			return outer.WithDebugf("%s client with id '%s' expects request objects to be signed with the 'alg' header value '%s' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value '%s'.", hintRequestObjectPrefix(openid), client.GetID(), client.GetRequestObjectSigningAlg(), token.SignatureAlgorithm)
+			return withHint(hintRequestObjectInvalidAlgorithm).WithDebugf("%s client with id '%s' expects request objects to be signed with the 'alg' header value '%s' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value '%s'.", hintRequestObjectPrefix(openid), client.GetID(), client.GetRequestObjectSigningAlg(), token.SignatureAlgorithm)
 		case errJWTValidation.Has(jwt.ValidationErrorHeaderTypeInvalid):
 			return outer.WithDebugf("%s client with id '%s' expects request objects to be signed with the 'typ' header value '%s' but the request object was signed with the 'typ' header value '%s'.", hintRequestObjectPrefix(openid), client.GetID(), consts.JSONWebTokenTypeJWT, headerValueString(consts.JSONWebTokenHeaderType, token.Header))
 		case errJWTValidation.Has(jwt.ValidationErrorHeaderEncryptionTypeInvalid):
@@ -1356,64 +1364,69 @@ func fmtRequestObjectDecodeError(token *jwt.Token, client JARClient, issuer stri
 		case errJWTValidation.Has(jwt.ValidationErrorMalformedNotCompactSerialized):
 			return outer.WithDebugf("%s client with id '%s' provided a request object that was malformed. The request object does not appear to be a JWE or JWS compact serialized JWT.", hintRequestObjectPrefix(openid), client.GetID())
 		case errJWTValidation.Has(jwt.ValidationErrorMalformed):
+			// The decoder refuses an algorithm which is not permitted before the header is validated.
+			if _, ok = errors.AsType[*jose.ErrUnexpectedSignatureAlgorithm](errJWTValidation.Inner); ok {
+				outer = withHint(hintRequestObjectInvalidAlgorithm)
+			}
+
 			return outer.WithDebugf("%s client with id '%s' provided a request object that was malformed. %s.", hintRequestObjectPrefix(openid), client.GetID(), strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
 		case errJWTValidation.Has(jwt.ValidationErrorUnverifiable):
 			return outer.WithDebugf("%s client with id '%s' provided a request object that was not able to be verified. %s.", hintRequestObjectPrefix(openid), client.GetID(), strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
 		case errJWTValidation.Has(jwt.ValidationErrorSignatureInvalid):
-			return outer.WithDebugf("%s client with id '%s' provided a request object that has an invalid signature.", hintRequestObjectPrefix(openid), client.GetID())
+			return withHint(hintRequestObjectInvalidSignature).WithDebugf("%s client with id '%s' provided a request object that has an invalid signature.", hintRequestObjectPrefix(openid), client.GetID())
 		case errJWTValidation.Has(jwt.ValidationErrorExpired):
 			exp, err := token.Claims.GetExpirationTime()
 			switch {
 			case err == nil && exp == nil:
-				return outer.WithDebugf("%s client with id '%s' provided a request object without the required 'exp' claim.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectMissingClaim, consts.ClaimExpirationTime).WithDebugf("%s client with id '%s' provided a request object without the required 'exp' claim.", hintRequestObjectPrefix(openid), client.GetID())
 			case err == nil:
-				return outer.WithDebugf("%s client with id '%s' provided a request object that was expired. The request object expired at %d.", hintRequestObjectPrefix(openid), client.GetID(), exp.Int64())
+				return withHint(hintRequestObjectExpired).WithDebugf("%s client with id '%s' provided a request object that was expired. The request object expired at %d.", hintRequestObjectPrefix(openid), client.GetID(), exp.Int64())
 			default:
-				return outer.WithDebugf("%s client with id '%s' provided a request object that was expired. The request object does not have an 'exp' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectInvalidClaim, consts.ClaimExpirationTime).WithDebugf("%s client with id '%s' provided a request object that was expired. The request object does not have an 'exp' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
 			}
 		case errJWTValidation.Has(jwt.ValidationErrorIssuedAt):
 			iat, err := token.Claims.GetIssuedAt()
 			if err == nil && iat != nil {
-				return outer.WithDebugf("%s client with id '%s' provided a request object that was issued in the future. The request object was issued at %d.", hintRequestObjectPrefix(openid), client.GetID(), iat.Int64())
+				return withHint(hintRequestObjectFromTheFuture, consts.ClaimIssuedAt).WithDebugf("%s client with id '%s' provided a request object that was issued in the future. The request object was issued at %d.", hintRequestObjectPrefix(openid), client.GetID(), iat.Int64())
 			} else {
-				return outer.WithDebugf("%s client with id '%s' provided a request object that was issued in the future. The request object does not have an 'iat' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectInvalidClaim, consts.ClaimIssuedAt).WithDebugf("%s client with id '%s' provided a request object that was issued in the future. The request object does not have an 'iat' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
 			}
 		case errJWTValidation.Has(jwt.ValidationErrorNotValidYet):
 			nbf, err := token.Claims.GetNotBefore()
 			switch {
 			case err == nil && nbf == nil:
-				return outer.WithDebugf("%s client with id '%s' provided a request object without the required 'nbf' claim.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectMissingClaim, consts.ClaimNotBefore).WithDebugf("%s client with id '%s' provided a request object without the required 'nbf' claim.", hintRequestObjectPrefix(openid), client.GetID())
 			case err == nil:
-				return outer.WithDebugf("%s client with id '%s' provided a request object that was issued in the future. The request object is not valid before %d.", hintRequestObjectPrefix(openid), client.GetID(), nbf.Int64())
+				return withHint(hintRequestObjectFromTheFuture, consts.ClaimNotBefore).WithDebugf("%s client with id '%s' provided a request object that was issued in the future. The request object is not valid before %d.", hintRequestObjectPrefix(openid), client.GetID(), nbf.Int64())
 			default:
-				return outer.WithDebugf("%s client with id '%s' provided a request object that was issued in the future. The request object does not have an 'nbf' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectInvalidClaim, consts.ClaimNotBefore).WithDebugf("%s client with id '%s' provided a request object that was issued in the future. The request object does not have an 'nbf' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
 			}
 		case errJWTValidation.Has(jwt.ValidationErrorIssuer):
 			iss, err := token.Claims.GetIssuer()
 			if err == nil {
-				return outer.WithDebugf("%s client with id '%s' provided a request object that has an invalid issuer. The request object was expected to have an 'iss' claim which matches the value '%s' but the 'iss' claim had the value '%s'.", hintRequestObjectPrefix(openid), client.GetID(), client.GetID(), iss)
+				return withHint(hintRequestObjectInvalidClaim, consts.ClaimIssuer).WithDebugf("%s client with id '%s' provided a request object that has an invalid issuer. The request object was expected to have an 'iss' claim which matches the value '%s' but the 'iss' claim had the value '%s'.", hintRequestObjectPrefix(openid), client.GetID(), client.GetID(), iss)
 			} else {
-				return outer.WithDebugf("%s client with id '%s' provided a request object that has an invalid issuer. The request object does not have an 'iss' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectInvalidClaim, consts.ClaimIssuer).WithDebugf("%s client with id '%s' provided a request object that has an invalid issuer. The request object does not have an 'iss' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
 			}
 		case errJWTValidation.Has(jwt.ValidationErrorAudience):
 			aud, err := token.Claims.GetAudience()
 			switch {
 			case err == nil && len(aud) == 0:
-				return outer.WithDebugf("%s client with id '%s' provided a request object without the required 'aud' claim.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectMissingClaim, consts.ClaimAudience).WithDebugf("%s client with id '%s' provided a request object without the required 'aud' claim.", hintRequestObjectPrefix(openid), client.GetID())
 			case err == nil:
-				return outer.WithDebugf("%s client with id '%s' provided a request object that has an invalid audience. The request object was expected to have an 'aud' claim which matches the issuer value of '%s' but the 'aud' claim had the values '%s'.", hintRequestObjectPrefix(openid), client.GetID(), issuer, strings.Join(aud, "', '"))
+				return withHint(hintRequestObjectInvalidClaim, consts.ClaimAudience).WithDebugf("%s client with id '%s' provided a request object that has an invalid audience. The request object was expected to have an 'aud' claim which matches the issuer value of '%s' but the 'aud' claim had the values '%s'.", hintRequestObjectPrefix(openid), client.GetID(), issuer, strings.Join(aud, "', '"))
 			default:
-				return outer.WithDebugf("%s client with id '%s' provided a request object that has an invalid audience. The request object does not have an 'aud' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectInvalidClaim, consts.ClaimAudience).WithDebugf("%s client with id '%s' provided a request object that has an invalid audience. The request object does not have an 'aud' claim or it has an invalid type.", hintRequestObjectPrefix(openid), client.GetID())
 			}
 		case errJWTValidation.Has(jwt.ValidationErrorLifetime):
 			nbf, _ := token.Claims.GetNotBefore()
 			exp, _ := token.Claims.GetExpirationTime()
 
 			if nbf == nil || exp == nil {
-				return outer.WithDebugf("%s client with id '%s' provided a request object that exceeds the maximum lifetime. The request object does not have both an 'nbf' and an 'exp' claim.", hintRequestObjectPrefix(openid), client.GetID())
+				return withHint(hintRequestObjectLifetime).WithDebugf("%s client with id '%s' provided a request object that exceeds the maximum lifetime. The request object does not have both an 'nbf' and an 'exp' claim.", hintRequestObjectPrefix(openid), client.GetID())
 			}
 
-			return outer.WithDebugf("%s client with id '%s' provided a request object that exceeds the maximum lifetime. The 'nbf' claim was %d and the 'exp' claim was %d.", hintRequestObjectPrefix(openid), client.GetID(), nbf.Int64(), exp.Int64())
+			return withHint(hintRequestObjectLifetime).WithDebugf("%s client with id '%s' provided a request object that exceeds the maximum lifetime. The 'nbf' claim was %d and the 'exp' claim was %d.", hintRequestObjectPrefix(openid), client.GetID(), nbf.Int64(), exp.Int64())
 		case errJWTValidation.Has(jwt.ValidationErrorClaimsInvalid):
 			return outer.WithDebugf("%s client with id '%s' provided a request object that had one or more invalid claims. Error occurred trying to validate the request objects claims: %s", hintRequestObjectPrefix(openid), client.GetID(), strings.TrimPrefix(errJWTValidation.Error(), "go-jose/go-jose: "))
 		default:

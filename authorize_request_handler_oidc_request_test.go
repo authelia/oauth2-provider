@@ -280,14 +280,14 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			have:      url.Values{consts.FormParameterClientID: {"foo"}, consts.FormParameterRequest: {assertionRequestObjectWithoutClientID}},
 			client:    &DefaultJARClient{JSONWebKeys: jwksPublic, RequestObjectSigningAlg: "RS256", DefaultClient: &DefaultClient{ID: "foo"}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OAuth 2.0 JWT-Secured Authorization Request request included a request object which excluded claims that are required or included claims that did not match the OAuth 2.0 request syntax or are generally not permitted. The OAuth 2.0 client with id 'foo' included a request object without the 'client_id' claim which a request object that is not an OpenID Connect request object must contain.",
+			errString: "The request parameter contains an invalid Request Object. OAuth 2.0 JWT-Secured Authorization Request request object could not be validated as it is missing the required 'client_id' claim. The OAuth 2.0 client with id 'foo' included a request object without the 'client_id' claim which a request object that is not an OpenID Connect request object must contain.",
 		},
 		{
 			name:      "ShouldFailRequestObjectWithoutResponseTypeClaim",
 			have:      url.Values{consts.FormParameterClientID: {"foo"}, consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow}, consts.FormParameterRequest: {assertionRequestObjectWithoutResponseType}},
 			client:    &DefaultJARClient{JSONWebKeys: jwksPublic, RequestObjectSigningAlg: "RS256", DefaultClient: &DefaultClient{ID: "foo"}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OAuth 2.0 JWT-Secured Authorization Request request included a request object which excluded claims that are required or included claims that did not match the OAuth 2.0 request syntax or are generally not permitted. The OAuth 2.0 client with id 'foo' included a request object without the 'response_type' claim which a request object that is not an OpenID Connect request object must contain.",
+			errString: "The request parameter contains an invalid Request Object. OAuth 2.0 JWT-Secured Authorization Request request object could not be validated as it is missing the required 'response_type' claim. The OAuth 2.0 client with id 'foo' included a request object without the 'response_type' claim which a request object that is not an OpenID Connect request object must contain.",
 		},
 		{
 			name:      "ShouldFailRequestObjectAlgNoneForOAuth2",
@@ -533,7 +533,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			config:   func(config *Config) { config.RequireRequestObjectAudienceAndLifetime = true },
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object without the required 'aud' claim\.$`),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it is missing the required 'aud' claim\. OpenID Connect 1\.0 client with id 'foo' provided a request object without the required 'aud' claim\.$`),
 		},
 		{
 			name:     "ShouldFailRequestObjectWindowsRequiredWithoutNBF",
@@ -542,7 +542,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			config:   func(config *Config) { config.RequireRequestObjectAudienceAndLifetime = true },
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object without the required 'nbf' claim\.$`),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it is missing the required 'nbf' claim\. OpenID Connect 1\.0 client with id 'foo' provided a request object without the required 'nbf' claim\.$`),
 		},
 		{
 			name:     "ShouldFailRequestObjectWindowsRequiredWithoutEXP",
@@ -551,7 +551,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			config:   func(config *Config) { config.RequireRequestObjectAudienceAndLifetime = true },
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object without the required 'exp' claim\.$`),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it is missing the required 'exp' claim\. OpenID Connect 1\.0 client with id 'foo' provided a request object without the required 'exp' claim\.$`),
 		},
 		{
 			name:     "ShouldFailRequestObjectWindowsRequiredNBFOver60Minutes",
@@ -560,7 +560,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			config:   func(config *Config) { config.RequireRequestObjectAudienceAndLifetime = true },
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object that exceeds the maximum lifetime\. `),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it exceeds the maximum lifetime\. Its 'exp' claim is too long after its 'nbf' claim, or its 'nbf' claim is too far in the past\. OpenID Connect 1\.0 client with id 'foo' provided a request object that exceeds the maximum lifetime\. `),
 		},
 		{
 			name:     "ShouldFailRequestObjectWindowsRequiredEXPOver60Minutes",
@@ -569,7 +569,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			config:   func(config *Config) { config.RequireRequestObjectAudienceAndLifetime = true },
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object that exceeds the maximum lifetime\. `),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it exceeds the maximum lifetime\. Its 'exp' claim is too long after its 'nbf' claim, or its 'nbf' claim is too far in the past\. OpenID Connect 1\.0 client with id 'foo' provided a request object that exceeds the maximum lifetime\. `),
 		},
 		{
 			name:   "ShouldPassRequestObjectWindowsRequiredLifetimeOverridden",
@@ -601,7 +601,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			},
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object that exceeds the maximum lifetime\. The 'nbf' claim was \d+ and the 'exp' claim was \d+\.$`),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it exceeds the maximum lifetime\. Its 'exp' claim is too long after its 'nbf' claim, or its 'nbf' claim is too far in the past\. OpenID Connect 1\.0 client with id 'foo' provided a request object that exceeds the maximum lifetime\. The 'nbf' claim was \d+ and the 'exp' claim was \d+\.$`),
 		},
 		{
 			name:     "ShouldFailRequestObjectWindowsRequiredByClientWithoutAudience",
@@ -609,7 +609,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:   &DefaultJARClient{JSONWebKeys: jwksPublic, RequireRequestObjectAudienceAndLifetime: true, DefaultClient: &DefaultClient{ID: "foo", ClientSecret: clientSecretHS256}},
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object without the required 'aud' claim\.$`),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it is missing the required 'aud' claim\. OpenID Connect 1\.0 client with id 'foo' provided a request object without the required 'aud' claim\.$`),
 		},
 		{
 			name:     "ShouldPassRequestObjectWindowsRequiredByClientLifetimeLengthened",
@@ -624,7 +624,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			config:   func(config *Config) { config.RequireRequestObjectAudienceAndLifetime = true },
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object that exceeds the maximum lifetime\. `),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it exceeds the maximum lifetime\. Its 'exp' claim is too long after its 'nbf' claim, or its 'nbf' claim is too far in the past\. OpenID Connect 1\.0 client with id 'foo' provided a request object that exceeds the maximum lifetime\. `),
 		},
 		{
 			name:     "ShouldPassRequestObjectWindowsClientLifetimeWithoutRequirement",
@@ -638,7 +638,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:   &DefaultJARClient{JSONWebKeys: jwksPublic, DefaultClient: &DefaultClient{ID: "foo", ClientSecret: clientSecretHS256}},
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object that was expired\. The request object expired at \d+\.`),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as it has expired according to its 'exp' claim\. OpenID Connect 1\.0 client with id 'foo' provided a request object that was expired\. The request object expired at \d+\.`),
 		},
 		{
 			name:     "ShouldFailFuture",
@@ -646,7 +646,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:   &DefaultJARClient{JSONWebKeys: jwksPublic, DefaultClient: &DefaultClient{ID: "foo", ClientSecret: clientSecretHS256}},
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object that was issued in the future\. The request object was issued at \d+\.$`),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object. OpenID Connect 1\.0 request object could not be validated as its 'iat' claim is in the future\. OpenID Connect 1\.0 client with id 'foo' provided a request object that was issued in the future\. The request object was issued at \d+\.$`),
 		},
 		{
 			name:     "ShouldPassIssuedWithinClockSkew",
@@ -660,7 +660,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:   &DefaultJARClient{JSONWebKeys: jwksPublic, DefaultClient: &DefaultClient{ID: "foo", ClientSecret: clientSecretHS256}},
 			expected: url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:      ErrInvalidRequestObject,
-			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be decoded or validated\. OpenID Connect 1\.0 client with id 'foo' provided a request object that was issued in the future\. The request object is not valid before \d+\.`),
+			errRegex: regexp.MustCompile(`^The request parameter contains an invalid Request Object\. OpenID Connect 1\.0 request object could not be validated as its 'nbf' claim is in the future\. OpenID Connect 1\.0 client with id 'foo' provided a request object that was issued in the future\. The request object is not valid before \d+\.`),
 		},
 		{
 			name:      "ShouldFailBadSignature",
@@ -668,7 +668,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:    &DefaultJARClient{JSONWebKeys: jwksPublic, RequestObjectSigningAlg: "RS256", RequestObjectSigningKeyID: "rs256-sig", DefaultClient: &DefaultClient{ID: "test", ClientSecret: clientSecretHS256}},
 			expected:  url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be decoded or validated. OpenID Connect 1.0 client with id 'test' provided a request object that has an invalid signature.",
+			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be validated as its signature could not be verified. OpenID Connect 1.0 client with id 'test' provided a request object that has an invalid signature.",
 		},
 		{
 			name:      "ShouldFailBadAlgRS256",
@@ -676,7 +676,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:    &DefaultJARClient{JSONWebKeys: jwksPublic, RequestObjectSigningAlg: "RS256", DefaultClient: &DefaultClient{ID: "test", ClientSecret: clientSecretHS256}},
 			expected:  url.Values{consts.FormParameterScope: {consts.ScopeOpenID}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be decoded or validated. OpenID Connect 1.0 client with id 'test' expects request objects to be signed with the 'alg' header value 'RS256' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'HS256'.",
+			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be validated as the 'alg' header value of its signature does not match the registration of the client or is not permitted. OpenID Connect 1.0 client with id 'test' expects request objects to be signed with the 'alg' header value 'RS256' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'HS256'.",
 		},
 		{
 			name:      "ShouldFailMismatchedClientID",
@@ -752,7 +752,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:    &DefaultJARClient{JSONWebKeysURI: root.JoinPath("jwks.json").String(), RequestObjectSigningAlg: "RS256", DefaultClient: &DefaultClient{ID: "foo"}},
 			expected:  url.Values{consts.FormParameterState: {"some-state"}, consts.FormParameterClientID: {"foo"}, consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow}, consts.FormParameterScope: {"foo openid"}, consts.FormParameterRequest: {assertionRequestObjectValidNone}, "foo": {"bar"}, "baz": {"baz"}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be decoded or validated. OpenID Connect 1.0 client with id 'foo' expects request objects to be signed with the 'alg' header value 'RS256' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'none'.",
+			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be validated as the 'alg' header value of its signature does not match the registration of the client or is not permitted. OpenID Connect 1.0 client with id 'foo' expects request objects to be signed with the 'alg' header value 'RS256' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'none'.",
 		},
 		{
 			name:      "ShouldFailRequestURIAlgNone",
@@ -760,7 +760,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:    &DefaultJARClient{JSONWebKeysURI: root.JoinPath("jwks.json").String(), RequestObjectSigningAlg: "RS256", RequestURIs: []string{root.JoinPath("request-object", "valid", "none.jwk").String()}, DefaultClient: &DefaultClient{ID: "foo"}},
 			expected:  url.Values{consts.FormParameterResponseType: {"token"}, consts.FormParameterClientID: {"foo"}, consts.FormParameterState: {"some-state"}, consts.FormParameterScope: {"foo openid"}, consts.FormParameterRequestURI: {root.JoinPath("request-object", "valid", "none.jwk").String()}, "foo": {"bar"}, "baz": {"baz"}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be decoded or validated. OpenID Connect 1.0 client with id 'foo' expects request objects to be signed with the 'alg' header value 'RS256' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'none'.",
+			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be validated as the 'alg' header value of its signature does not match the registration of the client or is not permitted. OpenID Connect 1.0 client with id 'foo' expects request objects to be signed with the 'alg' header value 'RS256' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'none'.",
 		},
 		{
 			name:      "ShouldFailRequestRS256",
@@ -768,7 +768,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:    &DefaultJARClient{JSONWebKeysURI: root.JoinPath("jwks.json").String(), RequestObjectSigningAlg: consts.JSONWebTokenAlgNone, DefaultClient: &DefaultClient{ID: "foo"}},
 			expected:  url.Values{consts.FormParameterState: {"some-state"}, consts.FormParameterClientID: {"foo"}, consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow}, consts.FormParameterScope: {"foo openid"}, consts.FormParameterRequest: {assertionRequestObjectValid}, "foo": {"bar"}, "baz": {"baz"}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be decoded or validated. OpenID Connect 1.0 client with id 'foo' expects request objects to be signed with the 'alg' header value 'none' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'RS256'.",
+			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be validated as the 'alg' header value of its signature does not match the registration of the client or is not permitted. OpenID Connect 1.0 client with id 'foo' expects request objects to be signed with the 'alg' header value 'none' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'RS256'.",
 		},
 		{
 			name:      "ShouldFailRequestURIRS256",
@@ -776,7 +776,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:    &DefaultJARClient{JSONWebKeysURI: root.JoinPath("jwks.json").String(), RequestObjectSigningAlg: consts.JSONWebTokenAlgNone, RequestURIs: []string{root.JoinPath("request-object", "valid", "standard.jwk").String()}, DefaultClient: &DefaultClient{ID: "foo"}},
 			expected:  url.Values{consts.FormParameterResponseType: {"token"}, consts.FormParameterClientID: {"foo"}, consts.FormParameterState: {"some-state"}, consts.FormParameterScope: {"foo openid"}, consts.FormParameterRequestURI: {root.JoinPath("request-object", "valid", "standard.jwk").String()}, "foo": {"bar"}, "baz": {"baz"}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be decoded or validated. OpenID Connect 1.0 client with id 'foo' expects request objects to be signed with the 'alg' header value 'none' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'RS256'.",
+			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be validated as the 'alg' header value of its signature does not match the registration of the client or is not permitted. OpenID Connect 1.0 client with id 'foo' expects request objects to be signed with the 'alg' header value 'none' due to the client registration 'request_object_signing_alg' value but the request object was signed with the 'alg' header value 'RS256'.",
 		},
 		{
 			name:     "ShouldPassRequestAlgNone",
@@ -818,7 +818,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:    &DefaultJARClient{JSONWebKeysURI: root.JoinPath("jwks.json").String(), RequestObjectSigningAlg: "RS256", DefaultClient: &DefaultClient{ID: "foo"}},
 			expected:  url.Values{consts.FormParameterState: {"some-state"}, consts.FormParameterClientID: {"foo"}, consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow}, consts.FormParameterScope: {"foo openid"}, consts.FormParameterRequest: {assertionRequestObjectValidNone}, "foo": {"bar"}, "baz": {"baz"}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be decoded or validated. OpenID Connect 1.0 client with id 'foo' provided a request object that has an invalid audience. The request object was expected to have an 'aud' claim which matches the issuer value of 'https://auth.example.com' but the 'aud' claim had the values 'https://auth.not-example.com'.",
+			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be validated as its 'aud' claim is invalid. OpenID Connect 1.0 client with id 'foo' provided a request object that has an invalid audience. The request object was expected to have an 'aud' claim which matches the issuer value of 'https://auth.example.com' but the 'aud' claim had the values 'https://auth.not-example.com'.",
 		},
 		{
 			name:      "ShouldFailRequestURIBadAudience",
@@ -834,7 +834,7 @@ func TestAuthorizeRequestParametersFromOpenIDConnectRequestObject(t *testing.T) 
 			client:    &DefaultJARClient{JSONWebKeysURI: root.JoinPath("jwks.json").String(), RequestObjectSigningAlg: "RS256", DefaultClient: &DefaultClient{ID: "foo"}},
 			expected:  url.Values{consts.FormParameterState: {"some-state"}, consts.FormParameterClientID: {"foo"}, consts.FormParameterResponseType: {consts.ResponseTypeAuthorizationCodeFlow}, consts.FormParameterScope: {"foo openid"}, consts.FormParameterRequest: {assertionRequestObjectValidNone}, "foo": {"bar"}, "baz": {"baz"}},
 			err:       ErrInvalidRequestObject,
-			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be decoded or validated. OpenID Connect 1.0 client with id 'foo' provided a request object that has an invalid issuer. The request object was expected to have an 'iss' claim which matches the value 'foo' but the 'iss' claim had the value 'not-foo'.",
+			errString: "The request parameter contains an invalid Request Object. OpenID Connect 1.0 request object could not be validated as its 'iss' claim is invalid. OpenID Connect 1.0 client with id 'foo' provided a request object that has an invalid issuer. The request object was expected to have an 'iss' claim which matches the value 'foo' but the 'iss' claim had the value 'not-foo'.",
 		},
 		{
 			name:      "ShouldFailRequestURIBadIssuer",

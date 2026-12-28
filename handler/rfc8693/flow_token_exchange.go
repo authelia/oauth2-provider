@@ -1232,7 +1232,7 @@ func authenticationContextClaims(session oauth2.Session) (claims map[string]any)
 		return claims
 	}
 
-	if login.AuthTime != nil {
+	if login.AuthTime != nil && !login.AuthTime.IsZero() {
 		claims[consts.ClaimAuthenticationTime] = login.AuthTime.Unix()
 	}
 

@@ -486,6 +486,17 @@ func TestIssueHandlerAuthenticationClaims(t *testing.T) {
 			name:     "ShouldOmitAbsentClaims",
 			expected: map[string]any{},
 		},
+		{
+			name:     "ShouldOmitAZeroAuthTime",
+			idToken:  &jwt.IDTokenClaims{AuthTime: &jwt.NumericDate{}},
+			expected: map[string]any{},
+		},
+		{
+			name:     "ShouldOmitAZeroAuthTimeWithAContextClass",
+			idToken:  &jwt.IDTokenClaims{AuthTime: &jwt.NumericDate{}, AuthenticationContextClassReference: issueACRSilver},
+			extra:    map[string]any{consts.ClaimAuthenticationTime: authTime},
+			expected: map[string]any{consts.ClaimAuthenticationContextClassReference: issueACRSilver},
+		},
 	}
 
 	for _, tc := range testCases {

@@ -288,7 +288,7 @@ func (h *IssueHandler) claims(ctx context.Context, request oauth2.AccessRequeste
 	delete(claims, consts.ClaimScope)
 
 	for _, source := range authenticationSources(request) {
-		if source.AuthTime == nil && source.AuthenticationContextClassReference == "" && len(source.AuthenticationMethodsReferences) == 0 {
+		if !isAuthTimeKnown(source) && source.AuthenticationContextClassReference == "" && len(source.AuthenticationMethodsReferences) == 0 {
 			continue
 		}
 
@@ -296,7 +296,7 @@ func (h *IssueHandler) claims(ctx context.Context, request oauth2.AccessRequeste
 		delete(claims, consts.ClaimAuthenticationContextClassReference)
 		delete(claims, consts.ClaimAuthenticationMethodsReference)
 
-		if source.AuthTime != nil {
+		if isAuthTimeKnown(source) {
 			claims[consts.ClaimAuthenticationTime] = source.AuthTime.Unix()
 		}
 
@@ -402,6 +402,10 @@ func requireAuthentication(relationship *oauth2.IDJAGRelationship, claims jwt.Ma
 	}
 
 	return errorsx.WithStack(rfc)
+}
+
+func isAuthTimeKnown(source *jwt.IDTokenClaims) (known bool) {
+	return source.AuthTime != nil && !source.AuthTime.IsZero()
 }
 
 func authenticationSources(request oauth2.AccessRequester) (sources []*jwt.IDTokenClaims) {

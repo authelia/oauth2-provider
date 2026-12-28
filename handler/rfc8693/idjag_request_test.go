@@ -406,6 +406,7 @@ func TestIDJAGRequestRefreshTokenAuthenticationContext(t *testing.T) {
 		expected  map[string]any
 	}{
 		{name: "ShouldCarryTheAuthenticationContextIntoAnIDJAG", owner: idjagClientID, requested: consts.TokenTypeRFC8693IDJAG, login: login, expected: map[string]any{consts.ClaimAuthenticationTime: authTime.Unix(), consts.ClaimAuthenticationContextClassReference: idjagACR, consts.ClaimAuthenticationMethodsReference: []string{idjagAMR}}},
+		{name: "ShouldNotCarryAZeroAuthTimeIntoAnIDJAG", owner: idjagClientID, requested: consts.TokenTypeRFC8693IDJAG, login: &jwt.IDTokenClaims{AuthTime: &jwt.NumericDate{}, AuthenticationContextClassReference: idjagACR}, expected: map[string]any{consts.ClaimAuthenticationContextClassReference: idjagACR}},
 		{name: "ShouldCarryOnlyThePresentAuthenticationContext", owner: idjagClientID, requested: consts.TokenTypeRFC8693IDJAG, login: &jwt.IDTokenClaims{Subject: idjagSubject, AuthenticationContextClassReference: idjagACR}, expected: map[string]any{consts.ClaimAuthenticationContextClassReference: idjagACR}},
 		{name: "ShouldOmitAnAuthenticationContextTheLoginLacks", owner: idjagClientID, requested: consts.TokenTypeRFC8693IDJAG, login: &jwt.IDTokenClaims{Subject: idjagSubject}},
 		{name: "ShouldOmitTheAuthenticationContextWithoutIDTokenClaims", owner: idjagClientID, requested: consts.TokenTypeRFC8693IDJAG},

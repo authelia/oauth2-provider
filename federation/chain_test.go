@@ -115,7 +115,7 @@ func TestSpecificationFigure4(t *testing.T) {
 		TrustChain []string `json:"trust_chain"`
 	}
 
-	raw, err := os.ReadFile(filepath.Join("testdata", "figure4_trust_chain.json"))
+	raw, err := os.ReadFile(filepath.Join(testFixtures, "figure4_trust_chain.json"))
 	require.NoError(t, err)
 
 	require.NoError(t, json.Unmarshal(raw, &header))
@@ -1640,7 +1640,7 @@ func testAssertCode(t *testing.T, err error, target *Error) {
 func testAppendixFile(t *testing.T, figure int) (content []byte) {
 	t.Helper()
 
-	content, err := os.ReadFile(filepath.Join("testdata", "appendix_a2", fmt.Sprintf("figure%d.json", figure)))
+	content, err := os.ReadFile(filepath.Join(testFixtures, "appendix_a2", fmt.Sprintf("figure%d.json", figure)))
 	require.NoError(t, err)
 
 	return content

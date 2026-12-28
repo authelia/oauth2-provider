@@ -4,12 +4,47 @@
 
 version = 1
 
+SPDX-PackageName = "Authelia OAuth 2.0 Framework"
+SPDX-PackageSupplier = "Authelia <team@authelia.com>"
+SPDX-PackageDownloadLocation = "https://github.com/authelia/oauth2-provider"
+
 [[annotations]]
-path = "*"
-SPDX-FileCopyrightText = "Authelia"
+path = "**"
+precedence = "closest"
+
+[[annotations]]
+path = [
+	".github/assets/**",
+	".renovaterc",
+	"**/go.sum",
+	"**/testdata/**",
+	"testing/mock/**",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Authelia"
+SPDX-License-Identifier = "Apache-2.0"
+
+# The license of ORY Fosite, which this library is a fork of.
+[[annotations]]
+path = "LICENSE.history"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Ory Corp"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = [".github/assets/**", "testdata/**", "**/testdata/**", "testing/mock/**"]
-SPDX-FileCopyrightText = "Authelia"
-SPDX-License-Identifier = "Apache-2.0"
+path = "test/fixtures/openid-federation-1_0/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The OpenID Foundation"
+SPDX-License-Identifier = "LicenseRef-OpenID-Foundation"
+
+[[annotations]]
+path = "test/fixtures/openid-4-verifiable-presentations-1_0/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2025 The OpenID Foundation"
+SPDX-License-Identifier = "LicenseRef-OpenID-Foundation"
+
+[[annotations]]
+path = "test/fixtures/draft-ietf-oauth-status-list/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 IETF Trust and the persons identified as the document authors"
+SPDX-License-Identifier = "BSD-3-Clause"

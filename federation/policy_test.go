@@ -1232,7 +1232,7 @@ func testMetadata(t *testing.T, raw string) (metadata Metadata) {
 func testFile(t *testing.T, figure int) (content string) {
 	t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join("testdata", fmt.Sprintf("policy_figure%d.json", figure)))
+	raw, err := os.ReadFile(filepath.Join(testFixtures, fmt.Sprintf("policy_figure%d.json", figure)))
 
 	require.NoError(t, err)
 

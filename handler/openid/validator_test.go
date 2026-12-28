@@ -207,10 +207,12 @@ func TestValidatePrompt(t *testing.T) {
 			},
 		},
 		{
-			name:     "should fail because prompt=none requires an auth time being set",
+			// OpenID Connect Core 1.0 Section 2: the 'auth_time' Claim is REQUIRED for a 'max_age' request or when it is
+			// requested as an Essential Claim, "otherwise, its inclusion is OPTIONAL".
+			name:     "ShouldPassPromptNoneAuthTimeMissing",
 			prompt:   "none",
 			isPublic: false,
-			err:      "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. Failed to validate OpenID Connect request because because auth_time is missing from session.",
+			err:      "",
 			session: &DefaultSession{
 				Subject: "foo",
 				Claims: &jwt.IDTokenClaims{
@@ -220,10 +222,12 @@ func TestValidatePrompt(t *testing.T) {
 			},
 		},
 		{
-			name:     "ShouldFailPromptNoneAuthTimeMissing",
+			// OpenID Connect Core 1.0 Section 2: the 'auth_time' Claim is REQUIRED for a 'max_age' request or when it is
+			// requested as an Essential Claim, "otherwise, its inclusion is OPTIONAL".
+			name:     "ShouldPassPromptNoneAuthTimeMissingRequestedInPast",
 			prompt:   "none",
 			isPublic: false,
-			err:      "The authorization server encountered an unexpected condition that prevented it from fulfilling the request. Failed to validate OpenID Connect request because because auth_time is missing from session.",
+			err:      "",
 			session: &DefaultSession{
 				Subject: "foo",
 				Claims: &jwt.IDTokenClaims{

@@ -105,7 +105,7 @@ func (v *OpenIDConnectRequestValidator) ValidateClaims(ctx context.Context, requ
 
 	// See: https://openid.net/specs/openid-connect-core-1_0.html#IDToken
 	if isAuthTimeEssential(request) && isAuthTimeUnknown(actual) {
-		return errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because authentication time claim is required when the 'claims' parameter requests it as an Essential Claim."))
+		return errorsx.WithStack(authTimeUnknownError(request).WithDebug("Failed to validate OpenID Connect request because authentication time claim is required when the 'claims' parameter requests it as an Essential Claim."))
 	}
 
 	return nil
@@ -127,6 +127,11 @@ func (v *OpenIDConnectRequestValidator) ValidatePrompt(ctx context.Context, requ
 // endpoint, so it applies to any request an End-User approves. A 'max_age' which is not a non-negative integer is
 // refused with oauth2.ErrInvalidRequest. The 'max_age' and the 'prompt' values 'none' and 'login' are measured from the
 // requested at time of the session, and a session without one is refused with oauth2.ErrServerError.
+//
+// A session without an 'auth_time' is refused when the request or the client requires one: with oauth2.ErrLoginRequired
+// when the 'prompt' is 'none', and otherwise with oauth2.ErrServerError as the application is expected to authenticate
+// the End-User again first. When nothing requires it the 'prompt' value 'none' is allowed, but an authentication which
+// happened during the request can't be detected, so the application must ensure the End-User was already authenticated.
 //
 // See: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 // See: https://openid.net/specs/openid-connect-core-1_0.html#AuthError
@@ -169,13 +174,13 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 	rat := session.GetRequestedAt().Truncate(jwt.TimePrecision)
 
 	if isAuthTimeRequired(request.GetClient()) && (claims.AuthTime == nil || claims.AuthTime.IsZero()) {
-		return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because authentication time claim is required when the client registered require_auth_time."))
+		return nil, errorsx.WithStack(authTimeUnknownError(request).WithDebug("Failed to validate OpenID Connect request because authentication time claim is required when the client registered require_auth_time."))
 	}
 
 	if hasMaxAge {
 		switch {
 		case claims.AuthTime == nil, claims.AuthTime.IsZero():
-			return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because authentication time claim is required when max_age is set."))
+			return nil, errorsx.WithStack(authTimeUnknownError(request).WithDebug("Failed to validate OpenID Connect request because authentication time claim is required when max_age is set."))
 		case rat.IsZero():
 			return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because requested at claim is required when max_age is set."))
 		case !oauth2.IsAuthenticationWithinMaxAge(claims.GetAuthTimeSafe(), rat, maxAge):
@@ -184,15 +189,11 @@ func (v *OpenIDConnectRequestValidator) ValidateSession(ctx context.Context, req
 	}
 
 	if slices.Contains(requiredPrompt, consts.PromptTypeNone) {
-		if claims.AuthTime == nil || claims.AuthTime.IsZero() {
-			return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because because auth_time is missing from session."))
-		}
-
 		if rat.IsZero() {
 			return nil, errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to validate OpenID Connect request because requested at value is required when prompt is set to 'none'."))
 		}
 
-		if !claims.GetAuthTimeSafe().Equal(rat) && claims.GetAuthTimeSafe().After(rat) {
+		if !isAuthTimeUnknown(claims) && !claims.GetAuthTimeSafe().Equal(rat) && claims.GetAuthTimeSafe().After(rat) {
 			return nil, errorsx.WithStack(oauth2.ErrLoginRequired.WithHintf("Failed to validate OpenID Connect request because prompt was set to 'none' but auth_time ('%s') happened after the authorization request ('%s') was registered, indicating that the user was logged in during this request which is not allowed.", claims.GetAuthTimeSafe(), rat))
 		}
 	}
@@ -299,6 +300,19 @@ func (v *OpenIDConnectRequestValidator) ValidateParameters(ctx context.Context, 
 	_, err = v.getIDTokenHintSubject(ctx, request)
 
 	return err
+}
+
+// authTimeUnknownError returns the error for a request which requires an 'auth_time' the session does not have. With the
+// 'prompt' value 'none' the End-User can't be authenticated again, which the client is told so it can make a request
+// without it. Without it the application could have authenticated the End-User, so it is a failure of the server.
+//
+// See: https://openid.net/specs/openid-connect-core-1_0.html#AuthError
+func authTimeUnknownError(request oauth2.Requester) (err *oauth2.RFC6749Error) {
+	if slices.Contains(strings.Split(request.GetRequestForm().Get(consts.FormParameterPrompt), " "), consts.PromptTypeNone) {
+		return oauth2.ErrLoginRequired
+	}
+
+	return oauth2.ErrServerError
 }
 
 func validateMaxAge(request oauth2.Requester) (err error) {

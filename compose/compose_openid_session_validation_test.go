@@ -147,6 +147,64 @@ func TestOpenIDConnectDeviceAuthorizeSessionValidation(t *testing.T) {
 	}
 }
 
+func TestOpenIDConnectDeviceAuthorizePromptNoneUnknownAuthTime(t *testing.T) {
+	testCases := []struct {
+		name   string
+		client sessionValidationTestClient
+		form   url.Values
+		code   string
+	}{
+		{name: "ShouldIssueAnIDTokenWithoutAuthTimeWhenItIsNotRequired"},
+		{name: "ShouldRefuseMaxAge", form: url.Values{consts.FormParameterMaximumAge: {"60"}}, code: "login_required"},
+		{name: "ShouldRefuseDefaultMaxAge", client: sessionValidationTestClient{maxAge: 60, hasMaxAge: true}, code: "login_required"},
+		{name: "ShouldRefuseRequireAuthTime", client: sessionValidationTestClient{requireAuthTime: true}, code: "login_required"},
+	}
+
+	for _, st := range sessionValidationTestStores {
+		t.Run(st.name, func(t *testing.T) {
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					store, memory := st.new()
+
+					client := tc.client
+					client.DefaultClient = newDeviceOrderTestClient().(*oauth2.DefaultClient)
+					memory.Clients[deviceOrderTestClientID] = &client
+
+					provider := newSessionValidationTestProvider(store, nil)
+
+					form := url.Values{consts.FormParameterPrompt: {consts.PromptTypeNone}}
+
+					maps.Copy(form, tc.form)
+
+					grant := newSessionValidationTestDeviceGrant(t, provider, form)
+
+					err := grant.approve(t, provider, deviceOrderTestSubject, nil)
+
+					if tc.code != "" {
+						assert.Equal(t, tc.code, deviceOrderTestErrorCode(err))
+						assert.Empty(t, memory.IDSessions)
+
+						return
+					}
+
+					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+
+					response, err := grant.poll(t, provider)
+					require.NoError(t, oauth2.ErrorToDebugRFC6749Error(err))
+
+					token, _ := response.GetExtra(consts.AccessResponseIDToken).(string)
+					claims := map[string]any{}
+
+					_, err = jwt.UnsafeParseSignedAny(token, &claims)
+					require.NoError(t, err)
+
+					assert.NotContains(t, claims, consts.ClaimAuthenticationTime)
+				})
+			}
+		})
+	}
+}
+
 func TestOpenIDConnectDeviceAuthorizeRequestValidation(t *testing.T) {
 	testCases := []struct {
 		name string

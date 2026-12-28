@@ -6,7 +6,9 @@ package integration_test
 
 import (
 	"io"
+	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +230,89 @@ func TestOpenIDConnectExplicitFlow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestOpenIDConnectExplicitFlowPromptNoneUnknownAuthTime runs the Authorization Code Flow and a refresh for an End-User
+// whose time of authentication is unknown.
+//
+// See: https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+// See: https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse
+func TestOpenIDConnectExplicitFlowPromptNoneUnknownAuthTime(t *testing.T) {
+	f := compose.ComposeAllEnabled(&oauth2.Config{
+		RedirectSecureChecker:                 oauth2.IsRedirectURISecure,
+		GlobalSecret:                          []byte("some-secret-thats-random-some-secret-thats-random-"),
+		RFC7591ClientRegistrationGlobalSecret: []byte("a-completely-different-secret-at-least-32b"),
+		EnforceClaimsParameter:                true,
+	}, store, gen.MustRSAKey())
+
+	testCases := []struct {
+		name       string
+		authTime   *jwt.NumericDate
+		parameters url.Values
+		err        string
+	}{
+		{name: "ShouldIssueWithAnUnsetAuthTime"},
+		{name: "ShouldIssueWithAZeroAuthTime", authTime: &jwt.NumericDate{}},
+		{name: "ShouldRefuseMaxAge", parameters: url.Values{consts.FormParameterMaximumAge: {"60"}}, err: "login_required"},
+		{name: "ShouldRefuseAnEssentialAuthTime", parameters: url.Values{consts.FormParameterClaims: {`{"id_token":{"auth_time":{"essential":true}}}`}}, err: "login_required"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := mockServer(t, f, newIDSession(&jwt.IDTokenClaims{Subject: "peter", AuthTime: tc.authTime}))
+			defer ts.Close()
+
+			oauthClient := newOAuth2Client(ts)
+			oauthClient.Scopes = []string{consts.ScopeOpenID, consts.ScopeOffline}
+			store.Clients["my-client"].(*oauth2.DefaultClient).RedirectURIs = []string{ts.URL + "/callback"}
+
+			parameters := url.Values{consts.FormParameterNonce: {newTestNonce()}, consts.FormParameterPrompt: {consts.PromptTypeNone}}
+
+			maps.Copy(parameters, tc.parameters)
+
+			resp, err := http.Get(oauthClient.AuthCodeURL(testState) + "&" + parameters.Encode())
+			require.NoError(t, err)
+
+			defer resp.Body.Close()
+
+			query := resp.Request.URL.Query()
+
+			if tc.err != "" {
+				assert.Equal(t, tc.err, query.Get("error"))
+				assert.Empty(t, query.Get("code"))
+
+				return
+			}
+
+			require.Empty(t, query.Get("error"))
+
+			token, err := oauthClient.Exchange(t.Context(), query.Get("code"))
+			require.NoError(t, err)
+
+			requireNoAuthTime(t, token)
+
+			token.Expiry = time.Now().Add(-time.Hour)
+
+			refreshed, err := oauthClient.TokenSource(t.Context(), token).Token()
+			require.NoError(t, err)
+
+			assert.NotEqual(t, token.AccessToken, refreshed.AccessToken)
+			requireNoAuthTime(t, refreshed)
+		})
+	}
+}
+
+func requireNoAuthTime(t *testing.T, token *xoauth2.Token) {
+	t.Helper()
+
+	raw, _ := token.Extra(consts.AccessResponseIDToken).(string)
+	claims := map[string]any{}
+
+	_, err := jwt.UnsafeParseSignedAny(raw, &claims)
+	require.NoError(t, err)
+
+	assert.Equal(t, "peter", claims[consts.ClaimSubject])
+	assert.NotContains(t, claims, consts.ClaimAuthenticationTime)
 }
 
 func newIDSession(j *jwt.IDTokenClaims) *defaultSession {

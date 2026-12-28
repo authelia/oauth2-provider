@@ -17,61 +17,90 @@ on:
 permissions:
   contents: 'read'
 jobs:
-  cover:
-    name: 'Coverage'
+  test:
+    name: 'Build and Test'
     runs-on: 'ubuntu-latest'
+    timeout-minutes: 45
     steps:
       - name: 'Harden Runner'
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: 'audit'
-      - name: 'Set up Go'
+      - name: 'Checkout'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 'Setup (go)'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27'
-      - name: 'Checkout'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: 'Get Dependencies'
+          cache-dependency-path: 'go.sum'
+      - name: 'Check Dependencies'
         run: |
-          go get -v -t ./...
+          go mod tidy -diff
+          go mod verify
+      - name: 'Generate'
+        # The mocks, with the mockgen of the version in go.mod.
+        run: |
+          go generate ./...
+          git diff --exit-code
+      - name: 'Build'
+        run: |
+          go build ./...
       - name: 'Test'
+        if: github.event_name != 'merge_group'
+        # The largest packages can take longer than the default of ten minutes with the race detector.
         run: |
-          go test -race -timeout 20m -covermode=atomic -coverprofile=coverage.txt -v ./...
+          go test -race -timeout 20m -shuffle=on -coverpkg=./... -coverprofile=coverage.txt ./...
+      - name: 'Test (merge queue)'
+        # The pull request has had the race detector and the coverage, which take most of the time.
+        if: github.event_name == 'merge_group'
+        run: |
+          go test -shuffle=on ./...
       - name: 'Coverage'
+        if: github.event_name != 'merge_group'
+        # The profile has each block once for every package with tests, over 100 MB in all, so the counts are added up.
+        run: |
+          awk 'NR == 1 { print; next } { n[$1 " " $2] += $3 } END { for (b in n) print b, n[b] }' \
+          coverage.txt > merged.txt
+          mv merged.txt coverage.txt
+          go tool cover -func=coverage.txt | tail -n 1 | tee -a "${GITHUB_STEP_SUMMARY}"
+      - name: 'Upload Coverage'
+        if: github.event_name != 'merge_group'
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          files: './coverage.txt'
+          disable_search: true
+          # A failed upload doesn't keep a pull request from being merged, but is seen on master.
           fail_ci_if_error: ${{ github.event_name == 'push' }}
-  build:
-    name: 'Build and Test'
+  fuzz:
+    name: 'Fuzz'
+    # The input is random, so what it finds may have nothing to do with a change in the merge queue. A job which is
+    # skipped counts as passed when it is a required check.
+    if: github.event_name == 'pull_request'
     runs-on: 'ubuntu-latest'
-    strategy:
-      matrix:
-        go:
-          - '1.27'
-      fail-fast: false
+    timeout-minutes: 10
     steps:
       - name: 'Harden Runner'
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: 'audit'
-      - name: 'Set up Go ${{ matrix.go }}'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ matrix.go }}
       - name: 'Checkout'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 'Get Dependencies'
+      - name: 'Setup (go)'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache-dependency-path: 'go.sum'
+      - name: 'Fuzz'
         run: |
-          go get -v -t ./...
-      - name: 'Build'
-        run: |
-          go build -v ./...
-      - name: 'Test'
-        run: |
-          go test -v ./...
+          go test ./openid4vp/dcql -run '^$' -fuzz '^FuzzParse$' -fuzztime 30s
+          go test ./token/claimspath -run '^$' -fuzz '^FuzzUnmarshal$' -fuzztime 30s
+          go test ./token/sdjwt -run '^$' -fuzz '^FuzzParse$' -fuzztime 30s
+          go test ./token/sdjwt -run '^$' -fuzz '^FuzzVerify$' -fuzztime 30s
+          go test ./token/sdjwt -run '^$' -fuzz '^FuzzProcess$' -fuzztime 30s
+          go test ./token/statuslist -run '^$' -fuzz '^FuzzDecode$' -fuzztime 30s
 ...

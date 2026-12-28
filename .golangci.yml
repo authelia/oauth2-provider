@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ---
-version: '2'
+version: "2"
 linters:
   enable:
     - asciicheck
@@ -35,9 +35,6 @@ linters:
       min-len: 2
       min-occurrences: 2
       ignore-tests: true
-      ignore-string-values:
-        # JOSE algorithm identifiers read clearer as literals in the default algorithm lists.
-        - '^((HS|RS|PS|ES)(256|384|512)|EdDSA|Ed25519)$'
     gocyclo:
       min-complexity: 15
     godoclint:
@@ -62,11 +59,15 @@ linters:
       - linters:
           - gosec
         path: _test\.go$
-      # Protocol parameter, metadata and claim names trip the hardcoded credential heuristic.
+      # The names of the parameters, metadata and claims of the protocols trip the hardcoded credential heuristic.
       - linters:
           - gosec
         path: internal/consts/
         text: G101
+      # Repeating a string is clearer than a constant in the table of a test, and in an example.
+      - linters:
+          - goconst
+        path: (_test\.go$|^examples/)
       - path: (.+)\.go$
         text: Error return value of .((os\.)?std(out|err)\..*|.*Close|.*Flush). is not checked
       - path: (.+)\.go$
@@ -91,8 +92,6 @@ linters:
       - third_party$
       - builtin$
       - examples$
-      - internal/mock
-      - testing/mock
       - node_modules
 issues:
   max-issues-per-linter: 0

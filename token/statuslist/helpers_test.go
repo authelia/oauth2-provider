@@ -237,7 +237,7 @@ func newTestClock() *testClock {
 func loadTestVectors(t testing.TB) map[string]*testVector {
 	t.Helper()
 
-	paths, err := filepath.Glob(filepath.Join("testdata", "*.json"))
+	paths, err := filepath.Glob(filepath.Join(testFixtures, "*.json"))
 	require.NoError(t, err)
 	require.Len(t, paths, 4)
 

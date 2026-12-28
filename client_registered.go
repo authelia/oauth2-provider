@@ -320,7 +320,7 @@ func (c *DefaultRegisteredClient) GetSoftwareStatementMembers() (members []strin
 // OpenID Connect Dynamic Client Registration 1.0's stated default.
 func (c *DefaultRegisteredClient) GetIDTokenSignedResponseAlg() string {
 	if c.IDTokenSignedResponseAlg == "" {
-		return "RS256"
+		return string(jose.RS256)
 	}
 
 	return c.IDTokenSignedResponseAlg

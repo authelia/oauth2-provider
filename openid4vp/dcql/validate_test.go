@@ -113,7 +113,7 @@ func TestValidate_Formats(t *testing.T) {
 }
 
 func TestValidate_MixedFormats(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("testdata", "mixed", "appendix-d-multiple.json"))
+	data, err := os.ReadFile(filepath.Join(testFixtures, "mixed", "appendix-d-multiple.json"))
 	require.NoError(t, err)
 
 	decoder := json.NewDecoder(bytes.NewReader(data))

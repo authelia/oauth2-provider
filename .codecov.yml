@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Authelia
+#
+# SPDX-License-Identifier: Apache-2.0
+
+---
+codecov:
+  require_ci_to_pass: true
+
+comment:
+  layout: 'reach, diff, flags, files'
+  behavior: 'default'
+  require_changes: false
+
+coverage:
+  precision: 2
+  round: 'down'
+  range: '70...90'
+  status:
+    project:
+      default:
+        base: 'auto'
+        threshold: '1%'
+    patch:
+      default:
+        target: '90%'
+        threshold: '10%'
+
+ignore:
+  - 'internal/mock/'
+  - 'testing/mock/'
+
+# The profile names a file by its import path.
+fixes:
+  - 'authelia.com/provider/oauth2/::'
+...

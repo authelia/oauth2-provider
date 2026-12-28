@@ -6,9 +6,7 @@
 ^.claude\/
 ^.github\/workflows\/.*\.yml
 ^.idea\/
-^.*\/node_modules/.*$
 ^graphify-out\/
-^testdata\/
 ^.*_test\.go$
-^pnpm-lock\.yaml$
-^federation\/testdata\/figure4_trust_chain\.json$
+^specs\/
+^test\/fixtures\/

@@ -12,6 +12,7 @@ import (
 
 const (
 	testChainNow    int64 = 1767800000
+	testFixtures          = "../test/fixtures/openid-federation-1_0"
 	testOtherAnchor       = "https://other.example.net"
 	testAttacker          = "https://attacker.example.com"
 	testUnderscore        = "https://credential_issuer.example.org"

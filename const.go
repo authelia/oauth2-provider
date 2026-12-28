@@ -964,13 +964,34 @@ var (
 )
 
 var (
-	defaultDPoPAllowedJWSAlgorithms = []string{"ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "RS256", "RS384", "RS512", "EdDSA", "Ed25519"}
+	defaultDPoPAllowedJWSAlgorithms = []string{
+		string(jose.ES256), string(jose.ES384), string(jose.ES512),
+		string(jose.PS256), string(jose.PS384), string(jose.PS512),
+		string(jose.RS256), string(jose.RS384), string(jose.RS512),
+		string(jose.EdDSA), string(jose.Ed25519),
+	}
 
-	defaultRFC7523AssertionSigningAlgValues = []string{"HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
+	defaultRFC7523AssertionSigningAlgValues = []string{
+		string(jose.HS256), string(jose.HS384), string(jose.HS512),
+		string(jose.RS256), string(jose.RS384), string(jose.RS512),
+		string(jose.PS256), string(jose.PS384), string(jose.PS512),
+		string(jose.ES256), string(jose.ES384), string(jose.ES512),
+		string(jose.EdDSA), string(jose.Ed25519),
+	}
 
-	defaultIDJAGRedeemSigningAlgValues = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
+	defaultIDJAGRedeemSigningAlgValues = []string{
+		string(jose.RS256), string(jose.RS384), string(jose.RS512),
+		string(jose.PS256), string(jose.PS384), string(jose.PS512),
+		string(jose.ES256), string(jose.ES384), string(jose.ES512),
+		string(jose.EdDSA), string(jose.Ed25519),
+	}
 
-	defaultRFC7591TrustedIssuerSigningAlgValues = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
+	defaultRFC7591TrustedIssuerSigningAlgValues = []string{
+		string(jose.RS256), string(jose.RS384), string(jose.RS512),
+		string(jose.PS256), string(jose.PS384), string(jose.PS512),
+		string(jose.ES256), string(jose.ES384), string(jose.ES512),
+		string(jose.EdDSA), string(jose.Ed25519),
+	}
 )
 
 // confirmationMethods enumerates every RFC 7800 confirmation method this library understands. Adding an entry is all

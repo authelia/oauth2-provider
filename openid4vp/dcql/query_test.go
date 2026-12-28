@@ -15,7 +15,7 @@ import (
 )
 
 func TestParse_Examples(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("testdata", "*.json"))
+	files, err := filepath.Glob(filepath.Join(testFixtures, "*.json"))
 
 	require.NoError(t, err)
 	require.NotEmpty(t, files)

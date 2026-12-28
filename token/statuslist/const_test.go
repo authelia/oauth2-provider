@@ -11,6 +11,7 @@ import (
 
 const (
 	testURI            = "https://example.com/statuslists/1"
+	testFixtures       = "../../test/fixtures/draft-ietf-oauth-status-list"
 	testURIOther       = "https://example.com/statuslists/2"
 	testAggregationURI = "https://example.com/statuslists"
 )

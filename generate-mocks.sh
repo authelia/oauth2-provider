@@ -4,6 +4,15 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+# The version of mockgen is that of the library in go.mod, unless MOCKGEN names a command.
+if [ -z "${MOCKGEN:-}" ]; then
+  MOCKGEN="go run go.uber.org/mock/mockgen@$(go list -m -f '{{.Version}}' go.uber.org/mock)"
+fi
+
 ${MOCKGEN:-mockgen} -package mock -destination testing/mock/rw.go net/http ResponseWriter
 
 ${MOCKGEN:-mockgen} -package mock -destination testing/mock/introspector.go authelia.com/provider/oauth2 TokenIntrospector

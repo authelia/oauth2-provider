@@ -5,7 +5,9 @@
 package oauth2
 
 import (
+	"encoding/base64"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +22,11 @@ import (
 )
 
 func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
+	const (
+		prefix   = "OpenID Connect 1.0 request object could not be validated as "
+		lifetime = "it exceeds the maximum lifetime. Its 'exp' claim is too long after its 'nbf' claim, or its 'nbf' claim is too far in the past."
+	)
+
 	keyRSA := gen.MustRSAKey()
 
 	sign := func(t *testing.T, alg jose.SignatureAlgorithm, mutate func(claims jwt.MapClaims)) string {
@@ -49,6 +56,7 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 		name    string
 		request func(t *testing.T) string
 		err     string
+		hint    string
 	}{
 		{
 			name:    "ShouldPassAPS256RequestObject",
@@ -58,27 +66,31 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 			name:    "ShouldRejectAnRS256RequestObject",
 			request: func(t *testing.T) string { return sign(t, jose.RS256, nil) },
 			err:     "RS256",
+			hint:    "the 'alg' header value of its signature does not match the registration of the client or is not permitted.",
 		},
 		{
 			name: "ShouldRejectARequestObjectWithoutNotBefore",
 			request: func(t *testing.T) string {
 				return sign(t, jose.PS256, func(claims jwt.MapClaims) { delete(claims, consts.ClaimNotBefore) })
 			},
-			err: "nbf",
+			err:  "nbf",
+			hint: "it is missing the required 'nbf' claim.",
 		},
 		{
 			name: "ShouldRejectARequestObjectWithoutAnAudience",
 			request: func(t *testing.T) string {
 				return sign(t, jose.PS256, func(claims jwt.MapClaims) { delete(claims, consts.ClaimAudience) })
 			},
-			err: "aud",
+			err:  "aud",
+			hint: "it is missing the required 'aud' claim.",
 		},
 		{
 			name: "ShouldRejectARequestObjectWithoutAScope",
 			request: func(t *testing.T) string {
 				return sign(t, jose.PS256, func(claims jwt.MapClaims) { delete(claims, consts.FormParameterScope) })
 			},
-			err: "has no 'scope' claim",
+			err:  "has no 'scope' claim",
+			hint: "it is missing the required 'scope' claim.",
 		},
 		{
 			name: "ShouldRejectARequestObjectValidForOverAnHour",
@@ -87,7 +99,8 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 					claims[consts.ClaimExpirationTime] = time.Now().Add(90 * time.Minute).Unix()
 				})
 			},
-			err: "lifetime",
+			err:  "lifetime",
+			hint: lifetime,
 		},
 		{
 			name: "ShouldRejectARequestObjectWithANotBeforeOverAnHourAgo",
@@ -96,7 +109,43 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 					claims[consts.ClaimNotBefore] = time.Now().Add(-61 * time.Minute).Unix()
 				})
 			},
-			err: "lifetime",
+			err:  "lifetime",
+			hint: lifetime,
+		},
+		{
+			name: "ShouldRejectARequestObjectWithoutExpiration",
+			request: func(t *testing.T) string {
+				return sign(t, jose.PS256, func(claims jwt.MapClaims) { delete(claims, consts.ClaimExpirationTime) })
+			},
+			err:  "exp",
+			hint: "it is missing the required 'exp' claim.",
+		},
+		{
+			name: "ShouldRejectAnExpiredRequestObject",
+			request: func(t *testing.T) string {
+				return sign(t, jose.PS256, func(claims jwt.MapClaims) {
+					claims[consts.ClaimNotBefore] = time.Now().Add(-20 * time.Minute).Unix()
+					claims[consts.ClaimExpirationTime] = time.Now().Add(-10 * time.Minute).Unix()
+				})
+			},
+			err:  "was expired",
+			hint: "it has expired according to its 'exp' claim.",
+		},
+		{
+			name: "ShouldRejectARequestObjectWithAnotherAudience",
+			request: func(t *testing.T) string {
+				return sign(t, jose.PS256, func(claims jwt.MapClaims) { claims[consts.ClaimAudience] = []string{"https://other.example.com"} })
+			},
+			err:  "https://other.example.com",
+			hint: "its 'aud' claim is invalid.",
+		},
+		{
+			name: "ShouldRejectARequestObjectWithAnInvalidSignature",
+			request: func(t *testing.T) string {
+				return mangleRequestObjectSignature(t, sign(t, jose.PS256, nil))
+			},
+			err:  "invalid signature",
+			hint: "its signature could not be verified.",
 		},
 	}
 
@@ -124,6 +173,7 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 			if tc.err != "" {
 				require.ErrorIs(t, err, ErrInvalidRequestObject)
 				assert.Contains(t, ErrorToDebugRFC6749Error(err).Error(), tc.err)
+				assert.Equal(t, prefix+tc.hint, ErrorToRFC6749Error(err).HintField)
 
 				return
 			}
@@ -133,4 +183,15 @@ func TestAuthorizeRequestParametersFromJARFAPI1Advanced(t *testing.T) {
 			assert.Equal(t, "state-from-the-request-object", request.Form.Get(consts.FormParameterState))
 		})
 	}
+}
+
+func mangleRequestObjectSignature(t *testing.T, token string) string {
+	i := strings.LastIndexByte(token, '.')
+
+	signature, err := base64.RawURLEncoding.DecodeString(token[i+1:])
+	require.NoError(t, err)
+
+	signature[len(signature)/2] ^= 0xff
+
+	return token[:i+1] + base64.RawURLEncoding.EncodeToString(signature)
 }

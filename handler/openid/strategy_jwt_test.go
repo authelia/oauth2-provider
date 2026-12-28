@@ -532,11 +532,9 @@ func TestJWTStrategy_GenerateIDTokenAuthTime(t *testing.T) {
 		{name: "ShouldOmitAnUnknownAuthTimeWithPromptConsent", prompt: consts.PromptTypeConsent, expected: nil},
 		{name: "ShouldOmitAnUnknownAuthTimeWithPromptSelectAccount", prompt: consts.PromptTypeSelectAccount, expected: nil},
 		{name: "ShouldKeepAKnownAuthTime", authTime: jwt.NewNumericDate(now.Add(-time.Minute)), expected: float64(now.Add(-time.Minute).Unix())},
-		{
-			name:   "ShouldFailPromptNoneWithAnUnknownAuthTime",
-			prompt: consts.PromptTypeNone,
-			err:    errAuthTimeMissing,
-		},
+		// OpenID Connect Core 1.0 Section 2: the 'auth_time' Claim is REQUIRED for a 'max_age' request or when it is
+		// requested as an Essential Claim, "otherwise, its inclusion is OPTIONAL".
+		{name: "ShouldOmitAnUnknownAuthTimeWithPromptNone", prompt: consts.PromptTypeNone, expected: nil},
 		{
 			name:   "ShouldFailPromptLoginWithAnUnknownAuthTime",
 			prompt: consts.PromptTypeLogin + " " + consts.PromptTypeConsent,

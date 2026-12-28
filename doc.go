@@ -18,11 +18,12 @@
 // Config.AuthorizeErrorRedirectPolicy does not trust it, in which case the AuthorizeErrorFieldResponseStrategy writes
 // it. Authenticate the user before calling NewAuthorizeResponse or WriteAuthorizeError for a request. Silent
 // authentication ('prompt=none') only skips prompting for credentials: respond successfully only when the user already
-// has a session. Neither authentication nor consent, declined consent included, makes an attacker-chosen redirect URI
-// trustworthy, so redirect automatically, a 'login_required' or 'access_denied' error included, only to a redirect URI
-// the application trusts, and otherwise inform the user and let them decide whether to continue. This matters most when
-// anyone can register a client, through Dynamic Client Registration or Client ID Metadata Documents, as the redirect
-// URI is then attacker-chosen.
+// has a session. An OpenID Connect session whose 'auth_time' is not set is accepted for such a request unless the
+// 'auth_time' is required, and a login which happened during the request is then not detected. Neither authentication
+// nor consent, declined consent included, makes an attacker-chosen redirect URI trustworthy, so redirect automatically,
+// a 'login_required' or 'access_denied' error included, only to a redirect URI the application trusts, and otherwise
+// inform the user and let them decide whether to continue. This matters most when anyone can register a client, through
+// Dynamic Client Registration or Client ID Metadata Documents, as the redirect URI is then attacker-chosen.
 //
 // Prevent clickjacking (RFC 9700 Section 4.16). Send 'Content-Security-Policy: frame-ancestors', and 'X-Frame-Options'
 // for older browsers, on the authorization endpoint, the device authorization verification page, and the login,

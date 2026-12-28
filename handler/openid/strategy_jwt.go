@@ -412,13 +412,15 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 
 		prompts := oauth2.RemoveEmpty(strings.Split(request.GetRequestForm().Get(consts.FormParameterPrompt), " "))
 
-		if slices.Contains(prompts, consts.PromptTypeNone) || slices.Contains(prompts, consts.PromptTypeLogin) {
-			if claims.AuthTime == nil || claims.AuthTime.IsZero() {
-				return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Unable to determine validity of prompt parameter because auth_time is missing in ID Token claims."))
-			}
+		if slices.Contains(prompts, consts.PromptTypeLogin) && isAuthTimeUnknown(claims) {
+			return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Unable to determine validity of prompt parameter because auth_time is missing in ID Token claims."))
 		}
 
-		if slices.Contains(prompts, consts.PromptTypeNone) && !claims.GetAuthTimeSafe().Equal(rat) && claims.GetAuthTimeSafe().After(rat) {
+		if slices.Contains(prompts, consts.PromptTypeNone) && rat.IsZero() {
+			return "", errorsx.WithStack(oauth2.ErrServerError.WithDebug("Failed to generate ID Token because requested at value is required when prompt is set to 'none'."))
+		}
+
+		if slices.Contains(prompts, consts.PromptTypeNone) && !isAuthTimeUnknown(claims) && !claims.GetAuthTimeSafe().Equal(rat) && claims.GetAuthTimeSafe().After(rat) {
 			return "", errorsx.WithStack(oauth2.ErrServerError.
 				WithDebugf("Failed to generate ID Token because prompt was set to 'none' but auth_time ('%s') happened after the authorization request ('%s') was registered, indicating that the user was logged in during this request which is not allowed.", claims.GetAuthTimeSafe(), rat))
 		}

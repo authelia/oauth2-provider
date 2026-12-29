@@ -372,7 +372,7 @@ func TestEncryptionWalletKeyRules(t *testing.T) {
 		{name: "ShouldRefuseHPKEX25519KeyOfSmallOrder", member: map[string]any{"jwk": map[string]any{"kty": "OKP", "crv": "X25519", "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "alg": "HPKE-3-KE"}, "enc": "A128GCM"}, algs: []jose.KeyAlgorithm{jose.ECDH_ES, jose.HPKE_3_KE}, debug: "the 'jwk' member is not suitable for the 'alg' 'HPKE-3-KE'"},
 		{name: "ShouldRefusePostQuantumKeyWithX25519PartOfSmallOrder", member: map[string]any{"jwk": map[string]any{"kty": "AKP", "pub": base64.RawURLEncoding.EncodeToString(hybrid), "alg": "HPKE-9-KE"}, "enc": "A128GCM"}, algs: []jose.KeyAlgorithm{jose.ECDH_ES, jose.HPKE_9_KE}, debug: "the 'jwk' member is not suitable for the 'alg' 'HPKE-9-KE'"},
 		{name: "ShouldRefuseRSAForECDH", member: map[string]any{"jwk": testEncryptionJWKMap(t, testEncryptionWithAlgorithm(rsaKey.Public(), string(jose.ECDH_ES))), "enc": "A128GCM"}, debug: "the 'jwk' member is not suitable for the 'alg' 'ECDH-ES'"},
-		{name: "ShouldRefuseSmallRSA", member: map[string]any{"jwk": testEncryptionJWKMap(t, rsaSmall.Public()), "enc": "A128GCM"}, algs: []jose.KeyAlgorithm{jose.ECDH_ES, jose.RSA_OAEP_256}, debug: "the 'jwk' member is not suitable for the 'alg' 'RSA-OAEP-256'"},
+		{name: "ShouldRefuseSmallRSA", member: map[string]any{"jwk": testEncryptionJWKMap(t, rsaSmall.Public()), "enc": "A128GCM"}, algs: []jose.KeyAlgorithm{jose.ECDH_ES, jose.RSA_OAEP_256}, debug: "the 'jwk' member is not a valid JWK"},
 		{name: "ShouldRefuseSymmetricKey", member: map[string]any{"jwk": map[string]any{"kty": "oct", "k": "AAAAAAAAAAAAAAAAAAAAAA", "kid": "sym", "alg": "ECDH-ES"}, "enc": "A128GCM"}, debug: "the 'jwk' member carries the private member 'k'"},
 		{name: "ShouldRefuseSigningUse", member: map[string]any{"jwk": testEncryptionJWKMap(t, testEncryptionWithUse(wallet.Public(), "sig")), "enc": "A128GCM"}, debug: "the 'jwk' member has the 'use' 'sig' which is not 'enc'"},
 		{name: "ShouldRefuseContentEncryptionNotListed", member: map[string]any{"jwk": testEncryptionJWKMap(t, wallet.Public()), "enc": "A128CBC-HS256"}, debug: "the 'enc' member 'A128CBC-HS256' is not supported"},
@@ -627,7 +627,7 @@ func testEncryptionWalletKey(t *testing.T, kid string) jose.JSONWebKey {
 func testEncryptionJWKMap(t *testing.T, key jose.JSONWebKey) map[string]any {
 	t.Helper()
 
-	data, err := json.Marshal(key)
+	data, err := jose.MarshalJSONWebKey(key, jose.WithLimits(jose.Limits{MinRSAModulusBits: 1024}))
 	require.NoError(t, err)
 
 	decoded := map[string]any{}

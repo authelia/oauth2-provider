@@ -1,5 +1,5 @@
-authelia.com/provider/jose v0.3.0 h1:ulst4izHotLqTYJUkucWkKJu2ZUhAExiQVTRry/VhbM=
-authelia.com/provider/jose v0.3.0/go.mod h1:8FAM4l3muTn5pLQvxKQRjeONhf5woKzkp2YZlLxUngs=
+authelia.com/provider/jose v0.4.0 h1:HRnAYKdwtanHhafTtKJ1htNAScBDBSZXGV0NTLs0bM0=
+authelia.com/provider/jose v0.4.0/go.mod h1:qOZJuX1ZJtcqAi3WxcXswrIHefhUE7dQ7t5a4YNJNSw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/dgraph-io/ristretto/v2 v2.4.2 h1:x0cvjmUKxt764Yxdk2nr94we1AvPPAMh1rh5TQ+Jo80=

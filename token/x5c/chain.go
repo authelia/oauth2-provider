@@ -81,8 +81,8 @@ func parseCertificate(value any) (certificate *x509.Certificate, err error) {
 		return nil, err
 	}
 
-	if key, ok := certificate.PublicKey.(*rsa.PublicKey); ok && key.N.BitLen() > jose.MaxRSAModulusBits {
-		return nil, fmt.Errorf("RSA modulus larger than %d bits", jose.MaxRSAModulusBits)
+	if key, ok := certificate.PublicKey.(*rsa.PublicKey); ok && key.N.BitLen() > jose.DefaultMaxRSAModulusBits {
+		return nil, fmt.Errorf("RSA modulus larger than %d bits", jose.DefaultMaxRSAModulusBits)
 	}
 
 	return certificate, nil

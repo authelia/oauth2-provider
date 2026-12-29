@@ -226,7 +226,7 @@ func TestLocalValidator(t *testing.T) {
 				RedirectURIs: []string{"https://example.com/cb"},
 				JSONWebKeys:  &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: rsaPublicKeyOfSize(jwt.RSAMaximumKeySize + 1)}}},
 			},
-			expected: "The value of one of the client metadata fields is invalid and the server has rejected this request. The 'jwks' parameter is invalid: the JSON Web Key is a 16385 bit RSA key but keys of at most 16384 bits are permitted.",
+			expected: "The value of one of the client metadata fields is invalid and the server has rejected this request. The 'jwks' parameter is invalid: the JSON Web Key is a 8193 bit RSA key but keys of at most 8192 bits are permitted.",
 		},
 		{
 			name: "ShouldRejectASymmetricKey",

@@ -433,9 +433,9 @@ const (
 	JWKLookupErrorClientNoJWKS uint32 = 1 << iota
 )
 
-// RSAMaximumKeySize is the largest accepted modulus for an RSA key supplied by a client. Neither the JOSE layer nor
-// crypto/rsa bounds the modulus, and the cost of verifying a signature grows with the square of its size.
-const RSAMaximumKeySize = 16384
+// RSAMaximumKeySize is the largest accepted modulus for an RSA key supplied by a client. It is the largest the JOSE layer
+// accepts by default, and the cost of verifying a signature grows with the square of the size.
+const RSAMaximumKeySize = jose.DefaultMaxRSAModulusBits
 
 const descriptionPublicClientSymmetric = "The client is a public client which must not use symmetric algorithms"
 

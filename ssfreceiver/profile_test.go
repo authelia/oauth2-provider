@@ -194,7 +194,7 @@ func TestReceiverInteroperabilityProfile(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Nil(t, event)
-		assert.Equal(t, errSetSignature, serr)
+		assert.Equal(t, errSetSigningKey, serr)
 	})
 }
 

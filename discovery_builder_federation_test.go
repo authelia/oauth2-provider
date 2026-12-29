@@ -194,9 +194,6 @@ func TestDiscoveryOpenIDFederation(t *testing.T) {
 func TestDiscoveryOpenIDFederationAcceptsTheKeysOfParseJWKS(t *testing.T) {
 	ec, other := gen.MustES256Key().Public(), gen.MustES256Key().Public()
 
-	weak, err := rsa.GenerateKey(rand.Reader, 1024)
-	require.NoError(t, err)
-
 	testCases := []struct {
 		name     string
 		keys     []jose.JSONWebKey
@@ -210,9 +207,6 @@ func TestDiscoveryOpenIDFederationAcceptsTheKeysOfParseJWKS(t *testing.T) {
 		{"ShouldAcceptTwoEncryptionKeysWithoutAUse", []jose.JSONWebKey{{Key: ec, KeyID: "a", Algorithm: "ECDH-ES"}, {Key: other, KeyID: "b", Algorithm: "ECDH-ES"}}, true},
 		{"ShouldAcceptTwoKeysWithOneIdentifier", []jose.JSONWebKey{{Key: ec, KeyID: "a"}, {Key: other, KeyID: "a"}}, true},
 		{"ShouldAcceptKeysWithoutAnIdentifier", []jose.JSONWebKey{{Key: ec}, {Key: other}}, true},
-		{"ShouldAcceptASmallKeyBesideAnother", []jose.JSONWebKey{{Key: &weak.PublicKey, KeyID: "a"}, {Key: ec, KeyID: "b"}}, true},
-		{"ShouldAcceptASmallKeyAfterAnother", []jose.JSONWebKey{{Key: ec, KeyID: "a"}, {Key: &weak.PublicKey, KeyID: "b"}}, true},
-		{"ShouldRefuseOnlyASmallKey", []jose.JSONWebKey{{Key: &weak.PublicKey, KeyID: "a"}}, false},
 		{"ShouldRefuseAnEncryptionKeyByAlgorithmBesideAKeyWithoutALabel", []jose.JSONWebKey{{Key: ec, KeyID: "a", Algorithm: "ECDH-ES"}, {Key: other, KeyID: "b"}}, false},
 		{"ShouldRefuseAnEncryptionKeyByOperationsBesideASigningKey", []jose.JSONWebKey{{Key: ec, KeyID: "a", KeyOps: []string{"deriveKey"}}, {Key: other, KeyID: "b", Use: "sig"}}, false},
 		{"ShouldRefuseAKeyOfBothPurposesWithoutAUse", []jose.JSONWebKey{{Key: ec, KeyID: "a", KeyOps: []string{"verify", "deriveKey"}}}, false},
@@ -242,6 +236,47 @@ func TestDiscoveryOpenIDFederationAcceptsTheKeysOfParseJWKS(t *testing.T) {
 				require.NoError(t, err)
 				assert.JSONEq(t, string(raw), string(published))
 			}
+		})
+	}
+}
+
+func TestDiscoveryOpenIDFederationRefusesASmallKey(t *testing.T) {
+	ec := gen.MustES256Key().Public()
+
+	weak, err := rsa.GenerateKey(rand.Reader, 1024)
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name     string
+		have     []jose.JSONWebKey
+		parsed   bool
+		expected string
+	}{
+		{"ShouldRefuseASmallKeyBesideAnother", []jose.JSONWebKey{{Key: &weak.PublicKey, KeyID: "a"}, {Key: ec, KeyID: "b"}}, true, "the key at index 0 of the 'jwks' of the OpenIDFederationMetadata is not a valid public key"},
+		{"ShouldRefuseASmallKeyAfterAnother", []jose.JSONWebKey{{Key: ec, KeyID: "a"}, {Key: &weak.PublicKey, KeyID: "b"}}, true, "the key at index 1 of the 'jwks' of the OpenIDFederationMetadata is not a valid public key"},
+		{"ShouldRefuseOnlyASmallKey", []jose.JSONWebKey{{Key: &weak.PublicKey, KeyID: "a"}}, false, "the key at index 0 of the 'jwks' of the OpenIDFederationMetadata is not a valid public key"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			keys := make([]json.RawMessage, len(tc.have))
+
+			for i, key := range tc.have {
+				keys[i], err = jose.MarshalJSONWebKey(key, jose.WithLimits(jose.Limits{MinRSAModulusBits: 1024}))
+				require.NoError(t, err)
+			}
+
+			raw, err := json.Marshal(map[string]any{"keys": keys})
+			require.NoError(t, err)
+
+			_, _, err = federation.ParseJWKS(raw, nil)
+			assert.Equal(t, tc.parsed, err == nil, "ParseJWKS: %v", err)
+
+			config := newFederationDiscoveryConfig()
+			config.OpenIDFederationMetadata.JWKS = &jose.JSONWebKeySet{Keys: tc.have}
+
+			_, err = compose.ComposeAllEnabled(config, storage.NewMemoryStore(), gen.MustRSAKey()).NewOAuth2AuthorizationServerMetadata(t.Context())
+			assert.ErrorContains(t, err, tc.expected)
 		})
 	}
 }

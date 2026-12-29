@@ -20,6 +20,7 @@ import (
 
 	"authelia.com/provider/jose"
 
+	"authelia.com/provider/oauth2/internal/jwkset"
 	"authelia.com/provider/oauth2/token/jwt"
 )
 
@@ -49,7 +50,8 @@ type StaticSigner struct {
 
 // NewStaticSigner returns a StaticSigner which signs with the signing key and publishes its public key followed by the
 // public keys of the published keys. The signing key is a private RSA, ECDSA, Ed25519 or ML-DSA key. A key without a 'kid' is
-// given the JWK Thumbprint of the key using the SHA-256 hash function. A signing key which Sign refuses is an error.
+// given the JWK Thumbprint of the key using the SHA-256 hash function. A signing key which Sign refuses is an error,
+// and so is a published RSA key of fewer than 2048 bits or of more than jwt.RSAMaximumKeySize.
 // Two keys with the same 'kid' are an error unless they are the same key, which is published once.
 //
 // See: https://openid.net/specs/openid-federation-1_0.html#section-3.1.1
@@ -81,8 +83,12 @@ func NewStaticSigner(signing jose.JSONWebKey, published ...jose.JSONWebKey) (sig
 
 		key = key.Public()
 
-		if !key.Valid() {
+		if !jwkset.IsWellFormed(&key) {
 			return nil, fmt.Errorf("federation: the %s is not an asymmetric key", name)
+		}
+
+		if err = jwkset.ValidateRSAKeySize(&key); err != nil {
+			return nil, fmt.Errorf("federation: the %s is not usable: %w", name, err)
 		}
 
 		var thumbprint string
@@ -295,7 +301,7 @@ func signingAlgorithm(key *jose.JSONWebKey) (alg jose.SignatureAlgorithm, err er
 		}
 	}
 
-	if len(permitted) == 0 || !key.Valid() {
+	if len(permitted) == 0 || !jwkset.IsWellFormed(key) {
 		return "", errors.New("federation: the signing key is not a private RSA, ECDSA, Ed25519 or ML-DSA key")
 	}
 

@@ -22,7 +22,7 @@ func TestValidateRSAKeyMaximumSize(t *testing.T) {
 		expected string
 	}{
 		{name: "ShouldAcceptTheMaximumSize", key: rsaPublicKeyOfSize(RSAMaximumKeySize)},
-		{name: "ShouldRejectAKeyOverTheMaximumSize", key: rsaPublicKeyOfSize(RSAMaximumKeySize + 1), expected: "the JSON Web Key is a 16385 bit RSA key but keys of at most 16384 bits are permitted"},
+		{name: "ShouldRejectAKeyOverTheMaximumSize", key: rsaPublicKeyOfSize(RSAMaximumKeySize + 1), expected: "the JSON Web Key is a 8193 bit RSA key but keys of at most 8192 bits are permitted"},
 		{name: "ShouldIgnoreASymmetricKey", key: make([]byte, 4096)},
 	}
 

@@ -165,7 +165,7 @@ func TestSignRefusals(t *testing.T) {
 		{"ShouldRefuseClaimsWithALoneSurrogate", signer, TypeEntityStatement, json.RawMessage(`{"iss":"\ud800"}`), nil, "JSON object"},
 		{"ShouldRefuseClaimsNestedTooDeep", signer, TypeEntityStatement, json.RawMessage(`{"a":` + strings.Repeat("[", 40) + strings.Repeat("]", 40) + `}`), nil, "JSON object"},
 		{"ShouldRefuseClaimsWhichAreAString", signer, TypeEntityStatement, "{", nil, "JSON object"},
-		{"ShouldRefuseSmallRSASigningKey", testSigner{key: &jose.JSONWebKey{Key: small, KeyID: "rsa"}}, TypeEntityStatement, claims, nil, "the signing key could not be used: go-jose/go-jose: invalid key size for algorithm"},
+		{"ShouldRefuseSmallRSASigningKey", testSigner{key: &jose.JSONWebKey{Key: small, KeyID: "rsa"}}, TypeEntityStatement, claims, nil, "the signing key could not be used: go-jose/go-jose: unsupported key type/format: go-jose/go-jose: invalid key size for algorithm"},
 		{"ShouldRefuseEncryptionSigningKey", testSigner{key: &jose.JSONWebKey{Key: testEdKey(t), KeyID: "ed", Use: "enc"}}, TypeEntityStatement, claims, nil, "the signing key could not be used: go-jose/go-jose: key use or algorithm does not permit the operation"},
 		{"ShouldRefuseSigningKeyWhichDoesNotPermitSign", testSigner{key: &jose.JSONWebKey{Key: testEdKey(t), KeyID: "ed", KeyOps: []string{"verify"}}}, TypeEntityStatement, claims, nil, "the signing key could not be used: go-jose/go-jose: key use or algorithm does not permit the operation"},
 		{"ShouldRefuseHeaderValueWhichDoesNotMarshal", signer, TypeEntityStatement, claims, map[string]any{"x": make(chan int)}, "federation: the JWS could not be signed: json: unsupported type: chan int"},
@@ -298,7 +298,7 @@ func TestNewStaticSigner(t *testing.T) {
 
 	t.Run("ShouldAcceptPublishedKeysWhichCannotSign", func(t *testing.T) {
 		signer, err := NewStaticSigner(jose.JSONWebKey{Key: ec, KeyID: "a", Use: "sig", KeyOps: []string{"sign"}},
-			jose.JSONWebKey{Key: small.Public(), KeyID: "b"},
+			jose.JSONWebKey{Key: testRSAKey(t).Public(), KeyID: "b", KeyOps: []string{"encrypt"}},
 			jose.JSONWebKey{Key: testEdKey(t).Public(), KeyID: "c", Use: "enc"},
 			jose.JSONWebKey{Key: testEdKey(t).Public(), KeyID: "d", KeyOps: []string{"verify"}},
 		)
@@ -322,7 +322,8 @@ func TestNewStaticSigner(t *testing.T) {
 		{"ShouldRefuseSigningKeyNamingAnotherAlgorithm", jose.JSONWebKey{Key: ec, KeyID: "a", Algorithm: "EdDSA"}, nil, "'alg'"},
 		{"ShouldRefusePublishedSymmetricKey", jose.JSONWebKey{Key: ec, KeyID: "a"}, []jose.JSONWebKey{{Key: []byte(strings.Repeat("k", 32)), KeyID: "b"}}, "published key at index 0"},
 		{"ShouldRefusePublishedKeyWithoutKey", jose.JSONWebKey{Key: ec, KeyID: "a"}, []jose.JSONWebKey{{Key: testEdKey(t), KeyID: "b"}, {KeyID: "c"}}, "published key at index 1"},
-		{"ShouldRefuseSmallRSASigningKey", jose.JSONWebKey{Key: small, KeyID: "a"}, nil, "federation: the signing key could not be used: go-jose/go-jose: invalid key size for algorithm"},
+		{"ShouldRefuseSmallRSAPublishedKey", jose.JSONWebKey{Key: ec, KeyID: "a"}, []jose.JSONWebKey{{Key: small.Public(), KeyID: "b"}}, "federation: the published key at index 0 is not usable: the JSON Web Key is a 1024 bit RSA key"},
+		{"ShouldRefuseSmallRSASigningKey", jose.JSONWebKey{Key: small, KeyID: "a"}, nil, "federation: the signing key could not be used: go-jose/go-jose: unsupported key type/format: go-jose/go-jose: invalid key size for algorithm"},
 		{"ShouldRefuseEncryptionSigningKey", jose.JSONWebKey{Key: ec, KeyID: "a", Use: "enc"}, nil, "federation: the signing key could not be used: go-jose/go-jose: key use or algorithm does not permit the operation"},
 		{"ShouldRefuseSigningKeyWhichDoesNotPermitSign", jose.JSONWebKey{Key: ec, KeyID: "a", KeyOps: []string{"verify"}}, nil, "federation: the signing key could not be used: go-jose/go-jose: key use or algorithm does not permit the operation"},
 		{"ShouldRefuseAnotherKeyWithTheSameKid", jose.JSONWebKey{Key: ec, KeyID: "a"}, []jose.JSONWebKey{{Key: testEdKey(t), KeyID: "a"}}, "unique"},

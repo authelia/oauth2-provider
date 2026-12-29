@@ -967,7 +967,7 @@ func testSignStatement(t *testing.T, key *ecdsa.PrivateKey, typ string, claims a
 func testJWK(t *testing.T, key any, kid string) (jwk map[string]any) {
 	t.Helper()
 
-	data, err := json.Marshal(jose.JSONWebKey{Key: key, KeyID: kid})
+	data, err := jose.MarshalJSONWebKey(jose.JSONWebKey{Key: key, KeyID: kid}, jose.WithLimits(jose.Limits{MinRSAModulusBits: 1024}))
 	require.NoError(t, err)
 
 	require.NoError(t, json.Unmarshal(data, &jwk))

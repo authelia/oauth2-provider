@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -78,6 +79,14 @@ func (u *Uses) Check() (err error) {
 // See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
 func IsUsable(key *jose.JSONWebKey) (usable bool) {
 	return key.IsPublic() && key.Valid() && ValidateRSAKeySize(key) == nil
+}
+
+// IsWellFormed returns true if the key is valid when the size of an RSA key is not considered, so that ValidateRSAKeySize
+// can report the size.
+//
+// See: https://openid.net/specs/openid-federation-1_0.html#section-5.2.1
+func IsWellFormed(key *jose.JSONWebKey) (valid bool) {
+	return key.Valid(jose.WithLimits(jose.Limits{MinRSAModulusBits: 1, MaxRSAModulusBits: math.MaxInt}))
 }
 
 // ValidateRSAKeySize returns an error if the key is an RSA key which is smaller than RSAMinimumKeySize or larger than

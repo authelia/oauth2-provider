@@ -181,8 +181,8 @@ func TestKeyAttestation_Rejects(t *testing.T) {
 		},
 		{
 			name:   "ShouldFailWithAWeakRSAAttestedKey",
-			claims: func(claims map[string]any) { claims["attested_keys"] = []any{&jose.JSONWebKey{Key: &weak.PublicKey}} },
-			hint:   "1024 bit RSA key",
+			claims: func(claims map[string]any) { claims["attested_keys"] = []any{weakTestJWK(t, weak)} },
+			hint:   "valid public keys",
 		},
 		{
 			name:   "ShouldFailWithEmptyKeyStorage",

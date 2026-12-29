@@ -145,7 +145,7 @@ func (p *parsedJWS) verify(keys *jose.JSONWebKeySet) (err error) {
 
 	key := matches[0].Public()
 
-	if !key.Valid() {
+	if !jwkset.IsWellFormed(&key) {
 		return ErrInvalidRequest.WithDescription("The JWT is signed with a key which is not usable.").WithCause(fmt.Errorf("federation: the key with the 'kid' value '%s' has no public key", p.kid))
 	}
 

@@ -142,12 +142,20 @@ func signTestCertificate(t *testing.T, key crypto.Signer, name string, parent *x
 func newTestRSACertificate(t *testing.T, bits int) *x509.Certificate {
 	t.Helper()
 
-	key, err := rsa.GenerateKey(rand.Reader, bits)
+	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
 	now := time.Now()
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "RSA"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour)}
+	public := &rsa.PublicKey{N: new(big.Int).SetBit(big.NewInt(1), bits-1, 1), E: 65537}
 
-	return signTestCertificate(t, key, "RSA", nil, nil, false, now.Add(-time.Hour), now.Add(time.Hour), nil)
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, signer)
+	require.NoError(t, err)
+
+	certificate, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+
+	return certificate
 }
 
 func encodeTestChain(certificates ...*x509.Certificate) []any {

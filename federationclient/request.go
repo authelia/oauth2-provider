@@ -462,7 +462,7 @@ func (c *Client) protocolKey(ctx context.Context, request ProtocolKeyRequest) (k
 	switch {
 	case err != nil:
 		return nil, errServer(fmt.Errorf("federationclient: the protocol key could not be obtained: %w", err))
-	case key == nil || !key.Valid() || key.IsPublic():
+	case key == nil || !jwkset.IsWellFormed(key) || key.IsPublic():
 		return nil, errServer(errors.New("federationclient: the protocol key is not a private key"))
 	case key.Use != "" && key.Use != consts.JSONWebTokenUseSignature:
 		return nil, errServer(errors.New("federationclient: the 'use' of the protocol key is not 'sig'"))

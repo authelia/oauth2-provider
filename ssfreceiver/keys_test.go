@@ -369,7 +369,27 @@ func newTestKeyServer(t *testing.T, keys ...jose.JSONWebKey) *testKeyServer {
 				return
 			}
 
-			data, _ := json.Marshal(s.keys.Load())
+			keys := []json.RawMessage{}
+
+			for _, key := range s.keys.Load().Keys {
+				data, err := jose.MarshalJSONWebKey(key, jose.WithLimits(jose.Limits{MinRSAModulusBits: 1024}))
+				if err != nil {
+					t.Errorf("the key '%s' could not be marshaled: %v", key.KeyID, err)
+					w.WriteHeader(http.StatusInternalServerError)
+
+					return
+				}
+
+				keys = append(keys, data)
+			}
+
+			data, err := json.Marshal(map[string]any{"keys": keys})
+			if err != nil {
+				t.Errorf("the keys could not be marshaled: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+
+				return
+			}
 
 			writeTestJSON(w, data)
 		default:

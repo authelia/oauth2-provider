@@ -382,12 +382,13 @@ func TestValidateCredentialProofsWeakRSAKey(t *testing.T) {
 
 	require.NoError(t, err)
 
-	proof := mintRawTestProof(t, rsaKey, map[string]any{"alg": "RS256", "typ": jwt.JSONWebTokenTypeOpenID4VCIProof, "jwk": &jose.JSONWebKey{Key: &rsaKey.PublicKey}}, map[string]any{"aud": config.Issuer, "iat": clock.now.Unix(), "nonce": nonce})
+	proof := mintRawTestProof(t, rsaKey, map[string]any{"alg": "RS256", "typ": jwt.JSONWebTokenTypeOpenID4VCIProof, "jwk": weakTestJWK(t, rsaKey)}, map[string]any{"aud": config.Issuer, "iat": clock.now.Unix(), "nonce": nonce})
 
 	result, err := strategy.ValidateCredentialProofs(t.Context(), nil, config.CredentialIssuer.Configurations[0], jwtProofs(proof))
 
 	assert.ErrorIs(t, err, oauth2.ErrInvalidProof)
-	assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "1024 bit RSA key")
+	assert.ErrorIs(t, err, jose.ErrInvalidKeySize)
+	assert.Contains(t, oauth2.ErrorToRFC6749Error(err).GetDescription(), "could not be parsed")
 	assert.Nil(t, result)
 }
 
@@ -649,6 +650,16 @@ func newTestProofCertificate(t *testing.T, key *ecdsa.PrivateKey) []byte {
 
 func publicTestJWK(key *ecdsa.PrivateKey) *jose.JSONWebKey {
 	return &jose.JSONWebKey{Key: &key.PublicKey}
+}
+
+func weakTestJWK(t *testing.T, key *rsa.PrivateKey) json.RawMessage {
+	t.Helper()
+
+	data, err := jose.MarshalJSONWebKey(jose.JSONWebKey{Key: &key.PublicKey}, jose.WithLimits(jose.Limits{MinRSAModulusBits: 1024}))
+
+	require.NoError(t, err)
+
+	return data
 }
 
 func mintTestProof(t *testing.T, alg jose.SignatureAlgorithm, key any, jwk *jose.JSONWebKey, headers map[string]any, claims map[string]any) string {

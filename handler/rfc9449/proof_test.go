@@ -255,7 +255,7 @@ func TestParseProofRSAKeySize(t *testing.T) {
 			if tc.wantErr {
 				require.Error(t, err)
 				assert.ErrorIs(t, err, oauth2.ErrInvalidDPoPProof)
-				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof 'jwk' header contains a 1024 bit RSA key but keys of at least 2048 bits are required.")
+				assert.EqualError(t, oauth2.ErrorToDebugRFC6749Error(err), "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: unsupported key type/format: go-jose/go-jose: invalid key size for algorithm: RSA modulus too small.")
 
 				return
 			}
@@ -408,9 +408,9 @@ func TestParseProofRSAKeySizeMaximum(t *testing.T) {
 		bits     int
 		expected string
 	}{
-		{"ShouldRejectAboveTheParserLimit", jose.MaxRSAModulusBits + 8, "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: unsupported key type/format: RSA modulus too large."},
-		{"ShouldRejectFarAboveTheParserLimit", 262144, "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: unsupported key type/format: RSA modulus too large."},
-		{"ShouldCheckTheSignatureAtTheParserLimit", jose.MaxRSAModulusBits, "The DPoP proof is missing or invalid. The DPoP proof signature is invalid."},
+		{"ShouldRejectAboveTheParserLimit", jose.DefaultMaxRSAModulusBits + 8, "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: unsupported key type/format: go-jose/go-jose: invalid key size for algorithm: RSA modulus too large."},
+		{"ShouldRejectFarAboveTheParserLimit", 262144, "The DPoP proof is missing or invalid. The DPoP proof could not be parsed: failed to unmarshal JWK: go-jose/go-jose: unsupported key type/format: go-jose/go-jose: invalid key size for algorithm: RSA modulus too large."},
+		{"ShouldCheckTheSignatureAtTheParserLimit", jose.DefaultMaxRSAModulusBits, "The DPoP proof is missing or invalid. The DPoP proof signature is invalid."},
 	}
 
 	for _, tc := range testCases {
@@ -505,7 +505,7 @@ func signProof(t *testing.T, key *jose.JSONWebKey, typ string, claims map[string
 func signProofRSARaw(t *testing.T, priv *rsa.PrivateKey, typ string, claims map[string]any) string {
 	t.Helper()
 
-	jwk, err := (&jose.JSONWebKey{Key: &priv.PublicKey, Algorithm: string(jose.RS256), KeyID: "rsa"}).MarshalJSON()
+	jwk, err := jose.MarshalJSONWebKey(jose.JSONWebKey{Key: &priv.PublicKey, Algorithm: string(jose.RS256), KeyID: "rsa"}, jose.WithLimits(jose.Limits{MinRSAModulusBits: 1024}))
 	require.NoError(t, err)
 
 	header, err := json.Marshal(map[string]any{

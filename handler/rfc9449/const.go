@@ -32,10 +32,10 @@ const JTIMaxLength = 255
 const NonceMaxLength = 255
 
 // RSAMinimumKeySize is the smallest accepted modulus for an RSA DPoP proof key. RFC 7518 Sections 3.3 and 3.5 require
-// a key of at least 2048 bits for the RS* and PS* algorithms, which the JOSE layer does not enforce.
+// a key of at least 2048 bits for the RS* and PS* algorithms, which the JOSE layer also enforces by default.
 const RSAMinimumKeySize = 2048
 
-// RSAMaximumKeySize is the largest accepted modulus for an RSA DPoP proof key. Neither the JOSE layer nor crypto/rsa
-// bounds the modulus, and the proof key is supplied by the client on every request, so without this check a proof
-// carrying a very large key costs the server a modular exponentiation over that key before the signature is rejected.
+// RSAMaximumKeySize is the largest accepted modulus for an RSA DPoP proof key. The proof key is supplied by the
+// client on every request, so without a limit a proof carrying a very large key costs the server a modular exponentiation
+// over that key before the signature is rejected.
 const RSAMaximumKeySize = jwt.RSAMaximumKeySize

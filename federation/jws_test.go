@@ -148,7 +148,7 @@ func TestVerify(t *testing.T) {
 
 	compact := testCompact(t, signing, `{"alg":"ES256","typ":"entity-statement+jwt","kid":"k1"}`, payload)
 
-	oversized := &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), 16384), E: 65537}
+	oversized := &rsa.PublicKey{N: new(big.Int).SetBit(big.NewInt(1), 16384, 1), E: 65537}
 	require.Equal(t, 16385, oversized.N.BitLen())
 
 	rs256, err := Sign(t.Context(), testSigner{key: &jose.JSONWebKey{Key: testRSAKey(t), KeyID: "k1"}}, TypeEntityStatement, map[string]any{}, nil)

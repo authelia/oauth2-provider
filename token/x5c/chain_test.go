@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"authelia.com/provider/jose"
 )
 
 func TestChainFromCompactJWS(t *testing.T) {
@@ -65,10 +67,30 @@ func TestChainFromCompactJWS(t *testing.T) {
 }
 
 func TestChainFromHeaderLargeRSA(t *testing.T) {
-	certificate := newTestRSACertificate(t, 4160)
+	testCases := []struct {
+		name     string
+		have     int
+		expected error
+	}{
+		{"ShouldAcceptTheMaximum", jose.DefaultMaxRSAModulusBits, nil},
+		{"ShouldRefuseAboveTheMaximum", jose.DefaultMaxRSAModulusBits + 1, ErrMalformedChain},
+	}
 
-	actual, err := ChainFromHeader(map[string]any{"x5c": encodeTestChain(certificate)})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			certificate := newTestRSACertificate(t, tc.have)
 
-	assert.ErrorIs(t, err, ErrMalformedChain)
-	assert.Nil(t, actual)
+			actual, err := ChainFromHeader(map[string]any{"x5c": encodeTestChain(certificate)})
+
+			if tc.expected != nil {
+				assert.ErrorIs(t, err, tc.expected)
+				assert.Nil(t, actual)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, []*x509.Certificate{certificate}, actual)
+		})
+	}
 }

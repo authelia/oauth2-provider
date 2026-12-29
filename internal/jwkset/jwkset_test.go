@@ -84,9 +84,9 @@ func TestIsUsable(t *testing.T) {
 	}{
 		{"ShouldAcceptAnECKey", private.Public(), true},
 		{"ShouldAcceptTheSmallestRSAKey", testRSAKey(2048), true},
-		{"ShouldAcceptTheLargestRSAKey", testRSAKey(16384), true},
+		{"ShouldAcceptTheLargestRSAKey", testRSAKey(8192), true},
 		{"ShouldRefuseASmallerRSAKey", testRSAKey(2047), false},
-		{"ShouldRefuseALargerRSAKey", testRSAKey(16385), false},
+		{"ShouldRefuseALargerRSAKey", testRSAKey(8193), false},
 		{"ShouldRefuseAPrivateKey", private, false},
 		{"ShouldRefuseAKeyWhichIsNotValid", &ecdsa.PublicKey{}, false},
 		{"ShouldRefuseASymmetricKey", []byte("a-secret-of-thirty-two-characters"), false},
